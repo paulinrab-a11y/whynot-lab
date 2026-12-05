@@ -153,6 +153,7 @@ set(WHYNOT_SOURCES
     src/app/KeyMap.cpp
     src/app/Session.cpp
     src/app/SelfTest.cpp
+    src/app/Updater.cpp
     src/app/WindowsPower.cpp
     src/app/selftest/Automation.cpp
     src/app/selftest/AutomationRecord.cpp
@@ -196,6 +197,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Stretch.cpp
     src/app/selftest/Synth.cpp
     src/app/selftest/Tune.cpp
+    src/app/selftest/Update.cpp
     src/app/selftest/UxReview.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoicePlaylist.cpp
@@ -379,6 +381,7 @@ target_link_libraries(whynot_lab PRIVATE
     juce::juce_audio_devices
     juce::juce_audio_processors
     juce::juce_audio_utils
+    juce::juce_cryptography
     juce::juce_recommended_config_flags)
 
 if(WHYNOT_HAS_ASIO)

@@ -3,6 +3,8 @@
 #include "AppController.h"
 #include "CrashReport.h"
 #include "SelfTest.h"
+#include "Session.h"
+#include "Updater.h"
 #include "WindowsPower.h"
 #include "../common/Log.h"
 #include "../control/ControlServer.h"
@@ -63,6 +65,7 @@ public:
     {
         auto args = juce::StringArray::fromTokens (commandLine, true);
         juce::String themeArg;
+        int waitPid = 0;
 
         for (int i = args.size(); --i >= 0;)
         {
@@ -71,7 +74,18 @@ public:
                 themeArg = args[i].fromFirstOccurrenceOf ("=", false, false);
                 args.remove (i);
             }
+            else if (args[i].startsWith ("--esperar-pid="))   // (atualização) o app antigo ainda fechando
+            {
+                waitPid = args[i].fromFirstOccurrenceOf ("=", false, false).getIntValue();
+                args.remove (i);
+            }
         }
+
+        // a versão nova abre antes de a antiga terminar de fechar: espera (até 20 s), senão a marca de sessão da
+        // antiga pareceria uma queda e o app ofereceria recuperar um projeto que foi salvo
+        for (int i = 0; i < 200 && waitPid > 0 && waitPid != Session::currentPid() && Session::processAlive (waitPid); ++i)
+            juce::Thread::sleep (100);
+
         auto arg = [&args] (int i) { return args[i].unquoted(); };
         auto flag = [&args] (const char* name)   // o valor depois de "--nome", ou vazio
         {
@@ -86,6 +100,34 @@ public:
             setApplicationReturnValue (runPluginScanChild (arg (1), juce::File (arg (2))));
             quit();
             return;
+        }
+
+        // --atualizar-de <pasta>: instala uma release falsa de uma pasta, sem janela (teste da atualização automática)
+        if (args[0] == "--atualizar-de")
+        {
+            const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+            setApplicationReturnValue (update::runFromFolder (juce::File (arg (1)), exe.getParentDirectory()));
+            quit();
+            return;
+        }
+
+        // Atualização (Updater.h): o app antigo baixou e conferiu, fechou e reabriu este exe com --instalar-atualizacao.
+        // A troca é aqui, antes de abrir o motor e o piano (nenhum arquivo da pasta aberto). Deu certo: abre o exe
+        // novo e sai. Não deu: a pasta ficou como estava e esta versão abre normalmente, com o motivo no pé.
+        if (args[0] == "--instalar-atualizacao")
+        {
+            const auto folder = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
+            const auto r = update::installStaged (folder);
+
+            if (r.wasOk() && folder.getChildFile ("WHYNOT LAB.exe").startAsProcess ("--esperar-pid=" + juce::String (Session::currentPid())))
+            {
+                quit();
+                return;
+            }
+
+            update::startupNotice() = r.failed() ? "A atualização não foi instalada: "_t + r.getErrorMessage()
+                                                 : "A atualização foi instalada, mas a versão nova não abriu. Feche e abra o app."_t;
+            args.clear();
         }
 
         // Registro de queda (CrashReport.h) antes de qualquer outra coisa. O processo do scan, acima, fica de
@@ -301,6 +343,10 @@ public:
                 setApplicationReturnValue (ok ? 0 : 1);
                 quit();
             });
+
+        // atualização automática: só com a janela de quem produz (nunca nas capturas)
+        if (! capture)
+            mainWindow->getContent().startUpdateCheck();
     }
 
     void shutdown() override

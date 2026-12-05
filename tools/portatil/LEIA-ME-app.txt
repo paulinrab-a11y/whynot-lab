@@ -17,6 +17,15 @@ COMO ABRIR
 Os seus projetos ficam em Músicas\WHYNOT LAB. As configurações ficam em %APPDATA%\WHYNOT LAB.
 
 
+NOVAS VERSÕES
+-------------
+
+O app confere sozinho, uns segundos depois de abrir, se há versão nova (e em Arquivo > Ajuda >
+Procurar atualização). Se houver, aparece um aviso no pé da tela com o botão Atualizar: ele baixa
+só o que mudou, confere cada arquivo e depois oferece reabrir o app. Os projetos e as configurações
+não são tocados. Mantenha o app numa pasta em que você pode gravar (a Área de Trabalho, por exemplo).
+
+
 PLUGINS E PIANO
 ---------------
 

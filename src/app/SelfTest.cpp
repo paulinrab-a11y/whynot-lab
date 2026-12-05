@@ -13,6 +13,7 @@ namespace whynot
 
 // Frente comandos (10/11): declarada aqui para não mexer no SelfTestKit.h, que tem outro dono.
 namespace selftest { void runCommandParamsSelfTest (SelfTestContext&); }   // parâmetros conferidos no registro e desfazer com foto que não abre
+namespace selftest { void runUpdateSelfTest (SelfTestContext&); }          // (05/12) atualização automática, com release falsa numa pasta
 
 int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
 {
@@ -75,6 +76,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runScreenNoticesSelfTest (ctx);
     runTemplatesSelfTest (ctx);
     runSoundTagsSelfTest (ctx);
+    runUpdateSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

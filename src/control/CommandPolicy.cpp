@@ -193,6 +193,7 @@ namespace
         Entry { "mixer.compare",              ok() },
         Entry { "mixer.deleteChain",          confirm (userPresets) },
         Entry { "mixer.deleteInsertPreset",   confirm (userPresets) },
+        Entry { "mixer.group",                ok() },   // grupos (04/12)
         Entry { "mixer.listChains",           ok() },
         Entry { "mixer.loadChain",            ok() },
         Entry { "mixer.loadInsertPreset",     ok() },
@@ -205,6 +206,7 @@ namespace
         Entry { "mixer.rename",               ok() },
         Entry { "mixer.saveChain",            confirm (userPresets) },
         Entry { "mixer.saveInsertPreset",     confirm (userPresets) },
+        Entry { "mixer.setCollapsed",         ok() },
         Entry { "mixer.setFrozen",            ok() },
         Entry { "mixer.setInsertBypass",      ok() },
         Entry { "mixer.setInsertParam",       ok() },
@@ -218,6 +220,7 @@ namespace
         Entry { "mixer.setSolo",              ok() },
         Entry { "mixer.setVolume",            ok() },
         Entry { "mixer.showInsert",           ok() },
+        Entry { "mixer.ungroup",              ok() },
         Entry { "mixer.unmapMacro",           ok() },
         Entry { "pattern.add",                ok() },
         Entry { "pattern.clone",              ok() },
@@ -243,6 +246,7 @@ namespace
         Entry { "playlist.clear",             ok() },
         Entry { "playlist.cutAt",             ok() },
         Entry { "playlist.gotoMarker",        ok() },   // playlist fatia 6: só a agulha
+        Entry { "playlist.groupLanes",        ok() },   // pastas (04/12)
         Entry { "playlist.insertSpace",       ok() },
         Entry { "playlist.moveTrack",         ok() },
         Entry { "playlist.removeItem",        ok() },
@@ -251,10 +255,13 @@ namespace
         Entry { "playlist.removeTrack",       ok() },
         Entry { "playlist.renameTrack",       ok() },
         Entry { "playlist.selectMarkers",     ok() },   // playlist fatia 6: o trecho e o laço
+        Entry { "playlist.setLaneCollapsed",  ok() },
+        Entry { "playlist.setLaneFolder",     ok() },
         Entry { "playlist.setLaneInput",      blocked (recording) },
         Entry { "playlist.setTrack",          ok() },
         Entry { "playlist.splitItem",         ok() },
         Entry { "playlist.stretchItem",       ok() },
+        Entry { "playlist.ungroupLanes",      ok() },
         Entry { "playlist.updateItem",        ok() },
         Entry { "playlist.updateMarker",      ok() },
         Entry { "plugin.openEditor",          ok() },

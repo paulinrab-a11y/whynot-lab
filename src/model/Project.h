@@ -5,6 +5,7 @@
 #include "../common/Text.h"
 #include "NoteTuneData.h"
 
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -325,6 +326,8 @@ struct MixerTrack
     std::vector<Send> sends;
     std::vector<Macro> macros;    // o rack (bloco 4c): até maxMacros, na ordem dos knobs; os do fim sem nada não ficam.
                                   // Campo opcional no .wnl ("macros")
+    bool collapsed = false;       // grupos (04/12): o grupo recolhido esconde no mixer as trilhas que saem por ele.
+                                  // Campo opcional no .wnl ("collapsed", só quando ligado)
 
     bool isMaster() const noexcept { return id == masterTrackId; }
 
@@ -381,6 +384,9 @@ struct PlaylistTrack
     juce::String colour;        // organizar a playlist (bloco 4, 23/10): a cor da raia, "#RRGGBB"; vazio = sem cor. Opcional
     bool muted = false;         // a raia inteira muda (o mudo de cada bloco continua valendo). Opcional
     bool solo = false;          // com alguma raia em solo, só as em solo tocam. Opcional
+    juce::String folder;        // pastas (04/12): a raia-pasta que guarda esta; vazio = solta. Pasta dentro de pasta
+                                // vale. O mudo e o solo da pasta valem para quem está dentro. Opcional
+    bool collapsed = false;     // esta raia é uma pasta recolhida: as de dentro somem da playlist (e continuam tocando). Opcional
 
     bool operator== (const PlaylistTrack&) const = default;
 };
@@ -553,21 +559,68 @@ struct Project
     const PlaylistItem* findItem (const juce::String& id) const       { return findIn (playlistItems, id); }
     const PlaylistTrack* findPlaylistTrack (const juce::String& id) const { return findIn (playlistTracks, id); }
 
-    /** A raia toca? A muda nunca; com alguma raia em solo, só as em solo (bloco 4, 23/10). Raia que não existe toca. */
-    bool laneSounds (const juce::String& trackId) const
+    /** As pastas que guardam a raia, da mais perto à mais longe (pastas, 04/12). Pasta que não existe encerra a
+        cadeia; um laço (arquivo estranho) também, sem travar. */
+    std::vector<const PlaylistTrack*> laneFolders (const juce::String& trackId) const
     {
-        bool anySolo = false;
-        const PlaylistTrack* lane = nullptr;
+        std::vector<const PlaylistTrack*> out;
+        auto* lane = findPlaylistTrack (trackId);
 
-        for (auto& t : playlistTracks)
+        while (lane != nullptr && out.size() < playlistTracks.size())
         {
-            anySolo = anySolo || t.solo;
+            lane = lane->folder.isNotEmpty() && lane->folder != lane->id ? findPlaylistTrack (lane->folder) : nullptr;
 
-            if (t.id == trackId)
-                lane = &t;
+            if (lane == nullptr || lane->id == trackId)
+                break;
+
+            out.push_back (lane);
         }
 
-        return lane == nullptr || (! lane->muted && (! anySolo || lane->solo));
+        return out;
+    }
+
+    /** A raia tem raias dentro (é uma pasta)? */
+    bool laneIsFolder (const juce::String& trackId) const
+    {
+        return std::any_of (playlistTracks.begin(), playlistTracks.end(),
+                            [&] (const PlaylistTrack& t) { return t.folder == trackId && t.id != trackId; });
+    }
+
+    /** A raia some da playlist porque alguma pasta acima dela está recolhida. */
+    bool laneHidden (const juce::String& trackId) const
+    {
+        for (auto* f : laneFolders (trackId))
+            if (f->collapsed)
+                return true;
+
+        return false;
+    }
+
+    /** A raia toca? A muda nunca; com alguma raia em solo, só as em solo (bloco 4, 23/10). Raia que não existe toca.
+        Pastas (04/12): a pasta muda cala quem está dentro, e a pasta em solo faz tocar quem está dentro. */
+    bool laneSounds (const juce::String& trackId) const
+    {
+        const auto* lane = findPlaylistTrack (trackId);
+
+        if (lane == nullptr)
+            return true;
+
+        const auto folders = laneFolders (trackId);
+        bool soloed = lane->solo;
+
+        if (lane->muted)
+            return false;
+
+        for (auto* f : folders)
+        {
+            if (f->muted)
+                return false;
+
+            soloed = soloed || f->solo;
+        }
+
+        const bool anySolo = std::any_of (playlistTracks.begin(), playlistTracks.end(), [] (const PlaylistTrack& t) { return t.solo; });
+        return ! anySolo || soloed;
     }
 
     /** O bloco toca: ele não está mudo e a raia dele toca. */
@@ -583,6 +636,43 @@ struct Project
     juce::String resolveOutput (const juce::String& output) const
     {
         return (output.isEmpty() || findMixer (output) == nullptr) ? masterTrackId : output;
+    }
+
+    /** Os grupos por onde a trilha de mixer sai até o master, do mais perto ao mais longe (grupos, 04/12). Um laço
+        (arquivo estranho) encerra a cadeia sem travar. O master não entra. */
+    std::vector<const MixerTrack*> mixerGroups (const juce::String& mixerId) const
+    {
+        std::vector<const MixerTrack*> out;
+        auto* m = findMixer (mixerId);
+
+        while (m != nullptr && ! m->isMaster() && out.size() < mixer.size())
+        {
+            m = findMixer (resolveOutput (m->output));
+
+            if (m == nullptr || m->isMaster() || m->id == mixerId)
+                break;
+
+            out.push_back (m);
+        }
+
+        return out;
+    }
+
+    /** Quantas trilhas de mixer saem direto por esta (as do grupo). */
+    int mixerGroupSize (const juce::String& mixerId) const
+    {
+        return (int) std::count_if (mixer.begin(), mixer.end(), [&] (const MixerTrack& m)
+                                    { return ! m.isMaster() && m.id != mixerId && m.output == mixerId; });
+    }
+
+    /** A trilha some do mixer porque algum grupo por onde ela sai está recolhido. */
+    bool mixerHidden (const juce::String& mixerId) const
+    {
+        for (auto* g : mixerGroups (mixerId))
+            if (g->collapsed)
+                return true;
+
+        return false;
     }
 
     /** Para onde o som de uma trilha de mixer vai: a saída, os envios e as trilhas

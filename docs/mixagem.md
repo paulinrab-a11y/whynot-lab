@@ -378,12 +378,40 @@ devolve o LUFS integrado de um render com e sem efeitos.
 | `mixer.setInsertSidechain {track, insert, source}` | Quem dispara o compressor, os comps óptico e FET, o gate, a multibanda ou um VST3 com entrada de sidechain |
 | `mixer.setSend {track, to, db?, pre?}`, `mixer.removeSend` | Envios: pós-fader (padrão) ou pré-fader com `pre: true` |
 | `mixer.setRole {track, role}`, `mixer.addTrack {name, role?}`, `mixer.removeTrack` | Papéis e buses. `role: ""` volta ao automático |
+| `mixer.group {tracks, name?}`, `mixer.ungroup {track}`, `mixer.setCollapsed {track, on?}` | Grupos (ver "Grupos e pastas" abaixo) |
+| `playlist.groupLanes {tracks, name?}`, `playlist.setLaneFolder {track, folder}`, `playlist.ungroupLanes {track}`, `playlist.setLaneCollapsed {track, on?}` | Pastas de raias na playlist |
 | `mixer.applyStyle {style, tracks?, master?}` | Estilo inteiro, só algumas trilhas ou só o master (`tracks: ["mx_master"]`) |
 | `mixer.compare {mode, song?}` | Comparação sem efeitos x como está, no mesmo LUFS (ver acima) |
 
 Rotas que fariam o som voltar para a própria trilha (saída, envio ou sidechain) são recusadas com explicação.
 
+## Grupos e pastas (04/12)
+
+Pedido 22 da pesquisa: agrupar trilhas, com grupo dentro de grupo, e recolher o que não se está mexendo.
+
+- **Grupo no mixer:** botão direito no nome da trilha → **Novo grupo com esta trilha**. O grupo é uma trilha de
+  mixer de verdade, com papel **Bus**: fader, pan, mudo, solo, efeitos e envios próprios. As trilhas do grupo saem
+  por ele; a pílula da saída (o ícone de rota, embaixo do nome) mostra o nome do grupo. Para pôr outra trilha no
+  grupo, escolha o grupo na saída dela. Um grupo pode sair por outro (bateria → beat → master).
+- **Recolher:** o grupo mostra uma seta e o número de trilhas que saem por ele, no começo da linha dos efeitos.
+  Clique na seta (ou no menu do nome) e as trilhas de dentro somem do mixer, inclusive os grupos de dentro; elas
+  continuam tocando. As trilhas de um grupo têm uma faixa fina no topo, na cor do grupo (uma por nível).
+- **Desfazer o grupo:** quem saía por ele passa a sair por onde ele saía, e ele sai (os envios para ele também).
+- **Pasta na playlist:** botão direito no nome da raia → **Pasta**: nova pasta com esta raia, pôr numa pasta que
+  existe, tirar da pasta, recolher e desfazer. A pasta é uma raia (pode ter blocos): a seta ao lado do número
+  recolhe e expande, e as raias de dentro ficam recuadas. O **mudo da pasta** cala quem está dentro e o **solo da
+  pasta** faz tocar quem está dentro, no play e no export. Recolhida, as raias de dentro somem da tela e continuam tocando.
+- A pasta da playlist e o grupo do mixer são coisas separadas, como no FL: a raia só desenha; quem roteia é o mixer.
+- **Rotas à prova de confusão:** tudo é guardado pelo id da trilha ou da raia, nunca pela posição. Um grupo que
+  faria o som voltar para a própria trilha é recusado, e um arquivo estranho com saídas ou pastas em laço abre com
+  o laço desfeito (vai para o master / a raia fica solta). Cada comando é um passo de Ctrl+Z.
+
 ## No arquivo `.wnl`
+
+Grupos e pastas (04/12): `collapsed` na trilha de mixer e `folder` e `collapsed` na raia da playlist, todos opcionais
+e só gravados quando usados. O esquema não sobe: um projeto sem grupos abre e salva byte a byte igual. O leitor
+ignora campos que não conhece, então um app antigo deve abrir um projeto com grupos tocando igual (o grupo é uma
+saída comum) e só perder a pasta e o recolher; isso não foi testado com o app antigo.
 
 Cada trilha de mixer tem `role`, `inserts` (id, kind, type, bypass, preset, sidechain, params) e `sends` (to, db e,
 só quando ligado, `pre: true`; campo opcional, o esquema não sobe).

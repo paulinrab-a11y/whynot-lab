@@ -202,6 +202,7 @@ private:
 
     // organizar a playlist (bloco 4, 23/10): o ponto do mudo no cabeçalho (clique = mudo, Ctrl+clique = solo)
     juce::Rectangle<float> laneLed (int index) const;
+    void showFolderMenu (juce::PopupMenu&, const PlaylistTrack&);   // pastas (04/12): os itens 30 a 39 e 400+ do menu da raia
     void toggleLane (int index, bool solo);
     void laneMenuChoice (const juce::String& laneId, int index, int choice);
     juce::String laneSilence (const juce::String& laneId) const;   // "raia muda", "fora do solo" ou vazio (toca)
@@ -317,6 +318,11 @@ private:
     std::map<juce::String, juce::String> groupPill;    // o pedaço do comp que leva a pílula "3 takes"
     std::vector<float> laneTops;           // o topo de cada raia, sem a rolagem, com as sub-raias das de cima
     std::vector<int> laneSubRows;          // quantas sub-raias cada raia mostra
+    // pastas (04/12): por raia, se ela some (uma pasta acima está recolhida), quantas pastas tem acima e se é pasta
+    std::vector<char> laneHidden, laneIsFolder;
+    std::vector<int> laneDepth;
+    bool hiddenLane (int index) const   { return juce::isPositiveAndBelow (index, (int) laneHidden.size()) && laneHidden[(size_t) index] != 0; }
+    juce::Rectangle<float> laneFold (int index) const;   // a seta da pasta, depois do número da raia
     juce::String hoverTake;                // o pedaço de take (ou a pílula) com o mouse em cima
     juce::StringArray liveItems;
 

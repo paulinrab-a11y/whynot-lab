@@ -66,6 +66,20 @@ O que a CC BY 3.0 pede: dar o crédito ao autor, apontar a licença e dizer o qu
 
 **Esticar o áudio no tempo** (pedidos de 21/10): usa o **signalsmith-stretch** (Geraint Luff / Signalsmith Audio, MIT), que já vem dentro do Tracktion em `modules/tracktion_engine/3rd_party/signalsmith-stretch`. Nada foi baixado. Entra no build pela definição `TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH=1` do `CMakeLists.txt`. A MIT pede só que o aviso de copyright e o texto da licença (o `LICENSE.txt` dessa pasta) vão junto com quem distribuir o app.
 
+**Separação de stems por IA** (item 30 da pesquisa, 06/12). Três peças, cada uma com a própria licença:
+
+| Item | Versão | Origem | Licença | Como entra |
+|---|---|---|---|---|
+| demucs.cpp (Sevag H): o Demucs v4 (HTDemucs) em C++ | commit `4edae49` | `github.com/sevagh/demucs.cpp` | MIT | Em `external/demucs.cpp`, fora do git. Biblioteca estática `whynot_demucs`, sem mudanças no código dele. Sem ela, o app compila igual, só sem separar |
+| Eigen (só cabeçalhos) | commit `dd8c71e` (nov/2023, o que o demucs.cpp fixa; o 3.4.0 não compila com ele) | `gitlab.com/libeigen/eigen` | MPL-2.0 (compilado com `EIGEN_MPL2_ONLY`) | Em `external/eigen`, fora do git |
+| Pesos do HTDemucs de 4 fontes (Meta), convertidos para o formato do demucs.cpp | Oficial: `955717e8-8726e21a.th`, 84.141.911 bytes, sha256 `8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4` (o nome do arquivo traz o começo do sha256). Convertido: `ggml-model-htdemucs-4s-f16.bin`, 83.994.361 bytes, sha256 `72b17c42d308982ddb5069bc3bf48b81a5aac4cb6516e4366c0fa7cef6df0064` | `dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th`, baixado com o ok do Paulo em 06/12 e convertido com `tools/stems/converter-pesos.py` | **Não está clara** (ver abaixo) | **Proposta: não vai no pacote.** O app baixa na primeira vez, depois de perguntar, de uma Release do whynot-lab (`modelo-stems-1`, o Paulo publica), para `%APPDATA%\WHYNOT LAB\Modelos`, e confere o sha256 |
+
+- **MIT (demucs.cpp)**: manter o aviso de copyright e o texto da licença junto com o app. O crédito está na janela "Sobre" e no `AVISOS-DE-TERCEIROS.txt`.
+- **MPL-2.0 (Eigen)**: é uma licença por arquivo. Usamos sem mudar os arquivos do Eigen, então basta dizer onde está o código dele. Ela combina com a AGPL: a seção 3.3 da MPL-2.0 permite juntar com código GPL/AGPL.
+- **Os pesos do modelo**: o código do Demucs é MIT, mas o README do repositório mantido pelo autor diz que a licença dos pesos "não está clara". Parte do treino usou o MUSDB18, que tem músicas liberadas só para pesquisa. O modelo de 6 fontes provavelmente cai em CC BY-NC. Por isso o modelo de 4 fontes **não vai no pacote**: a WHYNOT não redistribui os pesos, a pessoa baixa direto da fonte, e o app avisa disso antes de baixar. Se um dia aparecer um modelo de separação com pesos de licença clara (MIT, Apache ou CC BY), basta trocar o arquivo e o sha256 em `StemSeparator.h`.
+- O demucs.cpp e o Eigen precisam do ok para baixar, como os outros SDKs. O modelo é baixado pelo próprio app, com a pergunta na tela.
+
+
 ## 3. Marca, fontes e ícones da interface
 
 | Item | Origem | Licença / uso |

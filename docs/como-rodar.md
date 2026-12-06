@@ -46,6 +46,17 @@ Confira os hashes antes de extrair:
 
 Tem de ficar `external\lame-3.100\include\lame.h` e `external\asiosdk\common\iasiodrv.h`. Depois, rode de novo o primeiro comando da seção 3 (o `cmake -S . -B build`). A mensagem do CMake diz se achou cada um, e o primeiro build depois disso é cheio (de 15 a 20 min). As licenças estão em `docs/licencas.md`: o LAME é LGPL e o ASIO SDK é usado pela GPLv3.
 
+**Separar stems (06/12).** O motor é o demucs.cpp (MIT) com o Eigen (MPL-2.0), também em `external/` e fora do git. Sem eles o app compila igual, e o "Separar stems" explica que o build não tem o motor. Use o commit do Eigen que o demucs.cpp fixa (o 3.4.0 não compila com ele):
+
+```powershell
+git clone https://github.com/sevagh/demucs.cpp.git external\demucs.cpp
+git -C external\demucs.cpp checkout 4edae49
+git clone https://gitlab.com/libeigen/eigen.git external\eigen
+git -C external\eigen checkout dd8c71e62852b2fe429edb6682ac91fd1c578a26
+```
+
+O modelo (84 MB) não vem no pacote: o app baixa na primeira separação, depois de perguntar, para `%APPDATA%\WHYNOT LAB\Modelos\ggml-model-htdemucs-4s-f16.bin`. Para gerar esse arquivo a partir dos pesos oficiais da Meta, veja `tools/stems/converter-pesos.py` (precisa do PyTorch). O motor sai compilado com AVX2; num processador sem AVX2, o app recusa a separação com uma mensagem.
+
 ## 3. Compilar
 
 Abra o "x64 Native Tools Command Prompt for VS 2022" (ou rode `vcvars64.bat`) e, na pasta do projeto:

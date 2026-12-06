@@ -4,6 +4,7 @@
 #include "MainWindow.h"
 #include "ShortcutEditor.h"
 #include "PluginWindow.h"
+#include "StemsUi.h"
 #include "WindowOwner.h"
 #include "fx/FxEditor.h"
 #include "synth/SynthEditor.h"
@@ -112,6 +113,13 @@ MainComponent::MainComponent (AppController& a)
 
     // MIDI learn (bloco 4d): "mexa um knob...", "CC 21 ligado a...", no pé
     app.onNotice = [this] (const juce::String& text, bool isError) { showStatus (text, isError); };
+
+    // separação de stems (06/12): o aviso no fim (os stems já entraram na playlist)
+    app.onStems = [this] (const StemSeparator::Status& s, const CommandResult& placed)
+    {
+        stemsProgress = {};
+        stemsui::finished (app, s, placed, [this] (const juce::String& m, bool e) { showStatus (m, e); });
+    };
 
     // a IA (Fase 4): o aviso no pé só aparece com a ponte ligada (--control), pelo setAiHooks
     addChildComponent (aiNotice);
@@ -332,6 +340,7 @@ MainComponent::~MainComponent()
     app.onShortcutsChanged = nullptr;
     app.onBeatKey = nullptr;
     app.onNotice = nullptr;
+    app.onStems = nullptr;
     app.onPluginsChanged = nullptr;
     app.onScanProgress = nullptr;
     PluginWindow::onClosed = nullptr;
@@ -785,6 +794,15 @@ void MainComponent::timerCallback()
 
         if (rec->lastMessage().isNotEmpty())
             showStatus (rec->lastMessage(), false);
+    }
+
+    // separação de stems (06/12): o progresso no pé, com Cancelar (só repinta quando o número muda)
+    if (const auto t = stemsui::progressText (app); t != stemsProgress)
+    {
+        stemsProgress = t;
+
+        if (t.isNotEmpty())
+            statusBar.showNote (t, "Cancelar"_t, [this] { app.run ("audio.cancelStems"); });
     }
 
     // a escuta pelo app pergunta uma vez se a pessoa está de fone (fatia 8): nas caixas, a voz vira microfonia
@@ -1331,7 +1349,8 @@ void MainComponent::showAbout()
         "WHYNOT LAB, a DAW da WHYNOT.\n\n"
         "Feita com o JUCE (AGPLv3) e o Tracktion Engine (GPLv3 ou posterior). "
         "MP3 com o LAME (LGPL). ASIO pelo SDK da Steinberg (GPLv3). "
-        "Esticar o áudio no tempo com o signalsmith-stretch (Signalsmith Audio, MIT).\n\n"
+        "Esticar o áudio no tempo com o signalsmith-stretch (Signalsmith Audio, MIT). "
+        "Separar stems com o demucs.cpp (Sevag H, MIT) e o Eigen (MPL-2.0); o modelo HTDemucs (Meta) é baixado à parte.\n\n"
         "WHYNOT Piano: Salamander Grand Piano V3, gravado por Alexander Holm, licença CC BY 3.0 "
         "(creativecommons.org/licenses/by/3.0). Modificado para a WHYNOT LAB: 8 das 16 camadas de força, "
         "sem o ruído do pedal. Origem: freepats.zenvoid.org.");

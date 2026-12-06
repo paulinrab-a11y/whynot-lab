@@ -173,6 +173,7 @@ private:
     WelcomeCard welcome;           // "Comece aqui": só num projeto novo, até fechar (Design)
     bool wasPlaying = false;       // para avisar "sem saída de som" quando o play começa
     int recordMessageSerial = 0;   // a última mensagem da gravação que já foi para o pé
+    juce::String stemsProgress;    // separação de stems (06/12): o texto de progresso que está no pé
     int headphoneQuestionSeen = 0; // a última vez que a escuta perguntou "Está de fone?" (fatia 8)
     float uiScale = 1.0f;
 

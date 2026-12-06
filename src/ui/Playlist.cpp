@@ -2,6 +2,7 @@
 #include "Icons.h"
 #include "NoteTuneEditor.h"
 #include "SampleBrowser.h"
+#include "StemsUi.h"
 #include "Theme.h"
 #include "../app/AppController.h"
 
@@ -738,6 +739,7 @@ void PlaylistGrid::showBlockMenu (const juce::String& id)
         menu.addSectionHeader ("Virar MIDI (um padrão novo; o áudio fica)"_t);
         menu.addItem (5, "Bateria: o beatbox vira o kit (kick, caixa, chimbal)"_t);
         menu.addItem (6, "Melodia: a voz ou o instrumento vira notas"_t);
+        menu.addItem (7, "Separar stems (voz, bateria, baixo e o resto)"_t, ! item->reversed);   // 06/12, IA local
     }
 
     // edição do clipe (gravar voz): ids 20 a 39; o fatiar usa de 40 em diante, no fim do menu
@@ -803,6 +805,12 @@ void PlaylistGrid::showBlockMenu (const juce::String& id)
         if (choice == 28)
         {
             safe->showProperties (id);
+            return;
+        }
+
+        if (choice == 7)
+        {
+            stemsui::start (safe->app, args ({ { "item", id } }), safe->onStatus);
             return;
         }
 

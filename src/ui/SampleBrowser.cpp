@@ -1,4 +1,5 @@
 #include "SampleBrowser.h"
+#include "StemsUi.h"
 #include "Theme.h"
 #include "fx/FxWidgets.h"
 #include "../app/AppController.h"
@@ -790,6 +791,7 @@ void SampleBrowser::showRowMenu (int row)
         menu.addItem (1, "Ouvir");
         menu.addItem (2, "Adicionar ao channel rack");
         menu.addItem (6, "Fatiar no channel rack (uma fatia por tecla)"_t);
+        menu.addItem (9, "Separar stems (voz, bateria, baixo e o resto)"_t);   // 06/12, IA local
         menu.addSeparator();
         menu.addItem (8, isFavourite (node) ? "Tirar dos favoritos" : "Marcar como favorito");   // o 6 é o fatiar
         menu.addItem (3, "Mostrar no Explorer");
@@ -834,6 +836,13 @@ void SampleBrowser::showRowMenu (int row)
                 safe->startIndexing();
                 break;
             case 8: safe->toggleFavourite (node); break;
+            case 9:
+            {
+                auto* o = new juce::DynamicObject();
+                o->setProperty ("path", node.file.getFullPathName());
+                stemsui::start (safe->app, juce::var (o), safe->onStatus);
+                break;
+            }
             default: break;
         }
     });

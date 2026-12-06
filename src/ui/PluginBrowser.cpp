@@ -238,8 +238,12 @@ void PluginBrowser::showRowMenu (int row)
     if (d.isInstrument)
         menu.addItem (2, "Adicionar ao channel rack");
 
+    // rodar isolado (item 11): outro processo, um bloco a mais de latência, compensada
+    const bool isolated = app.isPluginIsolated (d.fileOrIdentifier);
+    menu.addItem (3, "Rodar isolado (se cair, o app continua)", true, isolated);
+
     juce::Component::SafePointer<PluginBrowser> safe (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&list), [safe, d, favourite] (int choice)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&list), [safe, d, favourite, isolated] (int choice)
     {
         if (safe == nullptr)
             return;
@@ -248,6 +252,12 @@ void PluginBrowser::showRowMenu (int row)
             Favorites::get().set (Favorites::Kind::plugin, d.createIdentifierString(), ! favourite);
         else if (choice == 2)
             safe->addPlugin (d);
+        else if (choice == 3)
+        {
+            safe->app.run ("plugins.setIsolated", args ({ { "plugin", d.createIdentifierString() }, { "isolated", ! isolated } }));
+            safe->app.notice (isolated ? d.name + " volta a rodar dentro do app."_t
+                                       : d.name + " vai rodar isolado, com um bloco a mais de latência (compensada). Vale ao adicionar de novo ou reabrir o projeto."_t);
+        }
     });
 }
 

@@ -376,6 +376,18 @@ sequenceDiagram
 - Se ele cair, o slot fica em silêncio com o aviso "plugin travou — recarregar", e o resto do projeto continua tocando.
 - O custo é a janela do plugin passar a pertencer a outro processo (foco de teclado e redimensionamento dão trabalho), e mais memória por instância.
 
+#### Como ficou (primeira fatia, 06/12)
+
+- **Sem executável novo:** o próprio app vira o host do plugin quando aberto com `--wnl-isolado:<pipe>`, como no scan. `src/plugins/IsolatedPlugin` tem os dois lados.
+- **Procuradora no app:** `IsolatedPluginInstance` é um `AudioPluginInstance`. O `createPluginInstance` do app devolve ela quando o plugin está marcado como isolado. O Tracktion a trata como qualquer VST3, então estado no `.wnl`, inserts, instrumento no rack e PDC não mudaram.
+- **Opção por plugin:** guardada no `plugins.xml` (`<ISOLATED path=...>`), pelo menu do navegador de plugins ("Rodar isolado") ou pelo comando `plugins.setIsolated`. Vale para as instâncias criadas depois (adicionar de novo ou reabrir o projeto).
+- **Áudio e MIDI:** um bloco por vez em memória compartilhada (`CreateFileMapping`) com dois eventos nomeados. O app manda o bloco N e toca a resposta do N-1. O atraso fixo é um bloco do `prepareToPlay` e vai em `getLatencySamples()`, junto com a latência do próprio plugin. A janela do plugin isolado mostra esse número.
+- **Espera:** ao vivo, o app espera a resposta no máximo meio bloco. Se ela não chegar, aquele trecho toca em silêncio e o atraso continua igual. Depois de 2 s seguidos sem resposta, o plugin é dado como travado e o processo é morto. No export (`isNonRealtime`), a espera é de até 2 s por bloco.
+- **Controle:** pelo pipe do `ChildProcessCoordinator` do JUCE, em JSON (`load`, `prepare`, `getState`, `setState`, `showEditor`). A queda é percebida pelo pipe que fecha e pelo processo que some.
+- **Na queda:** a trilha fica muda, a barra de status mostra "<plugin> caiu no processo isolado" com o botão **Recarregar**, e `getStateInformation` devolve o último estado bom. Assim, o projeto continua salvável.
+- **Janela:** a do app mostra o aviso, a latência e os botões "Mostrar janela do plugin" e "Recarregar". A janela de verdade é do processo filho, sempre no topo.
+- **Ainda não tem:** parâmetros do plugin na automação e no MIDI learn (o plugin isolado não expõe parâmetros ao app), MIDI que sai do plugin, layouts de canal diferentes do padrão do scan, janela do filho presa à do app, um processo para vários plugins, Mac e Linux.
+
 ### Outros formatos
 
 | Formato | Quando | Como |

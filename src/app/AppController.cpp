@@ -8,6 +8,7 @@
 #include "../engine/Mp3Encoder.h"
 #include "../engine/PianoLibrary.h"
 #include "../engine/PluginHost.h"
+#include "../plugins/IsolatedPlugin.h"
 #include "../engine/SoundInfo.h"
 #include "../engine/WhynotFx.h"
 #include "../engine/WhynotPiano.h"
@@ -1157,6 +1158,17 @@ void AppController::installPluginLoader()
             return {};
         }
 
+        // rodar isolado: o plugin abre noutro processo; se cair, quem cai é ele, não o app
+        if (catalog->isIsolated (d.fileOrIdentifier))
+        {
+            auto isolated = IsolatedPluginInstance::create (d, rate, block, error);
+
+            if (isolated != nullptr)
+                isolated->onFailure = [this] (IsolatedPluginInstance& p) { isolatedPluginFailed (p); };
+
+            return isolated;
+        }
+
         const auto marker = loadingMarker();
         marker.getParentDirectory().createDirectory();
         marker.replaceWithText (d.fileOrIdentifier + "\n" + d.name);
@@ -1166,6 +1178,41 @@ void AppController::installPluginLoader()
         marker.deleteFile();
         return instance;
     };
+}
+
+void AppController::isolatedPluginFailed (IsolatedPluginInstance& p)
+{
+    auto* which = &p;
+    auto reload = [this, which]
+    {
+        juce::String error;
+
+        if (! IsolatedPluginInstance::isAlive (which))
+            notice ("Esse plugin já saiu do projeto."_t, true);
+        else if (which->reload (error))
+            notice (which->getName() + " recarregado no processo isolado."_t);
+        else
+            notice (error, true);
+    };
+
+    if (onPluginFailure)
+        onPluginFailure (p.problem(), reload);
+    else
+        notice (p.problem(), true);
+}
+
+bool AppController::isPluginIsolated (const juce::String& file) const
+{
+    return catalog->isIsolated (file);
+}
+
+void AppController::setPluginIsolated (const juce::String& file, bool on)
+{
+    catalog->setIsolated (file, on);
+    catalog->save();
+
+    if (onPluginsChanged)
+        onPluginsChanged();
 }
 
 void AppController::recoverFromPluginCrash()

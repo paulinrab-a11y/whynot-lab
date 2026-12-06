@@ -8,7 +8,7 @@ namespace
 {
     using params::schema;
 
-    juce::var describe (const juce::PluginDescription& d)
+    juce::var describe (const juce::PluginDescription& d, const AppServices& app)
     {
         auto o = new juce::DynamicObject();
         o->setProperty ("id", d.createIdentifierString());
@@ -19,6 +19,7 @@ namespace
         o->setProperty ("category", d.category);
         o->setProperty ("version", d.version);
         o->setProperty ("file", d.fileOrIdentifier);
+        o->setProperty ("isolated", app.isPluginIsolated (d.fileOrIdentifier));
         return juce::var (o);
     }
 
@@ -89,7 +90,7 @@ void registerPluginCommands (CommandRegistry& r)
                      if (search.isNotEmpty() && ! d.name.containsIgnoreCase (search) && ! d.manufacturerName.containsIgnoreCase (search))
                          continue;
 
-                     list.add (describe (d));
+                     list.add (describe (d, c.app));
                  }
 
                  auto o = new juce::DynamicObject();
@@ -137,6 +138,20 @@ void registerPluginCommands (CommandRegistry& r)
                  auto o = new juce::DynamicObject();
                  o->setProperty ("blocked", c.app.blockedPlugins());
                  return CommandResult::success (juce::var (o));
+             } });
+
+    r.add ({ "plugins.setIsolated", "Rodar plugin isolado",
+             schema ({ { "plugin", "string", true, "Id (de plugins.list) ou nome do plugin VST3" },
+                       { "isolated", "boolean", true, "true = abre num processo separado (se cair, o app continua); vale para as próximas instâncias"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 const auto desc = findPlugin (c.app, params::string (a, "plugin"));
+
+                 if (! desc.has_value())
+                     return CommandResult::fail ("Plugin não encontrado: "_t + params::string (a, "plugin"));
+
+                 c.app.setPluginIsolated (desc->fileOrIdentifier, params::boolean (a, "isolated", true));
+                 return CommandResult::success (describe (*desc, c.app));
              } });
 
     r.add ({ "plugins.unblock", "Desbloquear plugin",

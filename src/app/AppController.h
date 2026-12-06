@@ -23,6 +23,7 @@ namespace te = tracktion;
 
 namespace piano { class Prefetch; }
 class AutomationRecording;
+class IsolatedPluginInstance;
 
 /** Dono de tudo que não é tela: motor, Edit ao vivo, modelo, comandos e arquivos.
     A interface e o modo headless conversam com o app só por aqui.
@@ -84,6 +85,8 @@ public:
     void setPluginFolders (const juce::StringArray&) override;
     juce::var scanPlugins (bool wait, int timeoutSeconds) override;
     bool unblockPlugin (const juce::String& file) override;
+    bool isPluginIsolated (const juce::String& file) const override;
+    void setPluginIsolated (const juce::String& file, bool) override;
     juce::AudioPluginInstance* channelPlugin (const juce::String& channel) override;
     juce::AudioPluginInstance* insertPluginInstance (const juce::String& track, const juce::String& insert) override;
     bool showChannelPluginEditor (const juce::String& channel) override;
@@ -225,6 +228,9 @@ public:
     void setPluginWindowFactory (std::function<std::unique_ptr<juce::Component> (te::Plugin&)>);
 
     std::function<void()> onPluginsChanged;                                     // scan terminou, bloqueou, desbloqueou
+
+    /** Um plugin isolado caiu ou travou (thread de mensagem): o texto e a ação "Recarregar". */
+    std::function<void (const juce::String& text, std::function<void()> reload)> onPluginFailure;
     std::function<void (const juce::String& text, double progress)> onScanProgress;   // progress < 0 = parado
 
     /** Toca uma nota no canal agora (prévia ao desenhar no piano roll). */
@@ -238,6 +244,7 @@ public:
     juce::Range<int> getTimeSelection() const noexcept override     { return timeSelection; }
 
 private:
+    void isolatedPluginFailed (IsolatedPluginInstance&);
     struct ScanThread;
     struct Housekeeping;
     class ExportRunner;

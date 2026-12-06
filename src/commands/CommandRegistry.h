@@ -13,6 +13,7 @@ class KeyMap;
 class RecordEngine;
 class BeatKeyAnalyzer;
 class SoundInfoCache;
+class StemSeparator;
 namespace library { class ProjectLibrary; }
 
 struct CommandResult
@@ -229,6 +230,9 @@ struct AppServices
     virtual SoundInfoCache* soundInfo()                 { return nullptr; }
     virtual juce::Array<juce::File> soundFolders() const   { return {}; }
 
+    // Separação de stems por IA (06/12): a thread que separa e baixa o modelo. nullptr = os comandos audio.*Stems recusam.
+    virtual StemSeparator* stems()   { return nullptr; }
+
     // MIDI learn (bloco 4d, 23/10): o próximo CC do controlador liga ao alvo (o cc e o canal do link são ignorados).
     virtual void learnMidi (const MidiLink&) {}
     virtual void cancelMidiLearn() {}
@@ -404,6 +408,8 @@ void registerPlaylistEditCommands (CommandRegistry&);
 void registerNoteTuneCommands (CommandRegistry&);
 /** Swing e começo do play no PAT (29/10): project.setSwing, channel.setGroove e transport.setPatternStart. */
 void registerGrooveCommands (CommandRegistry&);
+/** Separação de stems por IA (06/12): audio.separateStems, stemsStatus, cancelStems e downloadStemsModel. */
+void registerStemCommands (CommandRegistry&);
 
 //==============================================================================
 // Ajudas para ler parâmetros com mensagens de erro claras.

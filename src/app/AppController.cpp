@@ -410,6 +410,10 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     // o BPM e o tom dos sons do navegador (bloco 4b): uma thread de leitura e o cache na pasta de dados
     soundInfos = std::make_unique<SoundInfoCache> (dataFolder.getChildFile ("sons-analise.json"));
 
+    // separação de stems (06/12): o modelo fica na pasta de dados, baixado na primeira vez
+    stemSeparator = std::make_unique<StemSeparator> (dataFolder.getChildFile ("Modelos").getChildFile ("ggml-model-htdemucs-4s-f16.bin"));
+    stemSeparator->onFinished = [this] (const StemSeparator::Status& s) { deliverStems (s); };
+
     registerCoreCommands (registry);
     registerCompositionCommands (registry);
     registerPluginCommands (registry);
@@ -437,6 +441,7 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     registerPlaylistEditCommands (registry);
     registerNoteTuneCommands (registry);   // afinação nota a nota (27/10)
     registerGrooveCommands (registry);     // swing e começo do play no PAT (29/10)
+    registerStemCommands (registry);       // separação de stems por IA (06/12)
 
     // Prévia do navegador de sons: depende do player daqui, então o comando mora aqui.
     registry.add ({ "browser.preview", "Ouvir prévia"_t,
@@ -504,6 +509,7 @@ AppController::~AppController()
     registry.beforeGestureBegins = nullptr;
     automationRecording = nullptr;   // sai do Edit antes do motor (uma volta aberta ao fechar o app se perde)
     beatKeys = nullptr;       // cancela a análise de tom em andamento e espera a thread sair
+    stemSeparator = nullptr;  // cancela a separação em andamento (o trecho do modelo termina) e espera a thread
     soundInfos = nullptr;     // a leitura dos sons do navegador para, e o cache vai para o disco
     projectLibrary = nullptr;   // cancela a prévia renderizando e tira o deck da placa, antes do motor
     exportRunner = nullptr;   // cancela e espera o render em andamento, antes de o motor sair
@@ -671,6 +677,94 @@ void AppController::finishBeatAnalysis (int timeoutMs)
 {
     if (beatKeys != nullptr)
         beatKeys->finishAll (timeoutMs);
+}
+
+//==============================================================================
+// Separação de stems por IA (06/12)
+
+void AppController::finishStems (int timeoutMs)
+{
+    if (stemSeparator != nullptr && stemSeparator->waitUntilIdle (timeoutMs))
+        if (auto f = stemSeparator->takeFinished())
+            deliverStems (*f);
+}
+
+void AppController::deliverStems (const StemSeparator::Status& s)
+{
+    const auto placed = s.state == StemSeparator::State::done && ! s.download ? placeStems (s) : CommandResult::success();
+
+    if (onStems)
+        onStems (s, placed);
+}
+
+CommandResult AppController::placeStems (const StemSeparator::Status& s)
+{
+    const auto& p = model.get();
+    const auto* item = s.item.isNotEmpty() ? p.findItem (s.item) : nullptr;   // pode ter sido apagado no meio
+    int at = (int) p.playlistTracks.size();   // a posição (de 0) da primeira raia nova
+    int start = needleTicks;
+
+    if (item != nullptr && item->kind == "audio")
+    {
+        for (int i = 0; i < (int) p.playlistTracks.size(); ++i)
+            if (p.playlistTracks[(size_t) i].id == item->track)
+                at = i + 1;
+
+        start = item->start;
+    }
+    else
+    {
+        item = nullptr;
+    }
+
+    juce::Array<juce::var> steps;
+    auto step = [&steps] (const char* id, juce::DynamicObject* params)
+    {
+        auto o = new juce::DynamicObject();
+        o->setProperty ("id", id);
+        o->setProperty ("params", juce::var (params));
+        steps.add (juce::var (o));
+    };
+
+    const auto names = StemSeparator::stemNames();
+
+    for (int k = 0; k < s.stems.size(); ++k)
+    {
+        auto t = new juce::DynamicObject();
+        t->setProperty ("at", at + k + 1);
+        t->setProperty ("name", names[k].substring (0, 1).toUpperCase() + names[k].substring (1) + " (stem)");
+        step ("playlist.addTrack", t);
+    }
+
+    for (int k = 0; k < s.stems.size(); ++k)
+    {
+        auto a = new juce::DynamicObject();
+        a->setProperty ("path", s.stems[k].getFullPathName());
+        a->setProperty ("track", at + k + 1);
+        a->setProperty ("start", start);
+
+        if (item != nullptr)
+        {
+            // o mesmo trecho do bloco, no mesmo tempo: os WAVs têm a duração do original
+            a->setProperty ("length", item->length);
+            a->setProperty ("offsetSeconds", item->offsetSeconds);
+            a->setProperty ("stretch", item->stretch);
+            a->setProperty ("tape", item->tape);
+            a->setProperty ("pan", item->pan);
+        }
+
+        step ("playlist.addItem", a);
+    }
+
+    if (item != nullptr)
+    {
+        auto m = new juce::DynamicObject();
+        m->setProperty ("item", item->id);
+        m->setProperty ("muted", true);   // os stems somados já tocam a música; o original fica mudo, para comparar
+        step ("playlist.updateItem", m);
+    }
+
+    return registry.runBatch (steps, "Separar stems"_t);
 }
 
 //==============================================================================

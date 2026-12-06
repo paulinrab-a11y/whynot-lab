@@ -9,6 +9,7 @@
 #include "../engine/PreviewPlayer.h"
 #include "../engine/Projector.h"
 #include "../engine/SampleCache.h"
+#include "../engine/StemSeparator.h"
 #include "../perf/PerformanceMonitor.h"
 #include "../plugins/PluginCatalog.h"
 #include "../record/Capture.h"
@@ -137,6 +138,16 @@ public:
     // AppServices: o BPM e o tom dos sons do navegador (bloco 4b, 23/10), com o cache em sons-analise.json
     SoundInfoCache* soundInfo() override        { return soundInfos.get(); }
     juce::Array<juce::File> soundFolders() const override;
+
+    // AppServices: separação de stems por IA (06/12). Quando acaba, os stems entram na playlist (placeStems).
+    StemSeparator* stems() override             { return stemSeparator.get(); }
+    /** Os 4 WAVs na playlist, em raias novas: embaixo do bloco que pediu (no mesmo lugar, e o bloco fica mudo), ou na
+        agulha, no fim da playlist. Um passo de desfazer. */
+    CommandResult placeStems (const StemSeparator::Status&);
+    /** Espera a separação (até timeoutMs) e entrega o resultado agora, sem a fila de mensagens: o autoteste usa. */
+    void finishStems (int timeoutMs);
+    /** Uma separação ou o download do modelo acabou (thread de mensagem), com o resultado de pôr na playlist. */
+    std::function<void (const StemSeparator::Status&, const CommandResult& placed)> onStems;
 
     // AppServices: MIDI learn (bloco 4d, 23/10). O próximo CC liga ao alvo; aprender de novo troca o alvo; 20 s sem
     // CC cancela. Os links ficam no projeto (Project::midiMap).
@@ -313,6 +324,8 @@ private:
     void requestBeatKeys();
     std::unique_ptr<BeatKeyAnalyzer> beatKeys;      // tom do beat (21/10, noite): a thread de análise
     std::unique_ptr<SoundInfoCache> soundInfos;     // BPM e tom do navegador de sons (bloco 4b, 23/10)
+    std::unique_ptr<StemSeparator> stemSeparator;   // separação de stems por IA (06/12): a thread e o modelo
+    void deliverStems (const StemSeparator::Status&);
 
     // MIDI learn (bloco 4d): o alvo armado e o gesto aberto pelos CCs (fechado no Housekeeping)
     void serviceMidiLearn();

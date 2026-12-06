@@ -345,6 +345,9 @@ void normalise (Project& p)
 
         c.glideMs = juce::jlimit (0.0f, 2000.0f, c.glideMs);
         c.bendRange = juce::jlimit (1, 24, c.bendRange);
+
+        if (c.glideMode != "cc")   // glide em VST3 (item 5): valor estranho volta ao padrão
+            c.glideMode = Channel {}.glideMode;
         c.chokeGroup = juce::jlimit (0, 8, c.chokeGroup);
         c.swing = std::isfinite (c.swing) ? juce::jlimit (0.0f, 100.0f, c.swing) : 0.0f;
 
@@ -700,6 +703,9 @@ juce::String toJsonReference (const Project& p)
 
         if (c.bendRange != Channel {}.bendRange)   // pitch bend (26/10): opcional, como o releaseMs
             set (sampler, "bendRange", c.bendRange);
+
+        if (c.glideMode != Channel {}.glideMode)   // glide em VST3 (item 5): opcional
+            set (sampler, "glideMode", c.glideMode);
         set (sampler, "decayMs", roundTo (c.decayMs, 1));
         set (sampler, "sustain", roundTo (c.sustain, 3));
         set (sampler, "pitchDrop", roundTo (c.pitchDrop, 2));
@@ -1478,6 +1484,9 @@ juce::String toJson (const Project& p)
         if (c.bendRange != Channel {}.bendRange)   // pitch bend (26/10): opcional, igual ao toJsonReference
             w.member ("bendRange", c.bendRange);
 
+        if (c.glideMode != Channel {}.glideMode)   // glide em VST3 (item 5): opcional, igual ao toJsonReference
+            w.member ("glideMode", c.glideMode);
+
         w.member ("decayMs", rounded (c.decayMs, 1));
         w.member ("sustain", rounded (c.sustain, 3));
         w.member ("pitchDrop", rounded (c.pitchDrop, 2));
@@ -2107,6 +2116,7 @@ juce::Result fromJson (const juce::String& json, Project& out)
             c.attackMs = (float) getDouble (co["sampler"], "attackMs", c.attackMs);
             c.releaseMs = (float) getDouble (co["sampler"], "releaseMs", c.releaseMs);
             c.bendRange = getInt (co["sampler"], "bendRange", c.bendRange);   // pitch bend (26/10): opcional
+            c.glideMode = getString (co["sampler"], "glideMode", c.glideMode);   // glide em VST3 (item 5): opcional
             c.decayMs = (float) getDouble (co["sampler"], "decayMs", c.decayMs);
             c.sustain = (float) getDouble (co["sampler"], "sustain", c.sustain);
             c.pitchDrop = (float) getDouble (co["sampler"], "pitchDrop", c.pitchDrop);

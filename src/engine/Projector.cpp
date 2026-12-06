@@ -865,6 +865,29 @@ std::vector<Projector::MidiSpec> Projector::midiFor (const Project& p, const Cha
         midi.push_back ({ 0, length, notesFor (p, *pat, c, length) });
     }
 
+    // Glide em VST3 (item 5): o plugin não conhece o slide da nota. Num canal mono, "bend" junta a nota e as que deslizam
+    // dela numa nota só, e o pitch wheel faz o caminho no tempo do glide (como o MIDI exportado); "cc" deixa as notas em
+    // legato (o notesFor já sobrepõe) e manda o portamento por CC, para o synth do plugin deslizar sozinho.
+    if (c.isPlugin() && c.mono)
+    {
+        const bool anySlide = std::any_of (midi.begin(), midi.end(), [] (const MidiSpec& m)
+                                           { return std::any_of (m.notes.begin(), m.notes.end(), [] (const Note& n) { return n.slide; }); });
+
+        if (anySlide && c.glideMode == "cc")
+        {
+            // shortcut: 0 a 2000 ms em linha reta para 0 a 127; cada plugin lê o CC 5 numa curva dele (ajuste o glideMs de ouvido)
+            for (auto& m : midi)
+                m.portamento = juce::jlimit (0, 127, juce::roundToInt (c.glideMs / 2000.0f * 127.0f));
+        }
+        else if (anySlide)
+        {
+            const double glideTicks = secondsToTicks (c.glideMs / 1000.0, p.bpm);   // shortcut: o bpm do projeto, sem a automação de tempo
+
+            for (auto& m : midi)
+                m.notes = curves::glidesAsBend (m.notes, glideTicks, curves::bendRangeFor (c));
+        }
+    }
+
     // pitch bend (26/10): mudar o alcance do instrumento reescreve as curvas em pitch wheel; sem curva, o knob do synth
     // não reescreve o clipe
     for (auto& m : midi)
@@ -1194,6 +1217,29 @@ void Projector::writeMidi (te::MidiClip& clip, const MidiSpec& spec)
                      te::BeatPosition::fromBeats (n.start / (double) ticksPerBeat),
                      te::BeatDuration::fromBeats (n.length / (double) ticksPerBeat),
                      n.velocity, 0, nullptr);
+
+    // Glide em VST3 por CC (item 5): o tempo (CC 5) no começo; em cada nota, o portamento ligado (CC 65) só se ela desliza,
+    // e a nota de onde ela sai (CC 84, o "portamento control"). No mesmo instante os controles vão antes da nota.
+    if (spec.portamento >= 0)
+    {
+        seq.addControllerEvent (te::BeatPosition::fromBeats (0.0), 5, spec.portamento << 7, nullptr);
+        int on = -1;
+
+        for (size_t i = 0; i < spec.notes.size(); ++i)
+        {
+            const auto& n = spec.notes[i];
+            const auto at = te::BeatPosition::fromBeats (n.start / (double) ticksPerBeat);
+            const bool slides = n.slide && i > 0;
+
+            if (slides)
+                seq.addControllerEvent (at, 84, spec.notes[i - 1].key << 7, nullptr);
+
+            if ((int) slides != on)
+                seq.addControllerEvent (at, 65, (slides ? 127 : 0) << 7, nullptr);
+
+            on = (int) slides;
+        }
+    }
 
     // choke: o "All Sound Off" corta as vozes deste canal quando outro do grupo toca
     for (int t : spec.cuts)

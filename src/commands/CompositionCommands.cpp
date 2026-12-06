@@ -590,13 +590,29 @@ void registerCompositionCommands (CommandRegistry& r)
              } });
 
     r.add ({ "channel.setGlide", "Tempo do glide",
-             schema ({ { "channel", "string", true, "Id do canal" }, { "ms", "number", true, "Duração do slide em milissegundos (0 a 2000)"_t } }), true,
+             schema ({ { "channel", "string", true, "Id do canal" }, { "ms", "number", false, "Duração do slide em milissegundos (0 a 2000)"_t },
+                       { "mode", "string", false, "Só em canal de VST3: bend (o slide vira pitch bend, até o alcance do canal; padrão) "
+                                                  "ou cc (notas em legato com portamento por CC 5, 65 e 84, para o plugin deslizar sozinho)"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  auto* ch = c.model.data().findChannel (params::string (a, "channel"));
 
                  if (ch == nullptr)
                      return CommandResult::fail ("Canal não encontrado."_t);
+
+                 // glide em VST3 (item 5)
+                 if (a.hasProperty ("mode"))
+                 {
+                     const auto mode = params::string (a, "mode");
+
+                     if (mode != "bend" && mode != "cc")
+                         return CommandResult::fail ("Use mode \"bend\" ou \"cc\"."_t);
+
+                     if (! ch->isPlugin())
+                         return CommandResult::fail ("O modo do glide só vale para canal de VST3 (os instrumentos da WHYNOT deslizam sozinhos)."_t);
+
+                     ch->glideMode = mode;
+                 }
 
                  ch->glideMs = (float) juce::jlimit (0.0, 2000.0, params::number (a, "ms", ch->glideMs));
                  return CommandResult::success();

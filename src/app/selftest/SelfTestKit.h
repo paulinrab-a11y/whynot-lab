@@ -117,6 +117,7 @@ void runItemChannelSelfTest (SelfTestContext&);    // bloco por canal (16/11): o
 void runSoundTagsSelfTest (SelfTestContext&);      // tags dos sons (16/11)
 void runTemplatesSelfTest (SelfTestContext&);      // templates de projeto (16/11)
 void runScreenNoticesSelfTest (SelfTestContext&);  // avisos na tela (16/11): o .wnl, o take recuperado, a queda sem autosave e o sample carregando (avisos-tela)
+void runGroupsSelfTest (SelfTestContext&);         // grupos no mixer e pastas na playlist (04/12) (Grupos e pastas)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

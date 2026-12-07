@@ -461,6 +461,9 @@ void registerNoteTuneCommands (CommandRegistry&);
 void registerTemplateCommands (CommandRegistry&);
 /** Swing e começo do play no PAT (29/10): project.setSwing, channel.setGroove e transport.setPatternStart. */
 void registerGrooveCommands (CommandRegistry&);
+/** Grupos e pastas (04/12): mixer.group, mixer.ungroup, mixer.setCollapsed, playlist.groupLanes, playlist.setLaneFolder,
+    playlist.ungroupLanes e playlist.setLaneCollapsed. */
+void registerGroupCommands (CommandRegistry&);
 
 //==============================================================================
 // Ajudas para ler parâmetros com mensagens de erro claras.

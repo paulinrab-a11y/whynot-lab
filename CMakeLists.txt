@@ -170,6 +170,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Finishing.cpp
     src/app/selftest/Fluidity.cpp
     src/app/selftest/Groove.cpp
+    src/app/selftest/Groups.cpp
     src/app/selftest/HeavyProject.cpp
     src/app/selftest/Ideas.cpp
     src/app/selftest/ItemChannel.cpp
@@ -214,6 +215,7 @@ set(WHYNOT_SOURCES
     src/commands/ExportCommands.cpp
     src/commands/FavoritesCommands.cpp
     src/commands/GrooveCommands.cpp
+    src/commands/GroupCommands.cpp
     src/commands/PluginCommands.cpp
     src/commands/MixCommands.cpp
     src/commands/IdeasCommands.cpp

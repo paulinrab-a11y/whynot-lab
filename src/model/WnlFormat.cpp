@@ -392,6 +392,23 @@ void normalise (Project& p)
             m.output = masterTrackId;
     }
 
+    // grupos (04/12): uma saída que volta para a própria trilha (A sai por B e B por A) vai para o master
+    // (só pelas saídas: um envio que fecha laço continua saindo no normaliseMixing, como antes)
+    for (auto& m : p.mixer)
+    {
+        int steps = 0;
+
+        for (auto* next = p.findMixer (m.output); next != nullptr && ! next->isMaster() && steps++ <= (int) p.mixer.size();
+             next = p.findMixer (next->output))
+        {
+            if (next->id == m.id)
+            {
+                m.output = masterTrackId;
+                break;
+            }
+        }
+    }
+
     for (auto& c : p.channels)
         if (p.findMixer (c.output) == nullptr)
             c.output = masterTrackId;
@@ -637,6 +654,25 @@ void normalise (Project& p)
     for (auto& t : p.playlistTracks)
         if (t.recordTrack == masterTrackId || p.findMixer (t.recordTrack) == nullptr)
             t.recordTrack = {};
+
+    // pastas (04/12): a pasta tem de ser outra raia que existe, sem laço (A dentro de B e B dentro de A)
+    for (auto& t : p.playlistTracks)
+    {
+        if (t.folder == t.id || (t.folder.isNotEmpty() && p.findPlaylistTrack (t.folder) == nullptr))
+            t.folder = {};
+
+        int steps = 0;
+
+        for (auto* f = p.findPlaylistTrack (t.folder); f != nullptr && steps++ <= (int) p.playlistTracks.size();
+             f = p.findPlaylistTrack (f->folder))
+        {
+            if (f->id == t.id)
+            {
+                t.folder = {};
+                break;
+            }
+        }
+    }
 
     // a cor da raia (bloco 4): só "#RRGGBB"; o resto vira sem cor
     for (auto& t : p.playlistTracks)
@@ -1138,6 +1174,12 @@ juce::String toJsonReference (const Project& p)
         if (t.solo)
             set (to, "solo", true);
 
+        if (t.folder.isNotEmpty())   // pastas (04/12): opcionais
+            set (to, "folder", t.folder);
+
+        if (t.collapsed)
+            set (to, "collapsed", true);
+
         plTracks.add (to);
     }
 
@@ -1329,6 +1371,9 @@ juce::String toJsonReference (const Project& p)
 
         if (m.monitor.isNotEmpty())
             set (mo, "monitor", m.monitor);
+
+        if (m.collapsed)   // grupos (04/12): opcional
+            set (mo, "collapsed", true);
 
         juce::Array<juce::var> inserts, sends;
 
@@ -1946,6 +1991,12 @@ juce::String toJson (const Project& p)
         if (t.solo)
             w.member ("solo", true);
 
+        if (t.folder.isNotEmpty())   // pastas (04/12): opcionais, igual ao toJsonReference
+            w.member ("folder", t.folder);
+
+        if (t.collapsed)
+            w.member ("collapsed", true);
+
         w.endObject();
     }
 
@@ -2139,6 +2190,9 @@ juce::String toJson (const Project& p)
 
         if (m.monitor.isNotEmpty())
             w.member ("monitor", m.monitor);
+
+        if (m.collapsed)   // grupos (04/12): opcional, igual ao toJsonReference
+            w.member ("collapsed", true);
 
         w.key ("inserts").beginArray();
 
@@ -2497,6 +2551,7 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
             m.armed = getBool (mo, "armed", false);
             m.frozen = getBool (mo, "frozen", false);
             m.monitor = getString (mo, "monitor");
+            m.collapsed = getBool (mo, "collapsed", false);   // grupos (04/12): opcional
 
             if (auto* inserts = mo["inserts"].getArray())
             {
@@ -2672,6 +2727,8 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
             t.colour = getString (to, "colour");             // bloco 4 (23/10): cor, mudo e solo da raia; opcionais
             t.muted = getBool (to, "muted", false);
             t.solo = getBool (to, "solo", false);
+            t.folder = getString (to, "folder");             // pastas (04/12): opcionais; o normalise confere
+            t.collapsed = getBool (to, "collapsed", false);
 
             if (t.id.isNotEmpty() && p.findPlaylistTrack (t.id) == nullptr)
                 p.playlistTracks.push_back (t);

@@ -453,6 +453,7 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     registerNoteTuneCommands (registry);   // afinação nota a nota (27/10)
     registerGrooveCommands (registry);     // swing e começo do play no PAT (29/10)
     registerTemplateCommands (registry);   // templates de projeto (16/11)
+    registerGroupCommands (registry);      // grupos no mixer e pastas na playlist (04/12)
 
     // Prévia do navegador de sons: depende do player daqui, então o comando mora aqui.
     registry.add ({ "browser.preview", "Ouvir prévia"_t,

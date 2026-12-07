@@ -141,6 +141,22 @@ void PlaylistGrid::refresh (const Project& p)
     notifyGridChange();   // a fórmula de compasso muda o nome da grade automática
     tracks = p.playlistTracks;
 
+    // pastas (04/12): o que cada raia é na árvore, uma vez por mudança do projeto
+    laneHidden.assign (tracks.size(), 0);
+    laneIsFolder.assign (tracks.size(), 0);
+    laneDepth.assign (tracks.size(), 0);
+    juce::StringArray hiddenIds;
+
+    for (size_t i = 0; i < tracks.size(); ++i)
+    {
+        laneHidden[i] = p.laneHidden (tracks[i].id) ? 1 : 0;
+        laneIsFolder[i] = p.laneIsFolder (tracks[i].id) ? 1 : 0;
+        laneDepth[i] = (int) p.laneFolders (tracks[i].id).size();
+
+        if (laneHidden[i] != 0)
+            hiddenIds.add (tracks[i].id);
+    }
+
     // voz na playlist (27/10): o crossfade automático de cada áudio sobreposto, para desenhar como o motor toca
     // (todos de uma vez: um a um era O(n²) com a voz picotada, a cada passo de um arraste)
     crossfades.clear();
@@ -255,6 +271,9 @@ void PlaylistGrid::refresh (const Project& p)
 
     for (auto& item : p.playlistItems)
     {
+        if (hiddenIds.contains (item.track))   // dentro de uma pasta recolhida: toca, mas não aparece
+            continue;
+
         Block b;
         b.item = item;
         b.audio = item.kind == "audio";
@@ -525,7 +544,7 @@ int PlaylistGrid::yToTrack (float y) const
         index = 0;
 
         for (size_t i = 0; i < laneTops.size(); ++i)
-            if (content >= laneTops[i])
+            if (content >= laneTops[i] && ! hiddenLane ((int) i))
                 index = (int) i;
     }
 
@@ -552,6 +571,9 @@ void PlaylistGrid::layoutRows()
 
 float PlaylistGrid::laneSpan (int index) const
 {
+    if (hiddenLane (index))
+        return 0.0f;
+
     const int subs = juce::isPositiveAndBelow (index, (int) laneSubRows.size()) ? laneSubRows[(size_t) index] : 0;
     return (float) (trackHeight + subs * subRowHeight());
 }
@@ -1207,6 +1229,9 @@ void PlaylistGrid::paint (juce::Graphics& g)
 
         for (int i = firstRow; i <= lastRow && i < (int) tracks.size(); ++i)
         {
+            if (hiddenLane (i))
+                continue;
+
             const float y = trackToY (i);
             g.setColour (i % 2 == 0 ? colour::grid::laneEven : colour::grid::laneOdd);
             g.fillRect (juce::Rectangle<float> ((float) area.getX(), y, (float) area.getWidth(), (float) trackHeight));
@@ -1472,8 +1497,13 @@ void PlaylistGrid::paint (juce::Graphics& g)
 
         for (int i = firstRow; i <= lastRow && i < (int) tracks.size(); ++i)
         {
+            if (hiddenLane (i))
+                continue;
+
             const auto row = juce::Rectangle<float> (0.0f, trackToY (i), (float) headerWidth, (float) trackHeight);
             const auto& lane = tracks[(size_t) i];
+            const int depth = juce::isPositiveAndBelow (i, (int) laneDepth.size()) ? juce::jmin (4, laneDepth[(size_t) i]) : 0;
+            const bool folder = juce::isPositiveAndBelow (i, (int) laneIsFolder.size()) && laneIsFolder[(size_t) i] != 0;
 
             // a cor da raia (bloco 4): uma faixa na beira, como a etiqueta de cor do FL
             if (lane.colour.isNotEmpty())
@@ -1517,6 +1547,29 @@ void PlaylistGrid::paint (juce::Graphics& g)
             // com o ponto do armar em vermelho quando a trilha dela está armada
             const auto* recordTrack = app.getModel().get().findMixer (tracks[(size_t) i].recordTrack);
             auto nameRow = row.withTrimmedLeft (30.0f).withTrimmedRight (lane.solo ? 44.0f : 30.0f);   // o ponto (e o S) à direita
+
+            // pastas (04/12): as raias de dentro recuam 10 px por nível, com um fio por nível; a pasta mostra a
+            // seta (clique recolhe e expande) e o ícone de pasta
+            if (depth > 0)
+            {
+                g.setColour (colour::line);
+
+                for (int k = 0; k < depth; ++k)
+                    g.fillRect (row.getX() + 31.0f + 10.0f * (float) k, row.getY() + 3.0f, 1.0f, row.getHeight() - 6.0f);
+
+                nameRow.removeFromLeft (10.0f * (float) depth);
+                g.setColour (colour::text);
+            }
+
+            if (folder)
+            {
+                const auto fold = laneFold (i);
+                icons::draw (g, lane.collapsed ? Icon::chevronRight : Icon::chevronDown, fold.reduced (2.0f), colour::text);
+                icons::draw (g, Icon::folder, fold.withX (fold.getRight() + 1.0f), colour::textDim);
+                nameRow.removeFromLeft (31.0f);
+                g.setColour (colour::text);
+                g.setFont (font (14.0f, Weight::medium));
+            }
 
             if (recordTrack != nullptr)
             {
@@ -2030,6 +2083,7 @@ void PlaylistGrid::showLaneMenu (int index)
     menu.addItem (15, "Inserir raia acima"_t);
     menu.addItem (16, "Inserir raia abaixo"_t);
     menu.addItem (17, "Apagar raia (com os blocos dela)"_t, tracks.size() > 1);
+    showFolderMenu (menu, lane);
     menu.addSeparator();
     menu.addSectionHeader ("Gravar nesta raia (escolher a entrada já arma)"_t);
 
@@ -2056,9 +2110,21 @@ void PlaylistGrid::showLaneMenu (int index)
         if (safe == nullptr || choice == 0)
             return;
 
-        if (choice >= 10 && choice < 30)
+        if (choice >= 10 && choice < 40)
         {
             safe->laneMenuChoice (id, index, choice);
+            return;
+        }
+
+        if (choice >= 400)   // pastas (04/12): pôr na pasta escolhida
+        {
+            const auto result = juce::isPositiveAndBelow (choice - 400, (int) safe->tracks.size())
+                                    ? safe->app.run ("playlist.setLaneFolder", args ({ { "track", id }, { "folder", safe->tracks[(size_t) (choice - 400)].id } }))
+                                    : CommandResult::fail ("Pasta não encontrada."_t);
+
+            if (! result.ok && safe != nullptr && safe->onStatus)
+                safe->onStatus (result.error, true);
+
             return;
         }
 
@@ -2085,26 +2151,62 @@ juce::Rectangle<float> PlaylistGrid::laneLed (int index) const
     return { (float) headerWidth - 24.0f, trackToY (index) + (float) (trackHeight - 14) * 0.5f, 14.0f, 14.0f };
 }
 
+juce::Rectangle<float> PlaylistGrid::laneFold (int index) const
+{
+    const int depth = juce::isPositiveAndBelow (index, (int) laneDepth.size()) ? juce::jmin (4, laneDepth[(size_t) index]) : 0;
+    return { 30.0f + 10.0f * (float) depth, trackToY (index) + (float) (trackHeight - 14) * 0.5f, 14.0f, 14.0f };
+}
+
 juce::String PlaylistGrid::laneSilence (const juce::String& laneId) const
 {
-    bool anySolo = false;
-    const PlaylistTrack* lane = nullptr;
+    const auto& p = app.getModel().get();
+    const auto* lane = p.findPlaylistTrack (laneId);
 
-    for (auto& t : tracks)
-    {
-        anySolo = anySolo || t.solo;
-
-        if (t.id == laneId)
-            lane = &t;
-    }
-
-    if (lane == nullptr)
+    if (lane == nullptr || p.laneSounds (laneId))
         return {};
 
     if (lane->muted)
         return "raia muda"_t;
 
-    return anySolo && ! lane->solo ? juce::String ("fora do solo"_t) : juce::String();
+    for (auto* f : p.laneFolders (laneId))
+        if (f->muted)
+            return "pasta muda"_t;   // pastas (04/12): a pasta cala quem está dentro
+
+    return "fora do solo"_t;
+}
+
+void PlaylistGrid::showFolderMenu (juce::PopupMenu& menu, const PlaylistTrack& lane)
+{
+    // pastas (04/12): nova pasta, pôr numa pasta que existe, tirar, recolher e desfazer
+    const auto& p = app.getModel().get();
+    menu.addSeparator();
+    menu.addSectionHeader ("Pasta"_t);
+    menu.addItem (30, "Nova pasta com esta raia"_t);
+    juce::PopupMenu into;
+
+    for (int k = 0; k < (int) tracks.size(); ++k)
+    {
+        const auto& t = tracks[(size_t) k];
+
+        if (t.id == lane.id || ! p.laneIsFolder (t.id))
+            continue;
+
+        bool insideLane = false;
+
+        for (auto* f : p.laneFolders (t.id))
+            insideLane = insideLane || f->id == lane.id;
+
+        into.addItem (400 + k, t.name, ! insideLane, lane.folder == t.id);
+    }
+
+    menu.addSubMenu ("Pôr na pasta"_t, into, into.getNumItems() > 0);
+    menu.addItem (31, "Tirar da pasta"_t, lane.folder.isNotEmpty());
+
+    if (p.laneIsFolder (lane.id))
+    {
+        menu.addItem (32, lane.collapsed ? "Expandir a pasta (clique na seta)"_t : "Recolher a pasta (clique na seta)"_t);
+        menu.addItem (33, "Desfazer a pasta (as raias saem dela)"_t);
+    }
 }
 
 void PlaylistGrid::toggleLane (int index, bool solo)
@@ -2137,6 +2239,14 @@ void PlaylistGrid::laneMenuChoice (const juce::String& laneId, int index, int ch
         result = app.run ("playlist.removeTrack", args ({ { "track", laneId } }));
     else if (choice == 19)
         result = app.run ("playlist.setTrack", args ({ { "track", laneId }, { "color", "" } }));
+    else if (choice == 30)
+        result = app.run ("playlist.groupLanes", args ({ { "tracks", juce::Array<juce::var> { laneId } } }));
+    else if (choice == 31)
+        result = app.run ("playlist.setLaneFolder", args ({ { "track", laneId }, { "folder", "" } }));
+    else if (choice == 32)
+        result = app.run ("playlist.setLaneCollapsed", args ({ { "track", laneId } }));
+    else if (choice == 33)
+        result = app.run ("playlist.ungroupLanes", args ({ { "track", laneId } }));
     else if (juce::isPositiveAndBelow (choice - 20, (int) std::size (laneColours)))
         result = app.run ("playlist.setTrack", args ({ { "track", laneId }, { "color", laneColours[choice - 20].hex } }));
 
@@ -2592,6 +2702,16 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
         if (juce::isPositiveAndBelow (lane, (int) tracks.size()) && laneLed (lane).expanded (4.0f).contains (pos))
         {
             toggleLane (lane, e.mods.isCommandDown());
+            return;
+        }
+
+        // pastas (04/12): a seta recolhe e expande
+        if (juce::isPositiveAndBelow (lane, (int) laneIsFolder.size()) && laneIsFolder[(size_t) lane] != 0
+            && laneFold (lane).expanded (3.0f).contains (pos))
+        {
+            if (const auto result = app.run ("playlist.setLaneCollapsed", args ({ { "track", tracks[(size_t) lane].id } })); ! result.ok && onStatus)
+                onStatus (result.error, true);
+
             return;
         }
     }

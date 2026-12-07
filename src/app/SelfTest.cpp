@@ -77,6 +77,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runTemplatesSelfTest (ctx);
     runSoundTagsSelfTest (ctx);
     runUpdateSelfTest (ctx);
+    runGroupsSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

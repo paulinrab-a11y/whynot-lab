@@ -806,12 +806,17 @@ static void testCommandPolicy()
 {
     std::printf ("Tabela de risco dos comandos\n");
 
-    CHECK (ruleCount() == 274, "265 comandos classificados: os 220 do main d27a974 (23/10), os 18 do bloco 4, as 2 das raias sem teto, as 2 do pitch bend, os 3 da "
+    CHECK (ruleCount() == 281, "281 comandos classificados: os 220 do main d27a974 (23/10), os 18 do bloco 4, as 2 das raias sem teto, as 2 do pitch bend, os 3 da "
                                "automação completa (26/10), os 6 da voz na playlist, os 7 da afinação nota a nota e os 3 da playlist fatia 6 (27/10) "
-                               "e os 3 do swing e do começo do play no PAT (29/10), o separar bloco por canal, os 7 dos templates e os 2 das tags dos sons (16/11) (%zu)",
+                               "e os 3 do swing e do começo do play no PAT (29/10), o separar bloco por canal, os 7 dos templates e os 2 das tags dos sons (16/11) e os 7 dos grupos e pastas (04/12) (%zu)",
            ruleCount());
     CHECK (ruleFor ("playlist.splitByChannel").risk == Risk::free,
            "bloco por canal: separar o bloco por canal é livre (só o projeto, com desfazer)");
+    CHECK (ruleFor ("mixer.group").risk == Risk::free && ruleFor ("mixer.ungroup").risk == Risk::free
+           && ruleFor ("mixer.setCollapsed").risk == Risk::free && ruleFor ("playlist.groupLanes").risk == Risk::free
+           && ruleFor ("playlist.setLaneFolder").risk == Risk::free && ruleFor ("playlist.ungroupLanes").risk == Risk::free
+           && ruleFor ("playlist.setLaneCollapsed").risk == Risk::free,
+           "grupos e pastas: os 7 comandos mexem só no projeto, com desfazer");
     CHECK (ruleFor ("project.setSwing").risk == Risk::free && ruleFor ("channel.setGroove").risk == Risk::free
            && ruleFor ("transport.setPatternStart").risk == Risk::free,
            "swing e começo do play no PAT: os 3 comandos são livres (o projeto, com desfazer, e o transporte)");

@@ -89,6 +89,8 @@ struct AppServices
     virtual void setPluginFolders (const juce::StringArray&)                {}
     virtual juce::var scanPlugins (bool /*wait*/, int /*timeoutSeconds*/)   { return {}; }   // relatório; "error" = falhou
     virtual bool unblockPlugin (const juce::String& /*file*/)               { return false; }
+    virtual bool isPluginIsolated (const juce::String& /*file*/) const      { return false; }
+    virtual void setPluginIsolated (const juce::String& /*file*/, bool)     {}
 
     /** Instância viva do instrumento de um canal, ou nullptr. */
     virtual juce::AudioPluginInstance* channelPlugin (const juce::String& /*channel*/)   { return nullptr; }

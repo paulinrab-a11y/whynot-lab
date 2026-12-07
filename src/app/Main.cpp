@@ -8,6 +8,7 @@
 #include "WindowsPower.h"
 #include "../common/Log.h"
 #include "../control/ControlServer.h"
+#include "../plugins/IsolatedPlugin.h"
 #include "../ui/MainComponent.h"
 #include "../ui/MainWindow.h"
 #include "../ui/SplashWindow.h"
@@ -45,6 +46,7 @@ namespace
       --tema=<whynot|claro|colorido|frio>         em qualquer modo com janela: o tema de cores desta vez
                                                   (sem ele, a janela usa o tema salvo e as capturas, o padrão)
       whynot-lab --scan-plugin <plugin.vst3> <saida.xml>   processo filho do scan de plugins
+      whynot-lab --wnl-isolado:<pipe>             processo filho de um plugin isolado (aberto pelo próprio app)
       whynot-lab --control <porta> [projeto.wnl]  abre a janela com a ponte da IA em 127.0.0.1 (Fase 4)
       whynot-lab --headless --control <porta|0> [--control-file <json>] [--data <pasta>] [--parent-pid <pid>]
                                                   sem janela, só a ponte: fecha com app.quit ou quando o pai morre;
@@ -92,6 +94,10 @@ public:
             const int i = args.indexOf (name);
             return i >= 0 && i + 1 < args.size() ? args[i + 1].unquoted() : juce::String();
         };
+
+        // Plugin isolado: este processo hospeda um plugin para o app e some junto com ele.
+        if ((isolatedWorker = startIsolatedPluginWorker (commandLine)) != nullptr)
+            return;
 
         // O scan de plugins roda neste modo, num processo separado: se o plugin travar ou cair,
         // quem sai é este processo, não o app.
@@ -434,6 +440,7 @@ private:
                                         + " (" + result.getErrorMessage() + ")");
     }
 
+    std::unique_ptr<juce::ChildProcessWorker> isolatedWorker;
     std::unique_ptr<AppController> controller;
     std::unique_ptr<MainWindow> mainWindow;
     std::unique_ptr<SplashWindow> splash;

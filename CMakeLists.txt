@@ -174,6 +174,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/HeavyProject.cpp
     src/app/selftest/Ideas.cpp
     src/app/selftest/ItemChannel.cpp
+    src/app/selftest/Isolated.cpp
     src/app/selftest/Library.cpp
     src/app/selftest/Mixing.cpp
     src/app/selftest/NoteTune.cpp
@@ -300,6 +301,7 @@ set(WHYNOT_SOURCES
     src/engine/WhynotSampler.cpp
     src/engine/WhynotSynth.cpp
     src/model/WnlFormat.cpp
+    src/plugins/IsolatedPlugin.cpp
     src/plugins/PluginCatalog.cpp
     src/synth/Presets3Osc.cpp
     src/synth/Presets808Bass.cpp

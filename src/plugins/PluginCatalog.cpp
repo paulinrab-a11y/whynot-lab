@@ -99,6 +99,7 @@ void PluginCatalog::load()
     const juce::ScopedLock sl (lock);
     files.clear();
     blocked.clear();
+    isolated.clear();
     folders = defaultFolders();
 
     auto xml = juce::parseXML (cacheFile);
@@ -136,6 +137,9 @@ void PluginCatalog::load()
         blocked.push_back ({ e->getStringAttribute ("path"), e->getStringAttribute ("name"), e->getStringAttribute ("reason"),
                              juce::Time (e->getStringAttribute ("when").getLargeIntValue()) });
 
+    for (auto* e : xml->getChildWithTagNameIterator ("ISOLATED"))
+        isolated.addIfNotAlreadyThere (e->getStringAttribute ("path"));
+
     ++version;
 }
 
@@ -169,6 +173,9 @@ bool PluginCatalog::save() const
             e->setAttribute ("reason", b.reason);
             e->setAttribute ("when", juce::String (b.when.toMilliseconds()));
         }
+
+        for (auto& file : isolated)
+            xml.createNewChildElement ("ISOLATED")->setAttribute ("path", file);
     }
 
     cacheFile.getParentDirectory().createDirectory();
@@ -239,6 +246,22 @@ bool PluginCatalog::unblock (const juce::String& file)
         ++version;
 
     return removed;
+}
+
+bool PluginCatalog::isIsolated (const juce::String& file) const
+{
+    const juce::ScopedLock sl (lock);
+    return isolated.contains (file);
+}
+
+void PluginCatalog::setIsolated (const juce::String& file, bool on)
+{
+    const juce::ScopedLock sl (lock);
+
+    if (on)
+        isolated.addIfNotAlreadyThere (file);
+    else
+        isolated.removeString (file);
 }
 
 juce::StringArray PluginCatalog::getFolders() const

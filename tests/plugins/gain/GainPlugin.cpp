@@ -1,7 +1,12 @@
 // WHYNOT Teste Ganho: efeito VST3 mínimo para o autoteste da WHYNOT LAB.
-// Um parâmetro (Ganho, em dB), estado salvo, editor genérico. Nada de alocação ou trava no processBlock.
+// Um parâmetro (Ganho, em dB), estado salvo, editor genérico. Nada de alocação ou trava no processBlock,
+// menos de propósito: uma amostra igual a crashSample derruba o processo e hangSample trava o áudio
+// para sempre (autoteste do plugin isolado). Áudio de verdade nunca tem esses valores exatos.
 
 #include <JuceHeader.h>
+
+#include <chrono>
+#include <thread>
 
 namespace
 {
@@ -18,6 +23,8 @@ namespace
 class WhynotTestGain final : public juce::AudioProcessor
 {
 public:
+    static constexpr float crashSample = 1234.5f, hangSample = 4321.5f;
+
     WhynotTestGain()
         : juce::AudioProcessor (BusesProperties().withInput ("Entrada", juce::AudioChannelSet::stereo(), true)
                                                  .withOutput (juce::String::fromUTF8 ("Saída"), juce::AudioChannelSet::stereo(), true)),
@@ -50,6 +57,18 @@ public:
 
         const int numChannels = buffer.getNumChannels();
         const int numSamples = buffer.getNumSamples();
+
+        if (numChannels > 0 && numSamples > 0)
+        {
+            const float first = buffer.getReadPointer (0)[0];
+
+            if (first == crashSample)
+                *static_cast<volatile int*> (nullptr) = 42;   // queda de verdade, como um plugin com bug
+
+            if (first == hangSample)
+                for (;;)
+                    std::this_thread::sleep_for (std::chrono::seconds (1));
+        }
 
         for (int i = 0; i < numSamples; ++i)
         {

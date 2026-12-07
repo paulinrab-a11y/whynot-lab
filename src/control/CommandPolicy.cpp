@@ -304,6 +304,7 @@ namespace
         Entry { "plugins.list",               ok() },
         Entry { "plugins.scan",               confirm (scanAll) },
         Entry { "plugins.setFolders",         blocked (pcSetting) },
+        Entry { "plugins.setIsolated",        blocked (pcSetting) },   // plugin isolado (item 11): fica no plugins.xml
         Entry { "plugins.unblock",            blocked ("libera um plugin que já travou ou derrubou o app") },
         Entry { "project.autosave",           ok() },
         Entry { "project.exportMidi",         writing ("path", ".mid") },

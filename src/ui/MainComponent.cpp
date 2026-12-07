@@ -125,6 +125,7 @@ MainComponent::MainComponent (AppController& a)
 
     // MIDI learn (bloco 4d): "mexa um knob...", "CC 21 ligado a...", no pé
     app.onNotice = [this] (const juce::String& text, bool isError) { showStatus (text, isError); };
+    app.onPluginFailure = [this] (const juce::String& text, std::function<void()> reload) { statusBar.showError (text, "Recarregar", std::move (reload)); };
 
     // a IA (Fase 4): o aviso no pé só aparece com a ponte ligada (--control), pelo setAiHooks
     addChildComponent (aiNotice);
@@ -393,6 +394,7 @@ MainComponent::~MainComponent()
     app.onShortcutsChanged = nullptr;
     app.onBeatKey = nullptr;
     app.onNotice = nullptr;
+    app.onPluginFailure = nullptr;
     app.onPluginsChanged = nullptr;
     app.getProjector().onSampleLoadsChanged = nullptr;
     app.onScanProgress = nullptr;

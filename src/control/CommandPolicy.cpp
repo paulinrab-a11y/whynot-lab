@@ -313,6 +313,7 @@ namespace
         Entry { "plugins.setIsolated",        blocked (pcSetting) },   // plugin isolado (item 11): fica no plugins.xml
         Entry { "plugins.unblock",            blocked ("libera um plugin que já travou ou derrubou o app") },
         Entry { "project.autosave",           ok() },
+        Entry { "project.cleanup",            ok() },   // limpar o projeto (07/12): um passo de desfazer
         Entry { "project.exportMidi",         writing ("path", ".mid") },
         Entry { "project.exportMp3",          writing ("path", ".mp3") },
         Entry { "project.exportPack",         also (intoFolder (writing ("folder", {})), reads ("tag")) },   // tag: o áudio que o MP3 leva

@@ -187,6 +187,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BpmLive.cpp
     src/app/selftest/CommandParams.cpp
+    src/app/selftest/Cleanup.cpp
     src/app/selftest/Community.cpp
     src/app/selftest/Composition.cpp
     src/app/selftest/Control.cpp

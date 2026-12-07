@@ -1559,6 +1559,7 @@ void MainComponent::showFileMenu()
         menu.addSubMenu ("Template do novo projeto"_t, choose);
         menu.addSubMenu ("Apagar template"_t, remove, remove.getNumItems() > 0);
     }
+    menu.addItem ("Limpar o projeto (tirar o que não é usado)..."_t, [this] { cleanupProject(); });
     menu.addSeparator();
     add ("export.wav", "Exportar WAV...", [this] { showExport (ExportDialog::Format::wav); });
     add ("export.mp3", "Exportar MP3...", [this] { showExport (ExportDialog::Format::mp3); });
@@ -1775,6 +1776,53 @@ void MainComponent::saveNewVersion()
 
     const auto result = app.run ("project.saveNewVersion");
     showStatus (result.ok ? "Versão nova salva: "_t + juce::File (result.value["path"].toString()).getFileName() : result.error, ! result.ok);
+}
+
+void MainComponent::cleanupProject()
+{
+    const auto preview = app.run ("project.cleanup", [] { auto o = new juce::DynamicObject(); o->setProperty ("dryRun", true); return juce::var (o); }());
+
+    if (! preview.ok || (int) preview.value["total"] == 0)
+    {
+        showStatus (preview.ok ? "O projeto já está limpo: tudo é usado."_t : preview.error, ! preview.ok);
+        return;
+    }
+
+    auto names = [&preview] (const char* key, const juce::String& title)
+    {
+        const auto* list = preview.value[key].getArray();
+
+        if (list == nullptr || list->isEmpty())
+            return juce::String();
+
+        juce::StringArray n;
+
+        for (auto& v : *list)
+            n.add (v["name"].toString());
+
+        return title + " (" + juce::String (list->size()) + "): " + n.joinIntoString (", ") + "\n";
+    };
+
+    const auto text = "Sai do projeto o que não toca nem é usado:\n\n"_t + names ("channels", "Canais")
+                      + names ("patterns", "Padrões vazios"_t) + names ("mixerTracks", "Trilhas de mixer sem entrada"_t)
+                      + "\nCtrl+Z volta tudo de uma vez."_t;
+    juce::Component::SafePointer<MainComponent> safe (this);
+
+    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Limpar o projeto", text, "Limpar", "Cancelar", this,
+                                        juce::ModalCallbackFunction::create ([safe] (int choice)
+                                        {
+                                            if (safe == nullptr)
+                                                return;
+
+                                            safe->grabKeyboardFocus();
+
+                                            if (choice != 1)
+                                                return;
+
+                                            const auto result = safe->app.run ("project.cleanup");
+                                            safe->showStatus (result.ok ? "Projeto limpo: "_t + juce::String ((int) result.value["total"]) + " itens saíram (Ctrl+Z volta)."_t
+                                                                        : result.error, ! result.ok);
+                                        }));
 }
 
 void MainComponent::showExport (ExportDialog::Format format)

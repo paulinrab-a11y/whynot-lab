@@ -402,7 +402,7 @@ CommandResult CommandRegistry::run (const juce::String& id, const juce::var& p)
 
     // Remover um canal, um insert ou uma trilha tira o plugin VST3 do motor. O estado dele só ia para o modelo
     // ao salvar: o Ctrl+Z trazia o plugin com o timbre velho (revisão profissional, 22/10). Lê agora, antes da foto.
-    if (id == "channel.remove" || id == "mixer.removeInsert" || id == "mixer.removeTrack")
+    if (id == "channel.remove" || id == "mixer.removeInsert" || id == "mixer.removeTrack" || id == "project.cleanup")
         app.captureLivePluginStates();
 
     const auto before = wnl::toJson (model.get());

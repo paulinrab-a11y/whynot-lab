@@ -75,6 +75,7 @@ public:
     /** As ferramentas do FL (bloco 1, 22/10), pelo comando pianoroll.transform: legato, glue, mute, unmute,
         humanize e toScale. Valem na seleção; sem seleção, em todas as notas. Um passo de desfazer. */
     void runTransform (const juce::String& op, double amount = 0.5, const juce::var& extra = {});   // extra: mais parâmetros (arp)
+    void runTransform (const juce::String& op, double amount = 0.5, const juce::var& extra = {});   // extra: parâmetros a mais (rate do chop)
     /** Carimbo de acorde (como o Stamp do FL): com um acorde escolhido, o clique do Desenhar põe o acorde
         inteiro, com o baixo na nota clicada. "" = desligado. Ids em notetools::chordShapes(). */
     void setChordStamp (const juce::String& id);

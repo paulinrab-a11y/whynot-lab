@@ -256,6 +256,92 @@ inline std::vector<int> arpeggiate (std::vector<Note>& notes, const std::set<int
     added = (int) fresh.size();
     notes.insert (notes.end(), fresh.begin(), fresh.end());
     return removed;
+/** Picotar (chop, 07/12; docs/fl-x-whynot-2026-12.md): cada nota vira repetições de `rateTicks`, da mesma tecla, até
+    onde ela acabava (a última fica com o resto). `fade` de 0 a 1 baixa a força das repetições até (1 - fade) da
+    original no fim: o rolo de hi-hat que some. No máximo 64 pedaços por nota. A primeira repetição fica com o id da
+    nota; as outras ganham ids novos. Devolve quantas notas novas entraram. */
+inline int chop (std::vector<Note>& notes, const std::set<int>& ids, int rateTicks, float fade)
+{
+    if (rateTicks < 1)
+        return 0;
+
+    int nextId = 1;
+
+    for (auto& n : notes)
+        nextId = juce::jmax (nextId, n.id + 1);
+
+    std::vector<Note> extra;
+
+    for (auto& n : notes)
+    {
+        if (! picked (ids, n) || n.length <= rateTicks)
+            continue;
+
+        const int pieces = juce::jmin (64, (n.length + rateTicks - 1) / rateTicks);
+        const int end = n.end();
+        const auto original = n;
+
+        for (int i = 0; i < pieces; ++i)
+        {
+            auto piece = original;
+            piece.start = original.start + i * rateTicks;
+            piece.length = juce::jmin (rateTicks, end - piece.start);
+            piece.velocity = juce::jlimit (1, 127, juce::roundToInt (original.velocity * (1.0f - juce::jlimit (0.0f, 1.0f, fade) * (float) i / (float) juce::jmax (1, pieces - 1))));
+            piece.pitch = curves::from (original.pitch, i * rateTicks);   // cada pedaço toca o trecho da curva que era dele
+            piece.mod = curves::from (original.mod, i * rateTicks);
+            curves::tidy (piece.pitch, curves::Kind::pitch);
+            curves::tidy (piece.mod, curves::Kind::mod);
+
+            if (i == 0)
+            {
+                n = piece;
+            }
+            else
+            {
+                piece.id = nextId++;
+                extra.push_back (piece);
+            }
+        }
+    }
+
+    notes.insert (notes.end(), extra.begin(), extra.end());
+    return (int) extra.size();
+}
+
+/** Flam (07/12): uma nota mais fraca da mesma tecla `gapTicks` antes de cada nota, com a força vezes `level` (0,1 a 1).
+    Nota no começo do padrão não tem onde pôr o flam: ela anda `gapTicks` para frente. Devolve quantas notas entraram. */
+inline int flam (std::vector<Note>& notes, const std::set<int>& ids, int gapTicks, float level)
+{
+    if (gapTicks < 1)
+        return 0;
+
+    int nextId = 1;
+
+    for (auto& n : notes)
+        nextId = juce::jmax (nextId, n.id + 1);
+
+    std::vector<Note> extra;
+
+    for (auto& n : notes)
+    {
+        if (! picked (ids, n))
+            continue;
+
+        if (n.start < gapTicks)
+            n.start = gapTicks;   // a nota vai para frente e o flam fica no lugar dela
+
+        Note grace;
+        grace.id = nextId++;
+        grace.key = n.key;
+        grace.start = n.start - gapTicks;
+        grace.length = gapTicks;
+        grace.velocity = juce::jlimit (1, 127, juce::roundToInt (n.velocity * juce::jlimit (0.1f, 1.0f, level)));
+        grace.muted = n.muted;
+        extra.push_back (grace);
+    }
+
+    notes.insert (notes.end(), extra.begin(), extra.end());
+    return (int) extra.size();
 }
 
 /** A nota da escala mais perto de `key` (empate: a de baixo). */

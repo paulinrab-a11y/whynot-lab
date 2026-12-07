@@ -206,6 +206,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Library.cpp
     src/app/selftest/MidiChannel.cpp
     src/app/selftest/Mixing.cpp
+    src/app/selftest/NoteChop.cpp
     src/app/selftest/NoteTune.cpp
     src/app/selftest/Palette.cpp
     src/app/selftest/Performance.cpp

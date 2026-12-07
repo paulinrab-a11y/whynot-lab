@@ -12,6 +12,7 @@ namespace whynot
 {
 
 class AppController;
+namespace dsp { class Processor; }
 
 class MixerStrip : public juce::Component,
                    public juce::SettableTooltipClient
@@ -21,8 +22,15 @@ public:
 
     const juce::String& getTrackId() const noexcept   { return trackId; }
     void update (const Project&, const MixerTrack&);
-    void tick()                                        { meter.tick(); }
+    void tick();
     void setSelected (bool);
+
+    /** Redução de ganho (07/12, docs/fl-x-whynot-2026-12.md): quanto os compressores nativos da trilha estão
+        abaixando agora, em dB positivos (a soma da cadeia, sem os que estão em bypass). Barra laranja ao lado do medidor. */
+    float getReductionDb() const noexcept              { return reductionDb; }
+    void showReduction (float db);
+    /** A redução de um efeito nativo agora (dB positivos); 0 nos que não comprimem (e no gate, que fecha no silêncio). */
+    static float reductionOf (const juce::String& fxType, const dsp::Processor&);
 
     /** Gravação (3.5): a trilha armada mostra o pico da entrada (0 a 1+) e pisca o armar enquanto grava. */
     bool isArmed() const noexcept                      { return armed; }
@@ -60,6 +68,10 @@ private:
     bool armMenuClick = false;     // o botão direito no armar abriu o menu: o clique dele não arma
     float inputLevel = 0.0f;   // 0 a 1 na escala do medidor
     double lastInputTick = -1.0;   // ms: a queda do medidor da entrada conta o tempo, não os quadros
+    juce::StringArray dynamicsInserts;   // inserts nativos que comprimem (os ids), lidos a cada tique
+    float reductionDb = 0.0f;
+    double lastReductionTick = -1.0;
+    juce::Rectangle<int> reductionArea() const   { return meter.getBounds().translated (meter.getWidth() + 1, 0).withWidth (3); }
 
     LevelMeter meter { true };
     MenuSlider fader { juce::Slider::LinearVertical, juce::Slider::NoTextBox };   // botão direito: o controlador MIDI

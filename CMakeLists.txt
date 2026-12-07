@@ -149,7 +149,7 @@ endif()
 juce_add_gui_app(whynot_lab
     PRODUCT_NAME "WHYNOT LAB"
     COMPANY_NAME "WHYNOT"
-    VERSION 0.1.0
+    VERSION 0.2.0
     ICON_BIG assets/brand/whynot-icon.svg
     NEEDS_CURL FALSE
     NEEDS_WEB_BROWSER FALSE)

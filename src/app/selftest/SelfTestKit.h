@@ -109,6 +109,14 @@ void runSamplerBendSelfTest (SelfTestContext&);    // pitch bend e mod wheel no 
 void runUxReviewSelfTest (SelfTestContext&);       // revisão de usabilidade (28/10): rodinha e nome no painel do bloco, a IA e o travado, capturas (Revisão de usabilidade)
 void runHeavyProjectSelfTest (SelfTestContext&);    // desempenho (29/10): voz picotada com 300 blocos e 2000 notas num canal mono, tempos do motor e das telas (Desempenho)
 void runGrooveSelfTest (SelfTestContext&);         // swing global, groove das notas, humanizar e o começo do play no PAT (29/10) (Swing e início do play)
+void runBpmLiveSelfTest (SelfTestContext&);        // BPM com o motor vivo (10/11): os clipes MIDI ficam, o render sai igual (bpm)
+void runWnlFuzzSelfTest (SelfTestContext&);        // .wnl de terceiros (10/11): caminhos, tetos, app mais novo e fuzz do fromJson (wnl-seguro)
+void runAutosaveGuardSelfTest (SelfTestContext&);   // app-autosave (10/11): autosave que espera o gesto, plugins sujos e suspeitos de queda (Autosave e queda)
+void runPaletteSelfTest (SelfTestContext&);        // paleta de comandos (10/11): o que entra, a busca, as teclas, executar e a captura (Paleta)
+void runItemChannelSelfTest (SelfTestContext&);    // bloco por canal (16/11): o padrão na playlist tocando um canal só, separar por canal, o .wnl (bloco-canal)
+void runSoundTagsSelfTest (SelfTestContext&);      // tags dos sons (16/11)
+void runTemplatesSelfTest (SelfTestContext&);      // templates de projeto (16/11)
+void runScreenNoticesSelfTest (SelfTestContext&);  // avisos na tela (16/11): o .wnl, o take recuperado, a queda sem autosave e o sample carregando (avisos-tela)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

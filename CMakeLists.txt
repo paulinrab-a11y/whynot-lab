@@ -141,6 +141,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/ProducerPiano.cpp
     src/app/selftest/Recording.cpp
     src/app/selftest/RenderPack.cpp
+    src/app/selftest/ProducerTag.cpp
     src/app/selftest/Robustness.cpp
     src/app/selftest/Sampler.cpp
     src/app/selftest/SamplerBend.cpp

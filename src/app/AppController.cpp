@@ -1539,10 +1539,10 @@ namespace
         return juce::Result::ok();
     }
 
-    /** O MP3 de divulgação (exportar para vender, bloco 2, 23/10): a tag do produtor somada ao render, a primeira
-        meio segundo depois do começo e as outras a cada `everySeconds` (no mínimo 5 s), sem passar do fim da música.
+    /** A tag do produtor somada ao render: a primeira em `firstSeconds` e as outras a cada `everySeconds`, sem passar
+        do fim da música. Serve ao MP3 de divulgação do pacote (bloco 2, 23/10) e à tag do projeto (item 31, 07/12).
         Regrava o WAV do render em float. Thread de trabalho. */
-    juce::Result mixProducerTag (const juce::File& wav, const juce::File& tagFile, double everySeconds, float gainDb,
+    juce::Result mixProducerTag (const juce::File& wav, const juce::File& tagFile, double firstSeconds, double everySeconds, float gainDb,
                                  juce::AudioFormatManager& formats)
     {
         juce::AudioBuffer<float> song;
@@ -1587,11 +1587,11 @@ namespace
         }
 
         const float gain = juce::Decibels::decibelsToGain (gainDb);
-        const int every = juce::jmax (1, juce::roundToInt (juce::jmax (5.0, everySeconds) * rate));
+        const int every = juce::jmax (1, juce::roundToInt (everySeconds * rate));
         const int length = tag.getNumSamples();
         int placed = 0;
 
-        for (int at = juce::roundToInt (0.5 * rate); at < song.getNumSamples(); at += every)
+        for (int at = juce::roundToInt (firstSeconds * rate); at < song.getNumSamples(); at += every)
         {
             if (placed > 0 && at + length > song.getNumSamples())
                 break;   // a última não fica cortada no fim (a primeira entra mesmo num beat curto)
@@ -1619,6 +1619,31 @@ namespace
         if (writer == nullptr || ! writer->writeFromAudioSampleBuffer (song, 0, song.getNumSamples()))
             return juce::Result::fail ("Não consegui gravar o render com a tag."_t);
 
+        return juce::Result::ok();
+    }
+
+    /** A tag do projeto (item 31, 07/12) para a exportação de MP3: o arquivo e o intervalo de N compassos em segundos.
+        file = File() quando a tag está desligada. Ligada e sem o arquivo, falha: o beat não sai sem a proteção. */
+    struct ProjectTag { juce::File file; double everySeconds = 0.0; float gainDb = 0.0f; };
+
+    juce::Result projectTagFor (const Project& p, const juce::File& projectFolder, ProjectTag& out)
+    {
+        out = {};
+        const auto& t = p.producerTag;
+
+        if (! t.on || t.path.isEmpty())
+            return juce::Result::ok();
+
+        out.file = juce::File::isAbsolutePath (t.path) ? juce::File (t.path) : projectFolder.getChildFile (t.path);
+
+        if (! out.file.existsAsFile())
+            return juce::Result::fail ("A tag do produtor ligada no projeto não está mais lá: "_t + t.path
+                                       + ". Escolha outra na aba MP3 do Exportar, ou desligue a tag."_t);
+
+        // shortcut: o compasso sai do BPM e da fórmula fixos do projeto; com automação de andamento, trocar por ticks->segundos
+        const double barSeconds = juce::jmax (1, p.timeSigNum) * (4.0 / juce::jmax (1, p.timeSigDen)) * 60.0 / juce::jmax (1.0, p.bpm);
+        out.everySeconds = juce::jlimit (1, 64, t.everyBars) * barSeconds;
+        out.gainDb = t.gainDb;
         return juce::Result::ok();
     }
 
@@ -1669,9 +1694,17 @@ juce::Result AppController::exportMp3 (const juce::File& file, int loops, bool s
     capturePluginStates();
     const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory)
                          .getNonexistentChildFile ("whynot-mp3", ".wav", false);
+    ProjectTag tag;
+
+    if (auto tagged = projectTagFor (model.get(), model.projectFolder(), tag); tagged.failed())
+        return tagged;
+
     // Render em float (32 bits): nada é cortado em 0 dBFS antes do limitador de pico real.
     auto result = renderToWav (engine, cache, model.get(), model.projectFolder(), song, loops, wav, catalog.get(), 44100.0, 32);
     float limitedDb = 0.0f;
+
+    if (result.wasOk() && tag.file != juce::File())   // tag do projeto (item 31): no começo e a cada N compassos
+        result = mixProducerTag (wav, tag.file, 0.0, tag.everySeconds, tag.gainDb, engine.getAudioFileFormatManager().readFormatManager);
 
     if (result.wasOk())
         result = limitWavFile (wav, -1.0f, limitedDb);
@@ -1975,6 +2008,12 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
         settings.bitrateKbps = request.bitrateKbps;
         settings.vbr = request.vbr;
         settings.title = projectTitle();
+        ProjectTag tag;   // tag do projeto (item 31): no começo e a cada N compassos
+
+        if (auto tagged = projectTagFor (snapshot, folder, tag); tagged.failed())
+            return tagged;
+
+        auto* readers = &engine.getAudioFileFormatManager().readFormatManager;
 
         // como no exportMp3: render em float a 44,1 kHz, pico real a -1 dBTP e o LAME
         steps.push_back ({ "Exportando MP3"_t,
@@ -1985,10 +2024,15 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
                                rs.bitDepth = 32;
                                return RenderJob::prepare (engine, cache, snapshot, folder, song, loops, wav, catalog.get(), rs, error);
                            },
-                           [wav, out, settings] (const std::function<bool()>& shouldStop)
+                           [wav, out, settings, tag, readers] (const std::function<bool()>& shouldStop)
                            {
                                float limitedDb = 0.0f;
-                               auto result = limitWavFile (wav, -1.0f, limitedDb);
+                               auto result = tag.file != juce::File()
+                                                 ? mixProducerTag (wav, tag.file, 0.0, tag.everySeconds, tag.gainDb, *readers)
+                                                 : juce::Result::ok();
+
+                               if (result.wasOk())
+                                   result = limitWavFile (wav, -1.0f, limitedDb);
 
                                // Parar durante o LAME para na hora e não deixa o MP3 pela metade
                                if (result.wasOk())
@@ -2107,7 +2151,7 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
                                },
                                [wav, out, settings, tagFile, every, gainDb, readers] (const std::function<bool()>& shouldStop)
                                {
-                                   auto result = tagFile != juce::File() ? mixProducerTag (wav, tagFile, every, gainDb, *readers) : juce::Result::ok();
+                                   auto result = tagFile != juce::File() ? mixProducerTag (wav, tagFile, 0.5, juce::jmax (5.0, every), gainDb, *readers) : juce::Result::ok();
                                    float limitedDb = 0.0f;
 
                                    if (result.wasOk())

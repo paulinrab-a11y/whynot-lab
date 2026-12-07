@@ -304,6 +304,13 @@ void normalise (Project& p)
     p.keyRoot = ((p.keyRoot % 12) + 12) % 12;
     p.swing = std::isfinite (p.swing) ? std::round (juce::jlimit (0.0f, 100.0f, p.swing) * 10.0f) / 10.0f : 0.0f;   // swing global (29/10)
 
+    // tag de produtor (item 31): limites, e nada de caminho de rede vindo de um .wnl de terceiros
+    p.producerTag.everyBars = juce::jlimit (1, 64, p.producerTag.everyBars);
+    p.producerTag.gainDb = std::isfinite (p.producerTag.gainDb) ? juce::jlimit (-24.0f, 6.0f, p.producerTag.gainDb) : -6.0f;
+
+    if (p.producerTag.path.startsWith ("\\\\") || p.producerTag.path.startsWith ("//"))
+        p.producerTag = {};
+
     if (! Project::scaleNames().contains (p.scale))
         p.scale = "minor";
 
@@ -658,6 +665,16 @@ juce::String toJsonReference (const Project& p)
 
     if (p.swing != 0.0f)   // swing global (29/10): opcional
         set (proj, "swing", roundTo (p.swing, 1));
+
+    if (p.producerTag != ProducerTag())   // tag de produtor (item 31): opcional
+    {
+        auto tag = obj();
+        set (tag, "on", p.producerTag.on);
+        set (tag, "path", p.producerTag.path);
+        set (tag, "everyBars", p.producerTag.everyBars);
+        set (tag, "gainDb", roundTo (p.producerTag.gainDb, 1));
+        set (proj, "producerTag", tag);
+    }
 
     if (p.punchOn || p.punchIn != 0 || p.punchOut != ticksPerBar4)   // opcional (3.5): projeto sem punch sai igual
     {
@@ -1436,6 +1453,16 @@ juce::String toJson (const Project& p)
     if (p.swing != 0.0f)   // swing global (29/10): opcional
         w.member ("swing", rounded (p.swing, 1));
 
+    if (p.producerTag != ProducerTag())   // tag de produtor (item 31): opcional
+    {
+        w.key ("producerTag").beginObject();
+        w.member ("on", p.producerTag.on);
+        w.member ("path", p.producerTag.path);
+        w.member ("everyBars", p.producerTag.everyBars);
+        w.member ("gainDb", rounded (p.producerTag.gainDb, 1));
+        w.endObject();
+    }
+
     if (p.punchOn || p.punchIn != 0 || p.punchOut != ticksPerBar4)   // opcional (3.5): projeto sem punch sai igual
     {
         w.key ("punch").beginObject();
@@ -2081,6 +2108,10 @@ juce::Result fromJson (const juce::String& json, Project& out)
     p.punchOn = getBool (proj["punch"], "on", p.punchOn);
     p.punchIn = getInt (proj["punch"], "in", p.punchIn);
     p.punchOut = getInt (proj["punch"], "out", p.punchOut);
+    p.producerTag.on = getBool (proj["producerTag"], "on", false);   // tag de produtor (item 31): opcional
+    p.producerTag.path = getString (proj["producerTag"], "path");
+    p.producerTag.everyBars = getInt (proj["producerTag"], "everyBars", 8);
+    p.producerTag.gainDb = (float) getDouble (proj["producerTag"], "gainDb", -6.0);
 
     if (auto* channels = root["channels"].getArray())
     {

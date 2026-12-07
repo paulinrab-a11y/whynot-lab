@@ -318,10 +318,14 @@ void registerCompositionCommands (CommandRegistry& r)
              schema ({ { "channel", "string", true, "Id do canal" },
                        { "op", "string", true, "legato (cada nota até a próxima), glue (junta notas da mesma tecla que se encostam), "
                                                 "mute, unmute, humanize (tempo e força ao acaso), toScale (leva para a escala do projeto) "
-                                                "ou strum (dedilha os acordes, da grave para a aguda)"_t },
+                                                "strum (dedilha os acordes, da grave para a aguda) ou arp (arpeja os acordes)"_t },
                        { "ids", "array", false, "Ids das notas; ausente = todas as notas do canal no padrão"_t },
                        { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas)"_t },
-                       { "seed", "integer", false, "humanize: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
+                       { "seed", "integer", false, "humanize e arp random: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
+                       { "mode", "string", false, "arp: up (padrão), down, upDown ou random"_t },
+                       { "rate", "string", false, "arp: 1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t ou 1/32"_t },
+                       { "octaves", "integer", false, "arp: 1 a 4 oitavas (padrão 1)"_t },
+                       { "gate", "number", false, "arp: quanto do passo cada nota soa, de 0,1 a 1 (padrão 0,8)"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
@@ -359,9 +363,26 @@ void registerCompositionCommands (CommandRegistry& r)
 
                      changed = notetools::humanize (notes, ids, juce::roundToInt (amount * 40.0), juce::roundToInt (amount * 20.0), rng);
                  }
+                 else if (op == "arp")
+                 {
+                     static const std::map<juce::String, int> rates { { "1/4", 960 }, { "1/8", 480 }, { "1/8t", 320 },
+                                                                      { "1/16", 240 }, { "1/16t", 160 }, { "1/32", 120 } };
+                     const auto rate = params::string (a, "rate", "1/16");
+                     const auto mode = params::string (a, "mode", "up");
+
+                     if (rates.count (rate) == 0)
+                         return CommandResult::fail ("Velocidade do arpejo desconhecida: "_t + rate + ". Use 1/4, 1/8, 1/8t, 1/16, 1/16t ou 1/32."_t);
+                     if (! juce::StringArray { "up", "down", "upDown", "random" }.contains (mode))
+                         return CommandResult::fail ("Modo do arpejo desconhecido: "_t + mode + ". Use up, down, upDown ou random."_t);
+
+                     juce::Random rng ((juce::int64) params::number (a, "seed", 1));
+                     for (int id : notetools::arpeggiate (notes, ids, rates.at (rate), mode, (int) params::number (a, "octaves", 1),
+                                                          params::number (a, "gate", 0.8), rng, changed))
+                         removed.add (id);
+                 }
                  else
                  {
-                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale ou strum."_t);
+                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum ou arp."_t);
                  }
 
                  std::stable_sort (notes.begin(), notes.end(), [] (const Note& x, const Note& y) { return x.start < y.start; });

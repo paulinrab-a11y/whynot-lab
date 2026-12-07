@@ -115,6 +115,7 @@ set(WHYNOT_SOURCES
     src/app/Session.cpp
     src/app/SelfTest.cpp
     src/app/WindowsPower.cpp
+    src/app/selftest/Arpeggio.cpp
     src/app/selftest/Automation.cpp
     src/app/selftest/AutomationRecord.cpp
     src/app/selftest/BeatKey.cpp

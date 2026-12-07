@@ -1137,7 +1137,7 @@ void ChannelRack::showTapeMenu (int row)
     menu.addItem (12, "Renderizar seco: vira áudio, sem os efeitos (eles continuam ao vivo)"_t);
 
     if (! r.isAudio)
-        menu.addItem (13, "Exportar o MIDI só deste canal..."_t);
+        menu.addItem (14, "Exportar o MIDI só deste canal..."_t);
 
     menu.addSeparator();
     menu.addItem (3, "Remover canal");
@@ -1176,7 +1176,7 @@ void ChannelRack::showTapeMenu (int row)
                                 }
                             }
 
-                            if (choice == 13) chooseChannelMidi (id);
+                            if (choice == 14) chooseChannelMidi (id);
                             if (choice >= colourMenuBase && choice <= colourMenuBase + colourMenuCount)
                             {
                                 const auto colour = choice == colourMenuBase + colourMenuCount ? juce::String ("auto")

@@ -1424,8 +1424,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
 
     static const std::map<juce::String, juce::String> titles {
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
-        { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" } };
-        { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" },
+        { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
         { "chop", "Picotar" }, { "flam", "Flam" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
@@ -1434,8 +1433,6 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     if (auto* more = extra.getDynamicObject())
         for (auto& p : more->getProperties())
             a.getDynamicObject()->setProperty (p.name, p.value);
-        for (auto& prop : more->getProperties())
-            a.getDynamicObject()->setProperty (prop.name, prop.value);
 
     if (! selected.empty())
     {

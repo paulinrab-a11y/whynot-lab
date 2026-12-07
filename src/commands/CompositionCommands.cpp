@@ -331,21 +331,17 @@ void registerCompositionCommands (CommandRegistry& r)
              schema ({ { "channel", "string", true, "Id do canal" },
                        { "op", "string", true, "legato (cada nota até a próxima), glue (junta notas da mesma tecla que se encostam), "
                                                 "mute, unmute, humanize (tempo e força ao acaso), toScale (leva para a escala do projeto) "
-                                                "strum (dedilha os acordes, da grave para a aguda) ou arp (arpeja os acordes)"_t },
-                       { "ids", "array", false, "Ids das notas; ausente = todas as notas do canal no padrão"_t },
-                       { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas)"_t },
-                       { "seed", "integer", false, "humanize e arp random: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
-                       { "mode", "string", false, "arp: up (padrão), down, upDown ou random"_t },
-                       { "rate", "string", false, "arp: 1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t ou 1/32"_t },
-                       { "octaves", "integer", false, "arp: 1 a 4 oitavas (padrão 1)"_t },
-                       { "gate", "number", false, "arp: quanto do passo cada nota soa, de 0,1 a 1 (padrão 0,8)"_t },
-                                                "strum (dedilha os acordes, da grave para a aguda), chop (picota cada nota em repetições no rate) "
-                                                "ou flam (uma nota mais fraca logo antes de cada nota)"_t },
+                                                "strum (dedilha os acordes, da grave para a aguda), arp (arpeja os acordes), chop (picota cada nota "
+                                                "em repetições no rate) ou flam (uma nota mais fraca logo antes de cada nota)"_t },
                        { "ids", "array", false, "Ids das notas; ausente = todas as notas do canal no padrão"_t },
                        { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas); "
                                                     "chop: quanto a força cai até a última repetição, de 0 (padrão, igual) a 1; flam: de 0 a 1 (0,5 = 40 ticks antes)"_t },
-                       { "rate", "string", false, "chop: o tamanho de cada repetição: 1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t, 1/32 ou 1/32t"_t },
-                       { "seed", "integer", false, "humanize: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
+                       { "seed", "integer", false, "humanize e arp random: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
+                       { "mode", "string", false, "arp: up (padrão), down, upDown ou random"_t },
+                       { "rate", "string", false, "arp: 1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t ou 1/32; chop: o tamanho de cada repetição: "
+                                                  "1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t, 1/32 ou 1/32t"_t },
+                       { "octaves", "integer", false, "arp: 1 a 4 oitavas (padrão 1)"_t },
+                       { "gate", "number", false, "arp: quanto do passo cada nota soa, de 0,1 a 1 (padrão 0,8)"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
@@ -419,8 +415,7 @@ void registerCompositionCommands (CommandRegistry& r)
                  }
                  else
                  {
-                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum ou arp."_t);
-                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, chop ou flam."_t);
+                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, arp, chop ou flam."_t);
                  }
 
                  std::stable_sort (notes.begin(), notes.end(), [] (const Note& x, const Note& y) { return x.start < y.start; });

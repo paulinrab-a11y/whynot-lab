@@ -256,6 +256,8 @@ inline std::vector<int> arpeggiate (std::vector<Note>& notes, const std::set<int
     added = (int) fresh.size();
     notes.insert (notes.end(), fresh.begin(), fresh.end());
     return removed;
+}
+
 /** Picotar (chop, 07/12; docs/fl-x-whynot-2026-12.md): cada nota vira repetições de `rateTicks`, da mesma tecla, até
     onde ela acabava (a última fica com o resto). `fade` de 0 a 1 baixa a força das repetições até (1 - fade) da
     original no fim: o rolo de hi-hat que some. No máximo 64 pedaços por nota. A primeira repetição fica com o id da

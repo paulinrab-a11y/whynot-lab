@@ -141,6 +141,9 @@ namespace whynot::changescope
         "audio.tuneToScale", "audio.clearNoteTune", "audio.removeSilence", "audio.setProperties", "audio.normalize",
         "audio.reverse", "audio.matchBpm", "audio.warpToProject", "audio.extractGroove", "ideas.generate",
         "record.setMonitor", "record.voice", "record.captureMidi", "takes.choose", "takes.cut",
+        // grupos e pastas (04/12), juntados na integração: mixer e playlist juntos, por dúvida
+        "mixer.group", "mixer.ungroup", "mixer.setCollapsed", "playlist.groupLanes", "playlist.setLaneFolder",
+        "playlist.ungroupLanes", "playlist.setLaneCollapsed",
     };
 
     /** changesModel = false: o registro não chama o changed() por eles. */
@@ -174,6 +177,8 @@ namespace whynot::changescope
         "transport.play", "transport.playFrom", "transport.record",
         "transport.setPatternStart", "transport.setPosition", "transport.stop", "transport.togglePause",
         "transport.togglePlay", "view.toggle",
+        // plugin isolado (item 11) e stems por IA (06/12), juntados na integração
+        "plugins.setIsolated", "audio.separateStems", "audio.stemsStatus", "audio.cancelStems", "audio.downloadStemsModel",
     };
 
     enum class Decision { none, exception, prefix, everything, notModel };

@@ -1290,6 +1290,7 @@ static void testPathCoverage()
     // O que tem cara de caminho e não é: (comando, parâmetro) e por quê. Acrescente aqui só com o motivo.
     static const std::map<std::pair<std::string, std::string>, const char*> notAPath {
         { { "library.search", "view" }, "\"folder:<caminho>\" só filtra a lista que já está na memória (isAChildOf, sem ir ao disco)" },
+        { { "playlist.setLaneFolder", "folder" }, "o id da raia-pasta da playlist (grupos e pastas, 04/12), não um caminho no disco" },
     };
 
     std::string unclassified, uncovered, wrongShape, unknownParam;

@@ -16,7 +16,8 @@ namespace whynot
     - song = false: o padrão atual, `loops` vezes;
     - song = true: a playlist inteira.
     Canais de áudio ficam de fora (não têm notas).
+    `onlyChannels` (07/12, pesquisa da comunidade): ids dos canais que entram; vazio = todos.
 */
-juce::Result writeMidiFile (const Project&, bool song, int loops, const juce::File& out);
+juce::Result writeMidiFile (const Project&, bool song, int loops, const juce::File& out, const juce::StringArray& onlyChannels = {});
 
 } // namespace whynot

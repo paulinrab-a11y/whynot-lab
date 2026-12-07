@@ -130,6 +130,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/HeavyProject.cpp
     src/app/selftest/Ideas.cpp
     src/app/selftest/Library.cpp
+    src/app/selftest/MidiChannel.cpp
     src/app/selftest/Mixing.cpp
     src/app/selftest/NoteTune.cpp
     src/app/selftest/Performance.cpp

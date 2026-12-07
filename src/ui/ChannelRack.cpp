@@ -1063,6 +1063,9 @@ void ChannelRack::showTapeMenu (int row)
     menu.addItem (11, "Renderizar no lugar: vira áudio na playlist, com os efeitos da trilha"_t);
     menu.addItem (12, "Renderizar seco: vira áudio, sem os efeitos (eles continuam ao vivo)"_t);
 
+    if (! r.isAudio)
+        menu.addItem (13, "Exportar o MIDI só deste canal..."_t);
+
     menu.addSeparator();
     menu.addItem (3, "Remover canal");
 
@@ -1100,6 +1103,7 @@ void ChannelRack::showTapeMenu (int row)
                                 }
                             }
 
+                            if (choice == 13) chooseChannelMidi (id);
                             if (choice == 1) renameChannel (row);
                             if (choice == 2) chooseSamples (row);
                             if (choice == 3) app.run ("channel.remove", args ({ { "channel", id } }));
@@ -1280,6 +1284,41 @@ void ChannelRack::showAddMenu()
                             if (safe != nullptr && choice > 0 && choice <= (int) actions->size())
                                 (*actions)[(size_t) choice - 1]();
                         });
+}
+
+void ChannelRack::chooseChannelMidi (const juce::String& channel)
+{
+    const auto& model = app.getModel();
+    const auto* c = model.get().findChannel (channel);
+
+    if (c == nullptr)
+        return;
+
+    const auto folder = model.file != juce::File() ? model.projectFolder() : app.getDefaultProjectsFolder();
+    chooser = std::make_unique<juce::FileChooser> ("Salvar o MIDI do canal "_t + c->name,
+                                                   folder.getChildFile (juce::File::createLegalFileName (c->name) + ".mid"), "*.mid");
+
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this, channel] (const juce::FileChooser& fc)
+                          {
+                              if (const auto file = fc.getResult(); file != juce::File())
+                                  exportChannelMidi (channel, file);
+                          });
+}
+
+bool ChannelRack::exportChannelMidi (const juce::String& channel, const juce::File& file)
+{
+    juce::Array<juce::var> only { channel };
+    const auto result = app.run ("project.exportMidi", args ({ { "path", file.getFullPathName() }, { "channels", only } }));
+
+    if (onStatus)
+        onStatus (result.ok ? "MIDI do canal exportado: "_t + file.withFileExtension ("mid").getFileName()
+                                  + (app.getModel().get().songMode ? " (a música inteira)"_t : " (o padrão atual)"_t)
+                            : result.error,
+                  ! result.ok);
+
+    return result.ok;
 }
 
 void ChannelRack::chooseBeatToSlice()

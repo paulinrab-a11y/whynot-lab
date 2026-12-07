@@ -3214,6 +3214,40 @@ void AppController::rememberLiveNote (int key, int velocity, bool on, double ms)
         patternTick = std::fmod (juce::jmax (0.0, positionInSteps() * ticksPerStep), (double) pat->lengthTicks());
 
     captured.add ({ ms, juce::jlimit (0, 127, key), juce::jlimit (0, 127, velocity), on && velocity > 0, patternTick });
+    stepRecordNote (key, velocity, on);
+}
+
+void AppController::stepRecordNote (int key, int velocity, bool on)
+{
+    // tocando ou gravando, a nota é do take; passo a passo só com o transporte parado
+    if (! stepRec.on || isPlaying() || liveChannelId.isEmpty())
+        return;
+
+    key = juce::jlimit (0, 127, key);
+
+    if (! on || velocity <= 0)
+    {
+        stepHeld.erase (key);
+        return;
+    }
+
+    // a primeira tecla de um acorde marca o passo e anda o cursor; as outras, apertadas antes de soltar, caem nele
+    if (stepHeld.empty())
+    {
+        stepChordAt = stepRec.at;
+        stepRec.at += stepRec.length;
+    }
+
+    stepHeld.insert (key);
+    auto* note = new juce::DynamicObject();
+    note->setProperty ("t", stepChordAt);
+    note->setProperty ("len", stepRec.length);
+    note->setProperty ("key", key);
+    note->setProperty ("vel", juce::jlimit (1, 127, velocity));
+    auto* params = new juce::DynamicObject();
+    params->setProperty ("channel", liveChannelId);
+    params->setProperty ("notes", juce::Array<juce::var> { juce::var (note) });
+    run ("pianoroll.addNotes", juce::var (params));
 }
 
 std::vector<Note> AppController::capturedPhrase (double bpm, bool& inTime) const

@@ -2,6 +2,8 @@
 
 #include <JuceHeader.h>
 
+#include <set>
+
 #include "AutosavePolicy.h"
 #include "KeyMap.h"
 #include "Session.h"
@@ -113,10 +115,13 @@ public:
     void setLiveChannel (const juce::String&) override;
     juce::String liveChannel() const override   { return liveChannelId; }
     bool liveNote (const juce::String& channel, int key, int velocity, bool on) override;
+    StepRecord stepRecord() const override                 { return stepRec; }
+    void setStepRecord (const StepRecord& s) override      { stepRec = s; stepHeld.clear(); }
     std::vector<Note> capturedPhrase (double bpm, bool& inTime) const override;
     void clearCapture() override                { captured.clear(); }
     /** Capture MIDI: guarda uma nota tocada ao vivo (o teclado-piano, o live.note e o controlador). */
     void rememberLiveNote (int key, int velocity, bool on, double ms);
+    void stepRecordNote (int key, int velocity, bool on);   // gravação passo a passo: põe a nota e anda o cursor
     KeyMap* keyMap() override                   { return &keys; }
     void shortcutsChanged() override;
 
@@ -420,6 +425,9 @@ private:
     juce::StringArray newerAppFeatures;             // o projeto aberto declara recursos que este app não conhece...
     juce::File newerAppFile;                        // ...e este é o arquivo dele, ainda não salvo por cima
     juce::String liveChannelId;
+    StepRecord stepRec;
+    std::set<int> stepHeld;   // teclas apertadas agora (passo a passo): enquanto houver uma, a próxima entra no mesmo passo (acorde)
+    int stepChordAt = 0;
     te::EditItemID liveTrack;
     int liveInputCount = -1;
     const te::MPESourceID liveSource = te::createUniqueMPESourceID();

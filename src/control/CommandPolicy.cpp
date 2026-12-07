@@ -275,6 +275,7 @@ namespace
         Entry { "pianoroll.inspectMidi",      reading ("path") },
         Entry { "pianoroll.removeNotes",      ok() },
         Entry { "pianoroll.setNoteCurve",     ok() },
+        Entry { "pianoroll.stepRecord",       ok() },   // gravação passo a passo (07/12): só o estado, as notas vão pelo addNotes
         Entry { "pianoroll.stepsToNotes",     ok() },
         Entry { "pianoroll.transform",        ok() },
         Entry { "pianoroll.updateNotes",      ok() },

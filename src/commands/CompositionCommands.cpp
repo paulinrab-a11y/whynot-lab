@@ -318,9 +318,12 @@ void registerCompositionCommands (CommandRegistry& r)
              schema ({ { "channel", "string", true, "Id do canal" },
                        { "op", "string", true, "legato (cada nota até a próxima), glue (junta notas da mesma tecla que se encostam), "
                                                 "mute, unmute, humanize (tempo e força ao acaso), toScale (leva para a escala do projeto) "
-                                                "ou strum (dedilha os acordes, da grave para a aguda)"_t },
+                                                "strum (dedilha os acordes, da grave para a aguda), chop (picota cada nota em repetições no rate) "
+                                                "ou flam (uma nota mais fraca logo antes de cada nota)"_t },
                        { "ids", "array", false, "Ids das notas; ausente = todas as notas do canal no padrão"_t },
-                       { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas)"_t },
+                       { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas); "
+                                                    "chop: quanto a força cai até a última repetição, de 0 (padrão, igual) a 1; flam: de 0 a 1 (0,5 = 40 ticks antes)"_t },
+                       { "rate", "string", false, "chop: o tamanho de cada repetição: 1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t, 1/32 ou 1/32t"_t },
                        { "seed", "integer", false, "humanize: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
@@ -349,6 +352,23 @@ void registerCompositionCommands (CommandRegistry& r)
                  else if (op == "unmute")  changed = notetools::setMuted (notes, ids, false);
                  else if (op == "toScale") changed = notetools::toScale (notes, ids, p.keyRoot, Project::scaleDegrees (p.scale));
                  else if (op == "strum")   changed = notetools::strum (notes, ids, juce::roundToInt (juce::jlimit (0.0, 1.0, params::number (a, "amount", 0.5)) * 80.0));
+                 else if (op == "chop")
+                 {
+                     const auto rate = params::string (a, "rate").isEmpty() ? juce::String ("1/16") : params::string (a, "rate");
+                     const std::map<juce::String, int> rates { { "1/4", 960 }, { "1/8", 480 }, { "1/8t", 320 }, { "1/16", 240 },
+                                                               { "1/16t", 160 }, { "1/32", 120 }, { "1/32t", 80 } };
+                     const auto it = rates.find (rate);
+
+                     if (it == rates.end())
+                         return CommandResult::fail ("Rate desconhecido: "_t + rate + ". Use 1/4, 1/8, 1/8t, 1/16, 1/16t, 1/32 ou 1/32t."_t);
+
+                     changed = notetools::chop (notes, ids, it->second, (float) juce::jlimit (0.0, 1.0, params::number (a, "amount", 0.0)));
+                 }
+                 else if (op == "flam")
+                 {
+                     // a nota do flam sai com 60 % da força: o "tchá" do snare e do clap no trap
+                     changed = notetools::flam (notes, ids, juce::jmax (1, juce::roundToInt (juce::jlimit (0.0, 1.0, params::number (a, "amount", 0.5)) * 80.0)), 0.6f);
+                 }
                  else if (op == "humanize")
                  {
                      const double amount = juce::jlimit (0.0, 1.0, params::number (a, "amount", 0.5));
@@ -361,7 +381,7 @@ void registerCompositionCommands (CommandRegistry& r)
                  }
                  else
                  {
-                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale ou strum."_t);
+                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, chop ou flam."_t);
                  }
 
                  std::stable_sort (notes.begin(), notes.end(), [] (const Note& x, const Note& y) { return x.start < y.start; });

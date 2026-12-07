@@ -1377,17 +1377,22 @@ std::vector<int> PianoRollGrid::addChord (int start, int key)
     return addNoteList (list);
 }
 
-void PianoRollGrid::runTransform (const juce::String& op, double amount)
+void PianoRollGrid::runTransform (const juce::String& op, double amount, const juce::var& extra)
 {
     if (! channelOk)
         return;
 
     static const std::map<juce::String, juce::String> titles {
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
-        { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" } };
+        { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" },
+        { "chop", "Picotar" }, { "flam", "Flam" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
     auto a = args ({ { "channel", channel }, { "op", op }, { "amount", amount } });
+
+    if (auto* more = extra.getDynamicObject())
+        for (auto& prop : more->getProperties())
+            a.getDynamicObject()->setProperty (prop.name, prop.value);
 
     if (! selected.empty())
     {
@@ -1424,6 +1429,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount)
         message = op == "toScale" ? "As notas já estão na escala."_t
                 : op == "legato"  ? "Nada a mudar: as notas já vão até a próxima."_t
                 : op == "glue"    ? "Nada a juntar: só notas da mesma tecla que se encostam viram uma."_t
+                : op == "chop"    ? "Nada a picotar: as notas já são do tamanho da repetição ou menores."_t
                                   : "Nada a mudar."_t;
     else if (op == "legato")   message = count (" nota vai até a próxima (legato)", " notas vão até a próxima (legato)");
     else if (op == "glue")     message = count (" nota juntada na vizinha", " notas juntadas nas vizinhas");
@@ -1432,6 +1438,8 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount)
     else if (op == "humanize") message = count (" nota com tempo e força um pouco diferentes", " notas com tempo e força um pouco diferentes");
     else if (op == "toScale")  message = count (" nota levada para a escala", " notas levadas para a escala");
     else if (op == "strum")    message = count (" nota dedilhada (strum)", " notas dedilhadas (strum)");
+    else if (op == "chop")     message = count (" repetição nova (picotar)", " repetições novas (picotar)");
+    else if (op == "flam")     message = count (" flam antes da nota", " flams antes das notas");
 
     if (onStatus)
         onStatus (message, false);
@@ -2687,7 +2695,7 @@ void PianoRoll::setIdeasVisible (bool on)
 juce::PopupMenu PianoRoll::makeEditMenu()
 {
     // vale nas notas selecionadas; sem seleção, em todas (como no FL)
-    juce::PopupMenu menu, humanize, strum;
+    juce::PopupMenu menu, humanize, strum, chop, flam;
     juce::Component::SafePointer<PianoRoll> safe (this);
     auto tool = [safe] (const char* op, double amount = 0.5)
     {
@@ -2708,6 +2716,27 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     addAction (strum, 12, "Médio"_t, tool ("strum", 0.5));
     addAction (strum, 13, "Forte"_t, tool ("strum", 1.0));
     menu.addSubMenu ("Strum: dedilhar os acordes, da grave para a aguda"_t, strum);
+
+    // picotar e flam (07/12, docs/fl-x-whynot-2026-12.md): o rolo de hi-hat e o flam do snare do trap
+    auto chopTool = [safe] (const char* rate, double fade)
+    {
+        return [safe, rate, fade] { if (safe != nullptr) safe->grid.runTransform ("chop", fade, args ({ { "rate", rate } })); };
+    };
+    int chopId = 40;
+
+    for (auto* rate : { "1/8", "1/16", "1/16t", "1/32", "1/32t" })
+        addAction (chop, chopId++, juce::String (rate), chopTool (rate, 0.0));
+
+    chop.addSeparator();
+
+    for (auto* rate : { "1/16", "1/32", "1/32t" })
+        addAction (chop, chopId++, juce::String (rate) + " sumindo"_t, chopTool (rate, 0.7));
+
+    menu.addSubMenu ("Picotar: cada nota vira repetições (rolo de hi-hat)"_t, chop);
+    addAction (flam, 50, "Curto"_t, tool ("flam", 0.25));
+    addAction (flam, 51, "Médio"_t, tool ("flam", 0.5));
+    addAction (flam, 52, "Largo"_t, tool ("flam", 1.0));
+    menu.addSubMenu ("Flam: uma nota mais fraca logo antes de cada nota"_t, flam);
     addAction (menu, 8, "Levar as notas para a escala do tom"_t, tool ("toScale"));
     addAction (menu, 9, "Encaixar na escala ao desenhar e mover"_t, [safe]
     {

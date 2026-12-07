@@ -106,7 +106,8 @@ void registerExportCommands (CommandRegistry& r)
     r.add ({ "project.exportMidi", "Exportar MIDI",
              schema ({ { "path", "string", true, "Arquivo .mid de saída"_t },
                        { "what", "string", false, "pattern (padrão atual) ou song (playlist inteira); padrão = o modo PAT/SONG atual"_t },
-                       { "loops", "integer", false, "Padrão: quantas vezes repetir (padrão 1)"_t } }), false,
+                       { "loops", "integer", false, "Padrão: quantas vezes repetir (padrão 1)"_t },
+                       { "channels", "array", false, "Só estes canais (ids ou nomes); ausente = todos os canais com notas"_t } }), false,
              [] (CommandContext& c, const juce::var& a)
              {
                  const juce::File file (params::string (a, "path"));
@@ -114,9 +115,35 @@ void registerExportCommands (CommandRegistry& r)
                  if (file == juce::File())
                      return CommandResult::fail ("Escolha onde salvar o MIDI.");
 
+                 // só alguns canais (07/12, pesquisa da comunidade: exportar o MIDI de um clipe/canal só)
+                 juce::StringArray only;
+
+                 if (auto* list = a["channels"].getArray())
+                 {
+                     for (auto& v : *list)
+                     {
+                         const auto key = v.toString();
+                         const Channel* found = c.model.get().findChannel (key);
+
+                         for (auto& ch : c.model.get().channels)
+                             if (found == nullptr && ch.name == key)
+                                 found = &ch;
+
+                         if (found == nullptr)
+                             return CommandResult::fail ("Canal não encontrado: "_t + key);
+                         if (found->isAudio())
+                             return CommandResult::fail ("O canal \""_t + found->name + "\" é de áudio e não tem notas para o MIDI."_t);
+
+                         only.addIfNotAlreadyThere (found->id);
+                     }
+
+                     if (only.isEmpty())
+                         return CommandResult::fail ("Informe pelo menos um canal em \"channels\" (ou tire o campo para exportar todos)."_t);
+                 }
+
                  const auto out = file.withFileExtension ("mid");
                  const int loops = juce::jlimit (1, 64, (int) params::number (a, "loops", 1));
-                 return fromResult (writeMidiFile (c.model.get(), songFrom (c, a), loops, out), pathResult (out));
+                 return fromResult (writeMidiFile (c.model.get(), songFrom (c, a), loops, out, only), pathResult (out));
              } });
 
     r.add ({ "project.exportStems", "Exportar stems",

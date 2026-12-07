@@ -37,6 +37,9 @@ public:
         primeira raia livre naquele trecho. false (com o motivo no status) se o canal não tem nada no padrão. */
     bool placeInPlaylist (const juce::String& channel);
     int getIdealHeight() const;
+    /** Exportar o MIDI só deste canal (07/12): o que o item do menu faz depois de escolher o arquivo (público para o autoteste).
+        O padrão atual no PAT, a música inteira no SONG. */
+    bool exportChannelMidi (const juce::String& channel, const juce::File& file);
 
     std::function<void (const juce::String& message, bool isError)> onStatus;
     std::function<void (const juce::String& channel)> onChannelSelected;
@@ -134,6 +137,7 @@ private:
     void addPluginChannel (const juce::String& pluginId);
     void addPiano();
     void chooseBeatToSlice();
+    void chooseChannelMidi (const juce::String& channel);
     void slice (const juce::String& channel, const juce::var& how);
     void renameChannel (int row);
 

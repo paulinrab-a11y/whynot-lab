@@ -19,7 +19,7 @@ namespace
     }
 }
 
-juce::Result writeMidiFile (const Project& p, bool song, int loops, const juce::File& out)
+juce::Result writeMidiFile (const Project& p, bool song, int loops, const juce::File& out, const juce::StringArray& onlyChannels)
 {
     juce::MidiFile file;
     file.setTicksPerQuarterNote (ticksPerBeat);
@@ -34,7 +34,7 @@ juce::Result writeMidiFile (const Project& p, bool song, int loops, const juce::
 
     for (auto& c : p.channels)
     {
-        if (c.isAudio())
+        if (c.isAudio() || (! onlyChannels.isEmpty() && ! onlyChannels.contains (c.id)))
             continue;
 
         // (início no projeto, notas relativas a ele): igual ao que o projetor monta para o motor

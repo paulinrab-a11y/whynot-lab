@@ -319,6 +319,40 @@ void registerCoreCommands (CommandRegistry& r)
                  return CommandResult::success();
              } });
 
+    // Cor do canal (07/12, docs/pesquisa-comunidade-2026-12.md): a borda da placa, os blocos e a trilha automática dele.
+    r.add ({ "channel.setColour", "Cor do canal"_t,
+             schema ({ { "channel", "string", true, "Id do canal" },
+                       { "colour", "string", true, "\"#RRGGBB\", ou \"auto\" para a cor da paleta pela posição do canal"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 const auto id = params::string (a, "channel");
+                 auto* ch = p.findChannel (id);
+
+                 if (ch == nullptr)
+                     return CommandResult::fail ("Canal não encontrado: "_t + id);
+
+                 auto colour = params::string (a, "colour").trim();
+
+                 if (colour == "auto")
+                 {
+                     const auto at = std::find_if (p.channels.begin(), p.channels.end(), [&id] (const Channel& x) { return x.id == id; });
+                     colour = channelColourForIndex ((int) std::distance (p.channels.begin(), at));
+                 }
+
+                 if (! (colour.length() == 7 && colour.startsWithChar ('#') && colour.substring (1).containsOnly ("0123456789abcdefABCDEF")))
+                     return CommandResult::fail ("A cor vai como \"#RRGGBB\" (ou \"auto\")."_t);
+
+                 colour = colour.toUpperCase();
+
+                 // a trilha criada para o canal acompanha, se ainda estava com a cor dele (como o nome no channel.rename)
+                 if (auto* mx = p.findMixer (ch->output); mx != nullptr && mx->autoFor == ch->id && mx->colour.equalsIgnoreCase (ch->colour))
+                     mx->colour = colour;
+
+                 ch->colour = colour;
+                 return CommandResult::success (idResult ("colour", colour));
+             } });
+
     r.add ({ "channel.setSample", "Trocar sample",
              schema ({ { "channel", "string", true, "Id do canal" }, { "path", "string", true, "Arquivo de áudio"_t },
                        { "detectRoot", "boolean", false, "Achar a nota do sample novo sozinho (padrão true)"_t } }), true,

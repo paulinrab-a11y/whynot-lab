@@ -281,6 +281,7 @@ Pela IA ou pelo terminal: `library.list`, `library.refresh`, `library.renderPrev
 ## 7f. Versões, autosave e recuperação
 
 - **Salvar nova versão** (Ctrl+N no preset FL): grava `Beat_2.wnl` ao lado de `Beat.wnl`, depois `Beat_3.wnl`, e passa a trabalhar na versão nova. Projeto nunca salvo pergunta onde salvar.
+- **Cor do canal**: botão direito no nome do canal > Cor. São as 8 cores da paleta, cada uma pintada no menu, e a automática (a paleta pela posição do canal). Pelo comando: `channel.setColour { channel, colour: "#RRGGBB" | "auto" }`. A trilha de mixer criada para o canal muda junto, se ainda estava com a cor dele.
 - **Autosave**: a cada 2 minutos, se houve mudança desde o último salvar, vai uma cópia para `autosave\` dentro da pasta do projeto. Projeto nunca salvo vai para `%APPDATA%\WHYNOT LAB\Autosave`.
   - Ficam os 10 mais novos de cada projeto.
   - O autosave não marca o projeto como salvo e guarda os samples por caminho absoluto, então abre de qualquer pasta.

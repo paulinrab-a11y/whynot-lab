@@ -117,6 +117,7 @@ namespace
         Entry { "channel.renderInPlace",      ok() },
         Entry { "channel.setBendRange",       ok() },
         Entry { "channel.setChoke",           ok() },
+        Entry { "channel.setColour",          ok() },   // a cor do canal (07/12)
         Entry { "channel.setCutItself",       ok() },
         Entry { "channel.setFrozen",          ok() },
         Entry { "channel.setGlide",           ok() },

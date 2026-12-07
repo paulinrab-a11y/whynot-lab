@@ -1003,6 +1003,25 @@ bool ChannelRack::placeInPlaylist (const juce::String& channel)
                   ! result.ok);
 
     return result.ok;
+juce::PopupMenu ChannelRack::makeColourMenu (juce::Colour current)
+{
+    // a paleta dos canais (laranja, branco e cinza da marca e tons deles); cada item na própria cor
+    static const char* names[] = { "Laranja", "Branco", "Cinza", "Laranja claro", "Cinza claro", "Laranja escuro", "Pêssego", "Cinza escuro" };
+    juce::PopupMenu menu;
+
+    for (int i = 0; i < colourMenuCount; ++i)
+    {
+        const auto hex = channelColourForIndex (i);
+        juce::PopupMenu::Item item (juce::String::fromUTF8 (names[i]));
+        item.itemID = colourMenuBase + i;
+        item.colour = theme::fromHex (hex);
+        item.isTicked = item.colour == current;
+        menu.addItem (item);
+    }
+
+    menu.addSeparator();
+    menu.addItem (colourMenuBase + colourMenuCount, "Automática (pela posição do canal)"_t);
+    return menu;
 }
 
 void ChannelRack::showTapeMenu (int row)
@@ -1040,6 +1059,7 @@ void ChannelRack::showTapeMenu (int row)
     }
 
     menu.addItem (1, "Renomear");
+    menu.addSubMenu ("Cor"_t, makeColourMenu (r.colour));
 
     if (! instrument)
         menu.addItem (2, r.isAudio ? "Trocar arquivo" : "Trocar sample");
@@ -1157,6 +1177,16 @@ void ChannelRack::showTapeMenu (int row)
                             }
 
                             if (choice == 13) chooseChannelMidi (id);
+                            if (choice >= colourMenuBase && choice <= colourMenuBase + colourMenuCount)
+                            {
+                                const auto colour = choice == colourMenuBase + colourMenuCount ? juce::String ("auto")
+                                                                                              : channelColourForIndex (choice - colourMenuBase);
+                                const auto result = app.run ("channel.setColour", args ({ { "channel", id }, { "colour", colour } }));
+
+                                if (onStatus && ! result.ok)
+                                    onStatus (result.error, true);
+                            }
+
                             if (choice == 1) renameChannel (row);
                             if (choice == 2) chooseSamples (row);
                             if (choice == 3) app.run ("channel.remove", args ({ { "channel", id } }));

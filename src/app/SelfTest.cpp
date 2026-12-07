@@ -86,6 +86,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runMidiChannelSelfTest (ctx);
     runAutomationShapesSelfTest (ctx);
     runCleanupSelfTest (ctx);
+    runChannelColourSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

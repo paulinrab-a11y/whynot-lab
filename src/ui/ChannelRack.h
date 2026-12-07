@@ -73,6 +73,11 @@ public:
         actions[id - 1]. Público para o autoteste conferir a ordem. */
     juce::PopupMenu createAddMenu (std::vector<std::function<void()>>& actions);
 
+    /** Submenu "Cor" do canal (07/12): as 8 cores da paleta, cada uma na própria cor, com a atual marcada, e a
+        automática. Os ids vão de colourMenuBase; o último (base + colourMenuCount) é a automática. Público para o autoteste. */
+    static constexpr int colourMenuBase = 70, colourMenuCount = 8;
+    static juce::PopupMenu makeColourMenu (juce::Colour current);
+
 private:
     struct Hit
     {

@@ -3,6 +3,8 @@
 #include "NoteCurves.h"
 #include "Project.h"
 
+#include <cmath>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -344,6 +346,56 @@ inline int flam (std::vector<Note>& notes, const std::set<int>& ids, int gapTick
 
     notes.insert (notes.end(), extra.begin(), extra.end());
     return (int) extra.size();
+}
+
+/** Forma da força (07/12, docs/fl-x-whynot-2026-12.md): a força das notas segue uma forma no tempo, a partir da mais
+    forte delas (o topo fica, as outras caem até `depth`, de 0 a 1). Feita de novo, dá o mesmo resultado.
+    - "up": crescendo, da primeira à última nota; "down": o contrário;
+    - "wave": onda de período `periodTicks`, forte no começo de cada período (o tempo no hi-hat);
+    - "random": cada nota cai um tanto ao acaso, até `depth`.
+    Devolve quantas mudaram; forma desconhecida devolve -1 sem mexer. */
+inline int shapeVelocity (std::vector<Note>& notes, const std::set<int>& ids, const juce::String& shape, float depth,
+                          int periodTicks, juce::Random& rng)
+{
+    if (! juce::StringArray { "up", "down", "wave", "random" }.contains (shape))
+        return -1;
+
+    depth = juce::jlimit (0.0f, 1.0f, depth);
+    int first = std::numeric_limits<int>::max(), last = 0, top = 1;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+        {
+            first = juce::jmin (first, n.start);
+            last = juce::jmax (last, n.start);
+            top = juce::jmax (top, n.velocity);
+        }
+
+    int changed = 0;
+
+    for (auto& n : notes)
+    {
+        if (! picked (ids, n))
+            continue;
+
+        const float t = last > first ? (float) (n.start - first) / (float) (last - first) : 1.0f;
+        float drop = 0.0f;   // 0 = a força do topo, 1 = cai `depth` inteiro
+
+        if (shape == "up")          drop = 1.0f - t;
+        else if (shape == "down")   drop = t;
+        else if (shape == "wave")   drop = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) (n.start - first) / (float) juce::jmax (1, periodTicks));
+        else                        drop = rng.nextFloat();
+
+        const int v = juce::jlimit (1, 127, juce::roundToInt ((float) top * (1.0f - depth * drop)));
+
+        if (v != n.velocity)
+        {
+            n.velocity = v;
+            ++changed;
+        }
+    }
+
+    return changed;
 }
 
 /** A nota da escala mais perto de `key` (empate: a de baixo). */

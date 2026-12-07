@@ -1425,7 +1425,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     static const std::map<juce::String, juce::String> titles {
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
         { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
-        { "chop", "Picotar" }, { "flam", "Flam" } };
+        { "chop", "Picotar" }, { "flam", "Flam" }, { "velocity", "Forma da força" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
     auto a = args ({ { "channel", channel }, { "op", op }, { "amount", amount } });
@@ -1483,6 +1483,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
                                          + juce::String (changed - result.value["removed"].size()) + " notas de arpejo. Ctrl+Z desfaz."_t;
     else if (op == "chop")     message = count (" repetição nova (picotar)", " repetições novas (picotar)");
     else if (op == "flam")     message = count (" flam antes da nota", " flams antes das notas");
+    else if (op == "velocity") message = count (" nota com a força nova (veja na raia Força)", " notas com a força nova (veja na raia Força)");
 
     if (onStatus)
         onStatus (message, false);
@@ -2777,7 +2778,7 @@ void PianoRoll::setIdeasVisible (bool on)
 juce::PopupMenu PianoRoll::makeEditMenu()
 {
     // vale nas notas selecionadas; sem seleção, em todas (como no FL)
-    juce::PopupMenu menu, humanize, strum, chop, flam;
+    juce::PopupMenu menu, humanize, strum, chop, flam, shape;
     juce::Component::SafePointer<PianoRoll> safe (this);
     auto tool = [safe] (const char* op, double amount = 0.5)
     {
@@ -2820,6 +2821,23 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     addAction (flam, 51, "Médio"_t, tool ("flam", 0.5));
     addAction (flam, 52, "Largo"_t, tool ("flam", 1.0));
     menu.addSubMenu ("Flam: uma nota mais fraca logo antes de cada nota"_t, flam);
+
+    // forma da força (07/12): crescendo, onda no tempo (o balanço do hi-hat) ou ao acaso, a partir da nota mais forte
+    auto shapeTool = [safe] (const char* shapeId, const char* rate, double depth)
+    {
+        return [safe, shapeId, rate, depth]
+        {
+            if (safe != nullptr)
+                safe->grid.runTransform ("velocity", depth, args ({ { "shape", shapeId }, { "rate", rate } }));
+        };
+    };
+    addAction (shape, 60, "Subindo (crescendo)"_t, shapeTool ("up", "1/4", 0.6));
+    addAction (shape, 61, "Descendo"_t, shapeTool ("down", "1/4", 0.6));
+    addAction (shape, 62, "Onda: forte em cada tempo"_t, shapeTool ("wave", "1/4", 0.5));
+    addAction (shape, 63, "Onda: forte em cada meio tempo"_t, shapeTool ("wave", "1/8", 0.5));
+    addAction (shape, 64, "Onda: forte em cada compasso"_t, shapeTool ("wave", "1", 0.6));
+    addAction (shape, 65, "Ao acaso"_t, shapeTool ("random", "1/4", 0.4));
+    menu.addSubMenu ("Forma da força: crescendo, onda ou ao acaso"_t, shape);
     addAction (menu, 8, "Levar as notas para a escala do tom"_t, tool ("toScale"));
     addAction (menu, 9, "Encaixar na escala ao desenhar e mover"_t, [safe]
     {

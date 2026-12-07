@@ -1003,6 +1003,8 @@ bool ChannelRack::placeInPlaylist (const juce::String& channel)
                   ! result.ok);
 
     return result.ok;
+}
+
 juce::PopupMenu ChannelRack::makeColourMenu (juce::Colour current)
 {
     // a paleta dos canais (laranja, branco e cinza da marca e tons deles); cada item na própria cor

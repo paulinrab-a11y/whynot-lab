@@ -88,6 +88,7 @@ namespace whynot::changescope
         { "channel.rename",    change::channels | change::mixer },
         { "channel.setOutput", change::channels | change::mixer },
         { "channel.setFrozen", change::channels | change::mixer },
+        { "channel.setColour", change::channels | change::mixer },   // a trilha do mixer do canal muda de cor junto
         // fatiar pode pôr as fatias no piano roll do padrão
         { "channel.slice",             change::channels | change::patterns },
         { "channel.slicesToPianoRoll", change::channels | change::patterns },
@@ -112,7 +113,7 @@ namespace whynot::changescope
         "playlist.splitByChannel", "playlist.stretchItem", "playlist.splitItem", "playlist.removeItem",
         "playlist.clear", "playlist.renameTrack", "playlist.setTrack", "playlist.moveTrack", "playlist.addTrack",
         "playlist.removeTrack", "playlist.addMarker", "playlist.updateMarker", "playlist.removeMarker",
-        "playlist.cutAt", "playlist.removeSpace", "playlist.insertSpace", "playlist.chopItem", "automation.addLane",
+        "playlist.cutAt", "playlist.removeSpace", "playlist.insertSpace", "playlist.chopItem", "automation.addLane", "automation.shape",
         "automation.setPoints", "automation.removeLane", "automation.setTension", "mixer.setVolume", "mixer.setPan",
         "mixer.setMute", "mixer.setSolo", "mixer.setOutput", "mixer.rename", "mixer.addInsert", "mixer.moveInsert",
         "mixer.setInsertParam", "mixer.setInsertBypass", "mixer.loadInsertPreset", "mixer.setInsertSidechain",
@@ -132,7 +133,7 @@ namespace whynot::changescope
         // midiMap (que não tem bit)
         "channel.addSampler", "channel.addAudio", "channel.addPiano", "channel.addSynth", "channel.addPlugin",
         "channel.addSlicer", "channel.addKit", "channel.remove", "channel.renderInPlace", "mixer.removeTrack",
-        "playlist.addItem", "project.setKey", "project.resample", "project.importFrom", "audio.consolidate",
+        "playlist.addItem", "project.setKey", "project.resample", "project.importFrom", "project.cleanup", "project.setProducerTag", "audio.consolidate",
         "record.commitTake", "record.arm", "midi.map", "midi.unmap",
 
         // por dúvida: o corpo não foi conferido linha a linha, ou passa por código de fora do comando (takes::,
@@ -165,7 +166,7 @@ namespace whynot::changescope
         "mixer.showInsert", "piano.listPresets", "piano.status", "pianoroll.inspectMidi", "playlist.gotoMarker",
         "plugin.openEditor", "plugin.parameters", "plugin.setParameter", "plugins.blocked", "plugins.list",
         "plugins.scan", "plugins.setFolders", "plugins.unblock", "project.autosave", "project.exportMidi",
-        "project.exportMp3", "project.exportPack", "project.exportStems", "project.exportWav", "project.new",
+        "project.exportMp3", "project.producerTag", "project.exportPack", "project.exportStems", "project.exportWav", "project.new",
         "project.open", "project.save", "project.saveNewVersion", "record.cancel", "record.guide",
         "record.inputDevices", "record.note", "record.setCountIn", "record.setHeadphones", "record.setInput",
         "record.setInputDevice", "record.setLatency", "record.setLowLatency", "record.setMic", "record.state",

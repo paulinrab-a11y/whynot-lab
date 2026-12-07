@@ -96,6 +96,7 @@ namespace
         Entry { "automation.setPoints",       ok() },
         Entry { "automation.setRecording",    ok() },   // (26/10) só o modo; quem mexe nos controles é a pessoa
         Entry { "automation.setTension",      ok() },   // (26/10)
+        Entry { "automation.shape",           ok() },   // (07/12) forma pronta num trecho, com desfazer
         Entry { "automation.targets",         ok() },
         Entry { "browser.find",               reading ("folder") },
         Entry { "browser.info",               reading ("path") },

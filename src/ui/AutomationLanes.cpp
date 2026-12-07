@@ -776,6 +776,8 @@ void AutomationLanes::showLaneMenu (int index)
     menu.addSectionHeader (lane.name);
     menu.addItem (1, "Apagar os pontos"_t, ! lane.points.empty());
     menu.addItem (2, "Apagar a curva"_t);
+    menu.addSeparator();
+    menu.addSubMenu ("Desenhar uma forma (LFO) na música toda"_t, makeShapeMenu (id), lane.range.has_value());
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this)
                                                   .withTargetScreenArea (localAreaToGlobal (laneBounds (index).withWidth (nameWidth))),
@@ -784,6 +786,47 @@ void AutomationLanes::showLaneMenu (int index)
                             if (choice == 1) app.run ("automation.setPoints", args ({ { "lane", id }, { "points", juce::Array<juce::var>() } }));
                             if (choice == 2) app.run ("automation.removeLane", args ({ { "lane", id } }));
                         });
+}
+
+juce::PopupMenu AutomationLanes::makeShapeMenu (const juce::String& laneId)
+{
+    // uma forma por submenu, com o tamanho do ciclo; troca a curva do começo ao fim da música
+    static const std::pair<const char*, const char*> shapes[] {
+        { "sine", "Seno" }, { "triangle", "Triângulo" }, { "rampUp", "Rampa que sobe" }, { "rampDown", "Rampa que desce (bombear)" },
+        { "square", "Quadrada (liga e desliga)" }, { "random", "Aleatória (um valor por ciclo)" } };
+    static const std::pair<int, const char*> cycles[] {
+        { ticksPerBar4, "1 compasso" }, { ticksPerBeat * 2, "1/2" }, { ticksPerBeat, "1/4 (um tempo)" }, { ticksPerBeat / 2, "1/8" }, { ticksPerStep, "1/16" } };
+
+    juce::PopupMenu menu;
+    juce::Component::SafePointer<AutomationLanes> safe (this);
+
+    for (auto& [shape, shapeName] : shapes)
+    {
+        juce::PopupMenu sub;
+
+        for (auto& [cycle, cycleName] : cycles)
+            sub.addItem (juce::String::fromUTF8 (cycleName), [safe, laneId, shape, cycle]
+            {
+                if (safe != nullptr)
+                    safe->applyShape (laneId, shape, cycle);
+            });
+
+        menu.addSubMenu (juce::String::fromUTF8 (shapeName), sub);
+    }
+
+    return menu;
+}
+
+bool AutomationLanes::applyShape (const juce::String& laneId, const juce::String& shape, int cycleTicks)
+{
+    const auto result = app.run ("automation.shape", args ({ { "lane", laneId }, { "shape", shape }, { "cycle", cycleTicks } }));
+
+    if (onStatus)
+        onStatus (result.ok ? juce::String ((int) result.value["points"]) + " pontos na curva, do começo ao fim da música. Ctrl+Z desfaz."_t
+                            : result.error,
+                  ! result.ok);
+
+    return result.ok;
 }
 
 void AutomationLanes::showAddMenu()

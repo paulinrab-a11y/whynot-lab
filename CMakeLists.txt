@@ -182,6 +182,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Piano.cpp
     src/app/selftest/PitchBend.cpp
     src/app/selftest/PlaylistBlocks.cpp
+    src/app/selftest/PluginGlide.cpp
     src/app/selftest/Plugins.cpp
     src/app/selftest/Producer.cpp
     src/app/selftest/ProducerPiano.cpp

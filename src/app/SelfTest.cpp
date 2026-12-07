@@ -78,6 +78,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runSoundTagsSelfTest (ctx);
     runUpdateSelfTest (ctx);
     runGroupsSelfTest (ctx);
+    runPluginGlideSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

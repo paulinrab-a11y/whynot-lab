@@ -1,5 +1,7 @@
 // WHYNOT Teste Synth: instrumento VST3 mínimo para o autoteste da WHYNOT LAB.
 // Seno afinado em A4 = 440 Hz, envelope curto, 8 vozes e um parâmetro de volume.
+// Com WHYNOT_TESTE_MIDI_LOG apontando para um arquivo, registra o MIDI que recebe (o autoteste do glide em VST3 lê):
+// uma linha por evento, "<amostra desde o prepare> on|off|pw|cc ...".
 
 #include <JuceHeader.h>
 
@@ -108,6 +110,7 @@ public:
     void prepareToPlay (double sampleRate, int) override
     {
         synth.setCurrentPlaybackSampleRate (sampleRate);
+        samplesSincePrepare = 0;
     }
 
     void releaseResources() override {}
@@ -121,6 +124,27 @@ public:
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override
     {
         juce::ScopedNoDenormals noDenormals;
+
+        // shortcut: escreve no arquivo dentro do processBlock; só serve para o autoteste (render offline), nunca ao vivo
+        if (logFile != juce::File() && ! midi.isEmpty())
+        {
+            juce::String lines;
+
+            for (const auto meta : midi)
+            {
+                const auto m = meta.getMessage();
+                const auto at = juce::String (samplesSincePrepare + meta.samplePosition) + " ";
+
+                if (m.isNoteOn())             lines << at << "on " << m.getNoteNumber() << " " << m.getVelocity() << juce::newLine;
+                else if (m.isNoteOff())       lines << at << "off " << m.getNoteNumber() << juce::newLine;
+                else if (m.isPitchWheel())    lines << at << "pw " << m.getPitchWheelValue() << juce::newLine;
+                else if (m.isController())    lines << at << "cc " << m.getControllerNumber() << " " << m.getControllerValue() << juce::newLine;
+            }
+
+            logFile.appendText (lines);
+        }
+
+        samplesSincePrepare += buffer.getNumSamples();
         buffer.clear();
         synth.renderNextBlock (buffer, midi, 0, buffer.getNumSamples());
         buffer.applyGain (juce::Decibels::decibelsToGain (volumeDb->load()));
@@ -155,6 +179,8 @@ private:
     juce::AudioProcessorValueTreeState state;
     std::atomic<float>* volumeDb = nullptr;
     juce::Synthesiser synth;
+    const juce::File logFile { juce::SystemStats::getEnvironmentVariable ("WHYNOT_TESTE_MIDI_LOG", {}) };
+    juce::int64 samplesSincePrepare = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WhynotTestSynth)
 };

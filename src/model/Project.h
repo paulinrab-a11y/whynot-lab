@@ -141,6 +141,9 @@ struct Channel
     int bendRange = 2;            // pitch bend (26/10): quantos semitons o pitch wheel inteiro dobra no instrumento VST3
                                   // (tem que ser o mesmo do plugin); o WHYNOT Synth usa o parâmetro "bend" dele.
                                   // De 1 a 24; campo opcional, 2 = o padrão do MIDI
+    juce::String glideMode { "bend" };   // VST3 (item 5): como o slide de um canal mono chega ao plugin. "bend" = uma nota
+                                  // só e o pitch wheel faz o caminho (até bendRange); "cc" = notas em legato com o
+                                  // portamento por CC 5, 65 e 84, para o plugin deslizar sozinho. Campo opcional
 
     // Sampler: forma da nota. Os padrões deixam o som igual ao de um canal antigo.
     float rootCents = 0.0f;       // quanto o sample está fora de rootKey (-50..50), achado na detecção

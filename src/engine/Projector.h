@@ -207,6 +207,7 @@ private:
         float bendRange = 2.0f;    // pitch bend (26/10): o alcance do instrumento, para as curvas das notas virarem pitch wheel
         bool restPitch = false;    // clipe sem curva de pitch num canal que tem curva em outro clipe: o tom volta ao meio (27/10)
         bool restMod = false;      // o mesmo para o mod wheel (CC1 em 0)
+        int portamento = -1;       // glide em VST3 por CC (item 5): o CC 5 (tempo do portamento, 0 a 127); -1 = sem CC
         bool operator== (const MidiSpec&) const = default;
     };
 

@@ -81,6 +81,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runPluginGlideSelfTest (ctx);
     runIsolatedSelfTest (ctx);
     runStemsSelfTest (ctx);
+    runProducerTagSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

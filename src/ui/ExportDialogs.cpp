@@ -144,6 +144,28 @@ ExportDialog::ExportDialog (AppController& a, Format initial) : app (a)
     packZip.setTooltip ("Um zip da pasta, pronto para mandar ao comprador"_t);
     updateTagButton();
 
+    // MP3: a tag de produtor do projeto (item 31, 07/12), guardada no .wnl
+    projTagOn.setTooltip ("Soma a sua tag de produtor ao MP3: no começo e a cada N compassos. Fica guardada no projeto."_t);
+    projTagOn.onClick = [this] { setProjectTag (args ({ { "on", projTagOn.getToggleState() } })); };
+    projTagButton.setShowsMenuArrow (false);
+    projTagButton.setTooltip ("A tag do produtor (a vinheta com o seu nome, em WAV ou MP3, até 30 s)"_t);
+    projTagButton.onClick = [this] { chooseProjectTag(); };
+
+    for (int n : { 2, 4, 8, 16 })
+        projTagBars.addItem ("A cada "_t + juce::String (n) + " comp.", n);
+
+    styleComboBox (projTagBars, Icon::loop);
+    projTagBars.setTooltip ("De quantos em quantos compassos a tag volta (a primeira entra no começo)"_t);
+    projTagBars.onChange = [this] { setProjectTag (args ({ { "everyBars", projTagBars.getSelectedId() } })); };
+
+    for (int db : { 0, -3, -6, -9, -12, -18 })
+        projTagGain.addItem (juce::String (db) + " dB", 100 + db);   // id > 0
+
+    styleComboBox (projTagGain, Icon::none);
+    projTagGain.setTooltip ("O volume da tag no MP3"_t);
+    projTagGain.onChange = [this] { setProjectTag (args ({ { "gainDb", projTagGain.getSelectedId() - 100 } })); };
+    updateProjectTag();
+
     stemView.setViewedComponent (&stemList, false);
     stemView.setScrollBarsShown (true, false);
 
@@ -191,6 +213,8 @@ ExportDialog::ExportDialog (AppController& a, Format initial) : app (a)
                                 (juce::Component*) &allButton, (juce::Component*) &exportButton, (juce::Component*) &cancelButton,
                                 (juce::Component*) &wavRate, (juce::Component*) &wavBits,
                                 (juce::Component*) &tagButton, (juce::Component*) &noTagButton, (juce::Component*) &everyBox,
+                                (juce::Component*) &projTagOn, (juce::Component*) &projTagButton, (juce::Component*) &projTagBars,
+                                (juce::Component*) &projTagGain,
                                 (juce::Component*) &packWav, (juce::Component*) &packMp3, (juce::Component*) &packStems, (juce::Component*) &packZip })
         addAndMakeVisible (c);
 
@@ -241,6 +265,11 @@ void ExportDialog::layoutChanged()
         c->setVisible (isPack);
 
     quality.setVisible (f == Format::mp3);
+
+    for (juce::Component* c : { (juce::Component*) &projTagOn, (juce::Component*) &projTagButton, (juce::Component*) &projTagBars,
+                                (juce::Component*) &projTagGain })
+        c->setVisible (f == Format::mp3);
+
     wavRate.setVisible (f == Format::wav);
     wavBits.setVisible (f == Format::wav);
     vbr.setVisible (f == Format::mp3);
@@ -257,7 +286,7 @@ void ExportDialog::layoutChanged()
         height += 44;   // sem o "O que sai", com a tag e os arquivos
 
     if (f == Format::mp3)
-        height += 44 + 32;
+        height += 44 + 32 + 44;   // qualidade, VBR e a tag do projeto
 
     if (f == Format::wav)
         height += 44;
@@ -327,6 +356,15 @@ void ExportDialog::resized()
         auto v = r.removeFromTop (32);
         v.removeFromLeft (labelWidth);
         vbr.setBounds (v.removeFromLeft (320));
+
+        line = row();
+        line.removeFromLeft (labelWidth);
+        projTagOn.setBounds (line.removeFromLeft (64));
+        projTagButton.setBounds (line.removeFromLeft (juce::jmin (130, projTagButton.getIdealWidth (metric::control))));
+        line.removeFromLeft (metric::gap);
+        projTagBars.setBounds (line.removeFromLeft (128));
+        line.removeFromLeft (metric::gap);
+        projTagGain.setBounds (line.removeFromLeft (juce::jmin (line.getWidth(), 84)));
     }
 
     if (currentFormat() == Format::stems)
@@ -391,6 +429,7 @@ void ExportDialog::paint (juce::Graphics& g)
     {
         caption ("Qualidade", r.removeFromTop (44));
         r.removeFromTop (32);
+        caption ("Tag", r.removeFromTop (44));
     }
 
     if (currentFormat() == Format::stems)
@@ -413,6 +452,9 @@ void ExportDialog::paint (juce::Graphics& g)
             summary = ! mp3EncoderAvailable() ? "Esta versão do app saiu sem o codificador de MP3. Exporte em WAV, que toca em qualquer lugar."_t
                     : vbr.getToggleState()    ? "MP3 44,1 kHz, taxa variável (LAME V0)."_t
                                               : "MP3 44,1 kHz, " + juce::String (bitrates[juce::jlimit (0, 3, quality.getSelected())]) + " kbps (LAME).";
+
+            if (const auto& t = app.getModel().get().producerTag; mp3EncoderAvailable() && t.on && t.path.isNotEmpty())
+                summary += " Com a tag no começo e a cada "_t + juce::String (t.everyBars) + " compassos."_t;
             break;
         case Format::midi:  summary = "Arquivo MIDI: uma faixa por canal, com o andamento e o compasso."; break;
         case Format::stems:
@@ -611,6 +653,8 @@ void ExportDialog::showProgress (bool on)
                                 (juce::Component*) &stemView, (juce::Component*) &allButton,
                                 (juce::Component*) &wavRate, (juce::Component*) &wavBits,
                                 (juce::Component*) &tagButton, (juce::Component*) &noTagButton, (juce::Component*) &everyBox,
+                                (juce::Component*) &projTagOn, (juce::Component*) &projTagButton, (juce::Component*) &projTagBars,
+                                (juce::Component*) &projTagGain,
                                 (juce::Component*) &packWav, (juce::Component*) &packMp3, (juce::Component*) &packStems, (juce::Component*) &packZip })
         c->setEnabled (! on);
 
@@ -618,8 +662,7 @@ void ExportDialog::showProgress (bool on)
     cancelButton.setLabel (on ? "Parar" : "Cancelar");
     cancelButton.setTooltip (on ? "Para a exportação; o arquivo pela metade é apagado"_t : juce::String());
     progressBar.setVisible (on);
-    resized();
-    repaint();
+    updateProjectTag();   // os combos da tag só valem com ela ligada
 }
 
 void ExportDialog::timerCallback()
@@ -675,6 +718,57 @@ void ExportDialog::chooseTag()
     });
 }
 
+void ExportDialog::setProjectTag (juce::var changes)
+{
+    const auto result = app.run ("project.setProducerTag", changes);
+
+    if (! result.ok && onStatus)
+        onStatus (result.error, true);
+
+    updateProjectTag();
+}
+
+void ExportDialog::chooseProjectTag()
+{
+    const juce::File current (app.getModel().get().producerTag.path);
+    const auto start = current.existsAsFile() ? current.getParentDirectory() : juce::File::getSpecialLocation (juce::File::userMusicDirectory);
+    tagChooser = std::make_unique<juce::FileChooser> ("A tag do produtor (WAV ou MP3)"_t, start, "*.wav;*.mp3;*.aif;*.aiff;*.flac;*.ogg");
+    juce::Component::SafePointer<ExportDialog> safe (this);
+
+    tagChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc)
+    {
+        if (safe != nullptr && fc.getResult() != juce::File())
+            safe->setProjectTag (args ({ { "path", fc.getResult().getFullPathName() } }));   // escolher já liga
+    });
+}
+
+void ExportDialog::updateProjectTag()
+{
+    const auto& t = app.getModel().get().producerTag;
+    projTagOn.setToggleState (t.on, juce::dontSendNotification);
+    projTagButton.setLabel (t.path.isNotEmpty() ? juce::File (t.path).getFileName() : "Escolher..."_t);
+    projTagBars.setSelectedId (projTagBars.indexOfItemId (t.everyBars) >= 0 ? t.everyBars : 0, juce::dontSendNotification);
+
+    if (projTagBars.getSelectedId() == 0)   // um valor de fora da lista (vindo da IA): entra na lista
+    {
+        projTagBars.addItem ("A cada "_t + juce::String (t.everyBars) + " comp.", t.everyBars);
+        projTagBars.setSelectedId (t.everyBars, juce::dontSendNotification);
+    }
+
+    const int gainId = 100 + juce::roundToInt (t.gainDb);
+
+    if (projTagGain.indexOfItemId (gainId) < 0)
+        projTagGain.addItem (juce::String (juce::roundToInt (t.gainDb)) + " dB", gainId);
+
+    projTagGain.setSelectedId (gainId, juce::dontSendNotification);
+
+    for (juce::Component* c : { (juce::Component*) &projTagBars, (juce::Component*) &projTagGain })
+        c->setEnabled (t.on && ! exporting && ! finished);
+
+    resized();
+    repaint();
+}
+
 void ExportDialog::updateTagButton()
 {
     tagButton.setLabel (tagFile != juce::File() ? tagFile.getFileName() : "Escolher a tag..."_t);
@@ -711,6 +805,8 @@ void ExportDialog::showFinished()
                                 (juce::Component*) &stemView, (juce::Component*) &allButton,
                                 (juce::Component*) &wavRate, (juce::Component*) &wavBits,
                                 (juce::Component*) &tagButton, (juce::Component*) &noTagButton, (juce::Component*) &everyBox,
+                                (juce::Component*) &projTagOn, (juce::Component*) &projTagButton, (juce::Component*) &projTagBars,
+                                (juce::Component*) &projTagGain,
                                 (juce::Component*) &packWav, (juce::Component*) &packMp3, (juce::Component*) &packStems, (juce::Component*) &packZip })
         c->setEnabled (false);
 

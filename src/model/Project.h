@@ -515,6 +515,18 @@ struct AutomationLane
     bool operator== (const AutomationLane&) const = default;
 };
 
+/** Tag de produtor do projeto (item 31, 07/12): a vinheta do produtor somada ao MP3 exportado, no começo e a cada
+    everyBars compassos, para mandar o beat a cliente sem risco de roubo. Campo opcional no .wnl. */
+struct ProducerTag
+{
+    bool on = false;
+    juce::String path;      // WAV ou MP3, até 30 s; caminho completo, ou relativo à pasta do projeto
+    int everyBars = 8;      // 1 a 64
+    float gainDb = -6.0f;   // -24 a +6 dB
+
+    bool operator== (const ProducerTag&) const = default;
+};
+
 struct Project
 {
     juce::String name { "Sem título"_t };
@@ -542,6 +554,7 @@ struct Project
     std::vector<Marker> markers;              // na régua da playlist, ordenados por t (campo opcional no .wnl)
     std::vector<AutomationLane> automation;   // (3.5) uma curva por alvo
     std::vector<MidiLink> midiMap;            // o MIDI learn (bloco 4d): os CCs do controlador; campo opcional no .wnl
+    ProducerTag producerTag;                  // a tag no MP3 exportado (item 31, 07/12); campo opcional no .wnl
 
     bool operator== (const Project&) const = default;
 

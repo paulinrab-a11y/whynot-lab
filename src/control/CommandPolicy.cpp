@@ -320,11 +320,13 @@ namespace
         Entry { "project.importFrom",         reading ("path") },
         Entry { "project.new",                unsaved (ok()) },
         Entry { "project.open",               unsaved (reading ("path")) },
+        Entry { "project.producerTag",        ok() },   // tag de produtor do projeto (item 31, 07/12)
         Entry { "project.rename",             ok() },
         Entry { "project.resample",           ok() },
         Entry { "project.save",               overProject (writing ("path", ".wnl")) },
         Entry { "project.saveNewVersion",     ok() },   // nunca grava por cima: pula os nomes que existem
         Entry { "project.setKey",             ok() },
+        Entry { "project.setProducerTag",     reading ("path") },   // tag de produtor do projeto (item 31, 07/12): o projeto, com desfazer
         Entry { "project.setSwing",           ok() },   // o swing global do rack (29/10)
         Entry { "record.arm",                 blocked (recording) },
         Entry { "record.cancel",              blocked (recording) },

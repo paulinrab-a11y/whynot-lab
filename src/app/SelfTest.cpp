@@ -80,6 +80,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runGroupsSelfTest (ctx);
     runPluginGlideSelfTest (ctx);
     runIsolatedSelfTest (ctx);
+    runStemsSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

@@ -120,6 +120,30 @@ else()
     message(STATUS "ASIO SDK não encontrado em ${WHYNOT_ASIO_SDK_DIR}: o app compila só com WASAPI")
 endif()
 
+# demucs.cpp (MIT, Demucs v4 em C++) com o Eigen (MPL-2.0, só cabeçalhos): a separação de stems por IA (06/12).
+# O modelo (84 MB) não entra no pacote: o app baixa na primeira vez (ver docs/licencas.md).
+set(WHYNOT_DEMUCS_DIR "${CMAKE_SOURCE_DIR}/external/demucs.cpp" CACHE PATH "Código-fonte do demucs.cpp")
+set(WHYNOT_EIGEN_DIR "${CMAKE_SOURCE_DIR}/external/eigen" CACHE PATH "Cabeçalhos do Eigen 3.4")
+set(WHYNOT_HAS_DEMUCS OFF)
+
+if(EXISTS "${WHYNOT_DEMUCS_DIR}/src/model.hpp" AND EXISTS "${WHYNOT_EIGEN_DIR}/Eigen/Dense")
+    set(DEMUCS_SRC "${WHYNOT_DEMUCS_DIR}/src")
+    add_library(whynot_demucs STATIC
+        ${DEMUCS_SRC}/crosstransformer.cpp ${DEMUCS_SRC}/dsp.cpp ${DEMUCS_SRC}/encdec.cpp ${DEMUCS_SRC}/layers.cpp
+        ${DEMUCS_SRC}/lstm.cpp ${DEMUCS_SRC}/model_apply.cpp ${DEMUCS_SRC}/model_inference.cpp ${DEMUCS_SRC}/model_load.cpp
+        src/engine/StemDemucs.cpp)
+    target_include_directories(whynot_demucs PRIVATE "${DEMUCS_SRC}" "${WHYNOT_EIGEN_DIR}")
+    target_compile_definitions(whynot_demucs PRIVATE EIGEN_MPL2_ONLY _USE_MATH_DEFINES)
+
+    if(MSVC)
+        target_compile_options(whynot_demucs PRIVATE /W0 /openmp /arch:AVX2 /bigobj /utf-8 /EHsc)
+    endif()
+
+    set(WHYNOT_HAS_DEMUCS ON)
+else()
+    message(STATUS "demucs.cpp ou Eigen não encontrados em external/: o app compila sem separar stems")
+endif()
+
 #==============================================================================
 # O app
 juce_add_gui_app(whynot_lab
@@ -197,6 +221,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Templates.cpp
     src/app/selftest/SelfTestKit.cpp
     src/app/selftest/Slicing.cpp
+    src/app/selftest/Stems.cpp
     src/app/selftest/Stretch.cpp
     src/app/selftest/Synth.cpp
     src/app/selftest/Tune.cpp
@@ -232,6 +257,7 @@ set(WHYNOT_SOURCES
     src/commands/PlaylistEditCommands.cpp
     src/commands/RecordCommands.cpp
     src/commands/SliceCommands.cpp
+    src/commands/StemCommands.cpp
     src/commands/TemplateCommands.cpp
     src/common/Log.cpp
     src/control/AudioPreview.cpp
@@ -293,6 +319,7 @@ set(WHYNOT_SOURCES
     src/engine/SampleAnalysis.cpp
     src/engine/SampleCache.cpp
     src/engine/SoundInfo.cpp
+    src/engine/StemSeparator.cpp
     src/engine/SynthFavorites.cpp
     src/engine/UserMix.cpp
     src/engine/WhynotFx.cpp
@@ -353,6 +380,7 @@ set(WHYNOT_SOURCES
     src/ui/ShortcutEditor.cpp
     src/ui/SplashWindow.cpp
     src/ui/StatusBar.cpp
+    src/ui/StemsUi.cpp
     src/ui/synth/SynthBrowser.cpp
     src/ui/synth/SynthEditor.cpp
     src/ui/synth/SynthVisuals.cpp
@@ -392,6 +420,11 @@ target_link_libraries(whynot_lab PRIVATE
 if(WHYNOT_HAS_ASIO)
     target_compile_definitions(whynot_lab PRIVATE JUCE_ASIO=1)
     target_include_directories(whynot_lab PRIVATE "${WHYNOT_ASIO_SDK_DIR}/common")
+endif()
+
+if(WHYNOT_HAS_DEMUCS)
+    target_link_libraries(whynot_lab PRIVATE whynot_demucs)
+    target_compile_definitions(whynot_lab PRIVATE WHYNOT_HAS_DEMUCS=1)
 endif()
 
 if(WHYNOT_HAS_LAME)

@@ -210,6 +210,7 @@ private:
     juce::AudioDeviceManager::AudioDeviceSetup watchedSetup;
     bool deviceLost = false;
     int recordMessageSerial = 0;   // a última mensagem da gravação que já foi para o pé
+    juce::String stemsProgress;    // separação de stems (06/12): o texto de progresso que está no pé
     int headphoneQuestionSeen = 0; // a última vez que a escuta perguntou "Está de fone?" (fatia 8)
     std::vector<std::pair<juce::String, bool>> pendingNotices;   // (avisos-tela) avisos do .wnl à espera do pé (texto, é aviso)
     bool startupOffersDone = false;   // (avisos-tela) as caixas da partida (autosave, queda) já foram mostradas

@@ -85,6 +85,7 @@ namespace
     constexpr std::string_view thirdParty  = "abre um plugin VST3 de terceiros dentro do app; se ele cair, o app cai junto";
     constexpr std::string_view scanAll     = "roda todos os plugins VST3 das pastas, um por um";
     constexpr std::string_view pcSetting   = "muda uma configuração do seu computador, fora do projeto";
+    constexpr std::string_view stemsModel  = "baixa da internet o modelo de separação de stems (84 MB, uma vez só)";
     constexpr std::string_view recording   = "a gravação fica com você: ela liga a entrada da placa de som";
     constexpr std::string_view preference  = "grava uma preferência sua (favoritos, a tag do produtor), fora do projeto";
     constexpr std::string_view libraryData = "muda a biblioteca da tela Projetos (pastas, combos, tags), fora do projeto";
@@ -94,11 +95,13 @@ namespace
     // Em ordem alfabética (o static_assert abaixo confere). Os motivos vão para a IA e para a tela.
     constexpr std::array table {
         Entry { "audio.analyzeNotes",         ok() },   // afinação nota a nota (27/10)
+        Entry { "audio.cancelStems",          ok() },   // separação de stems (06/12)
         Entry { "audio.clearNoteTune",        ok() },   // afinação nota a nota (27/10)
         Entry { "audio.consolidate",          ok() },
         Entry { "audio.detectBpm",            ok() },
         Entry { "audio.detectKey",            reading ("path") },   // um WAV ou MP3 no lugar do canal
         Entry { "audio.devices",              ok() },
+        Entry { "audio.downloadStemsModel",   confirm (stemsModel) },   // separação de stems (06/12)
         Entry { "audio.editNotes",            ok() },   // afinação nota a nota (27/10)
         Entry { "audio.extractGroove",        ok() },
         Entry { "audio.findSilence",          ok() },
@@ -109,6 +112,7 @@ namespace
         Entry { "audio.removeSilence",        ok() },
         Entry { "audio.resetXruns",           ok() },
         Entry { "audio.reverse",              ok() },
+        Entry { "audio.separateStems",        reading ("path") },   // separação de stems (06/12): os WAVs ao lado
         Entry { "audio.setDevice",            blocked (pcSetting) },
         Entry { "audio.setFades",             ok() },
         Entry { "audio.setGain",              ok() },
@@ -116,6 +120,7 @@ namespace
         Entry { "audio.setPitch",             ok() },
         Entry { "audio.setProperties",        ok() },   // playlist fatia 6 (27/10, noite): o painel do bloco
         Entry { "audio.splitNote",            ok() },   // afinação nota a nota (27/10)
+        Entry { "audio.stemsStatus",          ok() },   // separação de stems (06/12)
         Entry { "audio.toMidi",               reading ("path") },
         Entry { "audio.tuneToScale",          ok() },   // afinação nota a nota (27/10)
         Entry { "audio.warpToProject",        ok() },

@@ -131,6 +131,7 @@ private:
     void importMidi();             // Arquivo > Importar MIDI: no piano roll do canal escolhido
     void openProjectFile (const juce::File&);   // da tela Projetos: pergunta se salva o atual
     void saveNewVersion();
+    void cleanupProject();         // Arquivo > Limpar o projeto: mostra o que sai e pede ok (07/12)
     void showExport (ExportDialog::Format);
     void showAudioSettings();
     void togglePanel (const juce::String&);

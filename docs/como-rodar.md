@@ -281,6 +281,7 @@ Pela IA ou pelo terminal: `library.list`, `library.refresh`, `library.renderPrev
 ## 7f. Versões, autosave e recuperação
 
 - **Salvar nova versão** (Ctrl+N no preset FL): grava `Beat_2.wnl` ao lado de `Beat.wnl`, depois `Beat_3.wnl`, e passa a trabalhar na versão nova. Projeto nunca salvo pergunta onde salvar.
+- **Limpar o projeto** (Arquivo > Limpar o projeto, ou o comando `project.cleanup`): tira o que não toca nem é usado. Sai o canal sem passo ligado, sem nota, sem bloco na playlist e sem curva de automação; o padrão vazio que não está na playlist (o atual fica); e a trilha de mixer sem nada entrando nela e sem efeito (em cadeia). Antes, a janela mostra a lista do que sai (`dryRun: true` no comando). Um Ctrl+Z volta tudo.
 - **Autosave**: a cada 2 minutos, se houve mudança desde o último salvar, vai uma cópia para `autosave\` dentro da pasta do projeto. Projeto nunca salvo vai para `%APPDATA%\WHYNOT LAB\Autosave`.
   - Ficam os 10 mais novos de cada projeto.
   - O autosave não marca o projeto como salvo e guarda os samples por caminho absoluto, então abre de qualquer pasta.

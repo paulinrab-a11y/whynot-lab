@@ -138,6 +138,7 @@ Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?,
     - **Mudo (Alt+M)** e **Tirar o mudo (Alt+Shift+M)**: a nota fica no piano roll, apagada, mas não toca nem sai no MIDI.
     - **Humanizar** (leve, médio ou forte): o tempo e a força mudam um pouco ao acaso.
     - **Strum** (leve, médio ou forte): nas notas que começam juntas, cada uma entra um pouco depois da de baixo, como um violão dedilhado; o fim fica no lugar.
+    - **Arpejar os acordes** (07/12): escolha o modo (sobe, desce, sobe e desce, ao acaso) e a velocidade (1/8, 1/16, 1/16 tercina, 1/32), com 1 ou 2 oitavas. Cada acorde (notas que começam juntas) vira uma nota por vez até o fim da nota mais longa; nota solta e notas mudas ficam. Ctrl+Z volta o acorde. Pela IA: `pianoroll.transform` com `op: "arp"`, `mode`, `rate`, `octaves`, `gate` e `seed`.
     - **Capturar o que eu toquei agora (Capture MIDI)**: o app guarda o que você tocou no teclado-piano ou no controlador, mesmo sem gravar. A última frase (depois da última pausa de 2,5 s) vira notas do canal: tocada com o padrão rodando, cada nota fica onde caiu; parado, ela começa no início do padrão. Também é uma ação no editor de atalhos, sem tecla de fábrica. Comando: `record.captureMidi`.
     - **Levar para a escala**: cada nota fora do tom vai para a nota do tom mais perto.
     - **Encaixar na escala ao desenhar e mover**: desenhar, arrastar e as setas só caem em notas do tom.

@@ -179,6 +179,7 @@ set(WHYNOT_SOURCES
     src/app/SelfTest.cpp
     src/app/Updater.cpp
     src/app/WindowsPower.cpp
+    src/app/selftest/Arpeggio.cpp
     src/app/selftest/Automation.cpp
     src/app/selftest/AutomationRecord.cpp
     src/app/selftest/AutosaveGuard.cpp

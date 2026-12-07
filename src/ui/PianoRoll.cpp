@@ -1417,17 +1417,21 @@ std::vector<int> PianoRollGrid::addChord (int start, int key)
     return addNoteList (list);
 }
 
-void PianoRollGrid::runTransform (const juce::String& op, double amount)
+void PianoRollGrid::runTransform (const juce::String& op, double amount, const juce::var& extra)
 {
     if (! channelOk)
         return;
 
     static const std::map<juce::String, juce::String> titles {
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
-        { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" } };
+        { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
     auto a = args ({ { "channel", channel }, { "op", op }, { "amount", amount } });
+
+    if (auto* more = extra.getDynamicObject())
+        for (auto& p : more->getProperties())
+            a.getDynamicObject()->setProperty (p.name, p.value);
 
     if (! selected.empty())
     {
@@ -1464,6 +1468,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount)
         message = op == "toScale" ? "As notas já estão na escala."_t
                 : op == "legato"  ? "Nada a mudar: as notas já vão até a próxima."_t
                 : op == "glue"    ? "Nada a juntar: só notas da mesma tecla que se encostam viram uma."_t
+                : op == "arp"     ? "Nada a arpejar: selecione um acorde (notas que começam juntas)."_t
                                   : "Nada a mudar."_t;
     else if (op == "legato")   message = count (" nota vai até a próxima (legato)", " notas vão até a próxima (legato)");
     else if (op == "glue")     message = count (" nota juntada na vizinha", " notas juntadas nas vizinhas");
@@ -1472,6 +1477,8 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount)
     else if (op == "humanize") message = count (" nota com tempo e força um pouco diferentes", " notas com tempo e força um pouco diferentes");
     else if (op == "toScale")  message = count (" nota levada para a escala", " notas levadas para a escala");
     else if (op == "strum")    message = count (" nota dedilhada (strum)", " notas dedilhadas (strum)");
+    else if (op == "arp")      message = juce::String (result.value["removed"].size()) + " notas do acorde viraram "_t
+                                         + juce::String (changed - result.value["removed"].size()) + " notas de arpejo. Ctrl+Z desfaz."_t;
 
     if (onStatus)
         onStatus (message, false);
@@ -2787,6 +2794,7 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     addAction (strum, 12, "Médio"_t, tool ("strum", 0.5));
     addAction (strum, 13, "Forte"_t, tool ("strum", 1.0));
     menu.addSubMenu ("Strum: dedilhar os acordes, da grave para a aguda"_t, strum);
+    menu.addSubMenu ("Arpejar os acordes"_t, makeArpMenu());
     addAction (menu, 8, "Levar as notas para a escala do tom"_t, tool ("toScale"));
     addAction (menu, 9, "Encaixar na escala ao desenhar e mover"_t, [safe]
     {
@@ -2817,6 +2825,41 @@ juce::PopupMenu PianoRoll::makeEditMenu()
                                       : result.error,
                             ! result.ok);
     });
+    return menu;
+}
+
+juce::PopupMenu PianoRoll::makeArpMenu()
+{
+    // um submenu por modo, com as velocidades; o último item de cada um sobe mais uma oitava
+    juce::PopupMenu menu;
+    juce::Component::SafePointer<PianoRoll> safe (this);
+    static const std::pair<const char*, const char*> modes[] { { "up", "Sobe" }, { "down", "Desce" }, { "upDown", "Sobe e desce" }, { "random", "Ao acaso" } };
+    static const std::pair<const char*, const char*> rates[] { { "1/8", "1/8" }, { "1/16", "1/16" }, { "1/16t", "1/16 tercina" }, { "1/32", "1/32" } };
+    int id = 100;
+
+    for (auto& [mode, modeName] : modes)
+    {
+        juce::PopupMenu sub;
+
+        for (int octaves = 1; octaves <= 2; ++octaves)
+        {
+            for (auto& [rate, rateName] : rates)
+            {
+                const auto text = juce::String (rateName) + (octaves == 2 ? ", 2 oitavas"_t : juce::String());
+                addAction (sub, id++, text, [safe, mode, rate, octaves]
+                {
+                    if (safe != nullptr)
+                        safe->grid.runTransform ("arp", 0.5, args ({ { "mode", mode }, { "rate", rate }, { "octaves", octaves } }));
+                });
+            }
+
+            if (octaves == 1)
+                sub.addSeparator();
+        }
+
+        menu.addSubMenu (juce::String::fromUTF8 (modeName), sub);
+    }
+
     return menu;
 }
 

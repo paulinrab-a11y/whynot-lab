@@ -318,9 +318,9 @@ void runCommunitySelfTest (SelfTestContext& ctx)
         roll.refresh (model.get());
         auto& grid = roll.getGrid();
 
-        // o getNumItems não conta os separadores: Editar tem 11 itens (3 submenus; o strum e o Capture MIDI vieram no
-        // bloco 3), o carimbo 13 acordes, o desligado e 2 títulos
-        rep.check (roll.makeEditMenu().getNumItems() == 11 && roll.makeChordMenu().getNumItems() == 16,
+        // o getNumItems não conta os separadores: Editar tem 12 itens (4 submenus; o strum e o Capture MIDI vieram no
+        // bloco 3, o Arpejar em 07/12), o carimbo 13 acordes, o desligado e 2 títulos
+        rep.check (roll.makeEditMenu().getNumItems() == 12 && roll.makeChordMenu().getNumItems() == 16,
                    "o menu Editar e o submenu do carimbo montam (todas as ferramentas e os 13 acordes)"_t);
 
         const auto ctrlL = juce::KeyPress ('l', juce::ModifierKeys::commandModifier, 0);

@@ -122,6 +122,7 @@ void runPluginGlideSelfTest (SelfTestContext&);     // glide e bend por nota em 
 void runIsolatedSelfTest (SelfTestContext&);      // plugin isolado em processo separado (item 11)
 void runStemsSelfTest (SelfTestContext&);         // separação de stems por IA (06/12): thread, WAVs, playlist, cancelar e o modelo (Stems)
 void runProducerTagSelfTest (SelfTestContext&);    // tag de produtor do projeto no MP3 (item 31, 07/12) (Tag de produtor no MP3)
+void runArpeggioSelfTest (SelfTestContext&);      // arpejador do piano roll (07/12, pesquisa da comunidade) (Arpejador)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

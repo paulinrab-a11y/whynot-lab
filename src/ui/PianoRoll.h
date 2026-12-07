@@ -74,7 +74,7 @@ public:
 
     /** As ferramentas do FL (bloco 1, 22/10), pelo comando pianoroll.transform: legato, glue, mute, unmute,
         humanize e toScale. Valem na seleção; sem seleção, em todas as notas. Um passo de desfazer. */
-    void runTransform (const juce::String& op, double amount = 0.5);
+    void runTransform (const juce::String& op, double amount = 0.5, const juce::var& extra = {});   // extra: mais parâmetros (arp)
     /** Carimbo de acorde (como o Stamp do FL): com um acorde escolhido, o clique do Desenhar põe o acorde
         inteiro, com o baixo na nota clicada. "" = desligado. Ids em notetools::chordShapes(). */
     void setChordStamp (const juce::String& id);
@@ -278,6 +278,7 @@ public:
 
     /** O menu Editar e o submenu do carimbo de acorde (públicos para o autoteste abrir sem clicar). */
     juce::PopupMenu makeEditMenu();
+    juce::PopupMenu makeArpMenu();   // Editar > Arpejar os acordes (07/12)
     juce::PopupMenu makeChordMenu();
     /** O menu do botão Groove (29/10): o swing e o humanizar das notas do canal, só na hora de tocar. Os ids são
         100 + o índice de grooveSwings e 200 + o de grooveHumanize; público para o autoteste. */

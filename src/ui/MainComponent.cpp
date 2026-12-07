@@ -9,6 +9,7 @@
 #include "fx/FxEditor.h"
 #include "synth/SynthEditor.h"
 #include "../app/AppController.h"
+#include "../app/Updater.h"
 #include "../library/Templates.h"
 
 namespace whynot
@@ -1574,7 +1575,11 @@ void MainComponent::showFileMenu()
 
     menu.addSubMenu ("Tema de cores", themes);
     menu.addSeparator();
-    menu.addItem ("Sobre a WHYNOT LAB...", [this] { showAbout(); });
+
+    juce::PopupMenu help;
+    help.addItem ("Procurar atualização..."_t, [this] { checkForUpdate (true); });
+    help.addItem ("Sobre a WHYNOT LAB...", [this] { showAbout(); });
+    menu.addSubMenu ("Ajuda", help);
     menu.addItem ("Sair", [] { juce::JUCEApplication::getInstance()->systemRequestedQuit(); });
 
     menu.showMenuAsync (juce::PopupMenu::Options().withMinimumWidth (260));
@@ -1599,6 +1604,123 @@ void MainComponent::showAbout()
                                       .withButton ("Fechar")
                                       .withAssociatedComponent (this),
                                   nullptr);
+}
+
+//==============================================================================
+// Atualização automática (05/12, src/app/Updater.h). Nada aqui interrompe quem está produzindo: a conferência e o
+// download rodam em segundo plano, o aviso fica no pé até ser fechado, e o app só fecha quando a pessoa clica em
+// "Reabrir e atualizar" (perguntando antes do projeto não salvo).
+void MainComponent::startUpdateCheck()
+{
+    juce::Component::SafePointer<MainComponent> safe (this);
+
+    // a instalação da partida (--instalar-atualizacao) não deu certo: conta o porquê
+    if (auto& notice = update::startupNotice(); notice.isNotEmpty())
+    {
+        statusBar.showError (notice);
+        notice.clear();
+    }
+
+    // depois das caixas da partida e do carregamento do piano
+    juce::Timer::callAfterDelay (8000, [safe] { if (safe != nullptr) safe->checkForUpdate (false); });
+}
+
+void MainComponent::checkForUpdate (bool userAsked)
+{
+    if (updater == nullptr)
+        updater = std::make_unique<update::Checker> (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory(),
+                                                     [] { return update::githubSource(); });
+
+    if (updater->isBusy())
+    {
+        if (userAsked)
+            showStatus ("A atualização já está sendo conferida ou baixada."_t, false);
+
+        return;
+    }
+
+    if (userAsked)
+        showStatus ("Procurando atualização..."_t, false);
+
+    juce::Component::SafePointer<MainComponent> safe (this);
+    updater->check ([safe, userAsked] (const update::Checker::Found& found)
+    {
+        if (safe == nullptr)
+            return;
+
+        if (found.available)
+            safe->offerUpdate (found.plan);
+        else if (userAsked)
+            safe->showStatus (found.message, ! found.ok);
+        // na partida, sem rede ou numa cópia de desenvolvimento, fica quieto
+    });
+}
+
+void MainComponent::offerUpdate (const update::Plan& plan)
+{
+    juce::Component::SafePointer<MainComponent> safe (this);
+
+    // um erro ou orientação no pé tem a vez: o aviso da versão nova espera um minuto
+    if (statusBar.hasPill())
+    {
+        juce::Timer::callAfterDelay (60000, [safe, plan] { if (safe != nullptr) safe->offerUpdate (plan); });
+        return;
+    }
+
+    const auto megabytes = juce::String (juce::jmax (0.1, (double) plan.bytes / (1024.0 * 1024.0)), 1) + " MB";
+    statusBar.showNote ("Versão nova da WHYNOT LAB: "_t + plan.remote.version + " (" + megabytes + " para baixar). Os seus projetos não mudam."_t,
+                        "Atualizar", [safe, plan] { if (safe != nullptr) safe->downloadUpdate (plan); });
+}
+
+void MainComponent::downloadUpdate (update::Plan plan)
+{
+    if (updater == nullptr || updater->isBusy())
+        return;
+
+    juce::Component::SafePointer<MainComponent> safe (this);
+    const auto version = plan.remote.version;
+    statusBar.showNote ("Baixando a "_t + version + "... pode continuar produzindo.");
+
+    updater->download (plan,
+                       [safe, version] (float done)
+                       {
+                           if (safe != nullptr)
+                               safe->statusBar.showNote ("Baixando a "_t + version + ": " + juce::String (juce::roundToInt (done * 100.0f))
+                                                         + "%... pode continuar produzindo.");
+                       },
+                       [safe, plan] (juce::Result r)
+                       {
+                           if (safe == nullptr)
+                               return;
+
+                           if (r.failed())
+                               safe->statusBar.showError ("A atualização não foi baixada ("_t + r.getErrorMessage() + "). A versão de agora continua."_t,
+                                                          "Tentar de novo", [safe, plan] { if (safe != nullptr) safe->downloadUpdate (plan); });
+                           else
+                               safe->statusBar.showNote ("A "_t + plan.remote.version + " está baixada e conferida. Reabra o app quando quiser."_t,
+                                                         "Reabrir e atualizar", [safe, plan] { if (safe != nullptr) safe->installUpdate (plan); });
+                       });
+}
+
+void MainComponent::installUpdate (const update::Plan&)
+{
+    if (app.isExportingInBackground())
+    {
+        showStatus ("Espere a exportação terminar para reabrir o app."_t, true);
+        return;
+    }
+
+    if (auto* w = findParentComponentOfClass<MainWindow>(); w != nullptr && ! w->confirmDiscardChanges())
+        return;
+
+    // a troca é na partida do próprio app (Main.cpp, --instalar-atualizacao), com este processo fechado
+    if (updater == nullptr || ! updater->restartToInstall())
+    {
+        showStatus ("Não deu para reabrir o app para atualizar. Feche e abra de novo."_t, true);
+        return;
+    }
+
+    juce::JUCEApplication::quit();
 }
 
 void MainComponent::askHeadphones()

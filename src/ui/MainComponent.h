@@ -19,6 +19,7 @@
 #include "StatusBar.h"
 #include "WelcomeCard.h"
 #include "ViewRail.h"
+#include "../app/Updater.h"
 #include "../engine/BeatKey.h"
 #include "../library/ProjectsView.h"
 #include "../model/ProjectModel.h"
@@ -83,6 +84,10 @@ public:
 
     void setAiHooks (AiHooks);
 
+    /** Atualização automática (05/12): confere em segundo plano, uns segundos depois de abrir, se há beta nova nas
+        Releases do GitHub; achando, deixa um aviso no pé com o botão "Atualizar". Só o Main.cpp chama, com janela. */
+    void startUpdateCheck();
+
     /** Mostra a pergunta da IA (seção 5.5) no alto da tela; `answer` é chamado uma vez (true = Permitir). */
     void askAi (const juce::String& title, const juce::String& commandId, const juce::String& reason,
                 const juce::String& details, int seconds, std::function<void (bool)> answer);
@@ -140,6 +145,10 @@ private:
 
     void showFileMenu();
     void showAbout();
+    void checkForUpdate (bool userAsked);
+    void offerUpdate (const update::Plan&);
+    void downloadUpdate (update::Plan);
+    void installUpdate (const update::Plan&);
     void askHeadphones();          // "Está de fone?": a escuta "Quando armada" só vale de fone
     void newProject();
     juce::PopupMenu templateMenu();                    // templates (16/11): "Novo a partir de template"
@@ -215,6 +224,7 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     std::unique_ptr<juce::AlertWindow> templateDialog;   // "Salvar como template", aberto até fechar
     std::unique_ptr<juce::PropertiesFile> settings;
+    std::unique_ptr<update::Checker> updater;   // (atualização) conferir e baixar em segundo plano
     BeatKeyNotice beatNotice;
     juce::String beatNoticeId, dismissedBeatKey;   // arquivo, versão e tom do aviso; o "Agora não" vale para ele
 

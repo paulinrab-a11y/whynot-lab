@@ -84,6 +84,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runProducerTagSelfTest (ctx);
     runArpeggioSelfTest (ctx);
     runMidiChannelSelfTest (ctx);
+    runAutomationShapesSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

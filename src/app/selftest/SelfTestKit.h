@@ -124,6 +124,7 @@ void runStemsSelfTest (SelfTestContext&);         // separação de stems por IA
 void runProducerTagSelfTest (SelfTestContext&);    // tag de produtor do projeto no MP3 (item 31, 07/12) (Tag de produtor no MP3)
 void runArpeggioSelfTest (SelfTestContext&);      // arpejador do piano roll (07/12, pesquisa da comunidade) (Arpejador)
 void runMidiChannelSelfTest (SelfTestContext&);   // MIDI de um canal só (07/12, pesquisa da comunidade) (MIDI por canal)
+void runAutomationShapesSelfTest (SelfTestContext&);   // formas prontas (LFO) na automação (07/12, pesquisa da comunidade) (Formas)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

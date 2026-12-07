@@ -3,9 +3,11 @@
 // automation.removeLane { lane }, cada um com desfazer. automation.list e automation.targets só leem.
 // (26/10) automation.recordPass { passes } (uma passada gravada: um passo de desfazer), automation.setTension
 // { lane, t, tension } e automation.setRecording { on } (o modo de gravar mexendo nos controles, fora do projeto).
+// (07/12) automation.shape { lane, shape, from?, to?, cycle?, min?, max?, seed? }: forma pronta (LFO) num trecho, com desfazer.
 
 #include "CommandRegistry.h"
 #include "../automation/AutomationTarget.h"
+#include "../automation/Shapes.h"
 
 namespace whynot
 {
@@ -367,6 +369,55 @@ void registerAutomationCommands (CommandRegistry& r)
                  }
 
                  return CommandResult::fail ("Não há trecho que comece nesse ponto (o último ponto não tem trecho depois)."_t);
+             } });
+
+    // Formas prontas (07/12, pesquisa da comunidade): o trecho de from a to vira seno, triângulo, rampa, quadrada ou
+    // aleatório, um ciclo a cada `cycle`; fora do trecho a curva fica como estava. Um passo de desfazer.
+    r.add ({ "automation.shape", "Forma na automação (LFO)"_t,
+             schema ({ { "lane", "string", true, "Id da curva"_t },
+                       { "shape", "string", true, "sine, triangle, rampUp, rampDown, square ou random"_t },
+                       { "from", "number", false, "Começo do trecho (padrão 0)"_t },
+                       { "to", "number", false, "Fim do trecho (padrão: o fim da música)"_t },
+                       { "cycle", "number", false, "Tamanho de um ciclo (padrão: 1 tempo)"_t },
+                       { "unit", "string", false, "Unidade de from, to e cycle: ticks (padrão), steps, beats ou bars"_t },
+                       { "min", "number", false, "Posição mais baixa do knob, 0 a 1 (padrão 0)"_t },
+                       { "max", "number", false, "Posição mais alta do knob, 0 a 1 (padrão 1)"_t },
+                       { "seed", "integer", false, "random: semente (o mesmo número dá a mesma forma)"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* lane = p.findLane (params::string (a, "lane"));
+
+                 if (lane == nullptr)
+                     return CommandResult::fail ("Curva de automação não encontrada."_t);
+
+                 const auto shape = params::string (a, "shape");
+                 const int from = params::has (a, "from") ? toTicks (a, field (a, "from", 0.0)) : 0;
+                 const int to = params::has (a, "to") ? toTicks (a, field (a, "to", 0.0)) : p.songEndTicks();
+                 const int cycle = params::has (a, "cycle") ? toTicks (a, field (a, "cycle", 1.0)) : ticksPerBeat;
+                 const float lo = (float) juce::jlimit (0.0, 1.0, field (a, "min", 0.0));
+                 const float hi = (float) juce::jlimit (0.0, 1.0, field (a, "max", 1.0));
+
+                 if (! juce::StringArray { "sine", "triangle", "rampUp", "rampDown", "square", "random" }.contains (shape))
+                     return CommandResult::fail ("Forma desconhecida: "_t + shape + ". Use sine, triangle, rampUp, rampDown, square ou random."_t);
+                 if (to <= from)
+                     return CommandResult::fail ("O fim do trecho precisa vir depois do começo."_t);
+                 if (cycle < ticksPerStep / 2)
+                     return CommandResult::fail ("Ciclo curto demais: o menor é meio passo (1/32)."_t);
+
+                 const auto made = automation::shapePoints (shape.toStdString(), from, to, cycle, lo, hi,
+                                                            (std::uint32_t) params::number (a, "seed", 1));
+
+                 if (made.empty())
+                     return CommandResult::fail ("Trecho longo demais para esse ciclo: use um ciclo maior ou um trecho menor."_t);
+
+                 std::erase_if (lane->points, [from, to] (const AutomationPoint& pt) { return pt.t >= from && pt.t <= to; });
+
+                 for (auto& pt : made)
+                     lane->points.push_back ({ pt.t, pt.v, 0.0f });
+
+                 std::stable_sort (lane->points.begin(), lane->points.end(), [] (const AutomationPoint& x, const AutomationPoint& y) { return x.t < y.t; });
+                 return CommandResult::success (object ({ { "points", (int) made.size() }, { "from", from }, { "to", to } }));
              } });
 
     r.add ({ "automation.setRecording", "Gravar automação (modo)"_t,

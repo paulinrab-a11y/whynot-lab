@@ -183,9 +183,6 @@ struct Channel
 
     PluginRef plugin;             // kind "plugin": o instrumento
 
-    /** Atraso dos passos ímpares (os 16 avos do contratempo), em ticks, só com o swing do canal. Para tocar, use
-        Project::stepSwingTicks, que soma o swing global. */
-    int swingTicks() const noexcept  { return swingTicksFor (swing); }
     static int swingTicksFor (float percent) noexcept   { return juce::roundToInt (percent / 100.0f * (float) ticksPerStep / 3.0f); }
 
     // Groove das notas do piano roll (29/10): só na hora de tocar (play, export e MIDI); as notas não mudam de lugar
@@ -212,7 +209,6 @@ struct Channel
     bool isPlugin() const noexcept   { return kind == "plugin"; }
     bool isSynth() const noexcept    { return kind == "synth"; }
     bool isPiano() const noexcept    { return kind == "sampler" && instrument == "piano"; }
-    bool isSliced() const noexcept   { return kind == "sampler" && ! slices.empty(); }
     bool operator== (const Channel&) const = default;
 };
 

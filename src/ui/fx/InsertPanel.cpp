@@ -96,7 +96,6 @@ public:
     }
 
     bool isEmpty() const noexcept               { return insertId.isEmpty(); }
-    const juce::String& getInsertId() const     { return insertId; }
 
     void paint (juce::Graphics& g) override
     {

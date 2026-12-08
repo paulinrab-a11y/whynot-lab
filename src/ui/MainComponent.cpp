@@ -409,6 +409,7 @@ MainComponent::~MainComponent()
     app.onScanProgress = nullptr;
     PluginWindow::onClosed = nullptr;
     PluginWindow::nativeEditorFactory = nullptr;
+    app.setPluginWindowFactory (nullptr);   // a lambda guarda this: uma tela fora (captureOffscreen) não pode ficar nela
     setLookAndFeel (nullptr);
     juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
 }
@@ -1839,7 +1840,13 @@ void MainComponent::offerRecovery()
     const auto recovery = app.takeRecovery();
 
     if (recovery.autosave == juce::File())
+    {
+        // sem autosave, a queda ainda precisa aparecer: o registro já foi marcado como visto ao abrir
+        if (recovery.crash.isNotEmpty())
+            showStatus ("A sessão anterior "_t + recovery.crash + ".", true);
+
         return;
+    }
 
     const auto name = recovery.original != juce::File() ? recovery.original.getFileNameWithoutExtension() : "Sem título"_t;
     const auto text = "A WHYNOT LAB fechou sem salvar na última vez. Há um autosave de \""_t + name + "\" de "
@@ -2036,8 +2043,37 @@ bool MainComponent::saveProject (bool asNew)
                                   return;
                               }
 
-                              const auto result = app.run ("project.save", args ({ { "path", file.withFileExtension ("wnl").getFullPathName() } }));
-                              showStatus (result.ok ? "Salvo em " + file.getParentDirectory().getFullPathName() : result.error, ! result.ok);
+                              const auto save = [this, file]
+                              {
+                                  const auto result = app.run ("project.save", args ({ { "path", file.withFileExtension ("wnl").getFullPathName() } }));
+                                  showStatus (result.ok ? "Salvo em " + file.getParentDirectory().getFullPathName() : result.error, ! result.ok);
+                              };
+
+                              // A pasta do projeto mudou o caminho depois do aviso do seletor: um projeto com o mesmo nome
+                              // já lá dentro seria sobrescrito sem pergunta.
+                              if (file != fc.getResult() && file.withFileExtension ("wnl").existsAsFile())
+                              {
+                                  juce::Component::SafePointer<MainComponent> safe (this);
+                                  juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Projeto já existe"_t,
+                                                                      "Já existe um projeto em "_t + file.withFileExtension ("wnl").getFullPathName()
+                                                                          + ". Salvar por cima dele?",
+                                                                      "Salvar por cima", "Cancelar", this,
+                                                                      juce::ModalCallbackFunction::create ([safe, save] (int choice)
+                                                                      {
+                                                                          if (safe == nullptr)
+                                                                              return;
+
+                                                                          safe->grabKeyboardFocus();
+
+                                                                          if (choice == 1)
+                                                                              save();
+                                                                          else
+                                                                              safe->showStatus ("Não salvou."_t, false);
+                                                                      }));
+                                  return;
+                              }
+
+                              save();
                           });
     return false;
 }

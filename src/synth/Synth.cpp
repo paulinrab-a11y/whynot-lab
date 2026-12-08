@@ -138,16 +138,6 @@ void Synth::setAll (std::span<const float> v) noexcept
         setParam (i, v[(size_t) i]);
 }
 
-std::vector<float> Synth::getAll() const
-{
-    std::vector<float> out ((size_t) numParams);
-
-    for (int i = 0; i < numParams; ++i)
-        out[(size_t) i] = getParam (i);
-
-    return out;
-}
-
 //==============================================================================
 void Synth::prepare (double newRate, int maxBlockSize)
 {

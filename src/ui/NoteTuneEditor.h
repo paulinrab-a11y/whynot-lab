@@ -71,9 +71,6 @@ public:
     const std::set<int>& selectedNotes() const noexcept         { return selected; }
     juce::Rectangle<float> noteBounds (int note) const;
     NoteTuneSlider& centerSlider() noexcept                     { return center; }
-    NoteTuneSlider& flattenSlider() noexcept                    { return flatten; }
-    NoteTuneSlider& transitionSlider() noexcept                 { return transition; }
-    NoteTuneSlider& formantSlider() noexcept                    { return formant; }
     void setFormantFollows (bool);
     juce::String statusText() const                             { return status; }
 
@@ -164,7 +161,6 @@ class NoteTuneWindow : public juce::DocumentWindow
 public:
     /** Abre (ou traz para a frente) o editor do bloco. `owner` é qualquer componente da janela principal. */
     static void open (AppController&, const juce::String& itemId, juce::Component* owner);
-    static void closeAll();
 
     NoteTuneWindow (AppController&, const juce::String& itemId);
     void closeButtonPressed() override;

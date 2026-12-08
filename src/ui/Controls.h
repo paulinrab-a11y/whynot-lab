@@ -71,7 +71,6 @@ public:
         alarga para caber o nome enquanto os outros ficam no ícone. Os nomes continuam nas dicas. */
     enum class Labels { all, none, selected };
     void setLabels (Labels);
-    void setShowsLabels (bool b)            { setLabels (b ? Labels::all : Labels::none); }
     int getIdealWidth() const;
 
     std::function<void (int index)> onChange;

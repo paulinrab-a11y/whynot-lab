@@ -47,7 +47,6 @@ public:
     /** Quadros que faltaram no anel desde a criação (0 = o streamer sempre chegou a tempo). */
     std::uint32_t underruns() const noexcept              { return missed.load (std::memory_order_relaxed); }
     int activeVoices() const noexcept                     { return voicesInUse.load (std::memory_order_relaxed); }
-    float outputLevel() const noexcept                    { return level.load (std::memory_order_relaxed); }
 
     juce::String getName() const override                 { return "WHYNOT Piano"; }
     juce::String getPluginType() override                 { return xmlTypeName; }
@@ -142,7 +141,6 @@ private:
 
     std::atomic<std::uint32_t> missed { 0 };
     std::atomic<int> voicesInUse { 0 };
-    std::atomic<float> level { 0.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WhynotPianoPlugin)
 };

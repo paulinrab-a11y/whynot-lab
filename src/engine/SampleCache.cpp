@@ -183,11 +183,6 @@ void SampleCache::request (const juce::File& file, Callback callback)
     pool->addJob (new DecodeJob (shared, formatManager, file), true);
 }
 
-int SampleCache::pendingLoads() const
-{
-    return (int) shared->board.size();
-}
-
 void SampleCache::flushPendingLoads()
 {
     JUCE_ASSERT_MESSAGE_THREAD

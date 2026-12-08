@@ -46,7 +46,6 @@ public:
     static bool engineBuilt() noexcept;
     /** O modelo está na pasta de dados, com o tamanho certo (o SHA-256 é conferido no download). */
     bool modelReady() const;
-    juce::File getModelFile() const   { return modelFile; }
 
     /** Começa a separar. Volta vazio, ou o motivo da recusa (ocupado, sem modelo, arquivo não existe). */
     juce::String separate (const juce::File& source, const juce::String& item = {});

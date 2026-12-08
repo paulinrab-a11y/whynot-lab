@@ -77,9 +77,6 @@ public:
 
     int getPort() const noexcept                    { return port.load(); }
     const juce::String& getToken() const noexcept   { return token; }
-    const juce::File& getControlFile() const noexcept   { return controlFile; }
-    const juce::File& getScratchFolder() const noexcept { return scratch; }
-    const juce::File& getLogFile() const noexcept       { return activity.getFile(); }
 
     /** Há um cliente autenticado agora? (para o aviso "IA conectada") */
     bool hasClient() const;

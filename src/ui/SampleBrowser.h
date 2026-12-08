@@ -59,7 +59,6 @@ public:
     /** O filtro por tipo de som (tags dos sons, 16/11): kick, hat, 808... pelo nome e pela pasta, com a correção do
         usuário por cima. 0 = qualquer tipo. Soma com a busca, as #tags e o filtro de tom e BPM. */
     void setTypeFilter (soundtags::Mask);
-    soundtags::Mask getTypeFilter() const noexcept   { return typeFilter; }
 
     /** Para o autoteste: o texto da busca (palavras do nome e #tags), como se fosse digitado. */
     void setSearchForTest (const juce::String& text)   { search.setText (text, juce::dontSendNotification); rebuildRows(); }

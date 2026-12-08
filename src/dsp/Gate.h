@@ -90,7 +90,6 @@ public:
     }
 
     bool isOpen() const noexcept       { return open; }
-    float currentGain() const noexcept { return gain; }
 
 private:
     double rate = 48000.0;

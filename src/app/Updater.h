@@ -112,7 +112,6 @@ public:
     {
         bool ok = false;           // a conferência rodou (sem rede ou manifesto ruim = false)
         bool available = false;    // há versão nova
-        bool devCopy = false;      // sem manifesto local: cópia de desenvolvimento
         juce::String localVersion, message;
         Plan plan;
     };
@@ -127,8 +126,6 @@ public:
         logo depois (já perguntou do projeto não salvo). */
     bool restartToInstall() const;
     bool isBusy() const noexcept { return busy; }
-
-    const juce::File& getAppFolder() const noexcept { return appFolder; }
 
 private:
     void run (std::function<void()>);

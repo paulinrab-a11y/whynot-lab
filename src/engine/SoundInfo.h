@@ -144,8 +144,6 @@ public:
         destrutor grava no fim. A montagem do texto fica fora da trava. */
     void save();
 
-    const juce::File& getCacheFile() const noexcept   { return file; }
-
 private:
     void run() override;
     void handleAsyncUpdate() override;

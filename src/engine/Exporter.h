@@ -93,9 +93,7 @@ public:
 
     juce::Result run();
     void cancel() noexcept                   { cancelled = true; }
-    bool wasCancelled() const noexcept       { return cancelled.load(); }
     float getProgress() const noexcept       { return progress.load(); }   // 0 a 1
-    double getLengthSeconds() const noexcept { return length; }
 
     /** Aviso para mostrar depois de um render que deu certo (por exemplo, o WAV clipou). Vazio = nada. */
     const juce::String& getWarning() const noexcept   { return warning; }
@@ -137,7 +135,6 @@ public:
 
     void start (std::function<void()> body);
     void join (bool interrupt);
-    bool isRunning() const noexcept   { return thread.joinable(); }
 
 private:
     std::thread thread;

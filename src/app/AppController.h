@@ -289,21 +289,7 @@ public:
     {
         juce::String question;      // o texto da caixa que oferece bloquear
         juce::String file, name;    // o suspeito (file vazio = ninguém a oferecer)
-
-        // (avisos-tela, 16/11) o registro da queda (Session::lastCrash), que vem mesmo sem autosave e sem suspeito
-        juce::String crash;         // "Da última vez, a WHYNOT LAB caiu em Plugin.vst3 (acesso inválido à memória)."
-        juce::File report, dump;    // o .txt e o .dmp do registro (File() = não há)
-
-        bool isEmpty() const noexcept       { return file.isEmpty() && crash.isEmpty(); }
-        bool hasSuspect() const noexcept    { return file.isNotEmpty(); }
-
-        /** O texto da caixa única: a frase da queda, a oferta de bloquear o suspeito e onde fica o registro. */
-        juce::String message() const;
     };
-
-    /** Junta ao aviso do suspeito (pode vir vazio) o registro de queda lido pela sessão. Sem registro novo,
-        devolve o aviso como veio. Estático: o autoteste fabrica um registro e confere a frase. */
-    static CrashNotice withCrashRecord (CrashNotice suspect, const CrashReport::LastCrash&);
 
     /** A queda da sessão anterior: a frase do registro e, se houver, o suspeito a bloquear. Lê e limpa. */
     CrashNotice takeCrashNotice()               { return std::exchange (crashNotice, {}); }
@@ -362,6 +348,7 @@ private:
     void noteInsertedPlugins();
     bool capturePluginStates (bool onlyDirty);
     juce::File writeAutosave (bool pluginsChanged);
+    bool autosaveFailWarned = false;
     void offerRecoveredTakes (int howMany);
     void collectOrphanTakes (const juce::File& folder);
     void addProjectNotice (const juce::String& text, bool warning);

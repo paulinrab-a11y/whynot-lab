@@ -468,9 +468,6 @@ void IsolatedPluginInstance::processBlock (juce::AudioBuffer<float>& buffer, juc
                 done = sh->doneSeq.load (std::memory_order_acquire) == sentSeq;
                 waited = juce::Time::getMillisecondCounterHiRes() - t0;
             }
-
-            statTotalWait = statTotalWait.load() + waited;
-            if (waited > statMaxWait.load()) statMaxWait = waited;
         }
 
         if (done)
@@ -547,7 +544,6 @@ void IsolatedPluginInstance::processBlock (juce::AudioBuffer<float>& buffer, juc
     else
     {
         push (nullptr, n);
-        ++statDropped;
 
         for (const auto m : midi)
             pendingMidi.addEvent (m.data, m.numBytes, 0);
@@ -661,7 +657,7 @@ bool IsolatedPluginInstance::testChildEditor()
 
 IsolatedPluginInstance::Stats IsolatedPluginInstance::stats() const
 {
-    return { statBlocks.load(), statLate.load(), statDropped.load(), statMaxWait.load(), statTotalWait.load() };
+    return { statBlocks.load(), statLate.load() };
 }
 
 void IsolatedPluginInstance::killChildForTest()

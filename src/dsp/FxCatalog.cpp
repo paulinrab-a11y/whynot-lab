@@ -12,6 +12,7 @@
 #include "Master.h"
 #include "Modulation.h"
 #include "Multiband.h"
+#include "Rhythm.h"
 #include "Space.h"
 #include "Tune.h"
 #include "Vintage.h"
@@ -57,6 +58,7 @@ std::span<const FxInfo* const> allEffects()
         &ChorusProcessor::staticInfo(),
         &FlangerProcessor::staticInfo(),
         &PhaserProcessor::staticInfo(),
+        &RhythmProcessor::staticInfo(),
         &ReverbProcessor::staticInfo(),
         &DelayProcessor::staticInfo(),
         &StereoProcessor::staticInfo(),
@@ -108,6 +110,7 @@ std::unique_ptr<Processor> createProcessor (std::string_view type)
     if (type == "chorus")    return std::make_unique<ChorusProcessor>();
     if (type == "flanger")   return std::make_unique<FlangerProcessor>();
     if (type == "phaser")    return std::make_unique<PhaserProcessor>();
+    if (type == "picote")    return std::make_unique<RhythmProcessor>();
     return nullptr;
 }
 
@@ -618,6 +621,20 @@ std::span<const Preset> allPresets()
           WHYNOT_VALUES ({ "stages", 3 }, { "rate", 0.3f }, { "depth", 80 }, { "centre", 1000 }, { "feedback", 60 }) },
         { "phaser", "funk-guitar", "Guitarra funk", "Rápido e no médio, para guitarra e synth.",
           WHYNOT_VALUES ({ "rate", 2 }, { "depth", 60 }, { "centre", 1200 }, { "feedback", 35 }) },
+
+        // Picote (08/12): modo 0 gate, 1 picote, 2 freio, 3 meia velocidade; grade 0 1/16 ... 4 compasso; pedaço 0 1/64 ... 3 1/8
+        { "picote", "hat-roll", "Rolo de hi-hat", "Repete 1/32 em cada 1/8: o hi-hat metralhadora do trap.",
+          WHYNOT_VALUES ({ "mode", 1 }, { "division", 1 }, { "slice", 1 }) },
+        { "picote", "vocal-chop", "Voz picotada", "Repete 1/16 de cada tempo: o corte de voz do funk e do drill.",
+          WHYNOT_VALUES ({ "mode", 1 }, { "division", 2 }, { "slice", 2 }) },
+        { "picote", "tape-stop", "Freio no fim do compasso", "A fita desacelera na segunda metade do compasso e para: o tape stop do phonk.",
+          WHYNOT_VALUES ({ "mode", 2 }, { "division", 4 }, { "amount", 50 }) },
+        { "picote", "half-time", "Meia velocidade", "Cada meio compasso toca na metade do tempo, uma oitava abaixo: o arrastado do phonk.",
+          WHYNOT_VALUES ({ "mode", 3 }, { "division", 3 }) },
+        { "picote", "trance-gate", "Gate em 1/16", "Abre metade de cada 1/16: o pad vira ritmo.",
+          WHYNOT_VALUES ({ "mode", 0 }, { "division", 0 }, { "amount", 50 }) },
+        { "picote", "pump-gate", "Gate em colcheia", "Três quartos de cada 1/8 aberto: corta o 808 longo no ritmo.",
+          WHYNOT_VALUES ({ "mode", 0 }, { "division", 1 }, { "amount", 75 }) },
     };
 
     return presets;

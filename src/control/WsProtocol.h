@@ -103,7 +103,6 @@ namespace closeCode
     constexpr std::uint16_t invalidData = 1007;     // texto que não é UTF-8
     constexpr std::uint16_t policy = 1008;
     constexpr std::uint16_t tooBig = 1009;
-    constexpr std::uint16_t internalError = 1011;
 }
 
 struct Message

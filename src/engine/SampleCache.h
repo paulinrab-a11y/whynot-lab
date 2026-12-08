@@ -49,9 +49,6 @@ public:
         arquivo pedido várias vezes enquanto carrega decodifica uma vez só, e todos são avisados. */
     void request (const juce::File& file, Callback callback);
 
-    /** Arquivos pedidos por request() que ainda não foram entregues. */
-    int pendingLoads() const;
-
     /** Espera os pedidos em voo e entrega todos agora (os callbacks rodam aqui dentro). Para quem precisa do
         som completo antes de seguir: render do Edit ao vivo, congelar, autoteste. */
     void flushPendingLoads();

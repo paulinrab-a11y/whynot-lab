@@ -40,7 +40,10 @@ namespace
             return fallback;
 
         const auto& v = o[key];
-        return (v.isDouble() || v.isInt() || v.isInt64()) ? (double) v : v.toString().getDoubleValue();
+        const double d = (v.isDouble() || v.isInt() || v.isInt64()) ? (double) v : v.toString().getDoubleValue();
+
+        // quem chama converte para int: NaN ou 1e12 vindo de um comando seria comportamento indefinido
+        return std::isfinite (d) ? juce::jlimit (-2.0e9, 2.0e9, d) : fallback;
     }
 
     /** Aceita "C", "C#", "Db"... ou um número de 0 a 11. */

@@ -269,13 +269,6 @@ void WhynotPianoPlugin::applyToBuffer (const te::PluginRenderContext& fc)
             ++inUse;
 
     voicesInUse.store (inUse, std::memory_order_relaxed);
-
-    float peak = 0.0f;
-
-    for (int i = 0; i < num; ++i)
-        peak = juce::jmax (peak, std::abs (left[i]), right != nullptr ? std::abs (right[i]) : 0.0f);
-
-    level.store (juce::jmax (peak, level.load (std::memory_order_relaxed) * 0.85f), std::memory_order_relaxed);
 }
 
 void WhynotPianoPlugin::renderVoices (float* left, float* right, int from, int to)

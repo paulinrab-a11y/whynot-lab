@@ -1,6 +1,7 @@
 #include "AppController.h"
 #include "AutomationRecording.h"
 #include "../automation/Macros.h"
+#include "../common/Log.h"
 #include "../dsp/FxCatalog.h"
 #include "../dsp/Master.h"
 #include "../engine/Exporter.h"
@@ -2966,6 +2967,19 @@ juce::File AppController::writeAutosave (bool pluginsChanged)
 
     auto saved = target;
 
+    // sem autosave nenhum, o usuário precisa saber (uma vez por sessão): achava que tinha cópia a cada 2 minutos
+    const auto failed = [this, &target]
+    {
+        if (! autosaveFailWarned)
+        {
+            autosaveFailWarned = true;
+            notice ("O autosave não conseguiu gravar (disco cheio ou pasta protegida?). Salve com Ctrl+S."_t, true);
+        }
+
+        whynot::log ("autosave falhou: " + target.getFullPathName());
+        return juce::File();
+    };
+
     if (wnl::save (copy, saved, false).failed())
     {
         // Pasta do projeto sem permissão (pendrive protegido, projeto aberto de dentro de um zip, pasta
@@ -2973,12 +2987,12 @@ juce::File AppController::writeAutosave (bool pluginsChanged)
         const auto fallback = dataFolder.getChildFile ("Autosave");
 
         if (folder == fallback)
-            return {};
+            return failed();
 
         saved = fallback.getChildFile (target.getFileName());
 
         if (wnl::save (copy, saved, false).failed())
-            return {};
+            return failed();
     }
 
     // guarda só os mais novos deste projeto

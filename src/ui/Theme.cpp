@@ -747,7 +747,6 @@ const Palette& palette (ColourScheme s)
 }
 
 ColourScheme currentScheme() noexcept   { return current; }
-bool isLightScheme() noexcept           { return current == ColourScheme::light; }
 
 void applyScheme (ColourScheme s)
 {

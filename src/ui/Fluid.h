@@ -24,14 +24,11 @@ public:
     /** Chegou quadro nos últimos 0,25 s? */
     bool isActive() const noexcept;
 
-    /** Quadros por segundo medidos (0 sem VBlank). */
-    double framesPerSecond() const noexcept   { return fps; }
-
 private:
     void frame (double seconds);
 
     std::function<void (double, double)> callback;
-    double lastFrame = -1.0, lastWallMs = -1.0, fps = 0.0;
+    double lastFrame = -1.0, lastWallMs = -1.0;
     juce::VBlankAttachment attachment;
 };
 
@@ -42,8 +39,6 @@ public:
     /** measured < 0 = parado: devolve -1. Volta para trás (laço, Ctrl+clique na régua) ou erro de mais de
         um passo: pula direto. Senão, anda no andamento e chega na posição medida em ~3 quadros. */
     double update (double measured, double dt, double ticksPerSecond) noexcept;
-
-    void reset() noexcept   { shown = -1.0; }
 
 private:
     double shown = -1.0;

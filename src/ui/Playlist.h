@@ -384,7 +384,6 @@ public:
     /** Roda o audio.removeSilence com o que está na tela. Devolve se deu certo; `message` diz o que fez ou o erro. */
     bool apply (juce::String& message);
     void setThreshold (double db)   { threshold.setValue (db, juce::sendNotificationSync); }
-    void setLowerInstead (bool on)  { lower.setToggleState (on, juce::dontSendNotification); }
     int regionCount() const noexcept   { return regions; }
     double previewSeconds() const noexcept   { return seconds; }
 

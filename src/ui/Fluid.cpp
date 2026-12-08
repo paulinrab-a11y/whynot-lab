@@ -14,9 +14,6 @@ void FrameClock::frame (double seconds)
     // o primeiro quadro (ou o primeiro depois de a janela ficar escondida) não tem intervalo de verdade
     const double dt = lastFrame < 0.0 ? 0.0 : juce::jlimit (0.0, 0.1, seconds - lastFrame);
 
-    if (dt > 0.0)
-        fps += (1.0 / dt - fps) * 0.1;
-
     lastFrame = seconds;
     lastWallMs = juce::Time::getMillisecondCounterHiRes();
 

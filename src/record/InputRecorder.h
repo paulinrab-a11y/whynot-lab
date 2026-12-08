@@ -126,10 +126,6 @@ public:
     /** Um bloco da entrada. streamSample: posição da primeira amostra no relógio da placa. */
     void pushInput (const float* const* channels, int numChannels, int numSamples, int64_t streamSample) noexcept;
 
-    /** Quantos blocos a thread de áudio já entregou (gravando ou não): o stop() usa para saber
-        que um bloco começado antes dele terminou. */
-    uint32_t blocksSeen() const noexcept        { return blocks.load (std::memory_order_acquire); }
-
 private:
     struct Chunk
     {

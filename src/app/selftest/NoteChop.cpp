@@ -117,6 +117,13 @@ void runNoteChopSelfTest (SelfTestContext& ctx)
     notes = notesIn (model.get(), ch);
     rep.check (notes.size() == 3 && notes[2].start == 480 && notes[2].length == 120, "600 ticks a 1/16: 240, 240 e o resto de 120"_t);
 
+    // nota longa demais para 64 pedaços: o passo cresce e a nota continua inteira (antes o fim sumia)
+    clear();
+    note (0.0, 20.0, 50);   // 19200 ticks a 1/16 dariam 80 pedaços
+    tool (app, ch, "chop", {});
+    notes = notesIn (model.get(), ch);
+    rep.check (notes.size() == 64 && ! notes.empty() && notes.back().end() == 19200, "nota longa: 64 pedaços cobrindo até o fim"_t);
+
     // só a seleção; nota menor que o rate fica
     clear();
     note (0.0, 1.0, 42);

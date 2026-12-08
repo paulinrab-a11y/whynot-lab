@@ -196,13 +196,6 @@ std::shared_ptr<const SourceAudio> loadAudio (const juce::File& file, juce::Stri
     return audio;
 }
 
-std::shared_ptr<const dsp::NoteAnalysis> cachedAnalysis (const juce::File& file)
-{
-    std::lock_guard<std::mutex> lock (cacheLock);
-    const auto it = analyses.find (keyFor (file));
-    return it != analyses.end() ? it->second : nullptr;
-}
-
 std::shared_ptr<const dsp::NoteAnalysis> analyse (const juce::File& file, juce::String& error, const std::atomic<bool>* cancel)
 {
     const auto key = keyFor (file);

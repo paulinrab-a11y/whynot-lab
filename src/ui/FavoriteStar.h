@@ -15,9 +15,6 @@ void drawStar (juce::Graphics&, juce::Rectangle<float> area, bool on, bool rowHo
 /** Largura da coluna da estrela no fim de uma linha de lista (a estrela tem 16 px). */
 constexpr int starColumn = 26;
 
-/** A coluna da estrela dentro de uma linha: os starColumn px da direita de `row`. */
-inline juce::Rectangle<int> starColumnOf (juce::Rectangle<int> row)   { return row.removeFromRight (starColumn); }
-
 /** Segue a linha e a posição do mouse numa ListBox, para a estrela aparecer ao passar o mouse.
     `onChange` repinta quem desenha (as linhas antiga e nova já são repintadas aqui). */
 class RowHover : private juce::MouseListener

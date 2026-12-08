@@ -72,7 +72,6 @@ public:
 
     /** Liga ou desliga o teclado do computador como piano (Ctrl+T). */
     void setTypingKeyboard (bool);
-    bool isTypingKeyboardOn() const noexcept   { return typingKeyboard; }
 
     /** A ponte da IA (Fase 4, fatia 4.5), quando o app abriu com --control: o Main.cpp liga o aviso do pé
         ("IA conectada" e "Desligar a IA") e a pergunta da IA nesta tela. Sem isto, o aviso nunca aparece. */
@@ -111,12 +110,6 @@ public:
         autoteste que for ler o estado de uma tela escondida. Sem pendência, não faz nada. */
     void flushPendingRefresh();
 
-    /** Para o autoteste: as telas que esperam atualização (bits de refreshplan). */
-    unsigned pendingRefresh() const noexcept     { return pendingScreens; }
-
-    /** Para o autoteste: o cartão da pergunta aberto (ou nullptr) e o aviso do pé. */
-    AiConfirmCard* getAiCard() const noexcept    { return aiCard.get(); }
-    AiStatusNotice& getAiNotice() noexcept       { return aiNotice; }
     void updateAiNotice();
 
 private:

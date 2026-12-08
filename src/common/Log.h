@@ -55,9 +55,6 @@ namespace sessionlog
     constexpr std::size_t queuedLineBytes = 560;    // uma linha da fila já formatada cabe aqui
     constexpr int writerPeriodMs = 200;
 
-    /** Grava agora o que está na fila da ponte (o stop() também faz isso). */
-    void flushQueued() noexcept;
-
     /** Para o registro de queda: tira da fila a linha mais antiga, já formatada e terminada em '\n', sem
         travar nem alocar. `capacity` tem de ser pelo menos queuedLineBytes. Devolve o tamanho; 0 = vazia. */
     std::size_t popQueuedLine (char* out, std::size_t capacity) noexcept;

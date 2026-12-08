@@ -84,7 +84,7 @@ private:
     AppController& app;
     juce::String trackId;
     bool isMaster = false;
-    juce::String trackName, roleLabel;
+    juce::String trackName;
 
     juce::ComboBox roleBox;
     juce::StringArray roleIds;

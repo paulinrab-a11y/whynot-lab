@@ -199,19 +199,6 @@ const FxInfo& FetProcessor::staticInfo()
     return info;
 }
 
-float FetProcessor::colorCurve (float x, float amount) noexcept
-{
-    // x - k x³, monotônica até |x| = 1/sqrt(3k); depois disso fica no topo (sem dobrar a onda).
-    const float k = 0.15f * std::clamp (amount, 0.0f, 1.0f);
-
-    if (k <= 0.0f)
-        return x;
-
-    const float limit = 1.0f / std::sqrt (3.0f * k);
-    const float c = std::clamp (x, -limit, limit);
-    return c - k * c * c * c;
-}
-
 void FetProcessor::prepare (double rate, int)
 {
     sampleRate = rate;
@@ -306,7 +293,8 @@ void FetProcessor::process (AudioBlock& block) noexcept
         maxReduction = std::min (maxReduction, smoothedGr);
 
         const float g = (smoothedGr > -1.0e-4f ? 1.0f : dbToGain (smoothedGr)) * makeupGain.next();
-        // A mesma curva do colorCurve, com k e o limite calculados uma vez por amostra.
+        // A cor: x - k x³, monotônica até |x| = 1/sqrt(3k); depois disso fica no topo (sem dobrar a onda).
+        // k e o limite são calculados uma vez por amostra.
         const float k = 0.15f * colorAmount.next();
         const float limit = k > 0.0f ? 1.0f / std::sqrt (3.0f * k) : 1.0e9f;
         auto shape = [k, limit] (float v)

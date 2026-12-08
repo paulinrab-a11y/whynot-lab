@@ -57,13 +57,11 @@ public:
     void setParam (int index, float value) noexcept;
     float getParam (int index) const noexcept;
     void setAll (std::span<const float> values) noexcept;
-    std::vector<float> getAll() const;
 
     //--------------------------------------------------------------------------
     // Com o áudio parado
     void prepare (double sampleRate, int maxBlockSize);
     bool isPrepared() const noexcept          { return prepared; }
-    double getSampleRate() const noexcept     { return sampleRate; }
 
     /** Atraso fixo da saída (a saturação sobreamostrada), para a compensação do motor. */
     int latencySamples() const noexcept       { return latency; }
@@ -204,7 +202,7 @@ private:
 
     double sampleRate = 48000.0;
     int maxBlock = 512, latency = 0;
-    bool prepared = false, firstBlock = true;
+    bool prepared = false;
 
     std::array<Voice, maxVoices> voices;
     std::uint32_t voiceCounter = 0;
@@ -220,7 +218,6 @@ private:
 
     // Efeitos (processadores de src/dsp, com bypass sem estalo do FxHost).
     std::unique_ptr<dsp::FxHost> sat, eq, stereo, delay, reverb;
-    std::vector<float> fxLeft, fxRight;
     dsp::Smoothed volume;
     float peakBeforeClip = 0.0f;
 

@@ -58,8 +58,8 @@ Cada geração é **um passo de desfazer** (Ctrl+Z). Por padrão ela substitui a
 |---|---|
 | **Acordes** | Voicings com condução de vozes (as notas andam o mínimo de um acorde para o outro), no ritmo do gênero: pads longos no trap, stabs no funk, piano sincopado no lo-fi. R&B e lo-fi abrem o voicing e põem a fundamental embaixo. |
 | **Melodia** | Um motivo curto que se repete e se adapta aos acordes (forma A a A B no trap, A B a b no pop). Nos tempos fortes, notas do acorde; no meio, notas da escala. O clima muda o contorno: triste desce, alegre sobe, sombrio fica no grave e usa a segunda menor quando a escala tem. |
-| **Arpejo** | As notas do acorde em sequência (sobe, desce, sobe e desce ou alterna), em semicolcheias ou tercinas. |
-| **Baixo** | Fundamental, quinta, oitava e notas de aproximação para o próximo acorde, no groove do gênero. |
+| **Arpejo** | As notas do acorde em sequência (8 desenhos: sobe, desce, sobe e desce, de fora para dentro, terças quebradas, pedal no grave, desce e sobe, passeio), em semicolcheias, colcheias ou tercinas, com portões que abrem buracos e viram levada. |
+| **Baixo** | Fundamental, terça, quinta, oitava e notas de aproximação para o próximo acorde, no groove do gênero. |
 | **808** | Segue o bumbo da batida da mesma ideia, segura até a próxima nota, salta oitava no fim do compasso e desliza (slide). No drill o 808 vira linha melódica. Se houver slide, o canal passa para mono, que é o que faz o glide funcionar. |
 | **Bateria** | Batidas de 2 compassos para os passos do channel rack: bumbo, caixa/palmas, chimbal com rolls, open hat e percussão. A cada 4 compassos, uma virada no chimbal. "Variar" mexe em chimbal, caixa e percussão, nunca no bumbo, que o 808 segue. |
 
@@ -80,6 +80,18 @@ Cada geração é **um passo de desfazer** (Ctrl+Z). Por padrão ela substitui a
 | **House** | 118–128 | Bumbo nos quatro tempos, palmas no 2 e no 4, chimbal no contratempo, acordes em stab. |
 | **Plugg** | 140–160 | Trap leve e sonhador: tom maior com sétimas, sinos, bateria com espaço. |
 | **Jersey club** | 130–145 | Cinco bumbos por compasso, palmas no 2 e no 4, melodia picotada. |
+
+**Variedade (desde 08/12).** Uma ideia não repete o mesmo compasso o tempo todo. Nos compassos de resposta (o 4º de
+cada frase sempre, o 2º às vezes) a levada pode trocar por outra do mesmo gênero: ritmo dos acordes, groove do baixo,
+desenho e portão do arpejo, e cada raia da bateria (o 808 segue o bumbo que sair). Quanto mais complexidade, mais
+trocas. Além dos ritmos de cada gênero há um vocabulário comum de levadas (tresillo, stab de house, contratempo,
+comping de jazz, colcheia pontuada) e de baixo (com terça, oitava e aproximação). A melodia sorteia a forma
+(A a A B, A B A b, A a B a...) e varia o motivo de quatro jeitos: notas novas no fim, sequência (o motivo um ou dois
+graus acima ou abaixo), espelho do fim e divisão de uma nota longa. O arpejo tem 8 desenhos (inclusive terças
+quebradas, pedal no grave e passeio) e às vezes abre por duas oitavas. Em 8 compassos ou mais, a segunda volta da
+progressão às vezes troca o último acorde (dominante, subdominante ou empréstimo). Tudo continua determinístico:
+a mesma semente dá o mesmo resultado. O teste `whynot_ideas_tests` mede a variedade e falha se o gerador voltar a
+se repetir.
 
 Desde 10/11 cada gênero antigo também ganhou batidas (o funk tem mandelão e automotivo; o phonk, drift e brazilian
 phonk). A "Nova ideia" sorteia entre elas; o resumo da geração diz qual saiu ("bateria 5/6").

@@ -334,7 +334,9 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
     if (auto it = pattern.steps.find (channel.id); it != pattern.steps.end())
     {
         const auto& steps = it->second;
-        const int swing = p.stepSwingTicks (channel);   // passos ímpares atrasam (o swing global mais o do canal)
+        const int stepLen = pattern.stepTicksFor (channel.id);   // 1/16, ou a tercina do canal (07/12)
+        // passos ímpares atrasam (o swing global mais o do canal); na tercina o balanço já está na grade
+        const int swing = stepLen == ticksPerStep ? p.stepSwingTicks (channel) : 0;
 
         for (size_t i = 0; i < steps.size(); ++i)
         {
@@ -343,12 +345,12 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
             if (! s.on)
                 continue;
 
-            const int sub = ticksPerStep / s.roll;
+            const int sub = stepLen / s.roll;
 
             for (int k = 0; k < s.roll; ++k)
             {
                 Note n;
-                n.start = (int) i * ticksPerStep + k * sub + (i % 2 == 1 ? swing : 0);
+                n.start = (int) i * stepLen + k * sub + (i % 2 == 1 ? swing : 0);
                 n.key = juce::jlimit (0, 127, channel.rootKey + s.pitch);   // o tom do passo (26/10)
                 n.velocity = s.velocity;
                 n.pan = channel.kind == "sampler" ? s.pan : 0;   // o pan do passo só existe no sampler

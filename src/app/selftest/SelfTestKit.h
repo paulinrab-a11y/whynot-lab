@@ -128,6 +128,7 @@ void runAutomationShapesSelfTest (SelfTestContext&);   // formas prontas (LFO) n
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)
+void runStepTripletSelfTest (SelfTestContext&);   // passos em tercina no channel rack (07/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

@@ -167,6 +167,8 @@ void PianoRollGrid::refresh (const Project& p, const juce::String& newChannel)
         // Passos do channel rack aparecem como notas; viram notas de verdade na primeira edição.
         if (auto it = pat->steps.find (channel); it != pat->steps.end())
         {
+            const int stepLen = pat->stepTicksFor (channel);   // 1/16 ou tercina
+
             for (size_t i = 0; i < it->second.size(); ++i)
             {
                 const auto& s = it->second[i];
@@ -180,8 +182,8 @@ void PianoRollGrid::refresh (const Project& p, const juce::String& newChannel)
                 {
                     Note n;
                     n.id = -(int) stepNotes.size() - 1;
-                    n.start = (int) i * ticksPerStep + k * (ticksPerStep / roll);
-                    n.length = ticksPerStep / roll;
+                    n.start = (int) i * stepLen + k * (stepLen / roll);
+                    n.length = stepLen / roll;
                     n.key = juce::jlimit (0, 127, ch->rootKey + s.pitch);
                     n.velocity = s.velocity;
                     stepNotes.push_back (n);

@@ -109,7 +109,7 @@ namespace whynot::changescope
     inline constexpr std::string_view byPrefix[] = {
         "pianoroll.addNotes", "pianoroll.updateNotes", "pianoroll.removeNotes", "pianoroll.clear",
         "pianoroll.stepsToNotes", "pianoroll.transform", "pianoroll.importMidi", "pianoroll.setNoteCurve",
-        "steps.set", "steps.setGrid", "steps.clear", "pattern.rename", "pattern.setLength", "playlist.updateItem",
+        "steps.set", "steps.setGrid", "steps.setResolution", "steps.clear", "pattern.rename", "pattern.setLength", "playlist.updateItem",
         "playlist.splitByChannel", "playlist.stretchItem", "playlist.splitItem", "playlist.removeItem",
         "playlist.clear", "playlist.renameTrack", "playlist.setTrack", "playlist.moveTrack", "playlist.addTrack",
         "playlist.removeTrack", "playlist.addMarker", "playlist.updateMarker", "playlist.removeMarker",

@@ -431,8 +431,13 @@ void normalise (Project& p)
         for (auto it = pat.steps.begin(); it != pat.steps.end();)
             it = p.findChannel (it->first) == nullptr ? pat.steps.erase (it) : std::next (it);
 
+        // a grade em tercina (07/12): só de canais que existem e só os valores conhecidos; 1/16 é o padrão (sai do mapa)
+        for (auto it = pat.stepGrid.begin(); it != pat.stepGrid.end();)
+            it = p.findChannel (it->first) == nullptr || ! Pattern::isStepGrid (it->second) || it->second == ticksPerStep
+                   ? pat.stepGrid.erase (it) : std::next (it);
+
         for (auto& c : p.channels)
-            pat.steps[c.id].resize ((size_t) pat.lengthSteps);
+            pat.steps[c.id].resize ((size_t) pat.stepCountFor (c.id));
 
         // notas: só de canais que existem, valores válidos, ordenadas, ids únicos na raia
         for (auto it = pat.notes.begin(); it != pat.notes.end();)
@@ -1160,11 +1165,14 @@ juce::String toJsonReference (const Project& p)
                 }
             }
 
-            if (on.isEmpty() && notes.isEmpty())
+            const int grid = pat.stepTicksFor (c.id);   // tercina (07/12): opcional, só fora do 1/16
+
+            if (on.isEmpty() && notes.isEmpty() && grid == ticksPerStep)
                 continue;
 
             auto lane = obj();
 
+            if (grid != ticksPerStep) set (lane, "grid", grid);
             if (! on.isEmpty())    set (lane, "steps", on);
             if (! notes.isEmpty()) set (lane, "notes", notes);
 
@@ -1908,7 +1916,9 @@ juce::String toJson (const Project& p)
             const auto* noteList = pat.notesFor (c.id);
             const bool anyStep = stepList != nullptr && std::any_of (stepList->begin(), stepList->end(), [] (const Step& s) { return s.on; });
 
-            if (! anyStep && noteList == nullptr)
+            const int grid = pat.stepTicksFor (c.id);   // tercina (07/12): opcional, só fora do 1/16, igual ao toJsonReference
+
+            if (! anyStep && noteList == nullptr && grid == ticksPerStep)
                 continue;
 
             // dois canais com o mesmo id davam a mesma raia, e o objeto do JUCE guardava uma só, no primeiro lugar
@@ -1917,6 +1927,9 @@ juce::String toJson (const Project& p)
 
             writtenLanes.push_back (&c.id);
             w.key (c.id).beginObject();
+
+            if (grid != ticksPerStep)
+                w.member ("grid", grid);
 
             if (anyStep)
             {
@@ -2696,8 +2709,12 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                     if (p.findChannel (channelId) == nullptr)
                         continue;
 
+                    // a grade da raia vem antes dos passos: ela diz quantos passos o canal tem
+                    if (const int grid = getInt (lane.value, "grid", ticksPerStep); Pattern::isStepGrid (grid) && grid != ticksPerStep)
+                        pat.stepGrid[channelId] = grid;
+
                     auto& steps = pat.steps[channelId];
-                    steps.resize ((size_t) pat.lengthSteps);
+                    steps.resize ((size_t) pat.stepCountFor (channelId));
 
                     if (auto* on = lane.value["steps"].getArray())
                     {
@@ -2705,7 +2722,7 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                         {
                             const int i = getInt (so, "i", -1);
 
-                            if (i < 0 || i >= pat.lengthSteps)
+                            if (i < 0 || i >= (int) steps.size())
                                 continue;
 
                             auto& s = steps[(size_t) i];

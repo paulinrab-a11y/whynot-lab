@@ -250,6 +250,7 @@ namespace
                 continue;
             }
 
+            pat.stepGrid.erase (channel);   // a ideia vem em 1/16
             auto& lane = pat.steps[channel];
             lane.resize ((size_t) pat.lengthSteps);
 

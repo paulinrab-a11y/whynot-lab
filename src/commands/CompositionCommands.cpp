@@ -299,7 +299,9 @@ void registerCompositionCommands (CommandRegistry& r)
 
                  auto& steps = pat->steps[channel];
                  auto& notes = pat->notes[channel];
-                 const int swing = p.stepSwingTicks (*ch);   // as notas ficam onde os passos soavam (com o swing global, 29/10)
+                 const int stepLen = pat->stepTicksFor (channel);   // 1/16 ou a tercina do canal (07/12)
+                 // as notas ficam onde os passos soavam (com o swing global, 29/10; a tercina não tem swing)
+                 const int swing = stepLen == ticksPerStep ? p.stepSwingTicks (*ch) : 0;
 
                  for (size_t i = 0; i < steps.size(); ++i)
                  {
@@ -308,13 +310,13 @@ void registerCompositionCommands (CommandRegistry& r)
                      if (! s.on)
                          continue;
 
-                     const int sub = ticksPerStep / s.roll;
+                     const int sub = stepLen / s.roll;
 
                      for (int k = 0; k < s.roll; ++k)
                      {
                          Note n;
                          n.id = nextNoteId (notes);
-                         n.start = (int) i * ticksPerStep + k * sub + (i % 2 == 1 ? swing : 0);
+                         n.start = (int) i * stepLen + k * sub + (i % 2 == 1 ? swing : 0);
                          n.length = sub;
                          n.key = juce::jlimit (0, 127, ch->rootKey + s.pitch);   // o tom do passo vai junto (26/10)
                          n.velocity = s.velocity;

@@ -40,7 +40,10 @@ struct RecordEngine::DeviceInput : juce::AudioIODeviceCallback
     {
         // a placa (re)começou: o relógio do Tracktion volta a 0 e a ordem dos callbacks é medida de novo
         if (device != nullptr)
+        {
             sampleRate.store (device->getCurrentSampleRate(), std::memory_order_relaxed);
+            recorder.logger().deviceRestarted (device->getCurrentSampleRate());
+        }
 
         restarts.fetch_add (1, std::memory_order_relaxed);
         restarted.store (true, std::memory_order_release);

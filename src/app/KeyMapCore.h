@@ -126,6 +126,8 @@ inline const std::vector<Action>& actions()
 
         both ("keyboard.typing",    "Teclado do computador como piano",         "Teclado", global, { k ('T', ctrl) }),
         both ("record.captureMidi", "Capturar o que foi tocado (Capture MIDI)", "Teclado", global, {}),
+        both ("record.logger",       "Gravador sempre ligado (liga e desliga)",      "Gravação", global, {}),
+        both ("record.captureAudio", "Gravador: salvar o áudio que acabou de passar (30 s)", "Gravação", global, {}),
 
         both ("ui.zoomIn",    "Aumentar interface", "Interface", global, { k ('=', ctrl) }),
         both ("ui.zoomOut",   "Diminuir interface", "Interface", global, { k ('-', ctrl) }),

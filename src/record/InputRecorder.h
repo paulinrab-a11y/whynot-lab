@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 
+#include "InputLogger.h"
 #include "TakeMath.h"
 #include "TakeRecovery.h"
 #include "../audio/SpscQueue.h"
@@ -128,6 +129,9 @@ public:
 
     /** Quantos blocos a thread de áudio já entregou (gravando ou não): o stop() usa para saber
         que um bloco começado antes dele terminou. */
+    /** O gravador sempre ligado (07/12): a entrada escolhida, os últimos minutos, numa memória circular. */
+    InputLogger& logger() noexcept              { return inputLogger; }
+
     uint32_t blocksSeen() const noexcept        { return blocks.load (std::memory_order_acquire); }
 
 private:
@@ -145,6 +149,7 @@ private:
     std::unique_ptr<Queue> queue;
     std::unique_ptr<Writer> writer;
 
+    InputLogger inputLogger;
     std::atomic<bool> capturing { false };
     std::atomic<uint32_t> blocks { 0 };
     std::atomic<int64_t> lost { 0 };

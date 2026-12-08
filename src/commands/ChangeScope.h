@@ -141,7 +141,7 @@ namespace whynot::changescope
         "audio.toMidi", "audio.setNoteTune", "audio.editNotes", "audio.splitNote", "audio.mergeNotes",
         "audio.tuneToScale", "audio.clearNoteTune", "audio.removeSilence", "audio.setProperties", "audio.normalize",
         "audio.reverse", "audio.matchBpm", "audio.warpToProject", "audio.extractGroove", "ideas.generate",
-        "record.setMonitor", "record.voice", "record.captureMidi", "takes.choose", "takes.cut",
+        "record.setMonitor", "record.voice", "record.captureMidi", "record.captureAudio", "takes.choose", "takes.cut",
         // grupos e pastas (04/12), juntados na integração: mixer e playlist juntos, por dúvida
         "mixer.group", "mixer.ungroup", "mixer.setCollapsed", "playlist.groupLanes", "playlist.setLaneFolder",
         "playlist.ungroupLanes", "playlist.setLaneCollapsed",
@@ -169,7 +169,7 @@ namespace whynot::changescope
         "project.exportMp3", "project.producerTag", "project.exportPack", "project.exportStems", "project.exportWav", "project.new",
         "project.open", "project.save", "project.saveNewVersion", "record.cancel", "record.guide",
         "record.inputDevices", "record.note", "record.setCountIn", "record.setHeadphones", "record.setInput",
-        "record.setInputDevice", "record.setLatency", "record.setLowLatency", "record.setMic", "record.state",
+        "record.setInputDevice", "record.setLatency", "record.setLogger", "record.setLowLatency", "record.setMic", "record.state",
         "shortcuts.list", "shortcuts.set", "shortcuts.setPreset", "synth.listPresets", "synth.params",
         "synth.setFavorite", "takes.list",
         // templates (16/11): fora do desfazer; o template.new passa pelo novo projeto, que avisa as telas sozinho

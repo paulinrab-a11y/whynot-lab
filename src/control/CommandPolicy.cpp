@@ -333,6 +333,7 @@ namespace
         Entry { "project.setSwing",           ok() },   // o swing global do rack (29/10)
         Entry { "record.arm",                 blocked (recording) },
         Entry { "record.cancel",              blocked (recording) },
+        Entry { "record.captureAudio",        ok() },   // gravador sempre ligado (07/12)
         Entry { "record.captureMidi",         ok() },
         Entry { "record.commitTake",          blocked (recording) },
         Entry { "record.guide",               ok() },
@@ -343,6 +344,7 @@ namespace
         Entry { "record.setInput",            blocked (pcSetting) },
         Entry { "record.setInputDevice",      blocked (pcSetting) },
         Entry { "record.setLatency",          blocked (pcSetting) },
+        Entry { "record.setLogger",           ok() },   // gravador sempre ligado (07/12)
         Entry { "record.setLowLatency",       blocked (pcSetting) },
         Entry { "record.setMic",              blocked (pcSetting) },
         Entry { "record.setMonitor",          blocked (recording) },

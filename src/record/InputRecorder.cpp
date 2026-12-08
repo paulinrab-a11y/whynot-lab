@@ -479,6 +479,10 @@ void InputRecorder::pushInput (const float* const* channels, int numChannels, in
             {}
     }
 
+    // o gravador sempre ligado guarda a mesma entrada, gravando ou não (sem fila: só uma cópia na memória dele)
+    inputLogger.write (channels, numChannels, firstChannel.load (std::memory_order_relaxed),
+                       numChannelsToRecord.load (std::memory_order_relaxed), numSamples);
+
     blocks.fetch_add (1, std::memory_order_seq_cst);
 }
 

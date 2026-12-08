@@ -20,6 +20,7 @@ namespace
 
         if (id == "funk") return "Funk";
         if (id == "lofi") return "Lo-fi";
+        if (id == "jersey") return "Jersey";
 
         return utf8 (g.name);
     }

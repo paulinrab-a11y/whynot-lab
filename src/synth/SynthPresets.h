@@ -17,7 +17,7 @@ namespace whynot::synth
 
 struct GenreInfo
 {
-    const char* id;        // "trap", "funk", "rap", "pop", "drill", "rnb", "phonk", "lofi"
+    const char* id;        // "trap", "funk", "rap", "pop", "drill", "rnb", "phonk", "lofi", "house", "afro", "reggaeton", "plugg", "jersey"
     const char* name;      // "Trap", "Funk BR"...
     std::uint32_t bit;
 };

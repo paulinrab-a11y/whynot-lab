@@ -484,7 +484,7 @@ Os dois plugins de teste, o Surge XT 1.3.4 e o Surge XT Effects passam no nível
 | Cópia de um projeto antigo antes de converter para o esquema novo | `history\` dentro da pasta do projeto (uma por esquema) |
 | Autosaves | `autosave\` dentro da pasta do projeto; os de projeto nunca salvo em `%APPDATA%\WHYNOT LAB\Autosave\` |
 | Marca de sessão aberta (para achar autosave depois de uma queda) | `%APPDATA%\WHYNOT LAB\sessoes\sessao-<pid>.txt`; some ao fechar pelo Sair |
-| Registro de queda (minidump e texto com o módulo culpado; seção 11b) | `%APPDATA%\WHYNOT LAB\quedas\`; ficam as 5 mais novas |
+| Registro de queda (minidump e texto com o módulo culpado; seção 11b) | `%APPDATA%\WHYNOT LAB\quedas\`; ficam as 10 mais novas |
 | Log da sessão (seção 11b) | `%APPDATA%\WHYNOT LAB\logs\`; um arquivo por abertura, ficam os 10 mais novos |
 | Biblioteca de sons | `Músicas\WHYNOT LAB\Biblioteca\` |
 | Samples do WHYNOT Piano (Salamander) | `%APPDATA%\WHYNOT LAB\Bibliotecas\Salamander\` (`whynot-piano.json`, `CREDITOS.txt` e `samples\`) |
@@ -498,9 +498,11 @@ Os dois plugins de teste, o Surge XT 1.3.4 e o Surge XT Effects passam no nível
 Nada disso sai da sua máquina: a WHYNOT LAB não envia relatório nem telemetria. São arquivos locais, para você (ou quem for ajudar) descobrir o que houve.
 
 - **Registro de queda**, em `%APPDATA%\WHYNOT LAB\quedas\`. Cada queda deixa dois arquivos com o mesmo nome (`<data>-<hora>-<pid>`):
-  - o `.txt`, para ler no Bloco de Notas: versão do app, código e descrição da exceção, endereço, **módulo** (a DLL ou o `.vst3` onde o endereço cai), a pilha da thread que caiu e o **suspeito**, que é o primeiro módulo da pilha que não é o app nem o Windows. Se um plugin derrubou o app, é o nome dele que aparece ali;
+  - o `.txt`, para ler no Bloco de Notas: versão e commit do app, data, versão do Windows, placa de áudio em uso, código e descrição da exceção, endereço, **módulo** (a DLL ou o `.vst3` onde o endereço cai), a pilha da thread que caiu e o **suspeito**, que é o primeiro módulo da pilha que não é o app nem o Windows. Se um plugin derrubou o app, é o nome dele que aparece ali;
   - o `.dmp`, um minidump pequeno (em geral de 1 a 5 MB) com as pilhas de todas as threads.
-  - Ficam as 5 quedas mais novas; as mais antigas saem na abertura seguinte do app.
+  - No fim do `.txt` vêm as últimas 50 linhas do log da sessão.
+  - Ficam as 10 quedas mais novas; as mais antigas saem na abertura seguinte do app.
+- **Aviso na abertura seguinte**: se há registro novo, a WHYNOT abre a janela "A WHYNOT LAB fechou sozinha da última vez", com **Abrir a pasta** (para mandar o `.txt` e o `.dmp` ao suporte) e **Fechar**. Nada é enviado sozinho. O aviso aparece uma vez por registro; as capturas (`--screenshot`) e o autoteste não mostram nem gastam o aviso.
 - **Log da sessão**, em `%APPDATA%\WHYNOT LAB\logs\`, um arquivo de texto por abertura do app (ficam os 10 mais novos; cada um para de crescer em 4 MB). Tem o início e o fim da sessão, a versão, o aparelho de áudio aberto e o que o motor avisou. Se o app caiu, a última linha começa com `QUEDA:` e diz qual registro olhar. O autoteste, o `--render` e as capturas não escrevem log.
 - **Como abrir o `.dmp`**:
   - no Visual Studio: Arquivo > Abrir > Arquivo, escolha o `.dmp` e clique em "Depurar com Somente Nativo". Com o `WHYNOT LAB.pdb` do mesmo build ao lado do `.exe` (ou apontado em Depurar > Opções > Símbolos), a pilha sai com nome de função e linha;

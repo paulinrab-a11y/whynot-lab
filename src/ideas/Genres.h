@@ -28,7 +28,7 @@ std::span<const Part> allParts();
 
 /** Um ritmo de 1 ou 2 compassos numa grade de semicolcheias (16 caracteres por compasso).
     Acordes e baixo: x = ataque, - = segura a nota anterior, . = pausa.
-    No baixo: r = fundamental, f = quinta, o = oitava acima, a = aproximação do próximo acorde.
+    No baixo: r = fundamental, f = quinta, t = terça, o = oitava acima, a = aproximação do próximo acorde.
     Bateria: x = batida, X = acento, g = fantasma, 2/3/4/6/8 = roll dentro do passo. */
 struct Groove
 {

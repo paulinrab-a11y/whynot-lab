@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "AiBridgeUi.h"
+#include "../app/Session.h"
 #include "BeatKeyNotice.h"
 #include "ChannelRack.h"
 #include "CommandPalette.h"
@@ -105,6 +106,9 @@ public:
     static juce::Rectangle<int> captureOffscreen (AppController&, const juce::String& view, juce::String& channel, int maxWidth,
                                                   const juce::File& png, juce::String& error);
 
+    /** "ASIO / Focusrite USB, 48000 Hz, buffer de 256 amostras" (ou "nenhum aparelho aberto"): log e registro de queda. */
+    static juce::String describeAudioDevice (juce::AudioDeviceManager&);
+
     /** Tela escondida (aba de trás, mixer recolhido) não é atualizada a cada mudança do projeto: fica pendente e
         se atualiza ao aparecer. Isto atualiza já todas as pendentes, à vista ou não: para a captura e para o
         autoteste que for ler o estado de uma tela escondida. Sem pendência, não faz nada. */
@@ -159,6 +163,7 @@ private:
     void setUiScale (float);
     void buildActions();
     void offerRecovery();
+    void offerAutosave (const Session::Recovery&);
     void askNewerAppSave (const juce::String& question, const juce::File& target);   // (avisos-tela) File() = o arquivo atual
     void offerRecoveredTake();     // (avisos-tela) o próximo take que uma queda deixou sem guardar: "Pôr na playlist"?
     void releaseTypedNotes();

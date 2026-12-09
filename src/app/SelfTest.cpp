@@ -91,6 +91,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runPicoteSelfTest (ctx);
     runScaleSnapSelfTest (ctx);
     runTempoSelfTest (ctx);
+    runCrashNoticeSelfTest (ctx);
     runSimilarSoundsSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 

@@ -56,6 +56,8 @@ public:
 
     /** Posição do transporte em passos do padrão atual (para o playhead). */
     double positionInSteps() const;
+    /** Onde um tick cai, em segundos, pelo mapa de tempo do motor (com a curva de andamento, 08/12). */
+    double secondsAt (int ticks) const;
 
     juce::File getKitFolder() const;
     juce::File getDefaultProjectsFolder() const;

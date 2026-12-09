@@ -129,6 +129,7 @@ void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)
 void runScaleSnapSelfTest (SelfTestContext&);      // encaixar na escala ao tocar (08/12)
+void runTempoSelfTest (SelfTestContext&);          // curva de andamento: beat switch e rampa (08/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

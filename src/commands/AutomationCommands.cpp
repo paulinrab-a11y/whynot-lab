@@ -83,6 +83,9 @@ namespace
     {
         juce::StringArray parts;
 
+        if (t.kind == "tempo")
+            return "Andamento"_t;
+
         if (t.kind == "channel")
         {
             if (auto* c = p.findChannel (t.channel))
@@ -138,6 +141,12 @@ namespace
         if (! range.has_value() || ! std::isfinite (value))
             return false;
 
+        if (t.kind == "tempo")
+        {
+            p.bpm = range->clamp (value);   // fora da curva (e no PAT), o andamento é o BPM do projeto
+            return true;
+        }
+
         if (auto* m = p.findMixer (t.track))
         {
             if (t.kind == "mixer")
@@ -170,7 +179,7 @@ namespace
 void registerAutomationCommands (CommandRegistry& r)
 {
     r.add ({ "automation.addLane", "Nova automação"_t,
-             schema ({ { "target", "object", true, "O que a curva move: { kind: mixer | insert | channel, track | channel, insert?, param } (ver automation.targets)"_t } }), true,
+             schema ({ { "target", "object", true, "O que a curva move: { kind: mixer | insert | channel | tempo, track | channel, insert?, param } (ver automation.targets; o andamento é { kind: tempo, param: bpm })"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  auto& p = c.model.data();
@@ -453,6 +462,13 @@ void registerAutomationCommands (CommandRegistry& r)
                      list.add (targetInfo (p, c.app, t, *automation::rangeFor (p, t), m->volumeDb, "dB"));
                      t.param = "pan";
                      list.add (targetInfo (p, c.app, t, *automation::rangeFor (p, t), m->pan, {}));
+
+                     // o andamento da música mora no master (08/12)
+                     if (m->id == masterTrackId)
+                     {
+                         const auto tempo = automation::tempoTarget();
+                         list.add (targetInfo (p, c.app, tempo, automation::tempoRange(), (float) p.bpm, "BPM"));
+                     }
 
                      for (auto& ins : m->inserts)
                      {

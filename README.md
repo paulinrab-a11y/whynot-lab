@@ -3,6 +3,7 @@
 > **Código aberto.** A WHYNOT LAB é software livre sob a [GNU AGPL-3.0 ou posterior](LICENSE).
 > A beta para Windows está em [Releases](https://github.com/paulinrab-a11y/whynot-lab/releases).
 > O nome WHYNOT e a logo não entram na licença: veja [Marca](#marca).
+> **Baixou a beta?** Comece pelo [manual](docs/manual.md): instalar, a primeira música em 10 minutos e os problemas comuns.
 
 DAW desktop para produzir trap e música autoral, inspirada no fluxo de trabalho do FL Studio (channel rack, piano roll, playlist, mixer), com identidade visual própria.
 

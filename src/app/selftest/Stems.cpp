@@ -178,7 +178,7 @@ void runStemsSelfTest (SelfTestContext& ctx)
 
     s->setBackendForTest ([] (const std::vector<float>&, const std::vector<float>&, stems::StemAudio&, const stems::Progress& progress)
     {
-        for (int i = 0; i < 500; ++i)
+        for (int i = 0; i < 3000; ++i)   // até 30 s: dá tempo de ver o progresso numa máquina carregada
         {
             if (! progress ((float) i / 500.0f))
                 return juce::String ("cancelado");
@@ -190,7 +190,11 @@ void runStemsSelfTest (SelfTestContext& ctx)
     });
 
     rep.check (app.run ("audio.separateStems", args ({ { "path", mix.getFullPathName() } })).ok, "uma separação longa começa sem esperar"_t);
-    juce::Thread::sleep (150);
+    // a thread de prioridade baixa ainda lê o WAV antes do 1º progresso: espera ele aparecer (até 10 s), sem prazo fixo
+    for (const auto until = juce::Time::getMillisecondCounter() + 10000;
+         (double) app.run ("audio.stemsStatus").value["progress"] <= 0.0 && juce::Time::getMillisecondCounter() < until;)
+        juce::Thread::sleep (10);
+
     const auto busy = app.run ("audio.separateStems", args ({ { "path", mix.getFullPathName() } }));
     const auto during = app.run ("audio.stemsStatus");
     rep.check (! busy.ok && during.value["state"].toString() == "separating" && (double) during.value["progress"] > 0.0,

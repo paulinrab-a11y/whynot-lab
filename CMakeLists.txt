@@ -224,8 +224,10 @@ set(WHYNOT_SOURCES
     src/app/selftest/Robustness.cpp
     src/app/selftest/Sampler.cpp
     src/app/selftest/SamplerBend.cpp
+    src/app/selftest/ScaleSnap.cpp
     src/app/selftest/ScreenNotices.cpp
     src/app/selftest/SoundTags.cpp
+    src/app/selftest/Tempo.cpp
     src/app/selftest/Templates.cpp
     src/app/selftest/SelfTestKit.cpp
     src/app/selftest/Slicing.cpp
@@ -346,6 +348,7 @@ set(WHYNOT_SOURCES
     src/synth/PresetsKeys.cpp
     src/synth/PresetsLeads.cpp
     src/synth/PresetsMore.cpp
+    src/synth/PresetsNewGenres.cpp
     src/synth/PresetsPads.cpp
     src/synth/Synth.cpp
     src/synth/SynthMeasure.cpp

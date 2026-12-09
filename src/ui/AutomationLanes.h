@@ -55,7 +55,7 @@ public:
     static constexpr int nameWidth = 150, scrollSize = 12;   // as mesmas medidas da grade da playlist
 
 private:
-    enum class Format { percent, db, pan, effect };
+    enum class Format { percent, db, pan, effect, bpm };
 
     struct Lane
     {

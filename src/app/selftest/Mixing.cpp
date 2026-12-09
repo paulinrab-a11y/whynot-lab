@@ -30,8 +30,8 @@ void runMixingSelfTest (SelfTestContext& ctx)
         // Entrega 3.3: efeitos nativos e estilos de mixagem, em cima da música de demonstração.
         rep.section ("Mixagem: efeitos nativos");
         const auto listed = app.run ("fx.list");
-        rep.check (listed.ok && listed.value["effects"].size() == 31 && listed.value["styles"].size() == 4,
-                   "fx.list descreve 31 efeitos e 4 estilos ("_t + juce::String (listed.value["effects"].size()) + " / "
+        rep.check (listed.ok && listed.value["effects"].size() == 31 && listed.value["styles"].size() == 10,
+                   "fx.list descreve 31 efeitos e 10 estilos ("_t + juce::String (listed.value["effects"].size()) + " / "
                        + juce::String (listed.value["styles"].size()) + ")");
 
         auto trackOf = [&model] (const juce::String& name)
@@ -177,6 +177,28 @@ void runMixingSelfTest (SelfTestContext& ctx)
         rep.check (lufsFunk > lufsTrap && std::abs (lufsFunk + 5.5f) < 2.0f,
                    "funk sai mais alto que trap, perto do alvo de -5,5 ("_t + juce::String (lufsFunk, 1) + " x " + juce::String (lufsTrap, 1) + " LUFS)");
         juce::ignoreUnused (tpFunk, tpBefore, styledBass, beforeJson);
+
+        // Os seis estilos de 08/12: cada um aplica, abre todos os efeitos e sai com o volume na ordem dos alvos.
+        juce::String styleLevels;
+        float lufsPhonk = 0.0f, lufsLofi = 0.0f;
+
+        for (auto* id : { "drill", "phonk", "rnb", "lofi", "afro", "reggaeton" })
+        {
+            const bool applied = app.run ("mixer.applyStyle", args ({ { "style", id } })).ok;
+            rep.check (applied && app.getProjector().insertProblems().size() == 0,
+                       "estilo "_t + id + " aplica e todos os efeitos abrem no motor");
+
+            const auto wav = workFolder.getChildFile (juce::String ("estilo_") + id + ".wav");
+            app.run ("project.exportWav", args ({ { "path", wav.getFullPathName() } }));
+            const float level = lufs (readWav (wav)).first;
+            styleLevels << id << " " << juce::String (level, 1) << "  ";
+            if (juce::String (id) == "phonk") lufsPhonk = level;
+            if (juce::String (id) == "lofi")  lufsLofi = level;
+
+            app.run ("edit.undo");
+        }
+
+        rep.check (lufsLofi < lufsPhonk - 2.0f, "lo-fi sai bem mais baixo que phonk ("_t + styleLevels.trim() + " LUFS)");
 
         // Deixa o projeto de demonstração com o trap (para as capturas da documentação).
         app.run ("edit.undo");

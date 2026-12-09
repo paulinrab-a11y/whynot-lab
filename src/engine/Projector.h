@@ -386,6 +386,7 @@ private:
     void switchOnInputs (const juce::String& mixerId);
 
     double appliedBpm = -1.0;
+    std::vector<std::pair<int, double>> appliedTempoMap;   // a curva de andamento posta no Tracktion (tick, BPM)
     int appliedNum = -1, appliedDen = -1;
     bool tempoChanged = false;   // neste sync o BPM ou o denominador do compasso mudou: os segundos dos clipes mudam
     bool songMode = false;

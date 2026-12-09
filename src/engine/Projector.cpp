@@ -498,10 +498,26 @@ void Projector::syncTempo (const Project& p)
 {
     tempoChanged = false;
 
-    if (p.bpm != appliedBpm)
+    // A curva de andamento (08/12) vira o mapa de tempo do Tracktion: tudo que é posto por toTime (notas, clipes,
+    // automação) segue. Só no SONG, como as outras automações; no PAT vale o BPM do projeto.
+    auto map = songMode ? automation::tempoMap (p) : std::vector<std::pair<int, double>>();
+
+    if (p.bpm != appliedBpm || map != appliedTempoMap)
     {
-        edit.tempoSequence.getTempos()[0]->setBpm (p.bpm);
+        auto& seq = edit.tempoSequence;
+
+        for (int i = seq.getNumTempos(); --i >= 1;)
+            seq.removeTempo (i, false);
+
+        seq.getTempos()[0]->setBpm (map.empty() ? p.bpm : map.front().second);
+        seq.getTempos()[0]->setCurve (0.0f);   // reta até o próximo ponto (o bake já fez a tensão virar retas)
+
+        for (auto& [tick, bpm] : map)
+            if (tick > 0)
+                seq.insertTempo (te::BeatPosition::fromBeats (tick / (double) ticksPerBeat), bpm, 0.0f);
+
         appliedBpm = p.bpm;
+        appliedTempoMap = std::move (map);
         tempoChanged = true;   // os clipes ficam em segundos: o rebuildClips põe cada um no lugar novo
     }
 

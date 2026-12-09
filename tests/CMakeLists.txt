@@ -84,6 +84,7 @@ add_executable(whynot_synth_tests
     ../src/synth/PresetsGenres.cpp
     ../src/synth/PresetsLeads.cpp
     ../src/synth/PresetsMore.cpp
+    ../src/synth/PresetsNewGenres.cpp
     ../src/synth/PresetsPads.cpp
     ../src/synth/Synth.cpp
     ../src/synth/SynthMeasure.cpp
@@ -223,6 +224,7 @@ add_executable(whynot_rt_bench
     ../src/synth/PresetsKeys.cpp
     ../src/synth/PresetsLeads.cpp
     ../src/synth/PresetsMore.cpp
+    ../src/synth/PresetsNewGenres.cpp
     ../src/synth/PresetsPads.cpp
     ../src/synth/Synth.cpp
     ../src/synth/SynthMeasure.cpp

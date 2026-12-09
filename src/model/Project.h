@@ -488,7 +488,8 @@ struct AutomationPoint
 /** O que uma curva de automação move.
     - kind "mixer": track + param "volume" ou "pan" (vale o master);
     - kind "insert": track + insert + param (id do parâmetro do efeito nativo, ou índice do VST3);
-    - kind "channel": channel + param (índice do parâmetro do instrumento VST3 do canal). */
+    - kind "channel": channel + param (índice do parâmetro do instrumento VST3 do canal);
+    - kind "tempo": param "bpm", sem trilha (08/12): o andamento da música, de 40 a 240 BPM. */
 struct AutomationTarget
 {
     juce::String kind;

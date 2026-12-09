@@ -57,8 +57,8 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Arpeggiate ([M/pianoroll_arpeggiate.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_arpeggiate.htm)) | PR #8 | NoteTools.h, `pianoroll.transform op=arp` | — | médio |
 | Strum ([M/pianoroll_strum.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_strum.htm)) | tem | NoteTools.h `strum` | — | médio |
 | Flam ([M/pianoroll_flam.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_flam.htm)) | falta | NoteTools.h | P | médio |
-| Flip ([M/pianoroll_flip.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_flip.htm)) | falta | NoteTools.h | P | médio |
-| Limit ([M/pianoroll_limit.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_limit.htm)) | parcial (`toScale` leva à escala; não limita a uma faixa de teclas) | NoteTools.h `toScale` | P | baixo |
+| Flip ([M/pianoroll_flip.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_flip.htm)) | **feito em 08/12** (extra-espelhar): `op: "flip"`, teclas e tempo | NoteTools.h `flipKeys`/`flipTime` | P | médio |
+| Limit ([M/pianoroll_limit.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_limit.htm)) | **feito em 08/12** (extra-espelhar): `op: "limit"` | NoteTools.h `limitRange` | P | baixo |
 | Randomize ([M/pianoroll_random.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_random.htm)) | parcial (humanizar com semente; as Ideias geram partes inteiras) | NoteTools.h `humanize`; src/ideas | P | médio |
 | Scale levels e LFO na força/pan ([M/pianoroll_scale.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_scale.htm), [M/pianoroll_lfo.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_lfo.htm)) | falta (a raia de força é editada à mão) | PianoRoll.cpp (raia Força); automation/Shapes.h serve de base | P | alto (rampa de força nos hats) |
 | Claw machine ([M/pianoroll_claw.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_claw.htm)) | falta | — | P | baixo |
@@ -205,6 +205,7 @@ Ordenado pelo valor para trap/funk/phonk/rap dividido pelo tamanho. Ficam de for
    No caminho das notas ao vivo (`AppController.cpp`, perto da entrada MIDI ~2456, e `live.note` em `DeviceCommands.cpp`), aplicar `nearestInScale` de `NoteTools.h` quando a chave "encaixar na escala" estiver ligada. A chave já existe no piano roll. A gravação e o `record.captureMidi` recebem a nota já encaixada.
 9. **Flip e limitar a uma faixa de teclas (P, médio-baixo).**
    Mais duas funções puras em `NoteTools.h` (espelhar em torno de uma tecla ou no tempo; dobrar as notas para dentro de uma faixa de oitavas) e ops no `pianoroll.transform`. Como o item 1, é só modelo e menu, sem motor novo.
+   **Feito em 08/12 (branch extra-espelhar):** `op: "flip"` e `op: "limit"`, no menu Editar do piano roll.
 10. **Sons parecidos no navegador (M, médio).**
     Uma "impressão" curta por arquivo (envelope, brilho e centróide espectral) calculada junto da leitura de BPM e tom de `src/engine/SoundInfo.cpp`/`SampleAnalysis.cpp` e guardada no `sons-analise.json`. A ordem por distância vira um filtro a mais em `SampleBrowser.cpp` e um parâmetro `similarTo` em `browser.find`.
 11. **Arranjos alternativos no mesmo projeto (M, médio).**

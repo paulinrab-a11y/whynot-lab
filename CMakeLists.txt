@@ -344,6 +344,7 @@ set(WHYNOT_SOURCES
     src/synth/PresetsKeys.cpp
     src/synth/PresetsLeads.cpp
     src/synth/PresetsMore.cpp
+    src/synth/PresetsNewGenres.cpp
     src/synth/PresetsPads.cpp
     src/synth/Synth.cpp
     src/synth/SynthMeasure.cpp

@@ -30,6 +30,7 @@ struct SoundInfo
     bool isNote = false;         // um one-shot com nota: o keyRoot é a nota, sem maior nem menor
     juce::String keySource;      // "nome" ou "análise"
     juce::String role;           // "kick", "808", "loop"... (o roleId do SampleAnalysis)
+    std::vector<float> print;    // a impressão do som (08/12): envelope, bandas e brilho; vazia = não lida
 
     bool hasKey() const noexcept   { return keyRoot >= 0; }
     bool isLoop() const noexcept   { return bpm > 0.0; }
@@ -94,6 +95,13 @@ namespace soundinfo
     bool bpmFits (double bpm, double projectBpm, BpmFilter);
 
     bool kindFits (const SoundInfo&, KindFilter);
+
+    /** A impressão de um som (sons parecidos, 08/12), dos primeiros 3 s em mono: o envelope em 6 pedaços (relativo
+        ao pico), a duração, a parte da energia em 8 bandas (de 40 Hz a 16 kHz) e o centróide espectral. */
+    std::vector<float> fingerprint (const float* mono, int numSamples, double sampleRate);
+
+    /** A distância entre duas impressões (0 = iguais); sem impressão de um dos dois, infinita. */
+    float distance (const std::vector<float>& a, const std::vector<float>& b);
 }
 
 /** O cache do que já se sabe dos sons, com a thread que lê os arquivos. Um por app (o AppController). */

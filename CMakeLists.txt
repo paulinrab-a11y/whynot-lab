@@ -232,6 +232,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Tempo.cpp
     src/app/selftest/Templates.cpp
     src/app/selftest/SelfTestKit.cpp
+    src/app/selftest/SimilarSounds.cpp
     src/app/selftest/Slicing.cpp
     src/app/selftest/Stems.cpp
     src/app/selftest/Stretch.cpp

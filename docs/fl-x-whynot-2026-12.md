@@ -159,7 +159,7 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 |---|---|---|---|---|
 | Navegador de samples com prévia, busca e favoritos | tem (com BPM, tom e filtro "combina com o projeto") | SampleBrowser.cpp, `browser.find` | — | alto |
 | Prévia de MIDI no navegador (26.2) | falta | SampleBrowser.cpp | P | baixo |
-| "Find similar" (sons parecidos, 24.2/25.2) | falta | SoundInfo.cpp, SampleAnalysis.cpp | M | médio |
+| "Find similar" (sons parecidos, 24.2/25.2) | **feito em 08/12** (extra-parecidos) | SoundInfo.cpp, SampleAnalysis.cpp | M | médio |
 | Gravar áudio com takes em loop, punch, contagem | tem | `record.*`, `takes.*` | — | alto |
 | Capturar o MIDI tocado sem gravar | tem | `record.captureMidi` | — | médio |
 | **Audio logger** (26.1: a entrada da placa gravada o tempo todo, para recuperar o que passou) | **falta** | RecordEngine.cpp, InputRecorder.cpp | P-M | alto (freestyle de rap) |
@@ -211,6 +211,7 @@ Ordenado pelo valor para trap/funk/phonk/rap dividido pelo tamanho. Ficam de for
    **Feito em 08/12 (branch extra-espelhar):** `op: "flip"` e `op: "limit"`, no menu Editar do piano roll.
 10. **Sons parecidos no navegador (M, médio).**
     Uma "impressão" curta por arquivo (envelope, brilho e centróide espectral) calculada junto da leitura de BPM e tom de `src/engine/SoundInfo.cpp`/`SampleAnalysis.cpp` e guardada no `sons-analise.json`. A ordem por distância vira um filtro a mais em `SampleBrowser.cpp` e um parâmetro `similarTo` em `browser.find`.
+    **Feito em 08/12 (branch extra-parecidos):** `soundinfo::fingerprint`/`distance`, o "Sons parecidos com este" no menu do som e o `similarTo` do `browser.find`.
 11. **Arranjos alternativos no mesmo projeto (M, médio).**
     Em `Project.h`, uma lista de arranjos, cada um com os próprios `PlaylistItem`, raias e marcadores, mais o id do ativo, no `.wnl` como campo opcional. Comandos `arrangement.add/clone/select/rename` no molde de `pattern.add/clone/select/rename`, e um seletor no topo da `src/ui/Playlist.cpp`.
 12. **Seguidor de nível: o volume de uma trilha move um parâmetro (M, médio).**

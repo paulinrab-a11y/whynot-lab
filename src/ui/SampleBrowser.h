@@ -56,6 +56,10 @@ public:
     void setFilters (soundinfo::KeyFilter, soundinfo::BpmFilter, soundinfo::KindFilter);
     bool isFiltering() const noexcept;
 
+    /** Sons parecidos (08/12): a lista mostra os sons mais perto deste (envelope, bandas e brilho), o mais parecido
+        primeiro; soma com os outros filtros. Arquivo vazio = tira. Não fica salvo entre aberturas. */
+    void showSimilarTo (const juce::File&);
+
     /** O filtro por tipo de som (tags dos sons, 16/11): kick, hat, 808... pelo nome e pela pasta, com a correção do
         usuário por cima. 0 = qualquer tipo. Soma com a busca, as #tags e o filtro de tom e BPM. */
     void setTypeFilter (soundtags::Mask);
@@ -161,6 +165,7 @@ private:
     soundinfo::KeyFilter keyFilter = soundinfo::KeyFilter::any;
     soundinfo::BpmFilter bpmFilter = soundinfo::BpmFilter::any;
     soundinfo::KindFilter kindFilter = soundinfo::KindFilter::any;
+    juce::File similarTo;                      // sons parecidos com este (08/12); vazio = sem
     int filterPending = 0, filterMatched = 0;
     bool rebuildQueued = false;   // com o filtro, a lista se refaz no máximo a cada 250 ms (1 s numa biblioteca grande) enquanto os sons são lidos
     bool restoringSelection = false;   // a lista refeita devolve a seleção ao mesmo arquivo, sem tocar a prévia

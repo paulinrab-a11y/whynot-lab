@@ -133,6 +133,7 @@ void runScaleSnapSelfTest (SelfTestContext&);      // encaixar na escala ao toca
 void runTempoSelfTest (SelfTestContext&);          // curva de andamento: beat switch e rampa (08/12)
 void runCrashNoticeSelfTest (SelfTestContext&);    // relatório de travamento (item 7, 09/12): .txt, .dmp, os 10 guardados e o aviso na abertura seguinte
 void runNoteFlipSelfTest (SelfTestContext&);       // espelhar e limitar a uma faixa (08/12)
+void runSimilarSoundsSelfTest (SelfTestContext&);   // sons parecidos no navegador (08/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

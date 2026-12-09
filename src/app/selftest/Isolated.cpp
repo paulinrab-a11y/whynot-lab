@@ -14,6 +14,18 @@ namespace
 {
     void pump (int ms)   { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
 
+    /** Roda a fila de mensagens até `done` (o timer do plugin isolado percebe a queda ou a trava) ou `maxMs`;
+        devolve o tempo que levou. Com a máquina carregada, o Windows leva segundos para encerrar o filho que caiu. */
+    double pumpUntil (std::function<bool()> done, double maxMs)
+    {
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+
+        while (! done() && juce::Time::getMillisecondCounterHiRes() - t0 < maxMs)
+            pump (20);
+
+        return juce::Time::getMillisecondCounterHiRes() - t0;
+    }
+
     /** Um seno de 440 Hz em 0,5, contínuo entre blocos. */
     struct Sine
     {
@@ -156,11 +168,11 @@ void runIsolatedSelfTest (SelfTestContext& ctx)
     // queda de verdade: o plugin acessa memória inválida no processBlock
     const int crashedPid = iso->childPid();
     play (*iso, 2, block, sineA, 1234.5f);
-    pump (400);
+    const double crashMs = pumpUntil ([&] { return failures > 0; }, 15000);
     const auto afterCrash = play (*iso, 20, block, sineA);
-    pump (200);
     rep.check (iso->health() == IsolatedPluginInstance::Health::crashed && failures == 1,
-               "o plugin cai no processo filho e o app continua: "_t + iso->problem());
+               "o plugin cai no processo filho e o app continua (percebido em "_t + juce::String (juce::roundToInt (crashMs)) + " ms): "
+                   + iso->problem());
     rep.check (peak (afterCrash.out) == 0.0f, "depois da queda a trilha fica muda"_t);
 
     juce::MemoryBlock stateAfterCrash;
@@ -186,7 +198,7 @@ void runIsolatedSelfTest (SelfTestContext& ctx)
         ++blocksUntilMute;
     }
 
-    pump (300);
+    pumpUntil ([&] { return failures >= 2 && iso->childPid() == 0; }, 15000);
     const double hangMs = juce::Time::getMillisecondCounterHiRes() - t0;
     rep.check (iso->health() == IsolatedPluginInstance::Health::hung && failures == 2 && iso->childPid() == 0,
                "o plugin trava no processo filho: o app desiste, mata o processo e avisa ("_t + juce::String (blocksUntilMute)

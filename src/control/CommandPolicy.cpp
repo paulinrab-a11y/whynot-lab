@@ -217,6 +217,7 @@ namespace
         Entry { "library.switchDeck",         ok() },
         Entry { "library.toggleVersions",     reading ("path") },
         Entry { "live.note",                  blocked ("nota ao vivo fica pendurada se o \"solta\" não chegar; para ouvir, use o render_preview") },
+        Entry { "live.setScaleSnap",          ok() },   // encaixar na escala ao tocar (08/12)
         Entry { "midi.cancelLearn",           ok() },
         Entry { "midi.inputs",                ok() },
         Entry { "midi.learn",                 ok() },

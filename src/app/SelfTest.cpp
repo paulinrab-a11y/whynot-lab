@@ -88,6 +88,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);
+    runScaleSnapSelfTest (ctx);
     runTempoSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 

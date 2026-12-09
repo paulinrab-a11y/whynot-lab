@@ -12,7 +12,7 @@ class AppController;
 /** A cadeia de efeitos da trilha escolhida no mixer: papel, os slots (maxInserts) e os envios.
 
     - Slot vazio: clique abre o menu de efeitos (por categoria, já com os presets) e as
-      "cadeias prontas" de trap, funk, rap e pop para esta trilha.
+      "cadeias prontas" de cada gênero (trap, funk, rap, pop, drill, phonk, R&B, lo-fi, afrobeats e reggaeton) para esta trilha.
     - Slot com efeito: clique abre a janela; o LED liga e desliga (bypass); botão direito
       abre presets, sidechain, mover, trocar e remover; arrastar muda a ordem.
     - Envios: nível de cada envio, e "+ Envio" para um bus (ou cria um bus de reverb/delay). */

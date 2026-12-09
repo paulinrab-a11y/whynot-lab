@@ -1,6 +1,6 @@
 # Mixagem na WHYNOT LAB
 
-Efeitos nativos, presets e estilos de mixagem para trap, funk, rap e pop. Tudo é da WHYNOT: DSP escrito do zero
+Efeitos nativos, presets e estilos de mixagem para trap, funk, rap, pop, drill, phonk, R&B, lo-fi, afrobeats e reggaeton. Tudo é da WHYNOT: DSP escrito do zero
 (`src/dsp/`), sem copiar código, presets ou curvas de DAW ou plugin comercial. Os presets são pontos de partida
 pensados a partir de práticas de mixagem conhecidas; o ouvido decide o resto.
 
@@ -304,8 +304,8 @@ O MP3 cria picos entre as amostras ao ser decodificado. Por isso o export de MP3
 
 ## Presets
 
-São 194 ao todo: EQ 23, Compressor 13, Saturador 12, Afinação 8, Reverb 7, Transiente 6, Delay 6, Estéreo 6,
-Gate 6, Multibanda 6, Console 6, EQ vintage 6, Tom da voz 6, Harmonia 6, Lo-fi 6, Chorus 6, Limitador 5, Medidor 5, Comp óptico 5,
+São 208 ao todo: EQ 23, Compressor 13, Saturador 12, Afinação 8, Reverb 7, Transiente 6, Delay 6, Estéreo 6,
+Gate 6, Multibanda 6, Console 6, EQ vintage 6, Tom da voz 6, Harmonia 6, Lo-fi 6, Chorus 6, Limitador 11, Medidor 11, Comp óptico 5,
 Comp FET 5, Dobrador 5, Grave+ 5, EQ dinâmico 5, Clipper 5, Flanger 5, Phaser 5, Filtro 4, Nivelador 4, Limpa-voz 4 e De-esser 3. O nome do preset aparece no topo da janela do efeito; um `*` depois
 dele avisa que algum parâmetro foi mudado. Os nomes e descrições saem no `fx.list`.
 
@@ -351,6 +351,26 @@ O que o estilo faz com o que já existe:
   de delay recebem as cadeias do estilo;
 - sem trilha de kick, o compressor de sidechain do 808 vira um compressor comum, com o preset "808 / baixo controle";
 - sem trilha de voz, a multibanda do beat (que só existe para a voz abrir espaço) sai da cadeia, e o resto fica.
+
+### Os seis estilos de 08/12
+
+Drill, phonk, R&B, lo-fi, afrobeats e reggaeton (`allStyles()` em `src/dsp/FxCatalog.cpp`) seguem as mesmas
+regras e usam os presets que já existiam. Cada um ganhou só um preset de limitador e um de medidor com o próprio
+alvo. Onde cada um muda em relação aos quatro primeiros:
+
+| Estilo | O que muda | Master | Alvo |
+|---|---|---|---|
+| Drill | 808 com saturação dura, sidechain do kick e multibanda segurando o sub; voz agressiva; placa e 1/4 | EQ, cola, clipper, grave mono, limitador | ~ -7,5 LUFS |
+| Phonk | Kick e 808 no clipper; melodia com fita cassete; voz suja; sala curta | EQ, cola, fita, clipper, grave mono, limitador | ~ -6,5 LUFS |
+| R&B | Voz com comp óptico, de-esser e dois estágios; grave por igual; chimbal amaciado; apoio molhado (-6 dB); salão | EQ com ar, cola, fita, imagem, limitador macio | ~ -10 LUFS |
+| Lo-fi | Bateria colada e amaciada; sample com piano empoeirado; voz nivelada; sala e slap | EQ, cola, fita, limitador quase parado | ~ -11 LUFS |
+| Afrobeats | Percussão com ataque e aberta; sidechain leve no grave; voz clara; placa e 1/8 pontuado | EQ com ar, cola, fita, grave mono, limitador | ~ -8,5 LUFS |
+| Reggaeton | Kick com peso e caixa com estalo; grave saturado com sidechain; voz comprimida; placa e 1/4 | EQ com ar, cola, fita, clipper, grave mono, limitador | ~ -7 LUFS |
+
+Os seis foram conferidos pelo teste (todo efeito e preset existe, cadeias de até 8, voz e grave com receita, beat
+com a multibanda disparada pela voz) e aplicados no autoteste do app, mas **ninguém ouviu ainda** num projeto de
+verdade. Na música de demonstração do autoteste, sem tocar em nada, o master sai em: drill -7,6, phonk -5,8,
+R&B -10,2, lo-fi -11,6, afrobeats -8,6 e reggaeton -7,0 LUFS (o ganho dos limitadores foi acertado por essa medida).
 
 Os alvos são referências aproximadas do que se ouve em cada gênero, não regra. As plataformas de streaming
 normalizam para perto de -14 LUFS: um master mais alto que isso só soa mais baixo lá, e perde dinâmica.

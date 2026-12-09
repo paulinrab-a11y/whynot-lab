@@ -180,7 +180,7 @@ void runStemsSelfTest (SelfTestContext& ctx)
     {
         for (int i = 0; i < 3000; ++i)   // até 30 s: dá tempo de ver o progresso numa máquina carregada
         {
-            if (! progress ((float) i / 500.0f))
+            if (! progress ((float) i / 3000.0f))
                 return juce::String ("cancelado");
 
             juce::Thread::sleep (10);
@@ -198,7 +198,8 @@ void runStemsSelfTest (SelfTestContext& ctx)
     const auto busy = app.run ("audio.separateStems", args ({ { "path", mix.getFullPathName() } }));
     const auto during = app.run ("audio.stemsStatus");
     rep.check (! busy.ok && during.value["state"].toString() == "separating" && (double) during.value["progress"] > 0.0,
-               "durante a separação: a segunda é recusada e o status mostra o progresso"_t);
+               "durante a separação: a segunda é recusada e o status mostra o progresso ("_t + during.value["state"].toString() + ", "
+                   + juce::String ((double) during.value["progress"], 3) + (busy.ok ? ", a segunda foi aceita)" : ")"));
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
     app.run ("audio.cancelStems");
     app.finishStems (5000);

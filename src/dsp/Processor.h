@@ -77,6 +77,10 @@ public:
 
     virtual void process (AudioBlock&) noexcept = 0;
 
+    /** Thread de áudio, antes de process(): onde a música está no começo do bloco (segundos) e se está tocando.
+        Só os efeitos presos à grade (o Picote, 08/12) usam; o padrão ignora. */
+    virtual void setTransport (double /*seconds*/, bool /*playing*/) noexcept {}
+
     /** Pula as rampas: os valores recebidos por setParam passam a valer já (depois do prepare,
         para o render não começar deslizando dos padrões). */
     virtual void snapToTargets() noexcept {}

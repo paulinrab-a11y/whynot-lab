@@ -211,6 +211,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Palette.cpp
     src/app/selftest/Performance.cpp
     src/app/selftest/Piano.cpp
+    src/app/selftest/Picote.cpp
     src/app/selftest/PitchBend.cpp
     src/app/selftest/PlaylistBlocks.cpp
     src/app/selftest/PluginGlide.cpp
@@ -291,6 +292,7 @@ set(WHYNOT_SOURCES
     src/dsp/LoudnessMeter.cpp
     src/dsp/Master.cpp
     src/dsp/Modulation.cpp
+    src/dsp/Rhythm.cpp
     src/dsp/Multiband.cpp
     src/dsp/NoteTune.cpp
     src/dsp/PitchDetect.cpp

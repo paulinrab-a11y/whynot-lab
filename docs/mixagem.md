@@ -25,9 +25,9 @@ pensados a partir de práticas de mixagem conhecidas; o ouvido decide o resto.
 
 ![Mixer com o estilo trap: resumo da cadeia em cada faixa e o painel de efeitos do 808](screenshots/3.3-mixer-trap.png)
 
-## Os 30 efeitos
+## Os 31 efeitos
 
-No menu do slot eles vêm por categoria: Voz, Equalização, Dinâmica, Cor, Modulação, Espaço, Imagem e Master. Os doze marcados
+No menu do slot eles vêm por categoria: Voz, Equalização, Dinâmica, Cor, Modulação, Ritmo, Espaço, Imagem e Master. Os doze marcados
 com "(novo)" entraram em 21/10 e estão explicados em [Voz gravada em casa e beat pronto](#voz-gravada-em-casa-e-beat-pronto-efeitos-de-2110).
 Os seis marcados com "(26/10)" vieram do pedido de 26/10 e estão em [Clipper, lo-fi, modulação e EQ dinâmico](#clipper-lo-fi-modulação-e-eq-dinâmico-efeitos-de-2610).
 
@@ -58,6 +58,7 @@ Os seis marcados com "(26/10)" vieram do pedido de 26/10 e estão em [Clipper, l
 | **Chorus** (26/10) | Pad, guitarra e backing mais gordos e largos | 2 ou 4 cópias, velocidade, profundidade, atraso, largura, brilho das cópias |
 | **Flanger** (26/10) | O "avião passando" em hat, pad e transição | Atraso de 0,1 a 10 ms, varredura, realimentação positiva ou negativa, estéreo |
 | **Phaser** (26/10) | Movimento suave em Rhodes, synth e guitarra | 4, 6, 8 ou 12 estágios, centro, profundidade, realimentação, estéreo |
+| **Picote** (08/12) | Stutter do trap, tape stop do phonk, gate rítmico | Preso à grade da música: gate, picote, freio de fita e meia velocidade; veja [Picote](#picote-efeito-de-0812) |
 | **Reverb** | Espaço | Sala, Placa, Salão (rede de atraso com 8 linhas e modulação) |
 | **Delay** | Eco no tempo | Sincronizado ao BPM (1/32 a 1 compasso, com tercinas e pontuadas) ou tempo livre de 1 a 2000 ms, pingue-pongue, filtros, abaixa sob a voz |
 | **Estéreo** | Imagem | Largura 0-200%, grave mono abaixo de uma frequência, balanço, inverter fase, conferir em mono |
@@ -91,6 +92,25 @@ Detalhes técnicos que importam no uso:
   comparação com a versão antiga: `tests/dsp` ("nova contra a antiga").
 - **Disparo de outra trilha (sidechain):** no compressor, nos comps óptico e FET, no gate, na multibanda e no EQ dinâmico.
 - **Render igual ao que se ouve:** os valores entram sem rampa no começo do export.
+
+## Picote (efeito de 08/12)
+
+Volume e tempo presos à grade da música, para a virada no fim da frase. Só mexe com a música tocando: parado, o som passa
+como está. Ele guarda até 8 s do que passou e toca de novo do jeito que o modo manda:
+
+- **Gate rítmico:** abre no começo de cada pedaço da grade e cala no resto. "Quanto" é a parte aberta (50% = meio pedaço).
+- **Picote:** repete o começo de cada pedaço, do tamanho de "Pedaço" (1/64 a 1/8). É o stutter e o roll de hat do trap.
+- **Freio de fita:** no fim do pedaço, a fita desacelera até parar, com o volume caindo junto. "Quanto" é quanto do pedaço freia.
+- **Meia velocidade:** cada pedaço toca na metade do tempo, uma oitava abaixo.
+
+"Grade" vai de 1/16 a 1 compasso. "Mistura" decide quanto do som mexido entra: automatize de 0 a 100% para ligar o
+efeito só na virada. Depois de um pulo na régua, o pedaço em que a música caiu fica ao vivo; o próximo já picota.
+Presets: roll de hat, vocal chop, freio no fim do compasso, meia velocidade, gate de trance e gate bombeando.
+
+![Picote com o preset de freio no fim do compasso](screenshots/picote-janela.png)
+
+Para a IA: `mixer.addInsert {track, type: "picote", preset?}` e `mixer.setInsertParam` com `mode` (0 gate, 1 picote, 2 freio,
+3 meia velocidade), `division` (0 = 1/16 ... 4 = 1 compasso), `slice` (0 = 1/64 ... 3 = 1/8), `amount` e `mix` em %.
 
 ## Clipper, lo-fi, modulação e EQ dinâmico (efeitos de 26/10)
 

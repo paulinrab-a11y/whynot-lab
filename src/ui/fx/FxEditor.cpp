@@ -112,6 +112,8 @@ namespace
             return { { "MOVIMENTO", { "rate", "depth", "delay" } }, { "CÓPIAS", { "voices:QUANTAS", "width", "tone:BRILHO" } }, { "SAÍDA", { "mix" } } };
         if (type == "flanger")
             return { { "MOVIMENTO", { "rate", "depth", "delay" } }, { "COR", { "feedback", "stereo" } }, { "SAÍDA", { "mix" } } };
+        if (type == "picote")
+            return { { "GRADE", { "mode", "division", "slice" } }, { "SAÍDA", { "amount", "mix" } } };
         if (type == "phaser")
             return { { "FILTROS", { "stages", "centre" } }, { "MOVIMENTO", { "rate", "depth", "stereo" } }, { "SAÍDA", { "feedback", "mix" } } };
 

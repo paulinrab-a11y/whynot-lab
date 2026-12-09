@@ -214,6 +214,7 @@ Ordenado pelo valor para trap/funk/phonk/rap dividido pelo tamanho. Ficam de for
     **Feito em 08/12 (branch extra-parecidos):** `soundinfo::fingerprint`/`distance`, o "Sons parecidos com este" no menu do som e o `similarTo` do `browser.find`.
 11. **Arranjos alternativos no mesmo projeto (M, médio).**
     Em `Project.h`, uma lista de arranjos, cada um com os próprios `PlaylistItem`, raias e marcadores, mais o id do ativo, no `.wnl` como campo opcional. Comandos `arrangement.add/clone/select/rename` no molde de `pattern.add/clone/select/rename`, e um seletor no topo da `src/ui/Playlist.cpp`.
+    **Feito em 08/12 (branch `extra-arranjos`):** `Project::arrangements` e `activeArrangement`; o ativo mora nos campos da playlist. Comandos `arrangement.list/add/select/rename/delete` (`add` com `clone` duplica). Seletor ao lado das ferramentas da playlist. No `.wnl`, `arrangements` e `activeArrangement` só quando há mais de um arranjo (ou o único foi renomeado), com o recurso `arrangements` em `app.features`. Autoteste `src/app/selftest/Arrangements.cpp`.
 12. **Seguidor de nível: o volume de uma trilha move um parâmetro (M, médio).**
     Uma fonte de macro nova em `src/automation/Macros.h` que lê o nível de uma trilha pelo mesmo caminho do `Insert.sidechain` (`mixer.setInsertSidechain`), com ataque e soltura. Os destinos são os `MacroLink` que já existem (`mixer.mapMacro`), e com isso o filtro abre com o kick sem desenhar automação.
 

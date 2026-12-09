@@ -142,6 +142,8 @@ namespace whynot::changescope
         "audio.tuneToScale", "audio.clearNoteTune", "audio.removeSilence", "audio.setProperties", "audio.normalize",
         "audio.reverse", "audio.matchBpm", "audio.warpToProject", "audio.extractGroove", "ideas.generate",
         "record.setMonitor", "record.voice", "record.captureMidi", "takes.choose", "takes.cut",
+        // arranjos alternativos (08/12): trocam a playlist inteira (e as raias que gravam numa trilha do mixer)
+        "arrangement.add", "arrangement.select", "arrangement.rename", "arrangement.delete",
         // grupos e pastas (04/12), juntados na integração: mixer e playlist juntos, por dúvida
         "mixer.group", "mixer.ungroup", "mixer.setCollapsed", "playlist.groupLanes", "playlist.setLaneFolder",
         "playlist.ungroupLanes", "playlist.setLaneCollapsed",
@@ -150,7 +152,7 @@ namespace whynot::changescope
     /** changesModel = false: o registro não chama o changed() por eles. */
     inline constexpr std::string_view notModel[] = {
         "audio.analyzeNotes", "audio.detectBpm", "audio.detectKey", "audio.devices", "audio.findSilence",
-        "audio.performance", "audio.resetXruns", "audio.setDevice", "automation.list", "automation.setRecording",
+        "arrangement.list", "audio.performance", "audio.resetXruns", "audio.setDevice", "automation.list", "automation.setRecording",
         "automation.targets", "browser.find", "browser.info", "browser.setTags", "browser.tags", "channel.layers", "edit.redo", "edit.undo",
         "edit.undoToggle", "export.cancel", "export.producerTag", "export.setProducerTag", "export.status",
         "favorites.list", "favorites.set", "favorites.toggle", "fx.list", "ideas.detectChords", "ideas.options",

@@ -2,6 +2,8 @@
 
 #include <JuceHeader.h>
 
+#include <map>
+
 #include "AutosavePolicy.h"
 #include "KeyMap.h"
 #include "Session.h"
@@ -113,6 +115,8 @@ public:
     void setLiveChannel (const juce::String&) override;
     juce::String liveChannel() const override   { return liveChannelId; }
     bool liveNote (const juce::String& channel, int key, int velocity, bool on) override;
+    void setLiveScaleSnap (bool on) override   { scaleSnap = on; }
+    bool liveScaleSnap() const override        { return scaleSnap; }
     std::vector<Note> capturedPhrase (double bpm, bool& inTime) const override;
     void clearCapture() override                { captured.clear(); }
     /** Capture MIDI: guarda uma nota tocada ao vivo (o teclado-piano, o live.note e o controlador). */
@@ -407,6 +411,8 @@ private:
     juce::StringArray newerAppFeatures;             // o projeto aberto declara recursos que este app não conhece...
     juce::File newerAppFile;                        // ...e este é o arquivo dele, ainda não salvo por cima
     juce::String liveChannelId;
+    bool scaleSnap = false;              // encaixar na escala ao tocar (08/12)
+    std::map<int, int> snappedHeld;      // tecla apertada → nota que soou (a soltura vai para a mesma, mesmo se a escala mudar)
     te::EditItemID liveTrack;
     int liveInputCount = -1;
     const te::MPESourceID liveSource = te::createUniqueMPESourceID();

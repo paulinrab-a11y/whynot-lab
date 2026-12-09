@@ -223,6 +223,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Robustness.cpp
     src/app/selftest/Sampler.cpp
     src/app/selftest/SamplerBend.cpp
+    src/app/selftest/ScaleSnap.cpp
     src/app/selftest/ScreenNotices.cpp
     src/app/selftest/SoundTags.cpp
     src/app/selftest/Templates.cpp

@@ -9,6 +9,7 @@
 #include "../engine/Mp3Encoder.h"
 #include "../engine/PianoLibrary.h"
 #include "../engine/PluginHost.h"
+#include "../model/NoteTools.h"
 #include "../plugins/IsolatedPlugin.h"
 #include "../engine/SoundInfo.h"
 #include "../engine/WhynotFx.h"
@@ -3238,6 +3239,25 @@ std::vector<Note> AppController::capturedPhrase (double bpm, bool& inTime) const
 bool AppController::liveNote (const juce::String& channel, int key, int velocity, bool on)
 {
     const auto target = channel.isNotEmpty() ? channel : liveChannelId;
+
+    // Encaixar na escala (08/12): a nota vira a da escala mais perto (empate: a de baixo). A soltura vai para a nota
+    // que soou, mesmo se a escala mudou no meio. Shortcut: o teclado MIDI físico toca pelo Tracktion e não passa
+    // aqui; para ele, seria preciso desligar a monitoração do Tracktion e reinjetar pela thread de mensagem.
+    if (on && scaleSnap)
+    {
+        const auto& p = model.get();
+        const int snapped = notetools::nearestInScale (juce::jlimit (0, 127, key), p.keyRoot, Project::scaleDegrees (p.scale));
+        snappedHeld[key] = snapped;
+        key = snapped;
+    }
+    else if (! on)
+    {
+        if (auto it = snappedHeld.find (key); it != snappedHeld.end())
+        {
+            key = it->second;
+            snappedHeld.erase (it);
+        }
+    }
     rememberLiveNote (key, velocity, on, juce::Time::getMillisecondCounterHiRes());
 
     // gravando: a nota entra no take com o tempo de agora (o teclado-piano e o live.note passam aqui)

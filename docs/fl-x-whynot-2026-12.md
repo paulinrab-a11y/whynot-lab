@@ -203,6 +203,7 @@ Ordenado pelo valor para trap/funk/phonk/rap dividido pelo tamanho. Ficam de for
    Novo `kind "tempo"` em `src/automation/AutomationTarget.h`, listado em `automation.targets`. O `src/engine/Projector.cpp` escreve a curva na `TempoSequence` do Tracktion, e `MidiExport.cpp`/`Exporter.cpp` passam a levar o mapa de andamento. O PDC e o warp dos clipes precisam de teste.
 8. **Snap na escala da entrada MIDI e do teclado do computador (P, médio).**
    No caminho das notas ao vivo (`AppController.cpp`, perto da entrada MIDI ~2456, e `live.note` em `DeviceCommands.cpp`), aplicar `nearestInScale` de `NoteTools.h` quando a chave "encaixar na escala" estiver ligada. A chave já existe no piano roll. A gravação e o `record.captureMidi` recebem a nota já encaixada.
+   **Feito em 08/12 (branch extra-escala), em parte:** o teclado do computador e o `live.note` (`live.setScaleSnap`); o teclado MIDI físico não, porque toca pelo motor direto; veja `docs/como-rodar.md` 7e.
 9. **Flip e limitar a uma faixa de teclas (P, médio-baixo).**
    Mais duas funções puras em `NoteTools.h` (espelhar em torno de uma tecla ou no tempo; dobrar as notas para dentro de uma faixa de oitavas) e ops no `pianoroll.transform`. Como o item 1, é só modelo e menu, sem motor novo.
 10. **Sons parecidos no navegador (M, médio).**

@@ -193,6 +193,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Composition.cpp
     src/app/selftest/Control.cpp
     src/app/selftest/Core.cpp
+    src/app/selftest/CrashNotice.cpp
     src/app/selftest/Design.cpp
     src/app/selftest/Favorites.cpp
     src/app/selftest/Finishing.cpp
@@ -417,6 +418,14 @@ target_compile_definitions(whynot_lab PRIVATE
 
 # Esticar o áudio no tempo sem mudar o tom (pedidos de 21/10): o signalsmith-stretch (MIT) já vem no Tracktion.
 target_compile_definitions(whynot_lab PRIVATE TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH=1)
+
+# O commit no registro de queda (src/app/Main.cpp, item 7): lido no configure; sem git, "sem-commit".
+execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                OUTPUT_VARIABLE WHYNOT_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT WHYNOT_COMMIT)
+    set(WHYNOT_COMMIT "sem-commit")
+endif()
+target_compile_definitions(whynot_lab PRIVATE WHYNOT_COMMIT="${WHYNOT_COMMIT}")
 
 target_link_libraries(whynot_lab PRIVATE
     whynot_assets

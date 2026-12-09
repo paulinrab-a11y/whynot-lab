@@ -44,8 +44,20 @@ struct CrashReport
 
     static bool isInstalled() noexcept;
 
-    /** O log desta sessão (common/Log.h): na queda, a última linha dele passa a dizer onde caiu. */
+    /** O log desta sessão (common/Log.h): na queda, a última linha dele passa a dizer onde caiu, e as
+        últimas linhas dele (logTailLines) vão para o fim do `.txt`. Caminho vazio = sem log. */
     static void setLogFile (const std::filesystem::path&);
+
+    /** A placa de áudio em uso ("ASIO / Focusrite USB, 48000 Hz, buffer de 256 amostras"), para o `.txt`. */
+    static void setAudioDevice (const std::string&);
+
+    /** Grava um registro agora, com a pilha de quem chamou, sem derrubar o processo (código codeTest).
+        Só para o autoteste: vai para `folder`, não para a pasta do install(). Devolve o `.txt` (vazio se
+        não instalado). */
+    static std::filesystem::path writeTestReport (const std::filesystem::path& folder);
+
+    /** Apaga as quedas mais antigas da pasta, deixando as `keep` mais novas (o install() faz isso). */
+    static void prune (const std::filesystem::path& folder, std::size_t keep);
 
     /** Reserva pilha para o filtro rodar depois de um estouro de pilha NESTA thread. install() já faz
         isso para a thread principal; as outras só precisam se tiverem recursão funda. */
@@ -95,6 +107,9 @@ namespace crashtext
     constexpr std::uint32_t codeTerminate        = 0xE0574E02u;
     constexpr std::uint32_t codeAbort            = 0xE0574E03u;
     constexpr std::uint32_t codeInvalidParameter = 0xC0000417u;   // STATUS_INVALID_CRUNTIME_PARAMETER
+    constexpr std::uint32_t codeTest             = 0xE0574E04u;   // CrashReport::writeTestReport
+
+    constexpr int logTailLines = 50;   // linhas do fim do log que entram no .txt
 
     constexpr int maxModules = 48;
     constexpr int maxFrames = 32;
@@ -110,6 +125,8 @@ namespace crashtext
     struct Facts
     {
         const char* version = "";
+        const char* windows = "";        // "Windows 10.0.26100"; vazio = a linha não sai
+        const char* audio = "";          // a placa de áudio em uso; vazio = a linha não sai
         int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
         std::uint32_t pid = 0;
         std::uint32_t threadId = 0;

@@ -5,6 +5,7 @@
 #include "../common/Log.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <system_error>
@@ -147,6 +148,7 @@ const char* describeCode (std::uint32_t code) noexcept
         case codePureCall:          return "chamada de função virtual pura";
         case codeTerminate:         return "std::terminate";
         case codeAbort:             return "abort";
+        case codeTest:              return "registro de teste (o app não caiu)";
         default:                    break;
     }
 
@@ -161,6 +163,7 @@ const char* kindOf (std::uint32_t code) noexcept
         case codePureCall:          return "chamada virtual pura";
         case codeTerminate:         return "terminate";
         case codeAbort:             return "abort";
+        case codeTest:              return "teste";
         default:                    break;
     }
 
@@ -283,6 +286,9 @@ std::size_t format (char* out, std::size_t capacity, const Facts& f) noexcept
 
     o.str ("WHYNOT LAB - registro de queda\n");
     o.str ("versao: ");     o.str (f.version);  o.ch ('\n');
+
+    if (f.windows != nullptr && *f.windows != 0)  { o.str ("windows: ");  o.str (f.windows);  o.ch ('\n'); }
+    if (f.audio != nullptr && *f.audio != 0)      { o.str ("audio: ");    o.str (f.audio);    o.ch ('\n'); }
 
     o.str ("quando: ");
     o.dec ((std::uint64_t) f.year, 4);   o.ch ('-');  o.dec ((std::uint64_t) f.month, 2);   o.ch ('-');  o.dec ((std::uint64_t) f.day, 2);
@@ -501,6 +507,8 @@ namespace
         wchar_t logPath[widePathSize];
         volatile LONG hasLog;
         char version[64];
+        char windows[96];
+        char audio[256];                   // setAudioDevice: escrito na thread da mensagem, lido só na queda
         char exePath[crashtext::maxPath];
 
         MiniDumpFn miniDump;
@@ -524,6 +532,7 @@ namespace
         char text[16384];
         char logLine[1024];
         char queuedLine[sessionlog::queuedLineBytes];
+        char tail[16384];                  // o fim do log, para o .txt
     };
 
     Global g;   // estático: começa zerado
@@ -758,6 +767,43 @@ namespace
         CloseHandle (file);
     }
 
+    /** As últimas logTailLines linhas do log da sessão no fim do .txt (depois da pilha, só para gente ler). */
+    void appendLogTail() noexcept
+    {
+        if (InterlockedCompareExchange (&g.hasLog, 1, 1) == 0)
+            return;
+
+        const HANDLE file = CreateFileW (g.logPath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+
+        if (file == INVALID_HANDLE_VALUE)
+            return;
+
+        LARGE_INTEGER size {}, start {};
+        DWORD got = 0;
+
+        if (GetFileSizeEx (file, &size))
+        {
+            start.QuadPart = size.QuadPart > (LONGLONG) sizeof (g.tail) ? size.QuadPart - (LONGLONG) sizeof (g.tail) : 0;
+
+            if (! SetFilePointerEx (file, start, nullptr, FILE_BEGIN) || ! ReadFile (file, g.tail, (DWORD) sizeof (g.tail), &got, nullptr))
+                got = 0;
+        }
+
+        CloseHandle (file);
+
+        // de trás para a frente até a quinquagésima quebra de linha (a do fim não conta)
+        std::size_t begin = got > 0 && g.tail[got - 1] == '\n' ? got - 1 : got;
+
+        for (int lines = 0; begin > 0; --begin)
+            if (g.tail[begin - 1] == '\n' && ++lines == crashtext::logTailLines)
+                break;
+
+        static const char head[] = "log (ultimas linhas):\n";
+        writeWholeFile (g.textPath, head, sizeof (head) - 1, OPEN_EXISTING, FILE_APPEND_DATA);
+        writeWholeFile (g.textPath, g.tail + begin, got - begin, OPEN_EXISTING, FILE_APPEND_DATA);
+    }
+
     /** Grava o .txt e o .dmp. Roda na thread do registro (ou, se ela não existir, na que caiu). */
     void writeCrash (EXCEPTION_POINTERS* pointers, DWORD threadId) noexcept
     {
@@ -779,6 +825,8 @@ namespace
 
         crashtext::Facts f;
         f.version = g.version;
+        f.windows = g.windows;
+        f.audio = g.audio;
         f.year = now.wYear;  f.month = now.wMonth;    f.day = now.wDay;
         f.hour = now.wHour;  f.minute = now.wMinute;  f.second = now.wSecond;
         f.pid = (std::uint32_t) GetCurrentProcessId();
@@ -816,6 +864,8 @@ namespace
             static const char note[] = "dump_falhou: o minidump nao foi gravado\n";
             writeWholeFile (g.textPath, note, sizeof (note) - 1, OPEN_EXISTING, FILE_APPEND_DATA);
         }
+
+        appendLogTail();
     }
 
     void writeCrashGuarded (EXCEPTION_POINTERS* pointers, DWORD threadId) noexcept
@@ -957,6 +1007,18 @@ bool CrashReport::install (const Options& options)
         return false;
     }
 
+    // a versão do Windows, lida agora (na queda não dá): RtlGetVersion não mente a versão como o GetVersionEx
+    using RtlGetVersionFn = LONG (WINAPI*) (OSVERSIONINFOW*);
+
+    if (const auto rtlGetVersion = reinterpret_cast<RtlGetVersionFn> (reinterpret_cast<void*> (GetProcAddress (GetModuleHandleW (L"ntdll.dll"), "RtlGetVersion"))))
+    {
+        OSVERSIONINFOW info {};
+        info.dwOSVersionInfoSize = sizeof (info);
+
+        if (rtlGetVersion (&info) == 0)
+            std::snprintf (g.windows, sizeof (g.windows), "Windows %lu.%lu.%lu", info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber);
+    }
+
     // o executável entra primeiro na lista de módulos: é a referência do "suspeito"
     g.moduleCount = 0;
 
@@ -1000,15 +1062,66 @@ void CrashReport::setLogFile (const std::filesystem::path& file)
     {
         const auto wide = file.wstring();
 
+        InterlockedExchange (&g.hasLog, 0);
+
         if (wide.empty() || wide.size() + 1 >= widePathSize)
             return;
 
-        InterlockedExchange (&g.hasLog, 0);
         copyWide (g.logPath, widePathSize, wide.c_str(), nullptr, nullptr, nullptr);
         InterlockedExchange (&g.hasLog, 1);
     }
     catch (...)
     {}
+}
+
+void CrashReport::setAudioDevice (const std::string& description)
+{
+    copyText (g.audio, sizeof (g.audio), description.c_str());
+}
+
+std::filesystem::path CrashReport::writeTestReport (const std::filesystem::path& folder)
+{
+    if (! g.installed)
+        return {};
+
+    try
+    {
+        const auto wide = folder.wstring();
+
+        if (wide.empty() || wide.size() + 80 >= widePathSize)
+            return {};
+
+        std::filesystem::create_directories (folder);
+
+        // a pasta do install() sai por um instante; uma queda de verdade agora iria para a do teste
+        wchar_t installed[widePathSize];
+        copyWide (installed, widePathSize, g.folder, nullptr, nullptr, nullptr);
+        copyWide (g.folder, widePathSize, wide.c_str(), nullptr, nullptr, nullptr);
+
+        CONTEXT context;
+        RtlCaptureContext (&context);
+
+        EXCEPTION_RECORD record = {};
+        record.ExceptionCode = crashtext::codeTest;
+       #if defined (_M_X64)
+        record.ExceptionAddress = reinterpret_cast<void*> (context.Rip);
+       #endif
+
+        EXCEPTION_POINTERS pointers = { &record, &context };
+        writeCrashGuarded (&pointers, GetCurrentThreadId());
+
+        copyWide (g.folder, widePathSize, installed, nullptr, nullptr, nullptr);
+        return folder / (std::string (g.stem) + ".txt");
+    }
+    catch (...)
+    {
+        return {};
+    }
+}
+
+void CrashReport::prune (const std::filesystem::path& folder, std::size_t keep)
+{
+    pruneOld (folder, keep);
 }
 
 void CrashReport::guardThisThreadStack() noexcept
@@ -1033,6 +1146,9 @@ std::filesystem::path CrashReport::defaultFolder()
 bool CrashReport::install (const Options&)                       { return false; }
 bool CrashReport::isInstalled() noexcept                         { return false; }
 void CrashReport::setLogFile (const std::filesystem::path&)      {}
+void CrashReport::setAudioDevice (const std::string&)            {}
+std::filesystem::path CrashReport::writeTestReport (const std::filesystem::path&)   { return {}; }
+void CrashReport::prune (const std::filesystem::path&, std::size_t)                 {}
 void CrashReport::guardThisThreadStack() noexcept                {}
 std::filesystem::path CrashReport::defaultFolder()               { return {}; }
 

@@ -132,6 +132,7 @@ void runPicoteSelfTest (SelfTestContext&);         // Picote: gate, stutter, fre
 void runScaleSnapSelfTest (SelfTestContext&);      // encaixar na escala ao tocar (08/12)
 void runTempoSelfTest (SelfTestContext&);          // curva de andamento: beat switch e rampa (08/12)
 void runCrashNoticeSelfTest (SelfTestContext&);    // relatório de travamento (item 7, 09/12): .txt, .dmp, os 10 guardados e o aviso na abertura seguinte
+void runNoteFlipSelfTest (SelfTestContext&);       // espelhar e limitar a uma faixa (08/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

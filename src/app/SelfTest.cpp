@@ -92,6 +92,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runScaleSnapSelfTest (ctx);
     runTempoSelfTest (ctx);
     runCrashNoticeSelfTest (ctx);
+    runNoteFlipSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

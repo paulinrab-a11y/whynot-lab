@@ -178,9 +178,9 @@ void runStemsSelfTest (SelfTestContext& ctx)
 
     s->setBackendForTest ([] (const std::vector<float>&, const std::vector<float>&, stems::StemAudio&, const stems::Progress& progress)
     {
-        for (int i = 0; i < 3000; ++i)   // até 30 s: dá tempo de ver o progresso numa máquina carregada
+        for (int i = 0; i < 6000; ++i)   // até 60 s: dá tempo de ver o progresso numa máquina carregada
         {
-            if (! progress ((float) i / 3000.0f))
+            if (! progress ((float) i / 6000.0f))
                 return juce::String ("cancelado");
 
             juce::Thread::sleep (10);
@@ -190,8 +190,9 @@ void runStemsSelfTest (SelfTestContext& ctx)
     });
 
     rep.check (app.run ("audio.separateStems", args ({ { "path", mix.getFullPathName() } })).ok, "uma separação longa começa sem esperar"_t);
-    // a thread de prioridade baixa ainda lê o WAV antes do 1º progresso: espera ele aparecer (até 10 s), sem prazo fixo
-    for (const auto until = juce::Time::getMillisecondCounter() + 10000;
+    // a thread é de prioridade baixa (de propósito) e ainda lê o WAV antes do 1º progresso; com a CPU disputada ela fica
+    // segundos sem rodar (medido: ~10x menos CPU que uma normal, buracos de 1 s). Espera o progresso aparecer, até 30 s
+    for (const auto until = juce::Time::getMillisecondCounter() + 30000;
          (double) app.run ("audio.stemsStatus").value["progress"] <= 0.0 && juce::Time::getMillisecondCounter() < until;)
         juce::Thread::sleep (10);
 

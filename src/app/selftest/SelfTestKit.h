@@ -134,6 +134,7 @@ void runTempoSelfTest (SelfTestContext&);          // curva de andamento: beat s
 void runCrashNoticeSelfTest (SelfTestContext&);    // relatório de travamento (item 7, 09/12): .txt, .dmp, os 10 guardados e o aviso na abertura seguinte
 void runNoteFlipSelfTest (SelfTestContext&);       // espelhar e limitar a uma faixa (08/12)
 void runSimilarSoundsSelfTest (SelfTestContext&);   // sons parecidos no navegador (08/12)
+void runArrangementsSelfTest (SelfTestContext&);    // arranjos alternativos da playlist (08/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

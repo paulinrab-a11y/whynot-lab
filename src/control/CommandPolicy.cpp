@@ -94,6 +94,11 @@ namespace
 
     // Em ordem alfabética (o static_assert abaixo confere). Os motivos vão para a IA e para a tela.
     constexpr std::array table {
+        Entry { "arrangement.add",            ok() },   // arranjos alternativos (08/12): desfazem num passo
+        Entry { "arrangement.delete",         ok() },
+        Entry { "arrangement.list",           ok() },
+        Entry { "arrangement.rename",         ok() },
+        Entry { "arrangement.select",         ok() },
         Entry { "audio.analyzeNotes",         ok() },   // afinação nota a nota (27/10)
         Entry { "audio.cancelStems",          ok() },   // separação de stems (06/12)
         Entry { "audio.clearNoteTune",        ok() },   // afinação nota a nota (27/10)

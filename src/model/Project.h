@@ -475,6 +475,22 @@ struct Marker
 
 constexpr int maxMarkerName = 40;
 
+/** Um arranjo alternativo da música (08/12, como os "arrangements" do FL): a própria playlist (raias, blocos) e os
+    marcadores. Os padrões, canais, mixer e a automação são do projeto, iguais em todos. O ativo mora nos campos do
+    Project; o lugar dele em Project::arrangements guarda só o nome. */
+struct Arrangement
+{
+    juce::String name;
+    std::vector<PlaylistTrack> playlistTracks;
+    std::vector<PlaylistItem> playlistItems;
+    std::vector<Marker> markers;
+
+    bool operator== (const Arrangement&) const = default;
+};
+
+constexpr int maxArrangements = 32;
+constexpr int maxArrangementName = 40;
+
 /** Um ponto de automação: num tick da música, a posição do knob do parâmetro (0 a 1 na faixa dele). */
 struct AutomationPoint
 {
@@ -552,8 +568,30 @@ struct Project
     std::vector<AutomationLane> automation;   // (3.5) uma curva por alvo
     std::vector<MidiLink> midiMap;            // o MIDI learn (bloco 4d): os CCs do controlador; campo opcional no .wnl
     ProducerTag producerTag;                  // a tag no MP3 exportado (item 31, 07/12); campo opcional no .wnl
+    std::vector<Arrangement> arrangements;    // arranjos alternativos (08/12); vazio = um só. Campo opcional no .wnl
+    int activeArrangement = 0;                // o que está nos campos da playlist (o lugar dele na lista só tem o nome)
 
     bool operator== (const Project&) const = default;
+
+    /** Troca a playlist e os marcadores do projeto com os do arranjo (os dois lados ficam com o do outro). */
+    void swapArrangement (Arrangement& a)
+    {
+        std::swap (playlistTracks, a.playlistTracks);
+        std::swap (playlistItems, a.playlistItems);
+        std::swap (markers, a.markers);
+    }
+
+    /** Passa a tocar o arranjo `index`: o atual volta para o lugar dele na lista. false se não existe ou já é ele. */
+    bool selectArrangement (int index)
+    {
+        if (! juce::isPositiveAndBelow (index, (int) arrangements.size()) || index == activeArrangement)
+            return false;
+
+        swapArrangement (arrangements[(size_t) activeArrangement]);   // guarda o atual (o lugar estava vazio)
+        swapArrangement (arrangements[(size_t) index]);               // e pega o novo, que deixa o lugar dele vazio
+        activeArrangement = index;
+        return true;
+    }
 
     const Marker* findMarker (const juce::String& id) const   { return findIn (markers, id); }
     Marker* findMarker (const juce::String& id)               { return findIn (markers, id); }

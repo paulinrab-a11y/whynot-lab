@@ -170,9 +170,18 @@ namespace
             // conhece o campo tocaria o padrão inteiro em cada bloco (o arranjo soaria errado) e apagaria o campo ao salvar
             { "playlist.itemChannel", [] (const Project& p)
               {
-                  return std::any_of (p.playlistItems.begin(), p.playlistItems.end(),
-                                      [] (const PlaylistItem& i) { return i.channel.isNotEmpty(); });
+                  auto has = [] (const std::vector<PlaylistItem>& items)
+                  {
+                      return std::any_of (items.begin(), items.end(), [] (const PlaylistItem& i) { return i.channel.isNotEmpty(); });
+                  };
+
+                  return has (p.playlistItems)
+                      || std::any_of (p.arrangements.begin(), p.arrangements.end(), [&has] (const Arrangement& a) { return has (a.playlistItems); });
               } },
+
+            // arranjos alternativos (08/12): Project::arrangements. Um app que não conhece o campo abriria só o ativo
+            // e apagaria os outros ao salvar
+            { "arrangements", [] (const Project& p) { return ! p.arrangements.empty(); } },
         };
 
         return table;
@@ -373,7 +382,7 @@ static void normaliseMixing (Project& p)
     }
 }
 
-void normalise (Project& p)
+static void normaliseActive (Project& p)
 {
     if (p.findMixer (masterTrackId) == nullptr)
     {
@@ -854,6 +863,175 @@ void normalise (Project& p)
 // O toJson antigo, que monta a árvore de juce::var e deixa o juce::JSON escrever. Ficou como referência:
 // o autoteste da fluidez compara a saída dele com a do toJson novo, byte a byte. Campo novo no .wnl entra
 // nos dois (o autoteste acusa se faltar num deles).
+void normalise (Project& p)
+{
+    normaliseActive (p);
+
+    // arranjos alternativos (08/12): um só, com o nome de sempre, não precisa da lista (o arquivo de hoje não muda);
+    // o ativo dentro dela; nomes não vazios e curtos. Cada playlist guardada passa pela mesma conferência (no lugar
+    // da do projeto, que volta depois).
+    if (p.arrangements.size() == 1 && (p.arrangements[0].name.trim().isEmpty() || p.arrangements[0].name == "Arranjo 1"_t))
+        p.arrangements.clear();
+
+    if ((int) p.arrangements.size() > maxArrangements)
+        p.arrangements.resize ((size_t) maxArrangements);
+
+    if (p.arrangements.empty())
+    {
+        p.activeArrangement = 0;
+        return;
+    }
+
+    p.activeArrangement = juce::jlimit (0, (int) p.arrangements.size() - 1, p.activeArrangement);
+
+    for (int i = 0; i < (int) p.arrangements.size(); ++i)
+    {
+        auto& a = p.arrangements[(size_t) i];
+        a.name = a.name.trim().substring (0, maxArrangementName);
+
+        if (a.name.isEmpty())
+            a.name = "Arranjo "_t + juce::String (i + 1);
+
+        if (i == p.activeArrangement)
+        {
+            a.playlistTracks.clear();   // o lugar do ativo só tem o nome
+            a.playlistItems.clear();
+            a.markers.clear();
+            continue;
+        }
+
+        p.swapArrangement (a);
+        normaliseActive (p);
+        p.swapArrangement (a);
+    }
+}
+
+/** A playlist (raias, blocos e marcadores) no .wnl: a do projeto e a de cada arranjo alternativo (08/12). */
+static juce::var playlistVar (const std::vector<PlaylistTrack>& tracks, const std::vector<PlaylistItem>& items, const std::vector<Marker>& markers)
+{
+    juce::Array<juce::var> plTracks, plItems;
+
+    for (auto& t : tracks)
+    {
+        auto to = obj();
+        set (to, "id", t.id);
+        set (to, "name", t.name);
+
+        if (t.recordTrack.isNotEmpty())
+            set (to, "recordTrack", t.recordTrack);
+
+        if (t.colour.isNotEmpty())
+            set (to, "colour", t.colour);
+
+        if (t.muted)
+            set (to, "muted", true);
+
+        if (t.solo)
+            set (to, "solo", true);
+
+        if (t.folder.isNotEmpty())   // pastas (04/12): opcionais
+            set (to, "folder", t.folder);
+
+        if (t.collapsed)
+            set (to, "collapsed", true);
+
+        plTracks.add (to);
+    }
+
+    for (auto& i : items)
+    {
+        auto io = obj();
+        set (io, "id", i.id);
+        set (io, "kind", i.kind);
+        set (io, "ref", i.ref);
+        set (io, "track", i.track);
+        set (io, "start", i.start);
+        set (io, "length", i.length);
+
+        if (i.offsetSeconds > 0.0)
+            set (io, "offsetSeconds", roundTo (i.offsetSeconds, 6));
+
+        // opcionais (21/10): só saem no arquivo quando diferentes do padrão
+        if (i.patternOffset != 0)
+            set (io, "patternOffset", i.patternOffset);
+
+        if (i.muted)
+            set (io, "muted", true);
+
+        if (i.stretch != 1.0)
+            set (io, "stretch", roundTo (i.stretch, 6));
+
+        if (i.tape)
+            set (io, "tape", true);
+
+        if (i.takeGroup.isNotEmpty())
+        {
+            set (io, "takeGroup", i.takeGroup);
+            set (io, "take", i.take);
+        }
+
+        if (i.gainDb != 0.0f)
+            set (io, "gainDb", roundTo (i.gainDb, 1));
+
+        if (i.fadeIn > 0.0)
+            set (io, "fadeIn", roundTo (i.fadeIn, 6));
+
+        if (i.fadeOut > 0.0)
+            set (io, "fadeOut", roundTo (i.fadeOut, 6));
+
+        // voz na playlist (27/10): opcionais, iguais no toJsonReference
+        if (i.fadeInCurve != fadeCurveLinear)
+            set (io, "fadeInCurve", fadeCurveName (i.fadeInCurve));
+
+        if (i.fadeOutCurve != fadeCurveLinear)
+            set (io, "fadeOutCurve", fadeCurveName (i.fadeOutCurve));
+
+        if (i.pitch != 0.0f)
+            set (io, "pitch", roundTo (i.pitch, 2));
+
+        if (i.reversed)
+            set (io, "reversed", true);
+
+        // playlist fatia 6 (27/10, noite): opcionais, iguais no toJson
+        if (i.pan != 0.0f)
+            set (io, "pan", roundTo (i.pan, 2));
+
+        if (i.locked)
+            set (io, "locked", true);
+
+        if (i.file.isNotEmpty())
+            set (io, "file", i.file);
+
+        if (i.channel.isNotEmpty())   // bloco por canal (16/11); o recurso "playlist.itemChannel" de app.features
+            set (io, "channel", i.channel);
+
+        plItems.add (io);
+    }
+
+    auto playlist = obj();
+    set (playlist, "tracks", plTracks);
+    set (playlist, "items", plItems);
+
+    // marcadores na régua (bloco 1, 22/10), opcionais: projeto sem marcador sai igual
+    if (! markers.empty())
+    {
+        juce::Array<juce::var> marks;
+
+        for (auto& m : markers)
+        {
+            auto mo = obj();
+            set (mo, "id", m.id);
+            set (mo, "t", m.t);
+            set (mo, "name", m.name);
+            marks.add (mo);
+        }
+
+        set (playlist, "markers", marks);
+    }
+
+    return playlist;
+}
+
 juce::String toJsonReference (const Project& p)
 {
     auto root = obj();
@@ -1177,127 +1355,28 @@ juce::String toJsonReference (const Project& p)
 
     set (root, "patterns", patterns);
 
-    juce::Array<juce::var> plTracks, plItems;
+    set (root, "playlist", playlistVar (p.playlistTracks, p.playlistItems, p.markers));
 
-    for (auto& t : p.playlistTracks)
+    // arranjos alternativos (08/12), opcionais: o ativo só com o nome (a playlist dele é a de cima)
+    if (! p.arrangements.empty())
     {
-        auto to = obj();
-        set (to, "id", t.id);
-        set (to, "name", t.name);
+        juce::Array<juce::var> list;
 
-        if (t.recordTrack.isNotEmpty())
-            set (to, "recordTrack", t.recordTrack);
-
-        if (t.colour.isNotEmpty())
-            set (to, "colour", t.colour);
-
-        if (t.muted)
-            set (to, "muted", true);
-
-        if (t.solo)
-            set (to, "solo", true);
-
-        if (t.folder.isNotEmpty())   // pastas (04/12): opcionais
-            set (to, "folder", t.folder);
-
-        if (t.collapsed)
-            set (to, "collapsed", true);
-
-        plTracks.add (to);
-    }
-
-    for (auto& i : p.playlistItems)
-    {
-        auto io = obj();
-        set (io, "id", i.id);
-        set (io, "kind", i.kind);
-        set (io, "ref", i.ref);
-        set (io, "track", i.track);
-        set (io, "start", i.start);
-        set (io, "length", i.length);
-
-        if (i.offsetSeconds > 0.0)
-            set (io, "offsetSeconds", roundTo (i.offsetSeconds, 6));
-
-        // opcionais (21/10): só saem no arquivo quando diferentes do padrão
-        if (i.patternOffset != 0)
-            set (io, "patternOffset", i.patternOffset);
-
-        if (i.muted)
-            set (io, "muted", true);
-
-        if (i.stretch != 1.0)
-            set (io, "stretch", roundTo (i.stretch, 6));
-
-        if (i.tape)
-            set (io, "tape", true);
-
-        if (i.takeGroup.isNotEmpty())
+        for (int i = 0; i < (int) p.arrangements.size(); ++i)
         {
-            set (io, "takeGroup", i.takeGroup);
-            set (io, "take", i.take);
+            const auto& a = p.arrangements[(size_t) i];
+            auto ao = obj();
+            set (ao, "name", a.name);
+
+            if (i != p.activeArrangement)
+                set (ao, "playlist", playlistVar (a.playlistTracks, a.playlistItems, a.markers));
+
+            list.add (ao);
         }
 
-        if (i.gainDb != 0.0f)
-            set (io, "gainDb", roundTo (i.gainDb, 1));
-
-        if (i.fadeIn > 0.0)
-            set (io, "fadeIn", roundTo (i.fadeIn, 6));
-
-        if (i.fadeOut > 0.0)
-            set (io, "fadeOut", roundTo (i.fadeOut, 6));
-
-        // voz na playlist (27/10): opcionais, iguais no toJsonReference
-        if (i.fadeInCurve != fadeCurveLinear)
-            set (io, "fadeInCurve", fadeCurveName (i.fadeInCurve));
-
-        if (i.fadeOutCurve != fadeCurveLinear)
-            set (io, "fadeOutCurve", fadeCurveName (i.fadeOutCurve));
-
-        if (i.pitch != 0.0f)
-            set (io, "pitch", roundTo (i.pitch, 2));
-
-        if (i.reversed)
-            set (io, "reversed", true);
-
-        // playlist fatia 6 (27/10, noite): opcionais, iguais no toJson
-        if (i.pan != 0.0f)
-            set (io, "pan", roundTo (i.pan, 2));
-
-        if (i.locked)
-            set (io, "locked", true);
-
-        if (i.file.isNotEmpty())
-            set (io, "file", i.file);
-
-        if (i.channel.isNotEmpty())   // bloco por canal (16/11); o recurso "playlist.itemChannel" de app.features
-            set (io, "channel", i.channel);
-
-        plItems.add (io);
+        set (root, "arrangements", list);
+        set (root, "activeArrangement", p.activeArrangement);
     }
-
-    auto playlist = obj();
-    set (playlist, "tracks", plTracks);
-    set (playlist, "items", plItems);
-
-    // marcadores na régua (bloco 1, 22/10), opcionais: projeto sem marcador sai igual
-    if (! p.markers.empty())
-    {
-        juce::Array<juce::var> marks;
-
-        for (auto& m : p.markers)
-        {
-            auto mo = obj();
-            set (mo, "id", m.id);
-            set (mo, "t", m.t);
-            set (mo, "name", m.name);
-            marks.add (mo);
-        }
-
-        set (playlist, "markers", marks);
-    }
-
-    set (root, "playlist", playlist);
 
     // Automação (3.5), opcional: projeto sem curvas sai igual. v = posição do knob, 0 a 1.
     if (! p.automation.empty())
@@ -1663,6 +1742,134 @@ namespace
     }
 }
 
+/** O mesmo do playlistVar, no escritor rápido: o texto sai igual. */
+static void writePlaylist (JsonWriter& w, const std::vector<PlaylistTrack>& tracks, const std::vector<PlaylistItem>& items, const std::vector<Marker>& markers)
+{
+    w.beginObject();
+    w.key ("tracks").beginArray();
+
+    for (auto& t : tracks)
+    {
+        w.item().beginObject();
+        w.member ("id", t.id);
+        w.member ("name", t.name);
+
+        if (t.recordTrack.isNotEmpty())
+            w.member ("recordTrack", t.recordTrack);
+
+        if (t.colour.isNotEmpty())
+            w.member ("colour", t.colour);
+
+        if (t.muted)
+            w.member ("muted", true);
+
+        if (t.solo)
+            w.member ("solo", true);
+
+        if (t.folder.isNotEmpty())   // pastas (04/12): opcionais, igual ao toJsonReference
+            w.member ("folder", t.folder);
+
+        if (t.collapsed)
+            w.member ("collapsed", true);
+
+        w.endObject();
+    }
+
+    w.endArray();
+    w.key ("items").beginArray();
+
+    for (auto& i : items)
+    {
+        w.item().beginObject();
+        w.member ("id", i.id);
+        w.member ("kind", i.kind);
+        w.member ("ref", i.ref);
+        w.member ("track", i.track);
+        w.member ("start", i.start);
+        w.member ("length", i.length);
+
+        if (i.offsetSeconds > 0.0)
+            w.member ("offsetSeconds", rounded (i.offsetSeconds, 6));
+
+        // opcionais (21/10): só saem no arquivo quando diferentes do padrão
+        if (i.patternOffset != 0)
+            w.member ("patternOffset", i.patternOffset);
+
+        if (i.muted)
+            w.member ("muted", true);
+
+        if (i.stretch != 1.0)
+            w.member ("stretch", rounded (i.stretch, 6));
+
+        if (i.tape)
+            w.member ("tape", true);
+
+        if (i.takeGroup.isNotEmpty())
+        {
+            w.member ("takeGroup", i.takeGroup);
+            w.member ("take", i.take);
+        }
+
+        if (i.gainDb != 0.0f)
+            w.member ("gainDb", rounded (i.gainDb, 1));
+
+        if (i.fadeIn > 0.0)
+            w.member ("fadeIn", rounded (i.fadeIn, 6));
+
+        if (i.fadeOut > 0.0)
+            w.member ("fadeOut", rounded (i.fadeOut, 6));
+
+        // voz na playlist (27/10): opcionais, iguais no toJson
+        if (i.fadeInCurve != fadeCurveLinear)
+            w.member ("fadeInCurve", fadeCurveName (i.fadeInCurve));
+
+        if (i.fadeOutCurve != fadeCurveLinear)
+            w.member ("fadeOutCurve", fadeCurveName (i.fadeOutCurve));
+
+        if (i.pitch != 0.0f)
+            w.member ("pitch", rounded (i.pitch, 2));
+
+        if (i.reversed)
+            w.member ("reversed", true);
+
+        // playlist fatia 6 (27/10, noite): opcionais, iguais no toJsonReference
+        if (i.pan != 0.0f)
+            w.member ("pan", rounded (i.pan, 2));
+
+        if (i.locked)
+            w.member ("locked", true);
+
+        if (i.file.isNotEmpty())
+            w.member ("file", i.file);
+
+        if (i.channel.isNotEmpty())   // bloco por canal (16/11), igual no toJsonReference
+            w.member ("channel", i.channel);
+
+        w.endObject();
+    }
+
+    w.endArray();
+
+    // marcadores na régua (bloco 1, 22/10), opcionais: igual ao toJsonReference
+    if (! markers.empty())
+    {
+        w.key ("markers").beginArray();
+
+        for (auto& m : markers)
+        {
+            w.item().beginObject();
+            w.member ("id", m.id);
+            w.member ("t", m.t);
+            w.member ("name", m.name);
+            w.endObject();
+        }
+
+        w.endArray();
+    }
+
+    w.endObject();
+}
+
 juce::String toJson (const Project& p)
 {
     // Mesma ordem de chaves e mesmos campos opcionais do toJsonReference (acima): o texto sai igual.
@@ -2006,129 +2213,31 @@ juce::String toJson (const Project& p)
 
     w.endArray();
 
-    w.key ("playlist").beginObject();
-    w.key ("tracks").beginArray();
+    w.key ("playlist");
+    writePlaylist (w, p.playlistTracks, p.playlistItems, p.markers);
 
-    for (auto& t : p.playlistTracks)
+    if (! p.arrangements.empty())   // arranjos alternativos (08/12): igual ao toJsonReference
     {
-        w.item().beginObject();
-        w.member ("id", t.id);
-        w.member ("name", t.name);
+        w.key ("arrangements").beginArray();
 
-        if (t.recordTrack.isNotEmpty())
-            w.member ("recordTrack", t.recordTrack);
-
-        if (t.colour.isNotEmpty())
-            w.member ("colour", t.colour);
-
-        if (t.muted)
-            w.member ("muted", true);
-
-        if (t.solo)
-            w.member ("solo", true);
-
-        if (t.folder.isNotEmpty())   // pastas (04/12): opcionais, igual ao toJsonReference
-            w.member ("folder", t.folder);
-
-        if (t.collapsed)
-            w.member ("collapsed", true);
-
-        w.endObject();
-    }
-
-    w.endArray();
-    w.key ("items").beginArray();
-
-    for (auto& i : p.playlistItems)
-    {
-        w.item().beginObject();
-        w.member ("id", i.id);
-        w.member ("kind", i.kind);
-        w.member ("ref", i.ref);
-        w.member ("track", i.track);
-        w.member ("start", i.start);
-        w.member ("length", i.length);
-
-        if (i.offsetSeconds > 0.0)
-            w.member ("offsetSeconds", rounded (i.offsetSeconds, 6));
-
-        // opcionais (21/10): só saem no arquivo quando diferentes do padrão
-        if (i.patternOffset != 0)
-            w.member ("patternOffset", i.patternOffset);
-
-        if (i.muted)
-            w.member ("muted", true);
-
-        if (i.stretch != 1.0)
-            w.member ("stretch", rounded (i.stretch, 6));
-
-        if (i.tape)
-            w.member ("tape", true);
-
-        if (i.takeGroup.isNotEmpty())
+        for (int i = 0; i < (int) p.arrangements.size(); ++i)
         {
-            w.member ("takeGroup", i.takeGroup);
-            w.member ("take", i.take);
-        }
-
-        if (i.gainDb != 0.0f)
-            w.member ("gainDb", rounded (i.gainDb, 1));
-
-        if (i.fadeIn > 0.0)
-            w.member ("fadeIn", rounded (i.fadeIn, 6));
-
-        if (i.fadeOut > 0.0)
-            w.member ("fadeOut", rounded (i.fadeOut, 6));
-
-        // voz na playlist (27/10): opcionais, iguais no toJson
-        if (i.fadeInCurve != fadeCurveLinear)
-            w.member ("fadeInCurve", fadeCurveName (i.fadeInCurve));
-
-        if (i.fadeOutCurve != fadeCurveLinear)
-            w.member ("fadeOutCurve", fadeCurveName (i.fadeOutCurve));
-
-        if (i.pitch != 0.0f)
-            w.member ("pitch", rounded (i.pitch, 2));
-
-        if (i.reversed)
-            w.member ("reversed", true);
-
-        // playlist fatia 6 (27/10, noite): opcionais, iguais no toJsonReference
-        if (i.pan != 0.0f)
-            w.member ("pan", rounded (i.pan, 2));
-
-        if (i.locked)
-            w.member ("locked", true);
-
-        if (i.file.isNotEmpty())
-            w.member ("file", i.file);
-
-        if (i.channel.isNotEmpty())   // bloco por canal (16/11), igual no toJsonReference
-            w.member ("channel", i.channel);
-
-        w.endObject();
-    }
-
-    w.endArray();
-
-    // marcadores na régua (bloco 1, 22/10), opcionais: igual ao toJsonReference
-    if (! p.markers.empty())
-    {
-        w.key ("markers").beginArray();
-
-        for (auto& m : p.markers)
-        {
+            const auto& a = p.arrangements[(size_t) i];
             w.item().beginObject();
-            w.member ("id", m.id);
-            w.member ("t", m.t);
-            w.member ("name", m.name);
+            w.member ("name", a.name);
+
+            if (i != p.activeArrangement)
+            {
+                w.key ("playlist");
+                writePlaylist (w, a.playlistTracks, a.playlistItems, a.markers);
+            }
+
             w.endObject();
         }
 
         w.endArray();
+        w.member ("activeArrangement", p.activeArrangement);
     }
-
-    w.endObject();
 
     // Automação (3.5), opcional: projeto sem curvas sai igual. v = posição do knob, 0 a 1.
     if (! p.automation.empty())
@@ -2754,81 +2863,107 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
         }
     }
 
-    if (auto* tracks = root["playlist"]["tracks"].getArray())
+    // a playlist (raias, blocos e marcadores): a do projeto e a de cada arranjo alternativo (08/12)
+    auto readPlaylist = [&] (const juce::var& pl, std::vector<PlaylistTrack>& tracks, std::vector<PlaylistItem>& items, std::vector<Marker>& markers)
     {
-        for (auto& to : *tracks)
+        if (auto* list = pl["tracks"].getArray())
         {
-            if (external && (int) p.playlistTracks.size() >= maxPlaylistTracks)   // o normalise fica com as primeiras
-                break;
+            for (auto& to : *list)
+            {
+                if (external && (int) tracks.size() >= maxPlaylistTracks)   // o normalise fica com as primeiras
+                    break;
 
-            PlaylistTrack t;
-            t.id = readId (to);
-            t.name = readName (to, "Raia");
-            t.recordTrack = getString (to, "recordTrack");   // gravar voz (21/10); o normalise confere
-            t.colour = getString (to, "colour");             // bloco 4 (23/10): cor, mudo e solo da raia; opcionais
-            t.muted = getBool (to, "muted", false);
-            t.solo = getBool (to, "solo", false);
-            t.folder = getString (to, "folder");             // pastas (04/12): opcionais; o normalise confere
-            t.collapsed = getBool (to, "collapsed", false);
+                PlaylistTrack t;
+                t.id = readId (to);
+                t.name = readName (to, "Raia");
+                t.recordTrack = getString (to, "recordTrack");   // gravar voz (21/10); o normalise confere
+                t.colour = getString (to, "colour");             // bloco 4 (23/10): cor, mudo e solo da raia; opcionais
+                t.muted = getBool (to, "muted", false);
+                t.solo = getBool (to, "solo", false);
+                t.folder = getString (to, "folder");             // pastas (04/12): opcionais; o normalise confere
+                t.collapsed = getBool (to, "collapsed", false);
 
-            if (t.id.isNotEmpty() && p.findPlaylistTrack (t.id) == nullptr)
-                p.playlistTracks.push_back (t);
+                if (t.id.isNotEmpty() && std::none_of (tracks.begin(), tracks.end(), [&t] (const PlaylistTrack& x) { return x.id == t.id; }))
+                    tracks.push_back (t);
+            }
         }
-    }
 
-    if (auto* items = root["playlist"]["items"].getArray())
-    {
-        if (! fits (items, limits::playlistItems, "blocos na playlist"))
-            return problem;
-
-        std::set<juce::String> itemIds;   // o findItem a cada bloco era quadrático: 50 mil blocos levavam segundos
-
-        for (auto& io : *items)
+        if (auto* list = pl["items"].getArray())
         {
-            PlaylistItem i;
-            i.id = readId (io);
-            i.kind = getString (io, "kind", "pattern");
-            i.ref = getString (io, "ref");
-            i.track = getString (io, "track");
-            i.start = getInt (io, "start", 0);
-            i.length = getInt (io, "length", ticksPerBar4);
-            // Até o esquema 2 o corte era em ticks, que o app convertia no BPM do projeto: a mesma
-            // conversão aqui faz o projeto antigo abrir tocando o mesmo trecho.
-            i.offsetSeconds = version >= 3 ? getDouble (io, "offsetSeconds", 0.0)
-                                           : ticksToSeconds (getInt (io, "offset", 0), p.bpm);
-            i.patternOffset = getInt (io, "patternOffset", 0);
-            i.muted = getBool (io, "muted", false);
-            i.stretch = getDouble (io, "stretch", 1.0);   // opcionais do esticar (21/10); o normalise limita
-            i.tape = getBool (io, "tape", false);
-            i.takeGroup = getString (io, "takeGroup");   // takes e comping (gravar voz, 21/10); o normalise confere
-            i.take = getInt (io, "take", 0);
-            i.gainDb = (float) getDouble (io, "gainDb", 0.0);   // ganho e fades do bloco (gravar voz); o normalise limita
-            i.fadeIn = getDouble (io, "fadeIn", 0.0);
-            i.fadeOut = getDouble (io, "fadeOut", 0.0);
-            i.fadeInCurve = fadeCurveFromName (getString (io, "fadeInCurve"));   // voz na playlist (27/10); o normalise limita
-            i.fadeOutCurve = fadeCurveFromName (getString (io, "fadeOutCurve"));
-            i.pitch = (float) getDouble (io, "pitch", 0.0);
-            i.reversed = getBool (io, "reversed", false);
-            i.pan = (float) getDouble (io, "pan", 0.0);   // playlist fatia 6 (27/10, noite); o normalise limita
-            i.locked = getBool (io, "locked", false);
-            i.file = readPath (io, "file");
-            i.channel = getString (io, "channel");   // bloco por canal (16/11); o normalise confere o canal
+            if (! fits (list, limits::playlistItems, "blocos na playlist"))
+                return false;
 
-            if (i.id.isNotEmpty() && itemIds.insert (i.id).second)
-                p.playlistItems.push_back (i);
+            std::set<juce::String> itemIds;   // o findItem a cada bloco era quadrático: 50 mil blocos levavam segundos
+
+            for (auto& io : *list)
+            {
+                PlaylistItem i;
+                i.id = readId (io);
+                i.kind = getString (io, "kind", "pattern");
+                i.ref = getString (io, "ref");
+                i.track = getString (io, "track");
+                i.start = getInt (io, "start", 0);
+                i.length = getInt (io, "length", ticksPerBar4);
+                // Até o esquema 2 o corte era em ticks, que o app convertia no BPM do projeto: a mesma
+                // conversão aqui faz o projeto antigo abrir tocando o mesmo trecho.
+                i.offsetSeconds = version >= 3 ? getDouble (io, "offsetSeconds", 0.0)
+                                               : ticksToSeconds (getInt (io, "offset", 0), p.bpm);
+                i.patternOffset = getInt (io, "patternOffset", 0);
+                i.muted = getBool (io, "muted", false);
+                i.stretch = getDouble (io, "stretch", 1.0);   // opcionais do esticar (21/10); o normalise limita
+                i.tape = getBool (io, "tape", false);
+                i.takeGroup = getString (io, "takeGroup");   // takes e comping (gravar voz, 21/10); o normalise confere
+                i.take = getInt (io, "take", 0);
+                i.gainDb = (float) getDouble (io, "gainDb", 0.0);   // ganho e fades do bloco (gravar voz); o normalise limita
+                i.fadeIn = getDouble (io, "fadeIn", 0.0);
+                i.fadeOut = getDouble (io, "fadeOut", 0.0);
+                i.fadeInCurve = fadeCurveFromName (getString (io, "fadeInCurve"));   // voz na playlist (27/10); o normalise limita
+                i.fadeOutCurve = fadeCurveFromName (getString (io, "fadeOutCurve"));
+                i.pitch = (float) getDouble (io, "pitch", 0.0);
+                i.reversed = getBool (io, "reversed", false);
+                i.pan = (float) getDouble (io, "pan", 0.0);   // playlist fatia 6 (27/10, noite); o normalise limita
+                i.locked = getBool (io, "locked", false);
+                i.file = readPath (io, "file");
+                i.channel = getString (io, "channel");   // bloco por canal (16/11); o normalise confere o canal
+
+                if (i.id.isNotEmpty() && itemIds.insert (i.id).second)
+                    items.push_back (i);
+            }
         }
-    }
 
-    if (auto* marks = root["playlist"]["markers"].getArray())   // marcadores (bloco 1, 22/10); o normalise confere
-    {
-        if (! fits (marks, limits::markers, "marcadores"))
-            return problem;
-
-        for (auto& mo : *marks)
+        if (auto* marks = pl["markers"].getArray())   // marcadores (bloco 1, 22/10); o normalise confere
         {
-            const double tick = getDouble (mo, "t", -1.0);
-            p.markers.push_back ({ getString (mo, "id"), std::isfinite (tick) && tick >= 0.0 && tick <= 1.0e9 ? (int) tick : -1,
-                                   getString (mo, "name") });
+            if (! fits (marks, limits::markers, "marcadores"))
+                return false;
+
+            for (auto& mo : *marks)
+            {
+                const double tick = getDouble (mo, "t", -1.0);
+                markers.push_back ({ getString (mo, "id"), std::isfinite (tick) && tick >= 0.0 && tick <= 1.0e9 ? (int) tick : -1,
+                                       getString (mo, "name") });
+            }
+        }
+
+        return true;
+    };
+
+    if (! readPlaylist (root["playlist"], p.playlistTracks, p.playlistItems, p.markers))
+        return problem;
+
+    if (auto* list = root["arrangements"].getArray())   // arranjos alternativos (08/12); o normalise confere
+    {
+        p.activeArrangement = getInt (root, "activeArrangement", 0);
+
+        for (int i = 0; i < list->size() && i < maxArrangements; ++i)
+        {
+            const auto& ao = list->getReference (i);
+            Arrangement a;
+            a.name = getString (ao, "name");
+
+            if (i != p.activeArrangement && ! readPlaylist (ao["playlist"], a.playlistTracks, a.playlistItems, a.markers))
+                return problem;
+
+            p.arrangements.push_back (std::move (a));
         }
     }
 

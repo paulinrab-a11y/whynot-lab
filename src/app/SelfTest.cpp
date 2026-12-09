@@ -94,6 +94,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runCrashNoticeSelfTest (ctx);
     runNoteFlipSelfTest (ctx);
     runSimilarSoundsSelfTest (ctx);
+    runArrangementsSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

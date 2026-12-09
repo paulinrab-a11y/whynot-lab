@@ -421,11 +421,19 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    /** O seletor de arranjos (08/12), para o autoteste. */
+    juce::ComboBox& getArrangementBox() noexcept   { return arrangementBox; }
+
 private:
     void updateSnapLabel();
+    void fillArrangements (const Project&);
+    void askArrangementName();
 
     AppController& app;
     juce::ComboBox snapBox;
+    juce::ComboBox arrangementBox;   // arranjos alternativos (08/12): trocar, novo, duplicar, renomear, apagar
+    juce::String arrangementsShown;  // os nomes e o ativo à vista: a lista só se refaz quando muda
+    std::unique_ptr<juce::AlertWindow> renameDialog;
     SegmentedControl toolSwitch;   // P B C D E T S Y
     IconButton songButton { "Tocar a playlist", Icon::play, "Tocar a playlist (SONG)", IconButton::Style::filled };
     IconButton voiceButton { "Gravar voz", Icon::record, "Gravar voz" };   // arma a trilha Voz, conta e grava (fatia 8)

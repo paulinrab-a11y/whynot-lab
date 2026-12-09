@@ -201,6 +201,7 @@ Ordenado pelo valor para trap/funk/phonk/rap dividido pelo tamanho. Ficam de for
    Comando `pattern.splitByChannel`: para cada canal com notas ou passos, um `pattern.clone` só com aquele canal e um `playlist.addItem` em raias seguidas, num único desfazer. O molde está em `CoreCommands.cpp` (`pattern.clone`) e `CompositionCommands.cpp` (`playlist.addItem`).
 7. **Automação de BPM: beat switch, desaceleração do phonk (M, médio-alto).**
    Novo `kind "tempo"` em `src/automation/AutomationTarget.h`, listado em `automation.targets`. O `src/engine/Projector.cpp` escreve a curva na `TempoSequence` do Tracktion, e `MidiExport.cpp`/`Exporter.cpp` passam a levar o mapa de andamento. O PDC e o warp dos clipes precisam de teste.
+   **Feito em 08/12 (branch extra-andamento):** alvo "Andamento" no master; veja `docs/gravacao.md`. O áudio não estica com a curva.
 8. **Snap na escala da entrada MIDI e do teclado do computador (P, médio).**
    No caminho das notas ao vivo (`AppController.cpp`, perto da entrada MIDI ~2456, e `live.note` em `DeviceCommands.cpp`), aplicar `nearestInScale` de `NoteTools.h` quando a chave "encaixar na escala" estiver ligada. A chave já existe no piano roll. A gravação e o `record.captureMidi` recebem a nota já encaixada.
 9. **Flip e limitar a uma faixa de teclas (P, médio-baixo).**

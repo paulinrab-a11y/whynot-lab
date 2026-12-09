@@ -133,7 +133,7 @@ namespace
         Entry { "automation.setTension",      ok() },   // (26/10)
         Entry { "automation.shape",           ok() },   // (07/12) forma pronta num trecho, com desfazer
         Entry { "automation.targets",         ok() },
-        Entry { "browser.find",               reading ("folder") },
+        Entry { "browser.find",               also (reading ("folder"), reads ("similarTo")) },   // similarTo: o som de referência (08/12)
         Entry { "browser.info",               reading ("path") },
         Entry { "browser.preview",            reading ("path") },
         Entry { "browser.setTags",            also (confirm (preference), readsList ("paths")) },   // grava tags-sons.json

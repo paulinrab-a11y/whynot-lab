@@ -3,6 +3,7 @@
 #include "NoteCurves.h"
 #include "Project.h"
 
+#include <limits>
 #include <map>
 #include <set>
 
@@ -377,6 +378,83 @@ inline int toScale (std::vector<Note>& notes, const std::set<int>& ids, int scal
             continue;
 
         const int k = nearestInScale (n.key, scaleRoot, degrees);
+
+        if (k != n.key)
+        {
+            n.key = k;
+            ++changed;
+        }
+    }
+
+    return changed;
+}
+
+/** Espelhar as teclas (08/12, como o "flip" do FL): a grave vira a aguda, em torno do meio entre a mais grave e
+    a mais aguda das notas escolhidas, então nenhuma sai da faixa. Devolve quantas mudaram. */
+inline int flipKeys (std::vector<Note>& notes, const std::set<int>& ids)
+{
+    int lo = 128, hi = -1;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+        {
+            lo = juce::jmin (lo, n.key);
+            hi = juce::jmax (hi, n.key);
+        }
+
+    int changed = 0;
+
+    for (auto& n : notes)
+        if (picked (ids, n) && lo + hi - n.key != n.key)
+        {
+            n.key = lo + hi - n.key;
+            ++changed;
+        }
+
+    return changed;
+}
+
+/** Espelhar no tempo: a frase toca de trás para frente dentro do trecho que ela ocupa (o fim da última vira o
+    começo da primeira). Shortcut: as curvas de pitch e mod da nota não viram junto; inverter quando alguém pedir. */
+inline int flipTime (std::vector<Note>& notes, const std::set<int>& ids)
+{
+    int first = std::numeric_limits<int>::max(), last = 0;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+        {
+            first = juce::jmin (first, n.start);
+            last = juce::jmax (last, n.end());
+        }
+
+    int changed = 0;
+
+    for (auto& n : notes)
+        if (picked (ids, n) && first + last - n.end() != n.start)
+        {
+            n.start = first + last - n.end();
+            ++changed;
+        }
+
+    return changed;
+}
+
+/** Limitar a uma faixa: a nota fora de [low, high] anda de oitava em oitava até cair dentro (a nota continua a
+    mesma, só a oitava muda). A faixa precisa de pelo menos uma oitava (high - low >= 11). */
+inline int limitRange (std::vector<Note>& notes, const std::set<int>& ids, int low, int high)
+{
+    jassert (high - low >= 11);
+    int changed = 0;
+
+    for (auto& n : notes)
+    {
+        if (! picked (ids, n))
+            continue;
+
+        int k = n.key;
+
+        while (k < low)   k += 12;
+        while (k > high)  k -= 12;
 
         if (k != n.key)
         {

@@ -160,7 +160,7 @@ namespace whynot::changescope
         "library.loadDeck", "library.loop", "library.matchLoudness", "library.pause", "library.play",
         "library.refresh", "library.removeFolder", "library.renderPending", "library.renderPreview",
         "library.search", "library.seek", "library.setActive", "library.setMeta", "library.setSync", "library.stop",
-        "library.switchDeck", "library.toggleVersions", "live.note", "midi.cancelLearn", "midi.inputs", "midi.learn",
+        "library.switchDeck", "library.toggleVersions", "live.note", "live.setScaleSnap", "midi.cancelLearn", "midi.inputs", "midi.learn",
         "midi.mappings", "midi.setInputEnabled", "midi.setLiveChannel", "mixer.compare", "mixer.deleteChain",
         "mixer.deleteInsertPreset", "mixer.listChains", "mixer.macros", "mixer.saveChain", "mixer.saveInsertPreset",
         "mixer.showInsert", "piano.listPresets", "piano.status", "pianoroll.inspectMidi", "playlist.gotoMarker",

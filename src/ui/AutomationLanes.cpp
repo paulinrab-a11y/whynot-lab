@@ -80,6 +80,10 @@ void AutomationLanes::refresh (const Project& p)
         {
             lane.format = t.param == "volume" ? Format::db : Format::pan;
         }
+        else if (t.kind == "tempo")
+        {
+            lane.format = Format::bpm;
+        }
         else if (t.kind == "insert")
         {
             if (auto* m = p.findMixer (t.track))
@@ -313,6 +317,7 @@ juce::String AutomationLanes::formatValue (const Lane& lane, float position) con
     {
         case Format::db:       return v <= -99.9f ? juce::String ("-inf dB") : (v > 0.05f ? "+" : "") + comma (v, 1) + " dB";
         case Format::pan:      return std::abs (v) < 0.005f ? juce::String ("Centro") : (v < 0.0f ? "E " : "D ") + juce::String (juce::roundToInt (std::abs (v) * 100.0f));
+        case Format::bpm:      return comma (v, 1) + " BPM";
         case Format::effect:   return lane.param != nullptr ? fxui::formatValue (*lane.param, v) : comma (v, 2);
         case Format::percent:
         default:               return juce::String (juce::roundToInt (v * 100.0f)) + "%";

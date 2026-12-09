@@ -197,12 +197,15 @@ Ordenado pelo valor para trap/funk/phonk/rap dividido pelo tamanho. Ficam de for
    Um campo opcional de grade por padrão ou canal (`stepsPerBeat` 4 ou 3) em `Pattern`/`Step` (`src/model/Project.h`), no `.wnl` como os campos opcionais de `WnlFormat.cpp`. O tempo dos passos é calculado no `src/engine/Projector.cpp` (o mesmo lugar do roll e do swing). O desenho fica na `src/ui/ChannelRack.cpp`, e `steps.setGrid` ganha o parâmetro.
 5. **Efeito de volume e tempo em grade: stutter, tape stop, meia-velocidade, gate rítmico (M, alto para phonk e trap).**
    Um processador novo em `src/dsp` (molde: `Gate.cpp` + `DelayLine.h` para o buffer de repetição), sincronizado pelo BPM do transporte e registrado em `allEffects()` de `src/dsp/FxCatalog.cpp`, com presets no mesmo arquivo. A UI de desenho de forma reaproveita `src/ui/fx/FxWidgets.cpp`. Nome próprio, sem nome comercial.
+   **Feito em 08/12 (branch extra-picote):** o efeito Picote, categoria Ritmo, com seis presets; veja `docs/mixagem.md`.
 6. **Dividir um padrão por canal (P, médio).**
    Comando `pattern.splitByChannel`: para cada canal com notas ou passos, um `pattern.clone` só com aquele canal e um `playlist.addItem` em raias seguidas, num único desfazer. O molde está em `CoreCommands.cpp` (`pattern.clone`) e `CompositionCommands.cpp` (`playlist.addItem`).
 7. **Automação de BPM: beat switch, desaceleração do phonk (M, médio-alto).**
    Novo `kind "tempo"` em `src/automation/AutomationTarget.h`, listado em `automation.targets`. O `src/engine/Projector.cpp` escreve a curva na `TempoSequence` do Tracktion, e `MidiExport.cpp`/`Exporter.cpp` passam a levar o mapa de andamento. O PDC e o warp dos clipes precisam de teste.
+   **Feito em 08/12 (branch extra-andamento):** alvo "Andamento" no master; veja `docs/gravacao.md`. O áudio não estica com a curva.
 8. **Snap na escala da entrada MIDI e do teclado do computador (P, médio).**
    No caminho das notas ao vivo (`AppController.cpp`, perto da entrada MIDI ~2456, e `live.note` em `DeviceCommands.cpp`), aplicar `nearestInScale` de `NoteTools.h` quando a chave "encaixar na escala" estiver ligada. A chave já existe no piano roll. A gravação e o `record.captureMidi` recebem a nota já encaixada.
+   **Feito em 08/12 (branch extra-escala), em parte:** o teclado do computador e o `live.note` (`live.setScaleSnap`); o teclado MIDI físico não, porque toca pelo motor direto; veja `docs/como-rodar.md` 7e.
 9. **Flip e limitar a uma faixa de teclas (P, médio-baixo).**
    Mais duas funções puras em `NoteTools.h` (espelhar em torno de uma tecla ou no tempo; dobrar as notas para dentro de uma faixa de oitavas) e ops no `pianoroll.transform`. Como o item 1, é só modelo e menu, sem motor novo.
    **Feito em 08/12 (branch extra-espelhar):** `op: "flip"` e `op: "limit"`, no menu Editar do piano roll.

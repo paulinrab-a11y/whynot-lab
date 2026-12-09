@@ -90,6 +90,21 @@ Uma **curva por parâmetro**, em ticks da música, como os clipes de automação
 - Para a IA: `automation.shape { lane, shape, from?, to?, cycle?, unit?, min?, max?, seed? }`. O trecho padrão é a música toda e o ciclo padrão é 1 tempo; `min` e `max` são posições do knob (0 a 1); fora do trecho a curva fica como estava. O seno usa 16 pontos por ciclo; as rampas e a quadrada caem 1 tick antes do ciclo seguinte. Ciclo menor que 1/32 e mais de 20.000 pontos são recusados.
 - **Limites:** não ouvido; a forma vira pontos comuns da curva (o motor que toca é o mesmo dos pontos desenhados à mão).
 
+### Curva de andamento (08/12)
+
+O beat switch e a desaceleração do phonk. Em **Nova curva > Master > Andamento**, a raia mostra o BPM, de 40 a 240.
+Dois pontos colados (um tick de distância) trocam o andamento na hora; dois pontos longe fazem uma rampa, e a tensão
+curva a rampa como nas outras raias. Antes do primeiro ponto vale o primeiro; depois do último, o último.
+
+- Vale no modo SONG, como as outras curvas. No PAT, e fora da curva, vale o BPM do projeto.
+- Tudo que fica preso à grade segue: notas, blocos, as outras curvas, a agulha e o "tocar daqui". O WAV e o MP3 saem com
+  a troca. O MIDI da música leva o mapa de andamento (a rampa vai em degraus curtos); o do padrão, só o BPM do projeto.
+- O áudio dos blocos não estica com a curva: o bloco começa no lugar certo e toca na velocidade dele.
+- Os efeitos sincronizados (delay, Picote) e o metrônomo de contagem usam o BPM do projeto.
+- Para a IA: `automation.addLane { target: { kind: "tempo", param: "bpm" } }` e `automation.setPoints` com `value` em BPM.
+
+![Curva de andamento: 140 BPM que cai a 70 no compasso 3](screenshots/andamento-curva.png)
+
 ### Gravar automação (26/10)
 
 - O botão **AUTO**, ao lado do GRAVAR no transporte (ou `automation.setRecording { on }`), liga o modo. Com ele aceso e a música tocando no **SONG**, mexer num controle escreve a curva dele: o fader e o pan do mixer, um knob de efeito nativo, o controlador MIDI ligado a eles pelo MIDI learn (e as macros, pelos parâmetros que elas movem), ou um parâmetro de um VST3 mexido na janela do plugin. No PAT o modo fica aceso mas não grava, porque a curva não toca lá. Escrevendo, o AUTO pisca e o cabeçalho da raia avisa em vermelho.

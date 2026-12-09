@@ -182,6 +182,10 @@ struct AppServices
     /** Toca ou solta uma nota ao vivo no canal (vazio = o canal ao vivo). false se o canal não toca. */
     virtual bool liveNote (const juce::String& /*channel*/, int /*key*/, int /*velocity*/, bool /*on*/)   { return false; }
 
+    /** Encaixar na escala ao tocar (08/12): as notas do teclado do computador e do live.note caem na escala do projeto. */
+    virtual void setLiveScaleSnap (bool) {}
+    virtual bool liveScaleSnap() const   { return false; }
+
     /** Capture MIDI (bloco 3, 23/10): a última frase tocada ao vivo (o teclado e o controlador), em notas do padrão;
         `inTime` = tocada com o padrão rodando (as notas ficam onde caíram). clearCapture esquece o que foi tocado. */
     virtual std::vector<Note> capturedPhrase (double /*bpm*/, bool& inTime) const   { inTime = false; return {}; }

@@ -27,6 +27,7 @@ add_executable(whynot_dsp_tests
     ../src/dsp/LoudnessMeter.cpp
     ../src/dsp/Master.cpp
     ../src/dsp/Modulation.cpp
+    ../src/dsp/Rhythm.cpp
     ../src/dsp/Multiband.cpp
     ../src/dsp/Space.cpp
     ../src/dsp/Tune.cpp
@@ -207,6 +208,7 @@ add_executable(whynot_rt_bench
     ../src/dsp/LoudnessMeter.cpp
     ../src/dsp/Master.cpp
     ../src/dsp/Modulation.cpp
+    ../src/dsp/Rhythm.cpp
     ../src/dsp/Multiband.cpp
     ../src/dsp/NoteTune.cpp
     ../src/dsp/PitchDetect.cpp
@@ -431,6 +433,7 @@ add_executable(whynot_template_tests
     ../src/dsp/LoudnessMeter.cpp
     ../src/dsp/Master.cpp
     ../src/dsp/Modulation.cpp
+    ../src/dsp/Rhythm.cpp
     ../src/dsp/Multiband.cpp
     ../src/dsp/Space.cpp
     ../src/dsp/Tune.cpp

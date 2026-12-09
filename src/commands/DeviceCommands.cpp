@@ -81,6 +81,20 @@ void registerDeviceCommands (CommandRegistry& r)
                  return ok ? CommandResult::success() : CommandResult::fail ("Esse canal não toca notas agora."_t);
              } });
 
+    r.add ({ "live.setScaleSnap", "Encaixar na escala ao tocar"_t,
+             schema ({ { "on", "boolean", false, "true liga, false desliga; ausente = alterna"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 // as notas do teclado do computador e do live.note caem na escala do projeto (08/12)
+                 c.app.setLiveScaleSnap (a.hasProperty ("on") ? params::boolean (a, "on", true) : ! c.app.liveScaleSnap());
+                 const auto& p = c.model.get();
+                 auto o = new juce::DynamicObject();
+                 o->setProperty ("on", c.app.liveScaleSnap());
+                 o->setProperty ("keyRoot", p.keyRoot);
+                 o->setProperty ("scale", p.scale);
+                 return CommandResult::success (juce::var (o));
+             } });
+
     //==========================================================================
     // Atalhos de teclado
     r.add ({ "shortcuts.list", "Atalhos de teclado", schema ({}), false,

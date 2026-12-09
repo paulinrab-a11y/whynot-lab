@@ -1,5 +1,6 @@
 #include "MidiExport.h"
 #include "Projector.h"
+#include "../automation/AutomationTarget.h"
 #include "../model/NoteCurves.h"
 
 namespace whynot
@@ -25,7 +26,13 @@ juce::Result writeMidiFile (const Project& p, bool song, int loops, const juce::
     file.setTicksPerQuarterNote (ticksPerBeat);
 
     juce::MidiMessageSequence conductor;
-    conductor.addEvent (juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / p.bpm)), 0.0);
+    // o andamento: a curva de andamento (08/12) em degraus no MIDI, só na música (no padrão, o BPM do projeto)
+    const auto map = song ? automation::tempoMap (p) : std::vector<std::pair<int, double>>();
+    conductor.addEvent (juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / (map.empty() ? p.bpm : map.front().second))), 0.0);
+
+    for (auto& [tick, bpm] : map)
+        if (tick > 0)
+            conductor.addEvent (juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / bpm)), tick);
     conductor.addEvent (juce::MidiMessage::timeSignatureMetaEvent (p.timeSigNum, p.timeSigDen), 0.0);
     conductor.addEvent (juce::MidiMessage::textMetaEvent (3, p.name), 0.0);   // nome da sequência
     file.addTrack (conductor);

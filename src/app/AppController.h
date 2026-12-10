@@ -277,6 +277,7 @@ public:
     juce::File serviceAutosave();
     void makeAutosaveDue() noexcept             { autosaveSchedule.makeDue(); }
     int autosaveDeferrals() const noexcept      { return autosaveSchedule.deferrals; }
+    bool autosaveSeesPlaying = false;           // autoteste: sem placa, o transporte do Tracktion não toca de verdade
 
     //--------------------------------------------------------------------------
     // Plugins, para a interface

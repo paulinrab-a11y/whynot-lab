@@ -249,9 +249,48 @@ static void testSuspects()
     }
 }
 
+static void testPlaying()
+{
+    // espera o play parar (09/12): sem teto de 30 s; salva no tick em que parou; tocando sem parar, salva leve
+    Schedule s (10, 3, 2);
+    s.maxPlayWaitTicks = 50;
+    Busy playing;
+    playing.playing = true;
+
+    for (int i = 0; i < 9; ++i)
+        s.tick (playing);
+
+    int waited = 0;
+
+    while (s.tick (playing) == Action::wait && waited < 40)
+        ++waited;
+
+    CHECK (waited == 40 && s.deferrals == 0, "tocando: espera sem gastar os adiamentos do gesto");
+    CHECK (s.tick (Busy{}) == Action::save, "parou: salva no tick seguinte, lendo os plugins");
+
+    Schedule t (10, 3, 2);
+    t.maxPlayWaitTicks = 50;
+    Action last = Action::wait;
+    int ticks = 0;
+
+    while (last == Action::wait && ticks < 200)
+    {
+        last = t.tick (playing);
+        ++ticks;
+    }
+
+    CHECK (last == Action::saveLight && ticks == 10 + 49, "tocando sem parar: salva leve depois do teto do play");
+
+    Busy both = playing;
+    both.gesture = true;
+    Schedule u (1, 3, 1);
+    CHECK (u.tick (both) == Action::wait && u.deferrals == 1, "tocando e arrastando: vale a regra do gesto");
+}
+
 int main()
 {
     testSchedule();
+    testPlaying();
     testDirty();
     testSuspects();
 

@@ -101,6 +101,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runStepTripletSelfTest (ctx);
     runAudioLoggerSelfTest (ctx);
     runPluginOnTopSelfTest (ctx);
+    runAutosavePlaySelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

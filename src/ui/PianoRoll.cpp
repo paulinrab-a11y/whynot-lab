@@ -556,6 +556,18 @@ void PianoRollGrid::paint (juce::Graphics& g)
         }
     }
 
+    // gravação passo a passo (07/12): parado, o cursor laranja mostra onde entra a próxima nota tocada
+    if (const auto step = app.stepRecord(); step.on && playhead < 0.0 && channel == app.liveChannel())
+    {
+        const float x = tickToX (step.at);
+
+        if (x >= (float) area.getX() && x <= (float) area.getRight())
+        {
+            g.setColour (colour::signal);
+            g.fillRect (x - 1.0f, 0.0f, 2.0f, (float) area.getBottom());
+        }
+    }
+
     if (playhead >= 0.0)
     {
         const float x = tickToX (playhead);
@@ -2851,6 +2863,13 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     menu.addSubMenu ("Carimbo de acorde: o clique põe o acorde inteiro"_t, makeChordMenu(), true, nullptr, grid.getChordStamp().isNotEmpty());
     menu.addSeparator();
     addAction (menu, 10, "Importar MIDI...  (ou arraste o .mid para cá)"_t, [safe] { if (safe != nullptr) safe->chooseMidiFile(); });
+    // gravação passo a passo (07/12): parado, cada nota do teclado entra no cursor laranja e ele anda um passo da grade
+    const bool stepping = app.stepRecord().on && app.liveChannel() == channel;
+    addAction (menu, 15, "Gravar passo a passo: cada nota tocada entra e anda um passo"_t, [safe, stepping]
+    {
+        if (safe != nullptr)
+            safe->toggleStepRecord (! stepping);
+    }, stepping);
     addAction (menu, 14, "Capturar o que eu toquei agora (Capture MIDI)"_t, [safe]
     {
         // a última frase tocada no teclado-piano ou no controlador, gravando ou não (bloco 3)
@@ -2866,6 +2885,24 @@ juce::PopupMenu PianoRoll::makeEditMenu()
                             ! result.ok);
     });
     return menu;
+}
+
+void PianoRoll::toggleStepRecord (bool on)
+{
+    // começa no início do padrão; o passo é a grade de agora (Ctrl+Z tira a última nota, uma por vez)
+    const int snap = grid.getSnapTicks();
+    const auto result = app.run ("pianoroll.stepRecord",
+                                 on ? args ({ { "on", true }, { "channel", channel }, { "at", 0 },
+                                              { "length", snap > 1 ? snap : ticksPerStep } })
+                                    : args ({ { "on", false } }));
+    grid.repaint();
+
+    if (onStatus)
+        onStatus (! result.ok ? result.error
+                  : on ? "Passo a passo ligado: toque uma nota (ou um acorde) no controlador ou no teclado-piano; o cursor laranja anda "_t
+                             + "um passo da grade. Ctrl+Z tira a última."_t
+                       : "Passo a passo desligado."_t,
+                  ! result.ok);
 }
 
 juce::PopupMenu PianoRoll::makeArpMenu()

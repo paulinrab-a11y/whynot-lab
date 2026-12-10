@@ -96,6 +96,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runSimilarSoundsSelfTest (ctx);
     runArrangementsSelfTest (ctx);
     runGainReductionSelfTest (ctx);
+    runStepRecordSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

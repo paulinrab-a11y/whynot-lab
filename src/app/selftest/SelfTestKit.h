@@ -136,6 +136,7 @@ void runNoteFlipSelfTest (SelfTestContext&);       // espelhar e limitar a uma f
 void runSimilarSoundsSelfTest (SelfTestContext&);   // sons parecidos no navegador (08/12)
 void runArrangementsSelfTest (SelfTestContext&);    // arranjos alternativos da playlist (08/12)
 void runGainReductionSelfTest (SelfTestContext&);  // medidor de redução de ganho na trilha do mixer (07/12, pesquisa FL x WHYNOT)
+void runStepRecordSelfTest (SelfTestContext&);    // gravação passo a passo no piano roll (07/12, pesquisa FL x WHYNOT)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

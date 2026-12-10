@@ -693,8 +693,10 @@ namespace
         info.ClientPointers = FALSE;
 
         // O MiniDumpWriteDump falha às vezes (ERROR_PARTIAL_COPY, visto no runner do CI no abort e no terminate):
-        // tenta de novo, e a última vez sem a memória indireta, que é a parte que costuma não dar para copiar.
-        for (int attempt = 0; attempt < 3; ++attempt)
+        // tenta de novo sem a memória indireta, que é a parte que costuma não dar para copiar. Na última, sem a
+        // exceção: nas mortes montadas à mão (terminate, virtual pura) ele recusou o contexto com
+        // ERROR_INVALID_USER_BUFFER; sem ela o dump ainda tem as pilhas de todas as threads.
+        for (int attempt = 0; attempt < 4; ++attempt)
         {
             const HANDLE file = CreateFileW (g.dumpPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 
@@ -710,7 +712,8 @@ namespace
             if (attempt < 2)
                 type = (MINIDUMP_TYPE) (type | MiniDumpWithIndirectlyReferencedMemory);
 
-            const bool ok = g.miniDump (GetCurrentProcess(), GetCurrentProcessId(), file, type, &info, nullptr, nullptr) != 0;
+            const bool ok = g.miniDump (GetCurrentProcess(), GetCurrentProcessId(), file, type, attempt < 3 ? &info : nullptr,
+                                        nullptr, nullptr) != 0;
             error = ok ? 0 : GetLastError();
             FlushFileBuffers (file);
             CloseHandle (file);

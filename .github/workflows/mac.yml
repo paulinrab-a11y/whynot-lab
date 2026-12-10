@@ -8,6 +8,7 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:   # o release.yml chama este para pôr o zip do Mac na release
 
 permissions:
   contents: read

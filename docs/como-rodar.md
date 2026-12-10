@@ -578,7 +578,7 @@ Quatro arquivos em `.github/workflows/`. Os três primeiros rodam na imagem `win
 |---|---|---|
 | `ci.yml` | push no `main`, todo pull request e à mão | os três jobs abaixo |
 | `asan.yml` | toda segunda de madrugada e à mão | os testes sem JUCE com o AddressSanitizer |
-| `release.yml` | push de uma tag `v*` e à mão | compila, testa, monta o pacote e cria a release em rascunho (`docs/portatil.md`, seção 2f) |
+| `release.yml` | push de uma tag `v*` e à mão | compila, testa, monta o pacote e cria a release em rascunho (`docs/portatil.md`, seção 2f). Chama o `mac.yml` e põe junto o `WHYNOT-LAB-mac-<versão>.zip`, com o sha256 no mesmo `SHA256SUMS.txt`; sem runner de Mac, a release sai só com o Windows |
 | `mac.yml` | push no `main`, todo pull request e à mão | roda no `macos-latest`: build universal (arm64 e x86_64, macOS 11+), `ctest`, assinatura ad hoc, zip e `--self-test`. O zip sai como artifact `WHYNOT-LAB-mac` (seção 4b) |
 
 Os jobs do `ci.yml`:

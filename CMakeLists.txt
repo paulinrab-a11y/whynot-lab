@@ -241,6 +241,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/LiveChord.cpp
     src/app/selftest/InsertSolo.cpp
     src/app/selftest/GainCurve.cpp
+    src/app/selftest/AudioQuantize.cpp
     src/app/selftest/MidiComping.cpp
     src/app/selftest/Slicing.cpp
     src/app/selftest/Stems.cpp

@@ -1,0 +1,58 @@
+# Build da WHYNOT LAB para Mac (Apple Silicon e Intel num .app só), sem conta paga da Apple.
+# O .app sai com assinatura ad hoc (codesign -s -): roda no Mac, mas o Gatekeeper avisa na primeira vez.
+# O usuário abre em Ajustes do Sistema > Privacidade e Segurança > "Abrir Mesmo Assim".
+name: Mac
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app-mac:
+    name: App para Mac (universal)
+    runs-on: macos-14
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Ninja
+        run: brew install ninja
+
+      - name: Configurar
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Compilar
+        run: cmake --build build
+
+      - name: ctest
+        run: ctest --test-dir build --output-on-failure --timeout 600
+
+      - name: Empacotar (.app com assinatura ad hoc, em zip)
+        run: |
+          APP=$(find build -name "WHYNOT LAB.app" -maxdepth 4 | head -1)
+          test -n "$APP"
+          codesign --force --deep -s - "$APP"
+          codesign --verify --deep --strict "$APP"
+          ditto -c -k --keepParent "$APP" WHYNOT-LAB-mac.zip
+
+      - name: Autoteste
+        run: |
+          APP=$(find build -name "WHYNOT LAB.app" -maxdepth 4 | head -1)
+          "$APP/Contents/MacOS/WHYNOT LAB" --self-test relatorio-mac.txt; echo "falhas: $?"; tail -20 relatorio-mac.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WHYNOT-LAB-mac
+          path: WHYNOT-LAB-mac.zip

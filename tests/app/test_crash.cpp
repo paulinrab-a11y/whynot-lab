@@ -588,8 +588,11 @@ static void testChildren (const fs::path& work)
         CHECK (contains (text, ("  00 0x")) && contains (text, exeName.c_str()), "a pilha tem quadros e passa pelo executável do teste");
 
         const auto dump = readAll (crash.dumpFile);
-        CHECK (! crash.dumpFile.empty() && dump.size() > 1000 && dump.compare (0, 4, "MDMP") == 0 && ! contains (text, "dump_falhou"),
-               "o .dmp nasceu e é um minidump (%u KB)", (unsigned) (dump.size() / 1024));
+        const auto noteAt = text.find ("dump_falhou");
+        const auto note = noteAt == std::string::npos ? std::string ("sem nota de falha")
+                                                     : text.substr (noteAt, text.find ('\n', noteAt) - noteAt);
+        CHECK (! crash.dumpFile.empty() && dump.size() > 1000 && dump.compare (0, 4, "MDMP") == 0 && noteAt == std::string::npos,
+               "o .dmp nasceu e é um minidump (%u KB; %s)", (unsigned) (dump.size() / 1024), note.c_str());
 
         std::string log;
         std::error_code error;

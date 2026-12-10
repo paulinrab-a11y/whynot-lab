@@ -373,7 +373,7 @@ struct ControlServer::Connection : juce::Thread
     {
         while (size > 0)
         {
-            const int sent = socket->write (data, (int) juce::jmin<std::size_t> (size, 64 * 1024));
+            const int sent = socket->write (data, (int) std::min<std::size_t> (size, 64 * 1024));
 
             if (sent <= 0)
                 return false;

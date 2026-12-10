@@ -1559,15 +1559,15 @@ void registerRecordCommands (CommandRegistry& r)
                                  auto& takes = pattern->midiTakes[channelId];
                                  takes.clear();
 
-                                 for (auto& [pass, list] : passes)
-                                     takes.push_back (list);
+                                 for (auto& [pass, passNotes] : passes)
+                                     takes.push_back (passNotes);
 
                                  if ((int) takes.size() > Pattern::maxMidiTakes)   // ficam as últimas
                                      takes.erase (takes.begin(), takes.end() - Pattern::maxMidiTakes);
                              }
 
-                             for (auto& [pass, list] : passes)
-                                 for (auto n : list)
+                             for (auto& [pass, passNotes] : passes)
+                                 for (auto n : passNotes)
                                  {
                                      n.id = nextNoteId (notes);
                                      notes.push_back (n);

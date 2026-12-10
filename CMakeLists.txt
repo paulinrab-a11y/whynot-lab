@@ -236,6 +236,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/SelfTestKit.cpp
     src/app/selftest/SimilarSounds.cpp
     src/app/selftest/Arrangements.cpp
+    src/app/selftest/PluginOnTop.cpp
     src/app/selftest/Slicing.cpp
     src/app/selftest/Stems.cpp
     src/app/selftest/StepRecord.cpp

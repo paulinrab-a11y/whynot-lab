@@ -100,6 +100,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runVelocityShapeSelfTest (ctx);
     runStepTripletSelfTest (ctx);
     runAudioLoggerSelfTest (ctx);
+    runPluginOnTopSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

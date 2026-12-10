@@ -313,6 +313,7 @@ namespace
         Entry { "playlist.updateMarker",      ok() },
         Entry { "plugin.openEditor",          ok() },
         Entry { "plugin.parameters",          ok() },
+        Entry { "plugin.setOnTop",            ok() },   // janela do plugin na frente (09/12)
         Entry { "plugin.setParameter",        ok() },
         Entry { "plugins.blocked",            ok() },
         Entry { "plugins.list",               ok() },

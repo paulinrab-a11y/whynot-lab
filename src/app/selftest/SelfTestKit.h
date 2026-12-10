@@ -140,6 +140,7 @@ void runStepRecordSelfTest (SelfTestContext&);    // gravação passo a passo no
 void runVelocityShapeSelfTest (SelfTestContext&); // forma da força no piano roll (07/12, pesquisa FL x WHYNOT)
 void runStepTripletSelfTest (SelfTestContext&);   // passos em tercina no channel rack (07/12)
 void runAudioLoggerSelfTest (SelfTestContext&);   // gravador de entrada sempre ligado (07/12)
+void runPluginOnTopSelfTest (SelfTestContext&);     // janela do plugin na frente (09/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

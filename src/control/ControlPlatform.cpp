@@ -7,11 +7,16 @@
  #ifndef WIN32_LEAN_AND_MEAN
   #define WIN32_LEAN_AND_MEAN
  #endif
+ #include <winsock2.h>
  #include <windows.h>
  #include <bcrypt.h>
  #pragma comment (lib, "bcrypt.lib")
+ #pragma comment (lib, "ws2_32.lib")
 #else
+ #include <cerrno>
  #include <fstream>
+ #include <poll.h>
+ #include <sys/socket.h>
  #include <signal.h>
  #include <unistd.h>
 #endif
@@ -65,6 +70,52 @@ std::uint32_t currentProcessId() noexcept
     return (std::uint32_t) GetCurrentProcessId();
    #else
     return (std::uint32_t) getpid();
+   #endif
+}
+
+int sendSome (int handle, const std::uint8_t* data, int size, int timeoutMs) noexcept
+{
+   #if defined (_WIN32)
+    const auto s = (SOCKET) handle;
+    fd_set writable;
+    FD_ZERO (&writable);
+    FD_SET (s, &writable);
+    timeval tv { timeoutMs / 1000, (timeoutMs % 1000) * 1000 };
+
+    const int ready = select (0, nullptr, &writable, nullptr, &tv);
+
+    if (ready < 0)
+        return -1;
+
+    if (ready == 0)
+        return 0;
+
+    const int sent = send (s, reinterpret_cast<const char*> (data), size, 0);
+
+    if (sent < 0)
+        return WSAGetLastError() == WSAEWOULDBLOCK ? 0 : -1;
+
+    return sent;
+   #else
+    pollfd p { handle, POLLOUT, 0 };
+    const int ready = poll (&p, 1, timeoutMs);
+
+    if (ready < 0)
+        return errno == EINTR ? 0 : -1;
+
+    if (ready == 0)
+        return 0;
+
+   #ifdef MSG_NOSIGNAL
+    const auto sent = send (handle, data, (std::size_t) size, MSG_NOSIGNAL);
+   #else
+    const auto sent = send (handle, data, (std::size_t) size, 0);
+   #endif
+
+    if (sent < 0)
+        return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) ? 0 : -1;
+
+    return (int) sent;
    #endif
 }
 

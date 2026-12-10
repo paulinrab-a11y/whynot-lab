@@ -847,6 +847,7 @@ void PlaylistGrid::showBlockMenu (const juce::String& id)
         menu.addItem (22, selection.size() > 1 ? "Consolidar os selecionados num WAV"_t : "Consolidar num WAV"_t);
         menu.addItem (23, "Ganho em 0 dB"_t, item->gainDb != 0.0f);
         menu.addItem (24, "Tirar os fades"_t, item->fadeIn > 0.0 || item->fadeOut > 0.0);
+        menu.addItem (30, "Tirar a curva de ganho"_t, ! item->gainCurve.empty());   // a curva (10/12) vem do audio.setGainCurve
         menu.addItem (31, "Quantizar nas batidas (grade de 1/16)"_t, ! item->locked);   // quantizar áudio (10/12)
         menu.addSeparator();
         menu.addItem (25, "Acertar o BPM do projeto por este áudio"_t);
@@ -982,6 +983,10 @@ void PlaylistGrid::showBlockMenu (const juce::String& id)
             if (result.ok && safe->onStatus)
                 safe->onStatus ("Projeto em "_t + juce::String ((double) result.value["bpm"], 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".")
                                     + " BPM; o bloco cobre o áudio inteiro."_t, false);
+        }
+        else if (choice == 30)
+        {
+            result = safe->app.run ("audio.setGainCurve", args ({ { "item", id } }));
         }
         else if (choice == 31)
         {
@@ -1875,6 +1880,26 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
             g.fillPath (shade);
             g.setColour (automatic ? colour::signal : colour::textDim);
             g.strokePath (line, juce::PathStrokeType (automatic ? 1.5f : 1.0f));
+        }
+
+        // curva de ganho no bloco (10/12): a linha de -60 a +6 dB por cima da onda, com os pontos
+        if (! b.item.gainCurve.empty())
+        {
+            const double msToPx = secondsToTicks (0.001, bpm) * pxPerTick;
+            auto yOf = [&fadeBody] (float db) { return fadeBody.getBottom() - (db - minGainCurveDb) / (maxGainCurveDb - minGainCurveDb) * fadeBody.getHeight(); };
+            const auto& pts = b.item.gainCurve;
+            juce::Path line;
+            line.startNewSubPath (fadeBody.getX(), yOf (pts.front().v));
+
+            for (auto& pt : pts)
+                line.lineTo (fadeBody.getX() + (float) (pt.t * msToPx), yOf (pt.v));
+
+            line.lineTo (fadeBody.getRight(), yOf (pts.back().v));
+            g.setColour (colour::signal);
+            g.strokePath (line, juce::PathStrokeType (1.5f));
+
+            for (auto& pt : pts)
+                g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre ({ fadeBody.getX() + (float) (pt.t * msToPx), yOf (pt.v) }));
         }
 
         if (r.contains (hoverPos))

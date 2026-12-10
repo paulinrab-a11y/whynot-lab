@@ -122,6 +122,7 @@ namespace
         Entry { "audio.setDevice",            blocked (pcSetting) },
         Entry { "audio.setFades",             ok() },
         Entry { "audio.setGain",              ok() },
+        Entry { "audio.setGainCurve",         ok() },   // curva de ganho no bloco (10/12)
         Entry { "audio.setNoteTune",          ok() },   // afinação nota a nota (27/10)
         Entry { "audio.setPitch",             ok() },
         Entry { "audio.setProperties",        ok() },   // playlist fatia 6 (27/10, noite): o painel do bloco

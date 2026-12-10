@@ -104,6 +104,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runAutosavePlaySelfTest (ctx);
     runLiveChordSelfTest (ctx);
     runInsertSoloSelfTest (ctx);
+    runGainCurveSelfTest (ctx);
     runAudioQuantizeSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 

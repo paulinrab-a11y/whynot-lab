@@ -271,6 +271,7 @@ Como usar:
 - **Plugin na frente** (09/12): na faixa de cima da janela de um plugin, "Na frente" deixa a janela por cima do app enquanto você mexe na playlist ou no piano roll. A escolha vale para as próximas janelas. Pela IA: `plugin.setOnTop { on }`.
 - **Nome do acorde ao vivo** (10/12): segurando três notas ou mais (no teclado do computador ou no controlador MIDI), o visor do transporte mostra o nome do acorde ("Am7", "C/E") no lugar da POSIÇÃO. Soltou, a posição volta.
 - **Solo de um efeito** (10/12): botão direito num efeito do mixer → "Solo (ouvir só este efeito da trilha)". Os outros efeitos daquela trilha calam (aparecem apagados) e o do solo ganha um "S". De novo no mesmo item tira o solo. Não muda o projeto nem o export. Pela IA: `mixer.soloInsert { track, insert, on }`.
+- **Curva de ganho no bloco de áudio** (10/12): pontos de volume dentro de um bloco de áudio (abaixar uma respiração, subir uma palavra), sem abrir a automação. Por enquanto pela IA: `audio.setGainCurve { item, points: [{ ms, db }] }`, com ms desde o começo do bloco e dB de -60 a +6. A linha aparece laranja sobre a onda; botão direito no bloco → "Tirar a curva de ganho".
 - **Quantizar áudio** (10/12): botão direito num bloco de áudio → "Quantizar nas batidas (grade de 1/16)". O bloco vira um pedaço por batida e cada batida vai para a linha da grade mais perto; o pedaço de antes estica até a seguinte. Ctrl+Z volta o bloco inteiro. Pela IA: `audio.quantize { item, grid: "1/4" | "1/8" | "1/16" | "1/32", strength: 0-100 }`.
 
 ## 7d2. Projetos (F11): ouvir sem abrir

@@ -104,6 +104,7 @@ public:
     // AppServices: acabamento (3.4)
     void togglePause() override;
     juce::Result exportMp3 (const juce::File&, int loops, bool song, int bitrateKbps, bool vbr) override;
+    juce::Result exportFlac (const juce::File&, int loops, bool song, double sampleRate, int bitDepth) override;
     juce::var exportStems (const juce::File& folder, int loops, bool song, const juce::StringArray& tracks, bool masterChain = false) override;
     juce::Result startBackgroundExport (const BackgroundExport&) override;
     juce::var backgroundExportStatus() const override;

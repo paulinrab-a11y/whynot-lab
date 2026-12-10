@@ -103,6 +103,52 @@ void registerExportCommands (CommandRegistry& r)
                                     pathResult (out));
              } });
 
+    r.add ({ "project.exportFlac", "Exportar FLAC"_t,
+             schema ({ { "path", "string", true, "Arquivo .flac de saída"_t },
+                       { "what", "string", false, "pattern (padrão atual) ou song (playlist inteira); padrão = o modo PAT/SONG atual"_t },
+                       { "loops", "integer", false, "Padrão: quantas vezes repetir (padrão 4)"_t },
+                       { "sampleRate", "number", false, "44100, 48000 (padrão), 88200 ou 96000"_t },
+                       { "bitDepth", "integer", false, "16 (com dither) ou 24 (padrão); o FLAC não guarda 32 float"_t },
+                       { "background", "boolean", false, "true = começa e volta na hora; o andamento sai no export.status"_t },
+                       { "from", "number", false, "Só um trecho da música (SONG): início em ticks; precisa de background"_t },
+                       { "to", "number", false, "Fim do trecho, em ticks"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 const juce::File file (params::string (a, "path"));
+
+                 if (file == juce::File())
+                     return CommandResult::fail ("Escolha onde salvar o FLAC."_t);
+
+                 const double rate = params::number (a, "sampleRate", 48000.0);
+                 const int bits = (int) params::number (a, "bitDepth", 24);
+
+                 if (rate != 44100.0 && rate != 48000.0 && rate != 88200.0 && rate != 96000.0)
+                     return CommandResult::fail ("Taxa de amostragem inválida: use 44100, 48000, 88200 ou 96000."_t);
+
+                 if (bits != 16 && bits != 24)
+                     return CommandResult::fail ("Bits inválidos: o FLAC sai em 16 ou 24 bits."_t);
+
+                 const auto out = file.withFileExtension ("flac");
+
+                 if (params::boolean (a, "background", false))
+                 {
+                     AppServices::BackgroundExport request;
+                     request.kind = "flac";
+                     request.target = out;
+                     request.loops = loopsFrom (a);
+                     request.song = songFrom (c, a);
+                     request.sampleRate = rate;
+                     request.bitDepth = bits;
+                     rangeFrom (a, request);
+                     return startInBackground (c, request);
+                 }
+
+                 if (params::has (a, "from") || params::has (a, "to"))
+                     return CommandResult::fail ("Exportar um trecho precisa de \"background\": true."_t);
+
+                 return fromResult (c.app.exportFlac (out, loopsFrom (a), songFrom (c, a), rate, bits), pathResult (out));
+             } });
+
     r.add ({ "project.exportMidi", "Exportar MIDI",
              schema ({ { "path", "string", true, "Arquivo .mid de saída"_t },
                        { "what", "string", false, "pattern (padrão atual) ou song (playlist inteira); padrão = o modo PAT/SONG atual"_t },

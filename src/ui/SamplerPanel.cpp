@@ -41,6 +41,10 @@ namespace
           "Onde o laço acaba e volta para o começo, em % do sample" },
         { "loopXfadeMs", "Crossfade",       0.0f,  500.0f,  20.0f,  "ms", dsp::ParamKind::continuous, false, {},
           "Mistura antes do fim do laço, para a volta não estalar. Com 0 ms a volta é seca" },
+        { "filterHz",    "Corte",           20.0f, 20000.0f, 20000.0f, "Hz", dsp::ParamKind::continuous, true, {},
+          "Filtro passa-baixa do canal: abaixa para abafar o sample (o hat de longe, o 808 mais escuro). 20000 Hz = aberto" },
+        { "filterReso",  "Ressonância",     0.0f,  100.0f,  0.0f,   "%",  dsp::ParamKind::continuous, false, {},
+          "Um pico no corte do filtro: com o corte baixo, dá o \"miado\" do acid e do phonk" },
     };
 
     constexpr int numParams = (int) std::size (samplerParams);
@@ -61,11 +65,13 @@ namespace
             case 9: return c.loopStart * 100.0f;
             case 10: return c.loopEnd * 100.0f;
             case 11: return c.loopXfadeMs;
+            case 12: return c.filterHz;
+            case 13: return c.filterReso * 100.0f;
             default: return 0.0f;
         }
     }
 
-    float toModel (int index, float shown)   { return index == 3 || index == 7 || index == 9 || index == 10 ? shown / 100.0f : shown; }
+    float toModel (int index, float shown)   { return index == 3 || index == 7 || index == 9 || index == 10 || index == 13 ? shown / 100.0f : shown; }
 
     juce::String noteName (int key)   { return Project::keyName (key); }   // "C2", como no piano roll
 
@@ -127,11 +133,13 @@ SamplerPanel::SamplerPanel (AppController& a, const juce::String& id) : app (a),
                { "ENVELOPE",         { controls[1], controls[2], controls[3], controls[4] } },
                { "QUEDA DE TOM"_t,   { controls[5], controls[6] } },
                { "SAMPLE",           { controls[7] } },
-               { "LAÇO"_t,           { controls[8], controls[9], controls[10], controls[11] } } };
+               { "LAÇO"_t,           { controls[8], controls[9], controls[10], controls[11] } },
+               { "FILTRO",           { controls[12], controls[13] } } };
     controls[6]->setCaption ("TEMPO");
     controls[8]->setCaption ("LIGADO");
     controls[9]->setCaption ("COMEÇO"_t);
     controls[10]->setCaption ("FIM");
+    controls[13]->setCaption ("RESSON."_t);
 
     int cells = 0;
     for (auto& g : groups) cells += (int) g.controls.size();

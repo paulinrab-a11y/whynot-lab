@@ -771,6 +771,8 @@ void registerCompositionCommands (CommandRegistry& r)
                        { "pitchDrop", "number", false, "A nota começa tantos semitons acima e cai até ela (-48 a 48)"_t },
                        { "pitchDropMs", "number", false, "Tempo da queda de tom em ms (1 a 5000)"_t },
                        { "start", "number", false, "Onde a leitura do sample começa (0 a 0,99)"_t },
+                       { "filterHz", "number", false, "Filtro passa-baixa: o corte em Hz (20 a 20000; 20000 = aberto)"_t },
+                       { "filterReso", "number", false, "Ressonância do filtro, de 0 (plana) a 1 (pico forte no corte)"_t },
                        { "loop", "boolean", false, "Laço: enquanto a nota soa, volta do fim do laço para o começo dele (a nota mais longa que o sample continua)"_t },
                        { "loopStart", "number", false, "Começo do laço, em fração do sample (0 a 1)"_t },
                        { "loopEnd", "number", false, "Fim do laço, em fração do sample (0 a 1, depois do começo)"_t },
@@ -807,6 +809,8 @@ void registerCompositionCommands (CommandRegistry& r)
                  ch->pitchDrop   = value ("pitchDrop",   ch->pitchDrop,   -48.0f, 48.0f);
                  ch->pitchDropMs = value ("pitchDropMs", ch->pitchDropMs, 1.0f, 5000.0f);
                  ch->start       = value ("start",       ch->start,       0.0f, 0.99f);
+                 ch->filterHz    = (float) std::round (value ("filterHz", ch->filterHz, 20.0f, 20000.0f) * 10.0f) / 10.0f;   // as casas do .wnl
+                 ch->filterReso  = (float) std::round (value ("filterReso", ch->filterReso, 0.0f, 1.0f) * 1000.0f) / 1000.0f;
 
                  // Pontos do laço com 6 casas, as mesmas do .wnl: salvar e reabrir dá o mesmo laço.
                  auto point = [] (float v) { return (float) (std::round ((double) v * 1.0e6) / 1.0e6); };

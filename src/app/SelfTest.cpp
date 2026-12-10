@@ -109,6 +109,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runMidiCompingSelfTest (ctx);
     runStepFillSelfTest (ctx);
     runNoteQuantizeSelfTest (ctx);
+    runSamplerFilterSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

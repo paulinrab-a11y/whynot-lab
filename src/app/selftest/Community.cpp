@@ -621,8 +621,8 @@ void runCommunitySelfTest (SelfTestContext& ctx)
             playlist.refresh (model.get());
             const bool mutedByClick = model.get().playlistTracks[1].muted;
 
-            grid->mouseDown (mouseAt (*grid, ledLane2, juce::ModifierKeys::ctrlModifier));
-            grid->mouseUp (mouseAt (*grid, ledLane2, juce::ModifierKeys::ctrlModifier));
+            grid->mouseDown (mouseAt (*grid, ledLane2, juce::ModifierKeys::commandModifier));
+            grid->mouseUp (mouseAt (*grid, ledLane2, juce::ModifierKeys::commandModifier));
             playlist.refresh (model.get());
             rep.check (mutedByClick && model.get().playlistTracks[1].solo, "na tela: clique no ponto da raia = mudo; Ctrl+clique = solo"_t);
             rep.check (savePng (playlist, ctx.work.getChildFile ("comunidade-raias.png")), "captura das raias com a cor, o mudo e o solo"_t);

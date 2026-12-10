@@ -719,7 +719,7 @@ void AutomationLanes::mouseUp (const juce::MouseEvent&)
 
 void AutomationLanes::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if ((int) lanes.size() <= maxVisible || e.mods.isCtrlDown() || w.deltaY == 0.0f)
+    if ((int) lanes.size() <= maxVisible || e.mods.isCommandDown() || w.deltaY == 0.0f)
     {
         juce::Component::mouseWheelMove (e, w);
         return;

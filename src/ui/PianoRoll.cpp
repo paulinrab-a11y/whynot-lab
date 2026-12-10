@@ -2049,7 +2049,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
     if (auto* n = noteAt (pos, onEdge))
         hit = *n;
 
-    if (hit && e.mods.isCtrlDown())   // Ctrl+clique numa nota: põe ou tira da seleção
+    if (hit && e.mods.isCommandDown())   // Ctrl+clique numa nota: põe ou tira da seleção
     {
         if (selected.count (hit->id) != 0) selected.erase (hit->id);
         else                               selected.insert (hit->id);
@@ -2057,7 +2057,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
-    if (! hit && (tool == Tool::select || e.mods.isCtrlDown()))
+    if (! hit && (tool == Tool::select || e.mods.isCommandDown()))
     {
         drag = Drag::select;
         selectionBefore = e.mods.isShiftDown() ? selected : std::set<int>();
@@ -2328,7 +2328,7 @@ void PianoRollGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
     const float delta = w.deltaY != 0.0f ? w.deltaY : w.deltaX;
     const float notches = delta / 0.14f;
 
-    if (e.mods.isCtrlDown() || rulerArea().contains (e.getPosition()))
+    if (e.mods.isCommandDown() || rulerArea().contains (e.getPosition()))
     {
         // Ctrl+rodinha, ou a rodinha em cima da régua: zoom, e de perto a grade fica mais fina
         zoomBy (notches, e.position.x);

@@ -238,6 +238,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Arrangements.cpp
     src/app/selftest/PluginOnTop.cpp
     src/app/selftest/AutosavePlay.cpp
+    src/app/selftest/LiveChord.cpp
     src/app/selftest/InsertSolo.cpp
     src/app/selftest/Slicing.cpp
     src/app/selftest/Stems.cpp

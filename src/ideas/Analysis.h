@@ -32,4 +32,8 @@ struct DetectedChord
     Janelas sem nota continuam o acorde anterior. */
 std::vector<DetectedChord> detectChords (const std::vector<GenNote>&, int totalTicks, int segment = ticksPerBar / 2);
 
+/** O nome do acorde das teclas apertadas agora ("Am7", "C/E"; 10/12, pesquisa da comunidade item 42). Menos de três
+    notas diferentes (sem contar oitavas) não é acorde: "". */
+std::string liveChordName (const std::vector<int>& keys, bool flats);
+
 } // namespace whynot::ideas

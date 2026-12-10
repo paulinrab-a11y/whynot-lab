@@ -142,6 +142,7 @@ void runStepTripletSelfTest (SelfTestContext&);   // passos em tercina no channe
 void runAudioLoggerSelfTest (SelfTestContext&);   // gravador de entrada sempre ligado (07/12)
 void runPluginOnTopSelfTest (SelfTestContext&);     // janela do plugin na frente (09/12)
 void runAutosavePlaySelfTest (SelfTestContext&);    // o autosave espera o play parar (09/12)
+void runLiveChordSelfTest (SelfTestContext&);       // nome do acorde ao vivo no visor (10/12)
 void runInsertSoloSelfTest (SelfTestContext&);      // solo de um insert (10/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 

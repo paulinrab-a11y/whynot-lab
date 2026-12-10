@@ -102,6 +102,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runAudioLoggerSelfTest (ctx);
     runPluginOnTopSelfTest (ctx);
     runAutosavePlaySelfTest (ctx);
+    runLiveChordSelfTest (ctx);
     runInsertSoloSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 

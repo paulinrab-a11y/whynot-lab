@@ -23,6 +23,17 @@ inline Range rangeOf (const dsp::ParamInfo& p)
 /** Os parâmetros VST3 andam de 0 a 1 (o valor que o plugin chama de normalizado). */
 inline Range pluginRange()   { return {}; }
 
+/** O andamento (08/12, docs/fl-x-whynot-2026-12.md item 7): kind "tempo", param "bpm", sem trilha. */
+inline Range tempoRange()   { return Range { 40.0f, 240.0f }; }
+
+inline AutomationTarget tempoTarget()
+{
+    AutomationTarget t;
+    t.kind = "tempo";
+    t.param = "bpm";
+    return t;
+}
+
 /** O índice de um parâmetro VST3 ("0", "1"...). */
 inline bool isIndex (const juce::String& s)   { return s.isNotEmpty() && s.containsOnly ("0123456789") && s.length() < 7; }
 
@@ -58,6 +69,11 @@ inline std::optional<Range> rangeFor (const Project& p, const AutomationTarget& 
             }
         }
     }
+    else if (t.kind == "tempo")
+    {
+        if (t.param == "bpm")
+            return tempoRange();
+    }
     else if (t.kind == "channel")
     {
         if (auto* c = p.findChannel (t.channel); c != nullptr && c->isPlugin() && isIndex (t.param))
@@ -85,8 +101,22 @@ inline AutomationTarget tidy (AutomationTarget t)
     if (t.kind == "mixer")        { t.channel = {}; t.insert = {}; }
     else if (t.kind == "insert")  { t.channel = {}; }
     else if (t.kind == "channel") { t.track = {}; t.insert = {}; }
+    else if (t.kind == "tempo")   { t.track = {}; t.channel = {}; t.insert = {}; }
 
     return t;
+}
+
+/** O mapa de andamento da curva de andamento: (tick, BPM) ligados por retas, com a tensão já virada em retas
+    curtas (bake). Vazio sem a curva. Antes do primeiro ponto vale o primeiro; depois do último, o último. */
+inline std::vector<std::pair<int, double>> tempoMap (const Project& p)
+{
+    std::vector<std::pair<int, double>> out;
+
+    if (const auto* lane = p.laneFor (tempoTarget()))
+        for (auto& pt : bake (pointsOf (*lane)))
+            out.push_back ({ pt.t, (double) tempoRange().fromNormalised (pt.v) });
+
+    return out;
 }
 
 } // namespace whynot::automation

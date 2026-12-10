@@ -10,7 +10,8 @@ namespace whynot::synth::presets
 
 // Gêneros (bits) para escrever as listas curtas.
 constexpr std::uint32_t TRAP = 1, FUNK = 2, RAP = 4, POP = 8, DRILL = 16, RNB = 32, PHONK = 64, LOFI = 128;
-constexpr std::uint32_t ALL = 255;
+constexpr std::uint32_t HOUSE = 256, AFRO = 512, REGGAETON = 1024, PLUGG = 2048, JERSEY = 4096;
+constexpr std::uint32_t ALL = 8191;
 
 class B
 {
@@ -263,5 +264,6 @@ void addSecondWave (std::vector<Preset>&);
 void addGenreWave (std::vector<Preset>&);
 void addFinalWave (std::vector<Preset>&);
 void add3Osc (std::vector<Preset>&);   // os timbres da página "3 OSC" (26/10)
+void addNewGenres (std::vector<Preset>&);   // house, afrobeats, reggaeton, plugg e jersey club (08/12); por último: marca presets dos outros
 
 } // namespace whynot::synth::presets

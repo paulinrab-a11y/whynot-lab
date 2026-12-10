@@ -88,7 +88,6 @@ void Store::load()
 {
     entries.clear();
     problem.clear();
-    ++rev;
 
     if (! storeFile.existsAsFile())
         return;
@@ -134,8 +133,6 @@ void Store::load()
 
 bool Store::save()
 {
-    ++rev;
-
     if (storeFile == juce::File())
         return false;
 

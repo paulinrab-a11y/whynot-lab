@@ -108,7 +108,6 @@ struct BarChord
 {
     int bar = 0;                // 0 = o primeiro compasso pedido
     double startSeconds = 0.0;  // em segundos do arquivo
-    double endSeconds = 0.0;
     bool found = false;         // false = sem nota (silêncio ou só bateria) ou fora do que foi analisado
     int root = 0;               // a fundamental: onde o 808 casa
     bool minor = false;

@@ -228,6 +228,16 @@ void SampleBrowser::rebuildRows()
         const auto status = cache != nullptr ? cache->statusOf (index) : std::vector<SoundInfoCache::Status>();   // uma trava só
         std::vector<juce::File> wanted;
 
+        // sons parecidos (08/12): sem a impressão da referência ainda, a lista espera a leitura dela
+        std::vector<float> refPrint;
+        std::vector<std::pair<float, Node>> ranked;
+
+        if (similarTo != juce::File() && cache != nullptr)
+            if (auto ref = cache->find (similarTo); ref.has_value() && ref->analysed)
+                refPrint = ref->print;
+
+        const bool waitingForReference = similarTo != juce::File() && refPrint.empty();
+
         for (int i = 0; i < index.size() && cache != nullptr; ++i)
         {
             const auto& f = index.getReference (i);
@@ -259,14 +269,34 @@ void SampleBrowser::rebuildRows()
                 }
             }
 
-            if (filterPasses (*st.info) && ++filterMatched <= maxResults)
+            if (! filterPasses (*st.info))
+                continue;
+
+            if (similarTo != juce::File())
+            {
+                if (! waitingForReference && f != similarTo && ! st.info->print.empty())
+                {
+                    ++filterMatched;
+                    ranked.push_back ({ soundinfo::distance (refPrint, st.info->print),
+                                        Node { Kind::file, f, f.getFileNameWithoutExtension(), f.getParentDirectory().getFileName(), 0 } });
+                }
+
+                continue;
+            }
+
+            if (++filterMatched <= maxResults)
                 rows.push_back ({ Kind::file, f, f.getFileNameWithoutExtension(), f.getParentDirectory().getFileName(), 0 });
         }
+
+        std::stable_sort (ranked.begin(), ranked.end(), [] (const auto& x, const auto& y) { return x.first < y.first; });
+
+        for (size_t i = 0; i < ranked.size() && (int) i < maxResults; ++i)
+            rows.push_back (ranked[i].second);
 
         if (cache != nullptr)
             cache->requestMany (wanted);   // o resto entra quando a fila esvaziar (o aviso refaz a lista)
 
-        juce::String caption = filterMatched == 0 ? (indexing || filterPending > 0 ? "Lendo os sons..."_t : "Nada combina com o filtro"_t)
+        juce::String caption = filterMatched == 0 ? (indexing || filterPending > 0 || waitingForReference ? "Lendo os sons..."_t : "Nada combina com o filtro"_t)
                                                   : juce::String (filterMatched) + (filterMatched == 1 ? " som combina" : " sons combinam");
         caption << ": " << filterCaption();
 
@@ -637,7 +667,23 @@ void SampleBrowser::indexReady (juce::Array<juce::File> files, std::vector<sound
 // O filtro por tom e BPM (bloco 4b, 23/10)
 bool SampleBrowser::isFiltering() const noexcept
 {
-    return keyFilter != soundinfo::KeyFilter::any || bpmFilter != soundinfo::BpmFilter::any || kindFilter != soundinfo::KindFilter::any;
+    return keyFilter != soundinfo::KeyFilter::any || bpmFilter != soundinfo::BpmFilter::any || kindFilter != soundinfo::KindFilter::any
+        || similarTo != juce::File();
+}
+
+void SampleBrowser::showSimilarTo (const juce::File& file)
+{
+    similarTo = file;
+    updateFilterButton();
+
+    if (auto* cache = app.soundInfo(); cache != nullptr && file != juce::File())
+        cache->requestMany ({ file });   // a referência vai na frente da fila
+
+    if (isFiltering() && index.isEmpty() && ! indexing)
+        startIndexing();
+
+    rebuildRows();
+    repaint();
 }
 
 bool SampleBrowser::filterPasses (const SoundInfo& info) const
@@ -671,6 +717,9 @@ juce::String SampleBrowser::filterCaption() const
 
     if (kindFilter != soundinfo::KindFilter::any)
         parts.add (kindFilter == soundinfo::KindFilter::loops ? "só loops"_t : "só one-shots"_t);
+
+    if (similarTo != juce::File())
+        parts.add ("parecidos com "_t + similarTo.getFileNameWithoutExtension());
 
     return parts.joinIntoString (", ");
 }
@@ -804,6 +853,7 @@ void SampleBrowser::showFilterMenu()
 
         if (choice == 30)
         {
+            safe->similarTo = juce::File();
             key = soundinfo::KeyFilter::any;
             bpm = soundinfo::BpmFilter::any;
             kind = soundinfo::KindFilter::any;
@@ -931,6 +981,7 @@ void SampleBrowser::showRowMenu (int row)
         menu.addItem (2, "Adicionar ao channel rack");
         menu.addItem (6, "Fatiar no channel rack (uma fatia por tecla)"_t);
         menu.addItem (9, "Separar stems (voz, bateria, baixo e o resto)"_t);   // 06/12, IA local
+        menu.addItem (10, "Sons parecidos com este"_t);   // 08/12
         menu.addSeparator();
         menu.addItem (8, isFavourite (node) ? "Tirar dos favoritos" : "Marcar como favorito");   // o 6 é o fatiar
 
@@ -998,6 +1049,7 @@ void SampleBrowser::showRowMenu (int row)
                 safe->startIndexing();
                 break;
             case 8: safe->toggleFavourite (node); break;
+            case 10: safe->showSimilarTo (node.file); break;
             case 9:
             {
                 auto* o = new juce::DynamicObject();

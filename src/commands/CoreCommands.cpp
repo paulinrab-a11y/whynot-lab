@@ -476,6 +476,8 @@ void registerCoreCommands (CommandRegistry& r)
                  ch->tunedNotes.clear();   // afinação nota a nota (27/10): as notas eram do áudio antigo
                  ch->tuneFormantFollows = false;
                  ch->instrumentPreset = {};
+                 ch->slices.clear();   // as fatias eram pontos do áudio antigo: no novo, as notas tocariam trechos errados
+                 ch->sliceBpm = 0.0f;
 
                  // O desvio em cents era do sample antigo. Sem nota no novo (bateria), a raiz fica.
                  ch->rootCents = 0.0f;

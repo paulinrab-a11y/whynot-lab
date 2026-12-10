@@ -128,6 +128,16 @@ void runAutomationShapesSelfTest (SelfTestContext&);   // formas prontas (LFO) n
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)
+void runPicoteSelfTest (SelfTestContext&);         // Picote: gate, stutter, freio de fita e meia velocidade na grade (08/12)
+void runScaleSnapSelfTest (SelfTestContext&);      // encaixar na escala ao tocar (08/12)
+void runTempoSelfTest (SelfTestContext&);          // curva de andamento: beat switch e rampa (08/12)
+void runCrashNoticeSelfTest (SelfTestContext&);    // relatório de travamento (item 7, 09/12): .txt, .dmp, os 10 guardados e o aviso na abertura seguinte
+void runNoteFlipSelfTest (SelfTestContext&);       // espelhar e limitar a uma faixa (08/12)
+void runSimilarSoundsSelfTest (SelfTestContext&);   // sons parecidos no navegador (08/12)
+void runArrangementsSelfTest (SelfTestContext&);    // arranjos alternativos da playlist (08/12)
+void runGainReductionSelfTest (SelfTestContext&);  // medidor de redução de ganho na trilha do mixer (07/12, pesquisa FL x WHYNOT)
+void runStepRecordSelfTest (SelfTestContext&);    // gravação passo a passo no piano roll (07/12, pesquisa FL x WHYNOT)
+void runVelocityShapeSelfTest (SelfTestContext&); // forma da força no piano roll (07/12, pesquisa FL x WHYNOT)
 void runStepTripletSelfTest (SelfTestContext&);   // passos em tercina no channel rack (07/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 

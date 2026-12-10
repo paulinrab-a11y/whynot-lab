@@ -130,6 +130,13 @@ std::vector<CommandRegistry::Field> CommandRegistry::compileSchema (const juce::
 
 namespace
 {
+    // Comandos que tiram um plugin do motor: o estado vivo dele precisa ir para o modelo antes da foto do desfazer.
+    bool removesPlugins (const juce::String& id)
+    {
+        return id == "channel.remove" || id == "mixer.removeInsert" || id == "mixer.removeTrack" || id == "mixer.ungroup"
+            || id == "project.cleanup";
+    }
+
     // Número que não é finito em qualquer nível de uma lista ou de um objeto (as notas de um pianoroll.addNotes,
     // os pontos de uma curva). O limite de profundidade é só para nunca recursar sem fim.
     bool allFinite (const juce::var& v, int depth)
@@ -368,6 +375,12 @@ CommandResult CommandRegistry::run (const juce::String& id, const juce::var& p)
     if (! cmd->changesModel)
         return cmd->run (ctx, p);
 
+    // Remover um canal, um insert ou uma trilha tira o plugin VST3 do motor. O estado dele só ia para o modelo
+    // ao salvar: o Ctrl+Z trazia o plugin com o timbre velho (revisão profissional, 22/10). Lê agora, antes da
+    // foto, também dentro de um gesto (a ponte de IA roda tudo num gesto).
+    if (removesPlugins (id))
+        app.captureLivePluginStates();
+
     // Num gesto (arrastar nota, bloco ou fader) cada passo do mouse é um comando. As duas fotos em
     // JSON do desfazer custavam ~15 ms por passo e deixavam o arraste aos trancos (pedido do usuário,
     // 21/10): no gesto, o passo guarda só uma cópia do projeto (para voltar se falhar), e as fotos
@@ -399,11 +412,6 @@ CommandResult CommandRegistry::run (const juce::String& id, const juce::var& p)
 
         return result;
     }
-
-    // Remover um canal, um insert ou uma trilha tira o plugin VST3 do motor. O estado dele só ia para o modelo
-    // ao salvar: o Ctrl+Z trazia o plugin com o timbre velho (revisão profissional, 22/10). Lê agora, antes da foto.
-    if (id == "channel.remove" || id == "mixer.removeInsert" || id == "mixer.removeTrack" || id == "project.cleanup")
-        app.captureLivePluginStates();
 
     const auto before = wnl::toJson (model.get());
     std::optional<Project> previous;
@@ -488,6 +496,13 @@ CommandResult CommandRegistry::runBatch (const juce::Array<juce::var>& steps, co
     // empilha desfazer (nem o de um comando chamado por dentro de outro); o lote empilha um passo só, no fim.
     // Não usa gesto com undoCurrentTransactionOnly: no JUCE ele devolve ao refazer uma reserva antiga
     // (stashedFutureTransactions), e um Ctrl+Y aplicaria uma foto velha do projeto inteiro.
+    for (const auto& step : steps)
+        if (removesPlugins (step["id"].toString()))
+        {
+            app.captureLivePluginStates();
+            break;
+        }
+
     const auto before = wnl::toJson (model.get());
     juce::Array<juce::var> results;
 

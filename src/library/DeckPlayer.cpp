@@ -412,11 +412,6 @@ void DeckPlayer::setDeckGain (int deck, float newGain)
         gainTarget[(size_t) deck].store (juce::jlimit (0.0f, 4.0f, newGain));
 }
 
-float DeckPlayer::deckGain (int deck) const
-{
-    return juce::isPositiveAndBelow (deck, numDecks) ? gainTarget[(size_t) deck].load() : 0.0f;
-}
-
 void DeckPlayer::service()
 {
     publishPending();

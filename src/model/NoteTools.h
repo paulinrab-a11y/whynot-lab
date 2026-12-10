@@ -3,6 +3,8 @@
 #include "NoteCurves.h"
 #include "Project.h"
 
+#include <cmath>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -279,18 +281,20 @@ inline int chop (std::vector<Note>& notes, const std::set<int>& ids, int rateTic
         if (! picked (ids, n) || n.length <= rateTicks)
             continue;
 
-        const int pieces = juce::jmin (64, (n.length + rateTicks - 1) / rateTicks);
+        // no máximo 64 pedaços: numa nota longa o passo cresce, para os pedaços cobrirem a nota inteira
+        const int step = juce::jmax (rateTicks, (n.length + 63) / 64);
+        const int pieces = (n.length + step - 1) / step;
         const int end = n.end();
         const auto original = n;
 
         for (int i = 0; i < pieces; ++i)
         {
             auto piece = original;
-            piece.start = original.start + i * rateTicks;
-            piece.length = juce::jmin (rateTicks, end - piece.start);
+            piece.start = original.start + i * step;
+            piece.length = juce::jmin (step, end - piece.start);
             piece.velocity = juce::jlimit (1, 127, juce::roundToInt (original.velocity * (1.0f - juce::jlimit (0.0f, 1.0f, fade) * (float) i / (float) juce::jmax (1, pieces - 1))));
-            piece.pitch = curves::from (original.pitch, i * rateTicks);   // cada pedaço toca o trecho da curva que era dele
-            piece.mod = curves::from (original.mod, i * rateTicks);
+            piece.pitch = curves::from (original.pitch, i * step);   // cada pedaço toca o trecho da curva que era dele
+            piece.mod = curves::from (original.mod, i * step);
             curves::tidy (piece.pitch, curves::Kind::pitch);
             curves::tidy (piece.mod, curves::Kind::mod);
 
@@ -346,6 +350,56 @@ inline int flam (std::vector<Note>& notes, const std::set<int>& ids, int gapTick
     return (int) extra.size();
 }
 
+/** Forma da força (07/12, docs/fl-x-whynot-2026-12.md): a força das notas segue uma forma no tempo, a partir da mais
+    forte delas (o topo fica, as outras caem até `depth`, de 0 a 1). Feita de novo, dá o mesmo resultado.
+    - "up": crescendo, da primeira à última nota; "down": o contrário;
+    - "wave": onda de período `periodTicks`, forte no começo de cada período (o tempo no hi-hat);
+    - "random": cada nota cai um tanto ao acaso, até `depth`.
+    Devolve quantas mudaram; forma desconhecida devolve -1 sem mexer. */
+inline int shapeVelocity (std::vector<Note>& notes, const std::set<int>& ids, const juce::String& shape, float depth,
+                          int periodTicks, juce::Random& rng)
+{
+    if (! juce::StringArray { "up", "down", "wave", "random" }.contains (shape))
+        return -1;
+
+    depth = juce::jlimit (0.0f, 1.0f, depth);
+    int first = std::numeric_limits<int>::max(), last = 0, top = 1;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+        {
+            first = juce::jmin (first, n.start);
+            last = juce::jmax (last, n.start);
+            top = juce::jmax (top, n.velocity);
+        }
+
+    int changed = 0;
+
+    for (auto& n : notes)
+    {
+        if (! picked (ids, n))
+            continue;
+
+        const float t = last > first ? (float) (n.start - first) / (float) (last - first) : 1.0f;
+        float drop = 0.0f;   // 0 = a força do topo, 1 = cai `depth` inteiro
+
+        if (shape == "up")          drop = 1.0f - t;
+        else if (shape == "down")   drop = t;
+        else if (shape == "wave")   drop = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) (n.start - first) / (float) juce::jmax (1, periodTicks));
+        else                        drop = rng.nextFloat();
+
+        const int v = juce::jlimit (1, 127, juce::roundToInt ((float) top * (1.0f - depth * drop)));
+
+        if (v != n.velocity)
+        {
+            n.velocity = v;
+            ++changed;
+        }
+    }
+
+    return changed;
+}
+
 /** A nota da escala mais perto de `key` (empate: a de baixo). */
 inline int nearestInScale (int key, int scaleRoot, const std::vector<int>& degrees)
 {
@@ -375,6 +429,83 @@ inline int toScale (std::vector<Note>& notes, const std::set<int>& ids, int scal
             continue;
 
         const int k = nearestInScale (n.key, scaleRoot, degrees);
+
+        if (k != n.key)
+        {
+            n.key = k;
+            ++changed;
+        }
+    }
+
+    return changed;
+}
+
+/** Espelhar as teclas (08/12, como o "flip" do FL): a grave vira a aguda, em torno do meio entre a mais grave e
+    a mais aguda das notas escolhidas, então nenhuma sai da faixa. Devolve quantas mudaram. */
+inline int flipKeys (std::vector<Note>& notes, const std::set<int>& ids)
+{
+    int lo = 128, hi = -1;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+        {
+            lo = juce::jmin (lo, n.key);
+            hi = juce::jmax (hi, n.key);
+        }
+
+    int changed = 0;
+
+    for (auto& n : notes)
+        if (picked (ids, n) && lo + hi - n.key != n.key)
+        {
+            n.key = lo + hi - n.key;
+            ++changed;
+        }
+
+    return changed;
+}
+
+/** Espelhar no tempo: a frase toca de trás para frente dentro do trecho que ela ocupa (o fim da última vira o
+    começo da primeira). Shortcut: as curvas de pitch e mod da nota não viram junto; inverter quando alguém pedir. */
+inline int flipTime (std::vector<Note>& notes, const std::set<int>& ids)
+{
+    int first = std::numeric_limits<int>::max(), last = 0;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+        {
+            first = juce::jmin (first, n.start);
+            last = juce::jmax (last, n.end());
+        }
+
+    int changed = 0;
+
+    for (auto& n : notes)
+        if (picked (ids, n) && first + last - n.end() != n.start)
+        {
+            n.start = first + last - n.end();
+            ++changed;
+        }
+
+    return changed;
+}
+
+/** Limitar a uma faixa: a nota fora de [low, high] anda de oitava em oitava até cair dentro (a nota continua a
+    mesma, só a oitava muda). A faixa precisa de pelo menos uma oitava (high - low >= 11). */
+inline int limitRange (std::vector<Note>& notes, const std::set<int>& ids, int low, int high)
+{
+    jassert (high - low >= 11);
+    int changed = 0;
+
+    for (auto& n : notes)
+    {
+        if (! picked (ids, n))
+            continue;
+
+        int k = n.key;
+
+        while (k < low)   k += 12;
+        while (k > high)  k -= 12;
 
         if (k != n.key)
         {

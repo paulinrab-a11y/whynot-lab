@@ -1,6 +1,6 @@
 # Mixagem na WHYNOT LAB
 
-Efeitos nativos, presets e estilos de mixagem para trap, funk, rap e pop. Tudo é da WHYNOT: DSP escrito do zero
+Efeitos nativos, presets e estilos de mixagem para trap, funk, rap, pop, drill, phonk, R&B, lo-fi, afrobeats e reggaeton. Tudo é da WHYNOT: DSP escrito do zero
 (`src/dsp/`), sem copiar código, presets ou curvas de DAW ou plugin comercial. Os presets são pontos de partida
 pensados a partir de práticas de mixagem conhecidas; o ouvido decide o resto.
 
@@ -25,9 +25,9 @@ pensados a partir de práticas de mixagem conhecidas; o ouvido decide o resto.
 
 ![Mixer com o estilo trap: resumo da cadeia em cada faixa e o painel de efeitos do 808](screenshots/3.3-mixer-trap.png)
 
-## Os 30 efeitos
+## Os 31 efeitos
 
-No menu do slot eles vêm por categoria: Voz, Equalização, Dinâmica, Cor, Modulação, Espaço, Imagem e Master. Os doze marcados
+No menu do slot eles vêm por categoria: Voz, Equalização, Dinâmica, Cor, Modulação, Ritmo, Espaço, Imagem e Master. Os doze marcados
 com "(novo)" entraram em 21/10 e estão explicados em [Voz gravada em casa e beat pronto](#voz-gravada-em-casa-e-beat-pronto-efeitos-de-2110).
 Os seis marcados com "(26/10)" vieram do pedido de 26/10 e estão em [Clipper, lo-fi, modulação e EQ dinâmico](#clipper-lo-fi-modulação-e-eq-dinâmico-efeitos-de-2610).
 
@@ -58,6 +58,7 @@ Os seis marcados com "(26/10)" vieram do pedido de 26/10 e estão em [Clipper, l
 | **Chorus** (26/10) | Pad, guitarra e backing mais gordos e largos | 2 ou 4 cópias, velocidade, profundidade, atraso, largura, brilho das cópias |
 | **Flanger** (26/10) | O "avião passando" em hat, pad e transição | Atraso de 0,1 a 10 ms, varredura, realimentação positiva ou negativa, estéreo |
 | **Phaser** (26/10) | Movimento suave em Rhodes, synth e guitarra | 4, 6, 8 ou 12 estágios, centro, profundidade, realimentação, estéreo |
+| **Picote** (08/12) | Stutter do trap, tape stop do phonk, gate rítmico | Preso à grade da música: gate, picote, freio de fita e meia velocidade; veja [Picote](#picote-efeito-de-0812) |
 | **Reverb** | Espaço | Sala, Placa, Salão (rede de atraso com 8 linhas e modulação) |
 | **Delay** | Eco no tempo | Sincronizado ao BPM (1/32 a 1 compasso, com tercinas e pontuadas) ou tempo livre de 1 a 2000 ms, pingue-pongue, filtros, abaixa sob a voz |
 | **Estéreo** | Imagem | Largura 0-200%, grave mono abaixo de uma frequência, balanço, inverter fase, conferir em mono |
@@ -91,6 +92,25 @@ Detalhes técnicos que importam no uso:
   comparação com a versão antiga: `tests/dsp` ("nova contra a antiga").
 - **Disparo de outra trilha (sidechain):** no compressor, nos comps óptico e FET, no gate, na multibanda e no EQ dinâmico.
 - **Render igual ao que se ouve:** os valores entram sem rampa no começo do export.
+
+## Picote (efeito de 08/12)
+
+Volume e tempo presos à grade da música, para a virada no fim da frase. Só mexe com a música tocando: parado, o som passa
+como está. Ele guarda até 8 s do que passou e toca de novo do jeito que o modo manda:
+
+- **Gate rítmico:** abre no começo de cada pedaço da grade e cala no resto. "Quanto" é a parte aberta (50% = meio pedaço).
+- **Picote:** repete o começo de cada pedaço, do tamanho de "Pedaço" (1/64 a 1/8). É o stutter e o roll de hat do trap.
+- **Freio de fita:** no fim do pedaço, a fita desacelera até parar, com o volume caindo junto. "Quanto" é quanto do pedaço freia.
+- **Meia velocidade:** cada pedaço toca na metade do tempo, uma oitava abaixo.
+
+"Grade" vai de 1/16 a 1 compasso. "Mistura" decide quanto do som mexido entra: automatize de 0 a 100% para ligar o
+efeito só na virada. Depois de um pulo na régua, o pedaço em que a música caiu fica ao vivo; o próximo já picota.
+Presets: roll de hat, vocal chop, freio no fim do compasso, meia velocidade, gate de trance e gate bombeando.
+
+![Picote com o preset de freio no fim do compasso](screenshots/picote-janela.png)
+
+Para a IA: `mixer.addInsert {track, type: "picote", preset?}` e `mixer.setInsertParam` com `mode` (0 gate, 1 picote, 2 freio,
+3 meia velocidade), `division` (0 = 1/16 ... 4 = 1 compasso), `slice` (0 = 1/64 ... 3 = 1/8), `amount` e `mix` em %.
 
 ## Clipper, lo-fi, modulação e EQ dinâmico (efeitos de 26/10)
 
@@ -304,8 +324,8 @@ O MP3 cria picos entre as amostras ao ser decodificado. Por isso o export de MP3
 
 ## Presets
 
-São 194 ao todo: EQ 23, Compressor 13, Saturador 12, Afinação 8, Reverb 7, Transiente 6, Delay 6, Estéreo 6,
-Gate 6, Multibanda 6, Console 6, EQ vintage 6, Tom da voz 6, Harmonia 6, Lo-fi 6, Chorus 6, Limitador 5, Medidor 5, Comp óptico 5,
+São 208 ao todo: EQ 23, Compressor 13, Saturador 12, Afinação 8, Reverb 7, Transiente 6, Delay 6, Estéreo 6,
+Gate 6, Multibanda 6, Console 6, EQ vintage 6, Tom da voz 6, Harmonia 6, Lo-fi 6, Chorus 6, Limitador 11, Medidor 11, Comp óptico 5,
 Comp FET 5, Dobrador 5, Grave+ 5, EQ dinâmico 5, Clipper 5, Flanger 5, Phaser 5, Filtro 4, Nivelador 4, Limpa-voz 4 e De-esser 3. O nome do preset aparece no topo da janela do efeito; um `*` depois
 dele avisa que algum parâmetro foi mudado. Os nomes e descrições saem no `fx.list`.
 
@@ -351,6 +371,26 @@ O que o estilo faz com o que já existe:
   de delay recebem as cadeias do estilo;
 - sem trilha de kick, o compressor de sidechain do 808 vira um compressor comum, com o preset "808 / baixo controle";
 - sem trilha de voz, a multibanda do beat (que só existe para a voz abrir espaço) sai da cadeia, e o resto fica.
+
+### Os seis estilos de 08/12
+
+Drill, phonk, R&B, lo-fi, afrobeats e reggaeton (`allStyles()` em `src/dsp/FxCatalog.cpp`) seguem as mesmas
+regras e usam os presets que já existiam. Cada um ganhou só um preset de limitador e um de medidor com o próprio
+alvo. Onde cada um muda em relação aos quatro primeiros:
+
+| Estilo | O que muda | Master | Alvo |
+|---|---|---|---|
+| Drill | 808 com saturação dura, sidechain do kick e multibanda segurando o sub; voz agressiva; placa e 1/4 | EQ, cola, clipper, grave mono, limitador | ~ -7,5 LUFS |
+| Phonk | Kick e 808 no clipper; melodia com fita cassete; voz suja; sala curta | EQ, cola, fita, clipper, grave mono, limitador | ~ -6,5 LUFS |
+| R&B | Voz com comp óptico, de-esser e dois estágios; grave por igual; chimbal amaciado; apoio molhado (-6 dB); salão | EQ com ar, cola, fita, imagem, limitador macio | ~ -10 LUFS |
+| Lo-fi | Bateria colada e amaciada; sample com piano empoeirado; voz nivelada; sala e slap | EQ, cola, fita, limitador quase parado | ~ -11 LUFS |
+| Afrobeats | Percussão com ataque e aberta; sidechain leve no grave; voz clara; placa e 1/8 pontuado | EQ com ar, cola, fita, grave mono, limitador | ~ -8,5 LUFS |
+| Reggaeton | Kick com peso e caixa com estalo; grave saturado com sidechain; voz comprimida; placa e 1/4 | EQ com ar, cola, fita, clipper, grave mono, limitador | ~ -7 LUFS |
+
+Os seis foram conferidos pelo teste (todo efeito e preset existe, cadeias de até 8, voz e grave com receita, beat
+com a multibanda disparada pela voz) e aplicados no autoteste do app, mas **ninguém ouviu ainda** num projeto de
+verdade. Na música de demonstração do autoteste, sem tocar em nada, o master sai em: drill -7,6, phonk -5,8,
+R&B -10,2, lo-fi -11,6, afrobeats -8,6 e reggaeton -7,0 LUFS (o ganho dos limitadores foi acertado por essa medida).
 
 Os alvos são referências aproximadas do que se ouve em cada gênero, não regra. As plataformas de streaming
 normalizam para perto de -14 LUFS: um master mais alto que isso só soa mais baixo lá, e perde dinâmica.

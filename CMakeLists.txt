@@ -243,6 +243,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Tune.cpp
     src/app/selftest/Update.cpp
     src/app/selftest/UxReview.cpp
+    src/app/selftest/VelocityShape.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoicePlaylist.cpp
     src/app/selftest/WarpCapture.cpp

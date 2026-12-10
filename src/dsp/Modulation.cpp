@@ -278,7 +278,6 @@ void FlangerProcessor::reset() noexcept
     const float start = std::max (3.0f, (float) (minMs.getCurrent() * 0.001 * sampleRate));
     currentDelay.fill (start);
     delayStep.fill (0.0f);
-    lastTap.fill (0.0f);
     controlCounter = 0;
 }
 

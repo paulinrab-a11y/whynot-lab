@@ -476,6 +476,8 @@ void registerCoreCommands (CommandRegistry& r)
                  ch->tunedNotes.clear();   // afinação nota a nota (27/10): as notas eram do áudio antigo
                  ch->tuneFormantFollows = false;
                  ch->instrumentPreset = {};
+                 ch->slices.clear();   // as fatias eram pontos do áudio antigo: no novo, as notas tocariam trechos errados
+                 ch->sliceBpm = 0.0f;
 
                  // O desvio em cents era do sample antigo. Sem nota no novo (bateria), a raiz fica.
                  ch->rootCents = 0.0f;
@@ -653,14 +655,14 @@ void registerCoreCommands (CommandRegistry& r)
                  if (p.findChannel (channel) == nullptr)
                      return CommandResult::fail ("Canal não encontrado: "_t + channel);
 
-                 if (index < 0 || index >= pat->lengthSteps)
+                 if (index < 0 || index >= pat->stepCountFor (channel))
                      return CommandResult::fail ("Passo fora do padrão: "_t + juce::String (index));
 
                  if (params::has (a, "pan") && p.findChannel (channel)->kind != "sampler")
                      return CommandResult::fail ("O pan do passo vale só nos canais de sample (bateria e one-shots)."_t);
 
                  auto& steps = pat->steps[channel];
-                 steps.resize ((size_t) pat->lengthSteps);
+                 steps.resize ((size_t) pat->stepCountFor (channel));
                  auto& s = steps[(size_t) index];
 
                  if (params::has (a, "on"))        s.on = params::boolean (a, "on", s.on);
@@ -693,9 +695,10 @@ void registerCoreCommands (CommandRegistry& r)
                      return CommandResult::fail ("Canal não encontrado: "_t + channel);
 
                  auto& steps = pat->steps[channel];
-                 steps.assign ((size_t) pat->lengthSteps, Step{});
+                 const int count = pat->stepCountFor (channel);   // na tercina, 24 ou 12 por compasso (07/12)
+                 steps.assign ((size_t) count, Step{});
 
-                 for (int i = 0; i < juce::jmin (grid.length(), pat->lengthSteps); ++i)
+                 for (int i = 0; i < juce::jmin (grid.length(), count); ++i)
                  {
                      const auto ch = grid[i];
                      auto& s = steps[(size_t) i];
@@ -732,6 +735,64 @@ void registerCoreCommands (CommandRegistry& r)
                          std::fill (steps.begin(), steps.end(), Step{});
 
                  return CommandResult::success();
+             } });
+
+    // passos em tercina (07/12, docs/fl-x-whynot-2026-12.md): a grade dos passos de um canal no padrão
+    r.add ({ "steps.setResolution", "Grade dos passos"_t,
+             schema ({ { "channel", "string", true, "Id do canal" },
+                       { "grid", "string", true, "1/16 (padrão do rack), 1/16t (tercina de 16 avos: 6 por tempo, os hats do drill) ou "
+                                                 "1/8t (tercina de colcheia: 3 por tempo)"_t },
+                       { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* pat = targetPattern (p, a);
+                 const auto channel = params::string (a, "channel");
+                 const auto name = params::string (a, "grid");
+                 const std::map<juce::String, int> grids { { "1/16", ticksPerStep }, { "1/16t", 160 }, { "1/8t", 320 } };
+
+                 if (pat == nullptr)
+                     return CommandResult::fail ("Padrão não encontrado."_t);
+
+                 if (p.findChannel (channel) == nullptr)
+                     return CommandResult::fail ("Canal não encontrado: "_t + channel);
+
+                 if (grids.count (name) == 0)
+                     return CommandResult::fail ("Grade desconhecida: "_t + name + ". Use 1/16, 1/16t ou 1/8t."_t);
+
+                 // cada passo ligado vai para o passo da grade nova mais perto do mesmo tempo (dois no mesmo lugar: fica o primeiro)
+                 const int oldLen = pat->stepTicksFor (channel), newLen = grids.at (name);
+                 const auto old = pat->steps[channel];
+
+                 if (newLen == ticksPerStep) pat->stepGrid.erase (channel);
+                 else                        pat->stepGrid[channel] = newLen;
+
+                 std::vector<Step> fresh ((size_t) pat->stepCountFor (channel));
+                 int moved = 0, merged = 0;
+
+                 for (size_t i = 0; i < old.size(); ++i)
+                 {
+                     if (! old[i].on)
+                         continue;
+
+                     const auto to = (size_t) juce::jlimit (0, (int) fresh.size() - 1, juce::roundToInt ((double) i * oldLen / newLen));
+
+                     if (fresh[to].on)
+                         ++merged;
+                     else
+                     {
+                         fresh[to] = old[i];
+                         ++moved;
+                     }
+                 }
+
+                 pat->steps[channel] = std::move (fresh);
+                 auto* o = new juce::DynamicObject();
+                 o->setProperty ("grid", name);
+                 o->setProperty ("steps", pat->stepCountFor (channel));
+                 o->setProperty ("moved", moved);
+                 o->setProperty ("merged", merged);
+                 return CommandResult::success (juce::var (o));
              } });
 
     //==========================================================================

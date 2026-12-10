@@ -57,8 +57,8 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Arpeggiate ([M/pianoroll_arpeggiate.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_arpeggiate.htm)) | PR #8 | NoteTools.h, `pianoroll.transform op=arp` | — | médio |
 | Strum ([M/pianoroll_strum.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_strum.htm)) | tem | NoteTools.h `strum` | — | médio |
 | Flam ([M/pianoroll_flam.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_flam.htm)) | falta | NoteTools.h | P | médio |
-| Flip ([M/pianoroll_flip.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_flip.htm)) | falta | NoteTools.h | P | médio |
-| Limit ([M/pianoroll_limit.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_limit.htm)) | parcial (`toScale` leva à escala; não limita a uma faixa de teclas) | NoteTools.h `toScale` | P | baixo |
+| Flip ([M/pianoroll_flip.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_flip.htm)) | **feito em 08/12** (extra-espelhar): `op: "flip"`, teclas e tempo | NoteTools.h `flipKeys`/`flipTime` | P | médio |
+| Limit ([M/pianoroll_limit.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_limit.htm)) | **feito em 08/12** (extra-espelhar): `op: "limit"` | NoteTools.h `limitRange` | P | baixo |
 | Randomize ([M/pianoroll_random.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_random.htm)) | parcial (humanizar com semente; as Ideias geram partes inteiras) | NoteTools.h `humanize`; src/ideas | P | médio |
 | Scale levels e LFO na força/pan ([M/pianoroll_scale.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_scale.htm), [M/pianoroll_lfo.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_lfo.htm)) | falta (a raia de força é editada à mão) | PianoRoll.cpp (raia Força); automation/Shapes.h serve de base | P | alto (rampa de força nos hats) |
 | Claw machine ([M/pianoroll_claw.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_claw.htm)) | falta | — | P | baixo |
@@ -159,7 +159,7 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 |---|---|---|---|---|
 | Navegador de samples com prévia, busca e favoritos | tem (com BPM, tom e filtro "combina com o projeto") | SampleBrowser.cpp, `browser.find` | — | alto |
 | Prévia de MIDI no navegador (26.2) | falta | SampleBrowser.cpp | P | baixo |
-| "Find similar" (sons parecidos, 24.2/25.2) | falta | SoundInfo.cpp, SampleAnalysis.cpp | M | médio |
+| "Find similar" (sons parecidos, 24.2/25.2) | **feito em 08/12** (extra-parecidos) | SoundInfo.cpp, SampleAnalysis.cpp | M | médio |
 | Gravar áudio com takes em loop, punch, contagem | tem | `record.*`, `takes.*` | — | alto |
 | Capturar o MIDI tocado sem gravar | tem | `record.captureMidi` | — | médio |
 | **Audio logger** (26.1: a entrada da placa gravada o tempo todo, para recuperar o que passou) | **falta** | RecordEngine.cpp, InputRecorder.cpp | P-M | alto (freestyle de rap) |
@@ -197,18 +197,24 @@ Ordenado pelo valor para trap/funk/phonk/rap dividido pelo tamanho. Ficam de for
    Um campo opcional de grade por padrão ou canal (`stepsPerBeat` 4 ou 3) em `Pattern`/`Step` (`src/model/Project.h`), no `.wnl` como os campos opcionais de `WnlFormat.cpp`. O tempo dos passos é calculado no `src/engine/Projector.cpp` (o mesmo lugar do roll e do swing). O desenho fica na `src/ui/ChannelRack.cpp`, e `steps.setGrid` ganha o parâmetro.
 5. **Efeito de volume e tempo em grade: stutter, tape stop, meia-velocidade, gate rítmico (M, alto para phonk e trap).**
    Um processador novo em `src/dsp` (molde: `Gate.cpp` + `DelayLine.h` para o buffer de repetição), sincronizado pelo BPM do transporte e registrado em `allEffects()` de `src/dsp/FxCatalog.cpp`, com presets no mesmo arquivo. A UI de desenho de forma reaproveita `src/ui/fx/FxWidgets.cpp`. Nome próprio, sem nome comercial.
+   **Feito em 08/12 (branch extra-picote):** o efeito Picote, categoria Ritmo, com seis presets; veja `docs/mixagem.md`.
 6. **Dividir um padrão por canal (P, médio).**
    Comando `pattern.splitByChannel`: para cada canal com notas ou passos, um `pattern.clone` só com aquele canal e um `playlist.addItem` em raias seguidas, num único desfazer. O molde está em `CoreCommands.cpp` (`pattern.clone`) e `CompositionCommands.cpp` (`playlist.addItem`).
 7. **Automação de BPM: beat switch, desaceleração do phonk (M, médio-alto).**
    Novo `kind "tempo"` em `src/automation/AutomationTarget.h`, listado em `automation.targets`. O `src/engine/Projector.cpp` escreve a curva na `TempoSequence` do Tracktion, e `MidiExport.cpp`/`Exporter.cpp` passam a levar o mapa de andamento. O PDC e o warp dos clipes precisam de teste.
+   **Feito em 08/12 (branch extra-andamento):** alvo "Andamento" no master; veja `docs/gravacao.md`. O áudio não estica com a curva.
 8. **Snap na escala da entrada MIDI e do teclado do computador (P, médio).**
    No caminho das notas ao vivo (`AppController.cpp`, perto da entrada MIDI ~2456, e `live.note` em `DeviceCommands.cpp`), aplicar `nearestInScale` de `NoteTools.h` quando a chave "encaixar na escala" estiver ligada. A chave já existe no piano roll. A gravação e o `record.captureMidi` recebem a nota já encaixada.
+   **Feito em 08/12 (branch extra-escala), em parte:** o teclado do computador e o `live.note` (`live.setScaleSnap`); o teclado MIDI físico não, porque toca pelo motor direto; veja `docs/como-rodar.md` 7e.
 9. **Flip e limitar a uma faixa de teclas (P, médio-baixo).**
    Mais duas funções puras em `NoteTools.h` (espelhar em torno de uma tecla ou no tempo; dobrar as notas para dentro de uma faixa de oitavas) e ops no `pianoroll.transform`. Como o item 1, é só modelo e menu, sem motor novo.
+   **Feito em 08/12 (branch extra-espelhar):** `op: "flip"` e `op: "limit"`, no menu Editar do piano roll.
 10. **Sons parecidos no navegador (M, médio).**
     Uma "impressão" curta por arquivo (envelope, brilho e centróide espectral) calculada junto da leitura de BPM e tom de `src/engine/SoundInfo.cpp`/`SampleAnalysis.cpp` e guardada no `sons-analise.json`. A ordem por distância vira um filtro a mais em `SampleBrowser.cpp` e um parâmetro `similarTo` em `browser.find`.
+    **Feito em 08/12 (branch extra-parecidos):** `soundinfo::fingerprint`/`distance`, o "Sons parecidos com este" no menu do som e o `similarTo` do `browser.find`.
 11. **Arranjos alternativos no mesmo projeto (M, médio).**
     Em `Project.h`, uma lista de arranjos, cada um com os próprios `PlaylistItem`, raias e marcadores, mais o id do ativo, no `.wnl` como campo opcional. Comandos `arrangement.add/clone/select/rename` no molde de `pattern.add/clone/select/rename`, e um seletor no topo da `src/ui/Playlist.cpp`.
+    **Feito em 08/12 (branch `extra-arranjos`):** `Project::arrangements` e `activeArrangement`; o ativo mora nos campos da playlist. Comandos `arrangement.list/add/select/rename/delete` (`add` com `clone` duplica). Seletor ao lado das ferramentas da playlist. No `.wnl`, `arrangements` e `activeArrangement` só quando há mais de um arranjo (ou o único foi renomeado), com o recurso `arrangements` em `app.features`. Autoteste `src/app/selftest/Arrangements.cpp`.
 12. **Seguidor de nível: o volume de uma trilha move um parâmetro (M, médio).**
     Uma fonte de macro nova em `src/automation/Macros.h` que lê o nível de uma trilha pelo mesmo caminho do `Insert.sidechain` (`mixer.setInsertSidechain`), com ataque e soltura. Os destinos são os `MacroLink` que já existem (`mixer.mapMacro`), e com isso o filtro abre com o kick sem desenhar automação.
 

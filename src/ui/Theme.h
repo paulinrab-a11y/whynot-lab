@@ -129,7 +129,6 @@ struct Palette
 
 const Palette& palette (ColourScheme);
 ColourScheme currentScheme() noexcept;
-bool isLightScheme() noexcept;
 
 /** Troca os tokens. Quem pinta depois já usa as cores novas; para a tela aberta, chame também
     LookAndFeel::refreshColours() e reskinAll(). */

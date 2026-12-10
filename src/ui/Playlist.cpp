@@ -375,7 +375,7 @@ PlaylistGrid::Preview PlaylistGrid::buildPreview (const Project& p, const Patter
         if (auto it = pat.steps.find (c.id); it != pat.steps.end())
             for (size_t i = 0; i < it->second.size(); ++i)
                 if (it->second[i].on)
-                    pv.marks.push_back ({ (int) i * ticksPerStep, ticksPerStep * 3 / 4, top + laneH * 0.2f, laneH * 0.6f });
+                    pv.marks.push_back ({ (int) i * pat.stepTicksFor (c.id), pat.stepTicksFor (c.id) * 3 / 4, top + laneH * 0.2f, laneH * 0.6f });
 
         if (auto* notes = pat.notesFor (c.id))
         {
@@ -4247,7 +4247,31 @@ Playlist::Playlist (AppController& a) : app (a), grid (a), lanes (a)
     lanes.onHeightChanged = [this] { resized(); };
     lanes.onStatus = [this] (const juce::String& m, bool e) { if (onStatus) onStatus (m, e); };
 
+    // arranjos alternativos (08/12): os itens 1..N trocam; os de 1000 em diante são ações
+    theme::styleComboBox (arrangementBox, Icon::pattern);
+    arrangementBox.setTooltip ("Arranjos: versões da música com os mesmos padrões e o mesmo mixer (a versão curta, a "
+                               "estendida, a do clipe). Cada um tem a própria playlist e os próprios marcadores."_t);
+    arrangementBox.setWantsKeyboardFocus (false);
+    arrangementBox.onChange = [this]
+    {
+        const int id = arrangementBox.getSelectedId();
+        const int active = app.getModel().get().activeArrangement;
+
+        if (id >= 1 && id < 1000 && id - 1 != active)
+            app.run ("arrangement.select", args ({ { "index", id - 1 } }));
+        else if (id == 1000 || id == 1001)
+            app.run ("arrangement.add", args ({ { "clone", id == 1001 } }));
+        else if (id == 1002)
+            askArrangementName();
+        else if (id == 1003)
+            app.run ("arrangement.delete");
+
+        arrangementsShown.clear();   // volta a mostrar o ativo (e a lista nova, se mudou)
+        fillArrangements (app.getModel().get());
+    };
+
     addAndMakeVisible (snapBox);
+    addAndMakeVisible (arrangementBox);
     addAndMakeVisible (toolSwitch);
     addChildComponent (songButton);
     addAndMakeVisible (voiceButton);
@@ -4268,8 +4292,63 @@ void Playlist::updateSnapLabel()
         snapBox.setSelectedId (1, juce::dontSendNotification);   // o texto à vista só muda assim
 }
 
+void Playlist::fillArrangements (const Project& p)
+{
+    juce::StringArray names;
+
+    if (p.arrangements.empty())
+        names.add ("Arranjo 1"_t);
+
+    for (auto& a : p.arrangements)
+        names.add (a.name);
+
+    const auto shown = names.joinIntoString ("|") + "#" + juce::String (p.activeArrangement);
+
+    if (shown == arrangementsShown)
+        return;
+
+    arrangementsShown = shown;
+    arrangementBox.clear (juce::dontSendNotification);
+
+    for (int i = 0; i < names.size(); ++i)
+        arrangementBox.addItem (names[i], i + 1);
+
+    arrangementBox.addSeparator();
+    arrangementBox.addItem ("Novo arranjo (playlist vazia)"_t, 1000);
+    arrangementBox.addItem ("Duplicar este arranjo"_t, 1001);
+    arrangementBox.addItem ("Renomear este arranjo..."_t, 1002);
+    arrangementBox.addItem ("Apagar este arranjo"_t, 1003);
+    arrangementBox.setItemEnabled (1003, names.size() > 1);
+    arrangementBox.setSelectedId (p.activeArrangement + 1, juce::dontSendNotification);
+}
+
+void Playlist::askArrangementName()
+{
+    const auto& p = app.getModel().get();
+    const auto current = p.arrangements.empty() ? juce::String ("Arranjo 1"_t) : p.arrangements[(size_t) p.activeArrangement].name;
+    renameDialog = std::make_unique<juce::AlertWindow> ("Renomear o arranjo"_t, "O nome aparece no seletor da playlist."_t,
+                                                        juce::MessageBoxIconType::NoIcon, this);
+    renameDialog->addTextEditor ("name", current, "Nome"_t);
+    renameDialog->addButton ("Renomear", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    renameDialog->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<Playlist> safe (this);
+    renameDialog->enterModalState (true, juce::ModalCallbackFunction::create ([safe] (int choice)
+    {
+        if (safe == nullptr)
+            return;
+
+        const auto name = safe->renameDialog != nullptr ? safe->renameDialog->getTextEditorContents ("name").trim() : juce::String();
+        juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->renameDialog.reset(); });   // fora do aviso dele
+
+        if (choice == 1 && name.isNotEmpty())
+            safe->app.run ("arrangement.rename", args ({ { "to", name } }));
+    }), false);
+}
+
 void Playlist::refresh (const Project& p)
 {
+    fillArrangements (p);
     songMode = p.songMode;
     songButton.setVisible (! songMode);
     grid.refresh (p);
@@ -4287,7 +4366,7 @@ void Playlist::paint (juce::Graphics& g)
     g.fillRect (bar.removeFromBottom (1));
 
     bar.reduce (metric::pad, 0);
-    bar.removeFromLeft (toolSwitch.getRight() + metric::gap);
+    bar.removeFromLeft (arrangementBox.getRight() + metric::gap);
 
     // o que um clique na grade coloca: pílula com o ícone do padrão e o nome
     g.setColour (colour::textFaint);
@@ -4327,6 +4406,8 @@ void Playlist::resized()
     snapBox.setBounds (bar.removeFromLeft (156));
     bar.removeFromLeft (theme::metric::gap);
     toolSwitch.setBounds (bar.removeFromLeft (toolSwitch.getIdealWidth()));
+    bar.removeFromLeft (theme::metric::gap);
+    arrangementBox.setBounds (bar.removeFromLeft (170));
     voiceButton.setBounds (bar.removeFromRight (voiceButton.getIdealWidth (theme::metric::control)));
     bar.removeFromRight (theme::metric::gap);
     followButton.setBounds (bar.removeFromRight (followButton.getIdealWidth (theme::metric::control)));

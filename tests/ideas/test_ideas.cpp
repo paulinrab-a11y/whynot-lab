@@ -138,7 +138,7 @@ static void testGenreData()
             if (! validGrid (r.grid, "x-.", false, { 16, 32 }))  { gridsOk = false; bad = std::string (g.id) + " acordes " + r.grid; }
 
         for (auto& r : g.bassGrooves)
-            if (! validGrid (r.grid, "rfoa-.", false, { 16, 32 })) { gridsOk = false; bad = std::string (g.id) + " baixo " + r.grid; }
+            if (! validGrid (r.grid, "rfoat-.", false, { 16, 32 })) { gridsOk = false; bad = std::string (g.id) + " baixo " + r.grid; }
 
         for (auto& b : g.beats)
         {
@@ -845,6 +845,201 @@ static void testReviewFixes()
     CHECK (v3.size() == 3 && hasSeventh && ! hasNinth, "Am9 em 3 vozes guarda a sétima e tira a quinta e a nona");
 }
 
+//==============================================================================
+// Variedade: mede quanto o gerador se repete, entre ideias (sementes) e dentro de uma ideia.
+// Ritmo de um compasso = os inícios (em semicolcheias) das notas; altura = intervalos entre notas seguidas.
+struct VarietyStats
+{
+    double distinctIdeas = 0;     // fração de sementes com resultado único
+    double barsPerIdea = 0;       // média, por ideia, da fração de compassos com ritmo diferente
+    int rhythmVocab = 0;          // ritmos de compasso diferentes no conjunto todo
+    int intervalVocab = 0;        // pares de intervalos seguidos diferentes (melodia, baixo, arpejo)
+};
+
+static std::string barRhythm (const std::vector<GenNote>& notes, int bar)
+{
+    std::string s (16, '.');
+
+    for (auto& n : notes)
+        if (n.start >= bar * ticksPerBar && n.start < (bar + 1) * ticksPerBar)
+            s[(size_t) ((n.start % ticksPerBar) / ticksPerStep)] = 'x';
+
+    return s;
+}
+
+static VarietyStats measureVariety (const char* genre, Part part, int seeds, int bars)
+{
+    const auto* g = findGenre (genre);
+    std::set<std::string> ideas, rhythms, intervals;
+    double barsSum = 0;
+
+    for (int s = 1; s <= seeds; ++s)
+    {
+        auto r = request (genre, part, (uint32_t) (s * 7919), g->preferMinor ? 9 : 0, g->preferMinor ? "minor" : "major");
+        r.bars = bars;
+        std::string whole;
+        std::set<std::string> local;
+
+        if (part == Part::drums)
+        {
+            const auto d = generateDrums (r);
+
+            for (int b = 0; b < bars; ++b)
+            {
+                std::string bar;
+
+                for (auto& [role, steps] : d.lanes)
+                    for (int k = 0; k < 16; ++k)
+                    {
+                        const auto& st = steps[(size_t) (b * 16 + k)];
+                        bar += st.on ? (char) ('0' + std::min (st.roll, 9)) : '.';
+                    }
+
+                rhythms.insert (bar);
+                local.insert (bar);
+                whole += bar;
+            }
+        }
+        else
+        {
+            const auto res = generate (r);
+            std::vector<int> line;
+
+            for (auto& n : res.notes)
+            {
+                whole += std::to_string (n.start) + ":" + std::to_string (n.key) + ":" + std::to_string (n.length) + " ";
+
+                if (line.empty() || n.start != res.notes[&n - res.notes.data() - 1].start)
+                    line.push_back (n.key);
+            }
+
+            for (int b = 0; b < bars; ++b)
+            {
+                const auto rh = barRhythm (res.notes, b);
+                rhythms.insert (rh);
+                local.insert (rh);
+            }
+
+            for (size_t i = 2; i < line.size(); ++i)
+                intervals.insert (std::to_string (line[i - 1] - line[i - 2]) + "," + std::to_string (line[i] - line[i - 1]));
+        }
+
+        ideas.insert (whole);
+        barsSum += (double) local.size() / bars;
+    }
+
+    return { (double) ideas.size() / seeds, barsSum / seeds, (int) rhythms.size(), (int) intervals.size() };
+}
+
+static void testVariety()
+{
+    std::printf ("Variedade (24 sementes, 8 compassos, tudo no meio)\n");
+
+    const Part parts[] = { Part::chords, Part::melody, Part::arp, Part::bass, Part::eightOhEight, Part::drums };
+    const int seeds = 24, bars = 8;
+
+    // Linha de base antes do vocabulário novo (08/12/2026), para comparar:
+    //   acordes 78% únicas, 12% compassos diferentes, 3,4 ritmos; baixo 50%, 12%, 2,4;
+    //   arpejo 91%, 12%, 1 ritmo; bateria 30,5 ritmos; 10,7 progressões por gênero.
+    // Os pisos abaixo ficam acima dela: se o gerador voltar a se repetir, o teste falha.
+    struct Floor { Part part; double worstDistinct, barsPerIdea, rhythms; };
+    const Floor floors[] = {
+        { Part::chords, 0.95, 0.18, 7.0 }, { Part::melody, 0.95, 0.35, 60.0 }, { Part::arp, 0.95, 0.18, 4.0 },
+        { Part::bass, 0.95, 0.18, 5.0 }, { Part::eightOhEight, 0.95, 0.25, 6.0 }, { Part::drums, 0.95, 0.5, 50.0 },
+    };
+
+    for (auto part : parts)
+    {
+        double distinct = 0, barsPer = 0, worstDistinct = 1;
+        int rhythm = 0, interval = 0, worstRhythm = 1000;
+        std::string worstGenre;
+
+        for (auto& g : allGenres())
+        {
+            const auto v = measureVariety (g.id, part, seeds, bars);
+            distinct += v.distinctIdeas;
+            barsPer += v.barsPerIdea;
+            rhythm += v.rhythmVocab;
+            interval += v.intervalVocab;
+            worstDistinct = std::min (worstDistinct, v.distinctIdeas);
+
+            if (v.rhythmVocab < worstRhythm)
+            {
+                worstRhythm = v.rhythmVocab;
+                worstGenre = g.id;
+            }
+        }
+
+        const double n = (double) allGenres().size();
+        std::printf ("  %-6s ideias únicas %.0f%% (pior %.0f%%)  compassos diferentes por ideia %.0f%%  ritmos %.1f (pior %d, %s)  intervalos %.1f\n",
+                     std::string (partId (part)).c_str(), 100 * distinct / n, 100 * worstDistinct, 100 * barsPer / n,
+                     rhythm / n, worstRhythm, worstGenre.c_str(), interval / n);
+
+        for (auto& f : floors)
+            if (f.part == part)
+                CHECK (worstDistinct >= f.worstDistinct && barsPer / n >= f.barsPerIdea && rhythm / n >= f.rhythms,
+                       "%s: piso de variedade (únicas >= %.0f%%, compassos diferentes >= %.0f%%, ritmos >= %.1f)",
+                       std::string (partId (part)).c_str(), 100 * f.worstDistinct, 100 * f.barsPerIdea, f.rhythms);
+    }
+
+    // Progressões diferentes por gênero (48 sementes, clima padrão)
+    double progs = 0;
+    int worstProgs = 1000;
+
+    for (auto& g : allGenres())
+    {
+        std::set<std::string> seen;
+
+        for (uint32_t s = 1; s <= 48; ++s)
+            seen.insert (generate (request (g.id, Part::chords, s * 31, 9, g.preferMinor ? "minor" : "major")).progression);
+
+        progs += (double) seen.size();
+        worstProgs = std::min (worstProgs, (int) seen.size());
+    }
+
+    std::printf ("  progressões diferentes em 48 ideias: %.1f por gênero (pior %d)\n", progs / (double) allGenres().size(), worstProgs);
+    CHECK (progs / (double) allGenres().size() >= 13.0 && worstProgs >= 8, "progressões: pelo menos 13 por gênero em média e 8 no pior");
+
+    // Aleatoriedade controlada: a variedade não pode quebrar o determinismo nem o "Variar".
+    auto r8 = request ("trap", Part::drums, 4242);
+    r8.bars = 8;
+    const auto d0 = generateDrums (r8), d1 = generateDrums (r8);
+    bool same = d0.lanes.size() == d1.lanes.size();
+
+    for (size_t l = 0; same && l < d0.lanes.size(); ++l)
+        for (size_t i = 0; i < d0.lanes[l].second.size(); ++i)
+            same = same && d0.lanes[l].second[i].on == d1.lanes[l].second[i].on && d0.lanes[l].second[i].roll == d1.lanes[l].second[i].roll;
+
+    auto rArp = request ("lofi", Part::arp, 99);
+    rArp.bars = 8;
+    CHECK (same && generate (rArp).notes == generate (rArp).notes, "8 compassos com variação: a mesma semente ainda dá o mesmo resultado");
+
+    // Virada da progressão: 8 compassos de uma progressão de 4 às vezes trocam o último acorde da 2ª volta.
+    int turned = 0;
+
+    for (uint32_t s = 1; s <= 40; ++s)
+    {
+        auto rt = request ("pop", Part::chords, s, 0, "major");
+        rt.bars = 8;
+        const auto res = generate (rt);
+        std::vector<std::string> t;
+
+        for (size_t p = 0; p < res.progression.size();)
+        {
+            const auto e = std::min (res.progression.find (' ', p), res.progression.size());
+            t.push_back (res.progression.substr (p, e - p));
+            p = e + 1;
+        }
+
+        const size_t h = t.size() / 2;
+        const bool repeatsButLast = t.size() >= 4 && t.size() % 2 == 0 && t[h - 1] != t.back()
+                                    && std::equal (t.begin(), t.begin() + (long) h - 1, t.begin() + (long) h);
+        turned += repeatsButLast && res.chords.size() == t.size() ? 1 : 0;
+    }
+
+    CHECK (turned >= 8 && turned <= 36, "virada na 2ª volta em parte das ideias de 8 compassos (%d de 40)", turned);
+}
+
 int main()
 {
     testTheory();
@@ -855,6 +1050,7 @@ int main()
     testPrompt();
     testPromptTable();
     testReviewFixes();
+    testVariety();
 
     std::printf ("\n%s: %d falha(s)\n", failures == 0 ? "OK" : "FALHOU", failures);
     return failures == 0 ? 0 : 1;

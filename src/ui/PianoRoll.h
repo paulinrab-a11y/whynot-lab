@@ -257,7 +257,6 @@ public:
 
     /** Painel do WHYNOT Ideias à direita da grade. */
     void setIdeasVisible (bool);
-    bool isIdeasVisible() const                       { return ideas.isVisible(); }
 
     /** Dicas do beat: liga e desliga (vale para a sessão). O botão só aparece com um beat analisado no projeto. */
     void setBeatHintsOn (bool);
@@ -279,6 +278,8 @@ public:
     /** O menu Editar e o submenu do carimbo de acorde (públicos para o autoteste abrir sem clicar). */
     juce::PopupMenu makeEditMenu();
     juce::PopupMenu makeArpMenu();   // Editar > Arpejar os acordes (07/12)
+    /** Gravação passo a passo (07/12): liga no canal deste piano roll, com o passo da grade de agora. */
+    void toggleStepRecord (bool on);
     juce::PopupMenu makeChordMenu();
     /** O menu do botão Groove (29/10): o swing e o humanizar das notas do canal, só na hora de tocar. Os ids são
         100 + o índice de grooveSwings e 200 + o de grooveHumanize; público para o autoteste. */

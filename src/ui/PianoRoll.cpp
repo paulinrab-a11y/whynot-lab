@@ -167,6 +167,8 @@ void PianoRollGrid::refresh (const Project& p, const juce::String& newChannel)
         // Passos do channel rack aparecem como notas; viram notas de verdade na primeira edição.
         if (auto it = pat->steps.find (channel); it != pat->steps.end())
         {
+            const int stepLen = pat->stepTicksFor (channel);   // 1/16 ou tercina
+
             for (size_t i = 0; i < it->second.size(); ++i)
             {
                 const auto& s = it->second[i];
@@ -180,8 +182,8 @@ void PianoRollGrid::refresh (const Project& p, const juce::String& newChannel)
                 {
                     Note n;
                     n.id = -(int) stepNotes.size() - 1;
-                    n.start = (int) i * ticksPerStep + k * (ticksPerStep / roll);
-                    n.length = ticksPerStep / roll;
+                    n.start = (int) i * stepLen + k * (stepLen / roll);
+                    n.length = stepLen / roll;
                     n.key = juce::jlimit (0, 127, ch->rootKey + s.pitch);
                     n.velocity = s.velocity;
                     stepNotes.push_back (n);
@@ -553,6 +555,18 @@ void PianoRollGrid::paint (juce::Graphics& g)
         {
             g.setColour (colour::textDim.withAlpha (0.6f));
             g.fillRect (x - 0.5f, (float) area.getY(), 1.0f, (float) area.getHeight());
+        }
+    }
+
+    // gravação passo a passo (07/12): parado, o cursor laranja mostra onde entra a próxima nota tocada
+    if (const auto step = app.stepRecord(); step.on && playhead < 0.0 && channel == app.liveChannel())
+    {
+        const float x = tickToX (step.at);
+
+        if (x >= (float) area.getX() && x <= (float) area.getRight())
+        {
+            g.setColour (colour::signal);
+            g.fillRect (x - 1.0f, 0.0f, 2.0f, (float) area.getBottom());
         }
     }
 
@@ -1425,7 +1439,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     static const std::map<juce::String, juce::String> titles {
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
         { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
-        { "chop", "Picotar" }, { "flam", "Flam" } };
+        { "chop", "Picotar" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
     auto a = args ({ { "channel", channel }, { "op", op }, { "amount", amount } });
@@ -1483,6 +1497,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
                                          + juce::String (changed - result.value["removed"].size()) + " notas de arpejo. Ctrl+Z desfaz."_t;
     else if (op == "chop")     message = count (" repetição nova (picotar)", " repetições novas (picotar)");
     else if (op == "flam")     message = count (" flam antes da nota", " flams antes das notas");
+    else if (op == "velocity") message = count (" nota com a força nova (veja na raia Força)", " notas com a força nova (veja na raia Força)");
 
     if (onStatus)
         onStatus (message, false);
@@ -2777,7 +2792,7 @@ void PianoRoll::setIdeasVisible (bool on)
 juce::PopupMenu PianoRoll::makeEditMenu()
 {
     // vale nas notas selecionadas; sem seleção, em todas (como no FL)
-    juce::PopupMenu menu, humanize, strum, chop, flam;
+    juce::PopupMenu menu, humanize, strum, chop, flam, shape;
     juce::Component::SafePointer<PianoRoll> safe (this);
     auto tool = [safe] (const char* op, double amount = 0.5)
     {
@@ -2820,6 +2835,39 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     addAction (flam, 51, "Médio"_t, tool ("flam", 0.5));
     addAction (flam, 52, "Largo"_t, tool ("flam", 1.0));
     menu.addSubMenu ("Flam: uma nota mais fraca logo antes de cada nota"_t, flam);
+
+    // forma da força (07/12): crescendo, onda no tempo (o balanço do hi-hat) ou ao acaso, a partir da nota mais forte
+    auto shapeTool = [safe] (const char* shapeId, const char* rate, double depth)
+    {
+        return [safe, shapeId, rate, depth]
+        {
+            if (safe != nullptr)
+                safe->grid.runTransform ("velocity", depth, args ({ { "shape", shapeId }, { "rate", rate } }));
+        };
+    };
+    addAction (shape, 60, "Subindo (crescendo)"_t, shapeTool ("up", "1/4", 0.6));
+    addAction (shape, 61, "Descendo"_t, shapeTool ("down", "1/4", 0.6));
+    addAction (shape, 62, "Onda: forte em cada tempo"_t, shapeTool ("wave", "1/4", 0.5));
+    addAction (shape, 63, "Onda: forte em cada meio tempo"_t, shapeTool ("wave", "1/8", 0.5));
+    addAction (shape, 64, "Onda: forte em cada compasso"_t, shapeTool ("wave", "1", 0.6));
+    addAction (shape, 65, "Ao acaso"_t, shapeTool ("random", "1/4", 0.4));
+    menu.addSubMenu ("Forma da força: crescendo, onda ou ao acaso"_t, shape);
+
+    // espelhar e limitar a uma faixa (08/12, docs/fl-x-whynot-2026-12.md item 9)
+    auto extraTool = [safe] (const char* op, juce::var extra)
+    {
+        return [safe, op, extra] { if (safe != nullptr) safe->grid.runTransform (op, 0.5, extra); };
+    };
+    juce::PopupMenu limit;
+    addAction (menu, 70, "Espelhar: a grave vira a aguda"_t, extraTool ("flip", args ({ { "axis", "keys" } })));
+    addAction (menu, 71, "Espelhar no tempo: de trás para frente"_t, extraTool ("flip", args ({ { "axis", "time" } })));
+    int limitId = 72;
+
+    for (int low : { 36, 48, 60 })
+        addAction (limit, limitId++, noteNamePt (low) + " a "_t + noteNamePt (low + 23),
+                   extraTool ("limit", args ({ { "low", low }, { "high", low + 23 } })));
+
+    menu.addSubMenu ("Limitar a duas oitavas (as de fora mudam de oitava)"_t, limit);
     addAction (menu, 8, "Levar as notas para a escala do tom"_t, tool ("toScale"));
     addAction (menu, 9, "Encaixar na escala ao desenhar e mover"_t, [safe]
     {
@@ -2836,6 +2884,13 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     menu.addSubMenu ("Carimbo de acorde: o clique põe o acorde inteiro"_t, makeChordMenu(), true, nullptr, grid.getChordStamp().isNotEmpty());
     menu.addSeparator();
     addAction (menu, 10, "Importar MIDI...  (ou arraste o .mid para cá)"_t, [safe] { if (safe != nullptr) safe->chooseMidiFile(); });
+    // gravação passo a passo (07/12): parado, cada nota do teclado entra no cursor laranja e ele anda um passo da grade
+    const bool stepping = app.stepRecord().on && app.liveChannel() == channel;
+    addAction (menu, 15, "Gravar passo a passo: cada nota tocada entra e anda um passo"_t, [safe, stepping]
+    {
+        if (safe != nullptr)
+            safe->toggleStepRecord (! stepping);
+    }, stepping);
     addAction (menu, 14, "Capturar o que eu toquei agora (Capture MIDI)"_t, [safe]
     {
         // a última frase tocada no teclado-piano ou no controlador, gravando ou não (bloco 3)
@@ -2851,6 +2906,24 @@ juce::PopupMenu PianoRoll::makeEditMenu()
                             ! result.ok);
     });
     return menu;
+}
+
+void PianoRoll::toggleStepRecord (bool on)
+{
+    // começa no início do padrão; o passo é a grade de agora (Ctrl+Z tira a última nota, uma por vez)
+    const int snap = grid.getSnapTicks();
+    const auto result = app.run ("pianoroll.stepRecord",
+                                 on ? args ({ { "on", true }, { "channel", channel }, { "at", 0 },
+                                              { "length", snap > 1 ? snap : ticksPerStep } })
+                                    : args ({ { "on", false } }));
+    grid.repaint();
+
+    if (onStatus)
+        onStatus (! result.ok ? result.error
+                  : on ? "Passo a passo ligado: toque uma nota (ou um acorde) no controlador ou no teclado-piano; o cursor laranja anda "_t
+                             + "um passo da grade. Ctrl+Z tira a última."_t
+                       : "Passo a passo desligado."_t,
+                  ! result.ok);
 }
 
 juce::PopupMenu PianoRoll::makeArpMenu()

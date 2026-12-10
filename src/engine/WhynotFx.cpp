@@ -149,6 +149,7 @@ void WhynotFxPlugin::applyToBuffer (const te::PluginRenderContext& fc)
         return;
 
     applyAutomation();
+    host.setTransport (fc.editTime.getStart().inSeconds(), fc.isPlaying);   // o Picote anda na grade da música
 
     if (channels == 1)
     {

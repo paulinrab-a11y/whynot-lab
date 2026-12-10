@@ -194,10 +194,12 @@ set(WHYNOT_SOURCES
     src/app/selftest/Composition.cpp
     src/app/selftest/Control.cpp
     src/app/selftest/Core.cpp
+    src/app/selftest/CrashNotice.cpp
     src/app/selftest/Design.cpp
     src/app/selftest/Favorites.cpp
     src/app/selftest/Finishing.cpp
     src/app/selftest/Fluidity.cpp
+    src/app/selftest/GainReduction.cpp
     src/app/selftest/Groove.cpp
     src/app/selftest/Groups.cpp
     src/app/selftest/HeavyProject.cpp
@@ -208,10 +210,12 @@ set(WHYNOT_SOURCES
     src/app/selftest/MidiChannel.cpp
     src/app/selftest/Mixing.cpp
     src/app/selftest/NoteChop.cpp
+    src/app/selftest/NoteFlip.cpp
     src/app/selftest/NoteTune.cpp
     src/app/selftest/Palette.cpp
     src/app/selftest/Performance.cpp
     src/app/selftest/Piano.cpp
+    src/app/selftest/Picote.cpp
     src/app/selftest/PitchBend.cpp
     src/app/selftest/PlaylistBlocks.cpp
     src/app/selftest/PluginGlide.cpp
@@ -224,17 +228,24 @@ set(WHYNOT_SOURCES
     src/app/selftest/Robustness.cpp
     src/app/selftest/Sampler.cpp
     src/app/selftest/SamplerBend.cpp
+    src/app/selftest/ScaleSnap.cpp
     src/app/selftest/ScreenNotices.cpp
     src/app/selftest/SoundTags.cpp
+    src/app/selftest/Tempo.cpp
     src/app/selftest/Templates.cpp
     src/app/selftest/SelfTestKit.cpp
+    src/app/selftest/SimilarSounds.cpp
+    src/app/selftest/Arrangements.cpp
     src/app/selftest/Slicing.cpp
     src/app/selftest/Stems.cpp
+    src/app/selftest/StepRecord.cpp
+    src/app/selftest/StepTriplet.cpp
     src/app/selftest/Stretch.cpp
     src/app/selftest/Synth.cpp
     src/app/selftest/Tune.cpp
     src/app/selftest/Update.cpp
     src/app/selftest/UxReview.cpp
+    src/app/selftest/VelocityShape.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoicePlaylist.cpp
     src/app/selftest/WarpCapture.cpp
@@ -290,6 +301,7 @@ set(WHYNOT_SOURCES
     src/dsp/LoudnessMeter.cpp
     src/dsp/Master.cpp
     src/dsp/Modulation.cpp
+    src/dsp/Rhythm.cpp
     src/dsp/Multiband.cpp
     src/dsp/NoteTune.cpp
     src/dsp/PitchDetect.cpp
@@ -345,6 +357,7 @@ set(WHYNOT_SOURCES
     src/synth/PresetsKeys.cpp
     src/synth/PresetsLeads.cpp
     src/synth/PresetsMore.cpp
+    src/synth/PresetsNewGenres.cpp
     src/synth/PresetsPads.cpp
     src/synth/Synth.cpp
     src/synth/SynthMeasure.cpp
@@ -413,6 +426,14 @@ target_compile_definitions(whynot_lab PRIVATE
 
 # Esticar o áudio no tempo sem mudar o tom (pedidos de 21/10): o signalsmith-stretch (MIT) já vem no Tracktion.
 target_compile_definitions(whynot_lab PRIVATE TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH=1)
+
+# O commit no registro de queda (src/app/Main.cpp, item 7): lido no configure; sem git, "sem-commit".
+execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                OUTPUT_VARIABLE WHYNOT_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT WHYNOT_COMMIT)
+    set(WHYNOT_COMMIT "sem-commit")
+endif()
+target_compile_definitions(whynot_lab PRIVATE WHYNOT_COMMIT="${WHYNOT_COMMIT}")
 
 target_link_libraries(whynot_lab PRIVATE
     whynot_assets

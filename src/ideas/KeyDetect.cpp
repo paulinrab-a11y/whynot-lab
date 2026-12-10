@@ -845,7 +845,6 @@ std::vector<BarChord> chordsForBars (const BeatAnalysis& a, const std::vector<do
         BarChord bc;
         bc.bar = (int) b;
         bc.startSeconds = barStarts[b];
-        bc.endSeconds = barStarts[b + 1];
         auto& acc = accs[b];
 
         if (! acc.any || acc.energy <= 0.08 * typical || acc.energy <= 0.0)

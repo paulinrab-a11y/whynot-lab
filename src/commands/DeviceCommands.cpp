@@ -7,6 +7,13 @@ namespace whynot
 namespace
 {
     using params::schema;
+
+    juce::var args (std::initializer_list<std::pair<const char*, juce::var>> kv)
+    {
+        auto o = new juce::DynamicObject();
+        for (auto& [k, v] : kv) o->setProperty (k, v);
+        return juce::var (o);
+    }
 }
 
 void registerDeviceCommands (CommandRegistry& r)
@@ -79,6 +86,61 @@ void registerDeviceCommands (CommandRegistry& r)
                                                  juce::jlimit (1, 127, (int) params::number (a, "velocity", 100)),
                                                  params::boolean (a, "on", true));
                  return ok ? CommandResult::success() : CommandResult::fail ("Esse canal não toca notas agora."_t);
+             } });
+
+    // gravação passo a passo (07/12, docs/fl-x-whynot-2026-12.md): o teclado põe a nota no cursor e o cursor anda
+    r.add ({ "pianoroll.stepRecord", "Gravação passo a passo"_t,
+             schema ({ { "on", "boolean", false, "Liga ou desliga; ausente = só lê o estado"_t },
+                       { "channel", "string", false, "Canal que recebe as notas (vira o canal ao vivo); padrão = o canal ao vivo"_t },
+                       { "at", "integer", false, "Onde o cursor está, em ticks do padrão (960 por tempo)"_t },
+                       { "length", "integer", false, "Duração de cada nota e o tamanho do passo, em ticks (padrão 240 = 1/16)"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto s = c.app.stepRecord();
+
+                 if (const auto id = params::string (a, "channel"); id.isNotEmpty())
+                 {
+                     const auto* ch = c.model.get().findChannel (id);
+
+                     if (ch == nullptr || ch->isAudio())
+                         return CommandResult::fail ("Canal não encontrado (canais de áudio não tocam notas)."_t);
+
+                     c.app.setLiveChannel (id);
+                 }
+
+                 if (a.hasProperty ("length"))
+                 {
+                     const int length = (int) params::number (a, "length", 0);
+
+                     if (length < 1 || length > 4 * 960 * 4)
+                         return CommandResult::fail ("O passo precisa ter de 1 tick a 4 compassos."_t);
+
+                     s.length = length;
+                 }
+
+                 s.at = juce::jmax (0, (int) params::number (a, "at", s.at));
+                 s.on = params::boolean (a, "on", s.on);
+
+                 if (s.on && c.app.liveChannel().isEmpty())
+                     return CommandResult::fail ("Escolha o canal que recebe as notas."_t);
+
+                 c.app.setStepRecord (s);
+                 return CommandResult::success (args ({ { "on", s.on }, { "at", s.at }, { "length", s.length },
+                                                        { "channel", c.app.liveChannel() } }));
+             } });
+
+    r.add ({ "live.setScaleSnap", "Encaixar na escala ao tocar"_t,
+             schema ({ { "on", "boolean", false, "true liga, false desliga; ausente = alterna"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 // as notas do teclado do computador e do live.note caem na escala do projeto (08/12)
+                 c.app.setLiveScaleSnap (a.hasProperty ("on") ? params::boolean (a, "on", true) : ! c.app.liveScaleSnap());
+                 const auto& p = c.model.get();
+                 auto o = new juce::DynamicObject();
+                 o->setProperty ("on", c.app.liveScaleSnap());
+                 o->setProperty ("keyRoot", p.keyRoot);
+                 o->setProperty ("scale", p.scale);
+                 return CommandResult::success (juce::var (o));
              } });
 
     //==========================================================================

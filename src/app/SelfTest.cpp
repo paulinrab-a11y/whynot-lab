@@ -88,6 +88,17 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);
+    runPicoteSelfTest (ctx);
+    runScaleSnapSelfTest (ctx);
+    runTempoSelfTest (ctx);
+    runCrashNoticeSelfTest (ctx);
+    runNoteFlipSelfTest (ctx);
+    runSimilarSoundsSelfTest (ctx);
+    runArrangementsSelfTest (ctx);
+    runGainReductionSelfTest (ctx);
+    runStepRecordSelfTest (ctx);
+    runVelocityShapeSelfTest (ctx);
+    runStepTripletSelfTest (ctx);
     runAudioLoggerSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 

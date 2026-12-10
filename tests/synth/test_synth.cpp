@@ -678,7 +678,7 @@ static void testPresets()
     for (auto& p : list)
     {
         idsOk &= ids.insert (p.id).second && findPreset (p.id) == &p && p.id != "init";
-        tagsOk &= findCategory (p.category) != nullptr && p.genres != 0 && (p.genres & ~255u) == 0;
+        tagsOk &= findCategory (p.category) != nullptr && p.genres != 0 && (p.genres & ~8191u) == 0;
         levelled &= p.levelled;
         named &= ! p.name.empty() && ! p.description.empty() && (int) p.values.size() == numParams;
         perCategory[p.category]++;
@@ -1067,11 +1067,11 @@ static std::vector<std::string> ideiasCategories (const std::string& genre)
     else                                    add ({ "pad", "keys" });
 
     // melodia
-    if (is ({ "trap" }))                    add ({ "bell", "pluck", "lead" });
+    if (is ({ "trap", "plugg" }))           add ({ "bell", "pluck", "lead" });
     else if (is ({ "phonk" }))              add ({ "bell", "lead", "pluck" });
     else if (is ({ "drill" }))              add ({ "keys", "strings", "bell" });
     else if (is ({ "rnb", "lofi", "rap" })) add ({ "keys", "pluck", "lead" });
-    else if (is ({ "funk" }))               add ({ "lead", "pluck", "brass" });
+    else if (is ({ "funk", "reggaeton", "jersey" })) add ({ "lead", "pluck", "brass" });
     else                                    add ({ "lead", "pluck", "keys" });
 
     add ({ "arp", "pluck", "bell", "bass", "808" });

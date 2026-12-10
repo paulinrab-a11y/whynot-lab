@@ -10,6 +10,7 @@
 #include "fx/FxEditor.h"
 #include "synth/SynthEditor.h"
 #include "../app/AppController.h"
+#include "../app/CrashReport.h"
 #include "../app/Updater.h"
 #include "../library/Templates.h"
 
@@ -409,6 +410,7 @@ MainComponent::~MainComponent()
     app.onScanProgress = nullptr;
     PluginWindow::onClosed = nullptr;
     PluginWindow::nativeEditorFactory = nullptr;
+    app.setPluginWindowFactory (nullptr);   // a lambda guarda this: uma tela fora (captureOffscreen) não pode ficar nela
     setLookAndFeel (nullptr);
     juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
 }
@@ -996,9 +998,19 @@ void MainComponent::watchAudioDevice()
     watchedOutput = dm.getCurrentAudioDevice() != nullptr ? watchedSetup.outputDeviceName : juce::String();
 }
 
+juce::String MainComponent::describeAudioDevice (juce::AudioDeviceManager& dm)
+{
+    if (auto* device = dm.getCurrentAudioDevice())
+        return device->getTypeName() + " / " + device->getName() + ", " + juce::String (device->getCurrentSampleRate(), 0)
+                 + " Hz, buffer de "_t + juce::String (device->getCurrentBufferSizeSamples()) + " amostras";
+
+    return "nenhum aparelho aberto"_t;
+}
+
 void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     auto& dm = app.getEngine().getDeviceManager().deviceManager;
+    CrashReport::setAudioDevice (describeAudioDevice (dm).toStdString());   // o registro de queda diz a placa da hora
     const auto setup = dm.getAudioDeviceSetup();
 
     devicewatch::Facts f;
@@ -1855,6 +1867,37 @@ void MainComponent::offerRecovery()
 {
     const auto recovery = app.takeRecovery();
 
+    // relatório de travamento novo (item 7): avisa primeiro, numa janela; nada é enviado, quem manda é a pessoa
+    if (recovery.crashReport != juce::File())
+    {
+        auto later = recovery;
+        later.crashReport = juce::File();   // a recuperação do autosave vem depois, com o mesmo Recovery
+        juce::Component::SafePointer<MainComponent> safe (this);
+
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "A WHYNOT LAB fechou sozinha da última vez"_t,
+                                            "A sessão anterior "_t + recovery.crash + ".\n\nFicou um relatório (um .txt e um .dmp) na pasta "_t
+                                              + recovery.crashReport.getParentDirectory().getFullPathName()
+                                              + ". Ele não é enviado para lugar nenhum: se quiser ajudar, mande os dois arquivos ao suporte."_t,
+                                            "Abrir a pasta", "Fechar", this,
+                                            juce::ModalCallbackFunction::create ([safe, later, report = recovery.crashReport] (int choice)
+                                            {
+                                                if (choice == 1)
+                                                    report.revealToUser();
+
+                                                if (safe != nullptr)
+                                                {
+                                                    safe->grabKeyboardFocus();
+                                                    safe->offerAutosave (later);
+                                                }
+                                            }));
+        return;
+    }
+
+    offerAutosave (recovery);
+}
+
+void MainComponent::offerAutosave (const Session::Recovery& recovery)
+{
     if (recovery.autosave == juce::File())
         return;
 
@@ -2053,8 +2096,37 @@ bool MainComponent::saveProject (bool asNew)
                                   return;
                               }
 
-                              const auto result = app.run ("project.save", args ({ { "path", file.withFileExtension ("wnl").getFullPathName() } }));
-                              showStatus (result.ok ? "Salvo em " + file.getParentDirectory().getFullPathName() : result.error, ! result.ok);
+                              const auto save = [this, file]
+                              {
+                                  const auto result = app.run ("project.save", args ({ { "path", file.withFileExtension ("wnl").getFullPathName() } }));
+                                  showStatus (result.ok ? "Salvo em " + file.getParentDirectory().getFullPathName() : result.error, ! result.ok);
+                              };
+
+                              // A pasta do projeto mudou o caminho depois do aviso do seletor: um projeto com o mesmo nome
+                              // já lá dentro seria sobrescrito sem pergunta.
+                              if (file != fc.getResult() && file.withFileExtension ("wnl").existsAsFile())
+                              {
+                                  juce::Component::SafePointer<MainComponent> safe (this);
+                                  juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Projeto já existe"_t,
+                                                                      "Já existe um projeto em "_t + file.withFileExtension ("wnl").getFullPathName()
+                                                                          + ". Salvar por cima dele?",
+                                                                      "Salvar por cima", "Cancelar", this,
+                                                                      juce::ModalCallbackFunction::create ([safe, save] (int choice)
+                                                                      {
+                                                                          if (safe == nullptr)
+                                                                              return;
+
+                                                                          safe->grabKeyboardFocus();
+
+                                                                          if (choice == 1)
+                                                                              save();
+                                                                          else
+                                                                              safe->showStatus ("Não salvou."_t, false);
+                                                                      }));
+                                  return;
+                              }
+
+                              save();
                           });
     return false;
 }

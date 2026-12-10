@@ -108,6 +108,7 @@ private:
         bool problem = false;
         juce::String problemText;
         std::vector<Step> steps;
+        int grid = ticksPerStep;   // ticks de cada passo: 240 = 1/16, 160 = 1/16 tercina, 320 = 1/8 tercina (07/12)
         std::vector<Note> notes;   // do piano roll, no padrão atual
 
         bool operator== (const Row&) const = default;   // refresh repinta só as linhas que mudaram
@@ -120,7 +121,9 @@ private:
     juce::Rectangle<int> armBounds (int row) const;
     juce::Rectangle<int> tapeBounds (int row) const;
     juce::Rectangle<int> outputBounds (int row) const;
-    juce::Rectangle<int> stepBounds (int row, int step) const;
+    juce::Rectangle<int> stepBounds (int row, int step) const;   // o passo na grade da linha (a tercina cabe na mesma largura)
+    juce::Rectangle<int> gridBounds (int row, int step) const;   // a casa de 1/16: régua, agulha e prévia das notas
+    int stepsIn (int row) const;
     juce::Rectangle<int> notesBounds (int row) const;
     void paintNotesPreview (juce::Graphics&, int row);
     juce::Rectangle<int> addButtonBounds() const;
@@ -132,6 +135,10 @@ private:
     void setStep (int row, int step, bool on);
     void showTapeMenu (int row);
     void showStepMenu (int row, int step);   // Shift+botão direito num passo: chance, tom e pan (26/10)
+public:
+    /** Passos em tercina (07/12): o item "Grade dos passos" do menu do canal ("1/16", "1/16t" ou "1/8t"). */
+    void setStepGrid (const juce::String& channel, const juce::String& grid);
+private:
     bool stepPanWorks (int row) const;        // o pan do passo só vale no sampler
     void showSamplerPanel (int row);
     void showOutputMenu (int row);

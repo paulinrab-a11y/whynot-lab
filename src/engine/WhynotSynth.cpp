@@ -116,7 +116,6 @@ void WhynotSynthPlugin::applyToBuffer (const te::PluginRenderContext& fc)
     }
 
     float* left = buffer.getWritePointer (0, start);
-    float peak = 0.0f;
 
     if (channels > 1)
     {
@@ -125,9 +124,6 @@ void WhynotSynthPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 
         for (int c = 2; c < channels; ++c)
             buffer.clear (c, start, num);
-
-        for (int i = 0; i < num; ++i)
-            peak = juce::jmax (peak, std::abs (left[i]), std::abs (right[i]));
     }
     else
     {
@@ -150,13 +146,8 @@ void WhynotSynthPlugin::applyToBuffer (const te::PluginRenderContext& fc)
             const int count = audio::takeSliceEvents (events.data(), numEvents, cursor, offset, n, offset + n >= num,
                                                       &synth::Event::sampleOffset);
             engine.process (left + offset, right, n, events.data() + first, count);
-
-            for (int i = 0; i < n; ++i)
-                peak = juce::jmax (peak, std::abs (left[offset + i]), std::abs (right[i]));
         });
     }
-
-    level.store (juce::jmax (peak, level.load (std::memory_order_relaxed) * 0.85f), std::memory_order_relaxed);
 }
 
 } // namespace whynot

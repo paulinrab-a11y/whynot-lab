@@ -263,7 +263,12 @@ juce::Result importInto (Project& dest, const ImportSource& source, const Import
         for (auto& [srcId, newId] : channelIds)
         {
             if (auto it = srcPattern->steps.find (srcId); it != srcPattern->steps.end())
+            {
                 p.steps[newId] = it->second;
+
+                if (auto grid = srcPattern->stepGrid.find (srcId); grid != srcPattern->stepGrid.end())
+                    p.stepGrid[newId] = grid->second;
+            }
 
             if (const auto* notes = srcPattern->notesFor (srcId))
             {

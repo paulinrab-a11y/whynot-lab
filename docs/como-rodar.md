@@ -86,6 +86,10 @@ Em cima ficam as abas **Playlist (F5)**, **Channel rack (F6)** e **Piano roll (F
 ## 5. Primeiro beat
 
 1. Clique nos passos para ligar; arraste para pintar; botão direito apaga.
+   **Passos em tercina (07/12):** botão direito no nome do canal, **Grade dos passos**: 1/16, **1/16 tercina** (6 passos por tempo,
+   o hi-hat de 3 do trap e do drill) ou **1/8 tercina** (3 por tempo). Cada linha tem a sua grade, na mesma largura das outras;
+   os passos ligados vão para o tempo mais perto (Ctrl+Z volta). Pela IA: `steps.setResolution {channel, grid: "1/16"|"1/16t"|"1/8t"}`.
+   No `.wnl`, a raia ganha `"grid": 160` ou `320` (sem o campo, 1/16).
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
    **Passos mais ricos (26/10):** **Ctrl+Shift + roda** muda o tom do passo (semitons sobre a nota do canal). **Shift + botão direito**
    num passo abre o menu dele: **chance de tocar** (100% a 10%), **tom** e **pan** (só nos canais de sample). O passo mostra o tom
@@ -100,6 +104,7 @@ Em cima ficam as abas **Playlist (F5)**, **Channel rack (F6)** e **Piano roll (F
 4. Arraste o BPM para cima ou para baixo (Shift: ajuste fino), use a rodinha, ou dê duplo clique para digitar.
 5. Arraste samples do Explorer para o channel rack para criar canais. Solte em cima do nome de um canal para trocar o sample dele. O app **acha a nota do sample** sozinho (808, baixo, melodia) e a barra de status mostra qual foi; bateria sem nota definida fica em C4 (60).
 6. Clique na saída de um canal ("→ Kick") ou de uma trilha do mixer para mudar para onde o som vai.
+   - **Redução de ganho**: numa trilha com compressor, limitador, de-esser, console ou multibanda, a barra laranja fina ao lado do medidor desce do alto e mostra quantos dB os efeitos estão abaixando agora (até 24 dB; a soma da cadeia, sem os efeitos em bypass). O gate fica de fora.
 7. Botão direito no nome do canal: ajustes do sampler, renomear, trocar sample, **cortar a si mesmo** (nota nova corta a anterior, ligado no 808 e no open hat) e remover. **Duplo clique no nome** abre os ajustes do sampler (seção 5b).
 8. **Ctrl+S** salva. O projeto vira uma pasta com o `.wnl`, a subpasta `samples/` (cópias dos samples) e `renders/`.
 9. **Ctrl+R** abre o Exportar já em WAV (48 kHz, 24 bits), com a pasta `renders/` sugerida. Por padrão segue o transporte: em **PAT**, o padrão 4 vezes; em **SONG**, a playlist inteira. Veja a seção 7c.
@@ -141,6 +146,10 @@ Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?,
     - **Arpejar os acordes** (07/12): escolha o modo (sobe, desce, sobe e desce, ao acaso) e a velocidade (1/8, 1/16, 1/16 tercina, 1/32), com 1 ou 2 oitavas. Cada acorde (notas que começam juntas) vira uma nota por vez até o fim da nota mais longa; nota solta e notas mudas ficam. Ctrl+Z volta o acorde. Pela IA: `pianoroll.transform` com `op: "arp"`, `mode`, `rate`, `octaves`, `gate` e `seed`.
     - **Picotar** (1/8, 1/16, 1/16 tercina, 1/32, 1/32 tercina, e três "sumindo"): cada nota vira repetições da mesma tecla, do tamanho escolhido, até onde ela acabava. É o rolo de hi-hat do trap. Nas "sumindo", a força cai até 30 % na última. Nota menor que a repetição fica como está. Pela IA: `pianoroll.transform { op: "chop", rate, amount }`.
     - **Flam** (curto, médio ou largo): uma nota da mesma tecla, com 60 % da força, 20, 40 ou 80 ticks antes de cada nota (o "tchá" do snare e do clap). Nota no começo do padrão anda para frente para caber o flam. Pela IA: `op: "flam"`.
+    - **Espelhar: a grave vira a aguda** e **Espelhar no tempo** (08/12): nas teclas, cada nota troca de lugar em torno do meio entre a mais grave e a mais aguda (nenhuma sai da faixa); no tempo, a frase toca de trás para frente no mesmo trecho. Pela IA: `op: "flip", axis: "keys" | "time"`. As curvas de pitch e mod da nota não viram junto no espelho do tempo.
+    - **Limitar a duas oitavas** (Dó2, Dó3 ou Dó4 até o Si duas oitavas acima): a nota fora da faixa muda de oitava até caber. Pela IA: `op: "limit", low, high` (a faixa precisa de pelo menos uma oitava).
+    - **Gravar passo a passo**: com o som parado, cada nota que você toca no controlador MIDI ou no teclado-piano (Ctrl+T) entra no cursor laranja, com a força do toque e o tamanho da grade, e o cursor anda um passo. Teclas apertadas juntas viram acorde no mesmo passo. Começa no início do padrão; Ctrl+Z tira a última nota. Clique de novo no item para desligar. Pela IA: `pianoroll.stepRecord { on, channel, at, length }`.
+    - **Forma da força** (subindo, descendo, onda em cada tempo, meio tempo ou compasso, e ao acaso): a força das notas segue a forma, a partir da nota mais forte, que fica como está. A onda de meio tempo no hi-hat de 1/16 dá o balanço forte-fraco. Feita de novo, dá o mesmo resultado (menos o ao acaso). Pela IA: `pianoroll.transform { op: "velocity", shape: "up" | "down" | "wave" | "random", amount, rate }`.
     - **Capturar o que eu toquei agora (Capture MIDI)**: o app guarda o que você tocou no teclado-piano ou no controlador, mesmo sem gravar. A última frase (depois da última pausa de 2,5 s) vira notas do canal: tocada com o padrão rodando, cada nota fica onde caiu; parado, ela começa no início do padrão. Também é uma ação no editor de atalhos, sem tecla de fábrica. Comando: `record.captureMidi`.
     - **Gravador sempre ligado (07/12, o "audio logger")**: ligado, ele guarda os últimos 2 minutos da entrada escolhida para gravar (a mesma do `record.setInput`), mesmo sem apertar gravar. **Salvar o áudio que acabou de passar** põe os últimos 30 s num WAV na pasta de gravações, num canal de áudio novo e numa raia livre (Ctrl+Z volta). As duas são ações da paleta de comandos e do editor de atalhos, sem tecla de fábrica. Ele começa desligado e guarda só o que passou depois de ligado. Comandos: `record.setLogger {on, seconds}` e `record.captureAudio {seconds, at}`.
     - **Levar para a escala**: cada nota fora do tom vai para a nota do tom mais perto.
@@ -257,6 +266,8 @@ Como usar:
 - A **busca** procura em todas as pastas.
 - **BPM e tom**: cada som mostra o andamento e o tom ("120 BPM · Lá menor"), ou a nota de um one-shot (o 808 em "Fá"). Vêm do nome do arquivo ("Loop Am 140bpm", "C#min", "F minor", "Lá menor"), e, sem nome, da leitura do áudio em segundo plano. Um loop curto é repetido até dar o andamento, e o tamanho dele precisa fechar em tempos inteiros. Bateria de um toque só (kick, caixa, prato) não ganha nota. A dica da linha diz de onde veio cada um. No nome, a forma por extenso vence ("Loop Em Lá Menor" é Lá menor), e "AM" só vale num nome todo em maiúsculas ("LOOP_AM_120", Lá menor); "FM" e "GM" não são tom. A leitura fica guardada em `sons-analise.json`, na pasta de dados, e um arquivo que não mudou não é lido de novo. Um arquivo que só está na nuvem (o OneDrive com "Arquivos sob demanda") não é lido, porque abrir baixaria o arquivo: baixe a pasta antes, se quiser o BPM e o tom dele.
 - **Filtro** (a nota musical no cabeçalho): mostra, de todas as pastas, só os sons com **as mesmas notas do projeto** (o mesmo tom ou o relativo; num modo, os tons dele: Ré dórico aceita Dó maior e Lá menor; e o one-shot cuja nota está na escala) ou que **combinam** (também os vizinhos, uma quinta acima e abaixo). O menu diz quais tons entram em cada um; com o **BPM perto do projeto** (4% para mais ou para menos, ou a metade e o dobro); e só **loops** ou só **one-shots**. Os sons ainda não lidos entram na fila e aparecem quando a leitura disser que combinam. A busca continua valendo junto. Pela IA: `browser.info` e `browser.find`.
+- **Sons parecidos** (botão direito num som > Sons parecidos com este, 08/12): a lista mostra os sons das pastas do navegador mais parecidos com ele, o mais parecido primeiro. A comparação usa uma "impressão" dos primeiros 3 s, lida junto com o BPM e o tom: o envelope (o ataque e a queda), a energia em 8 bandas e o brilho. Soma com a busca e os outros filtros; "Tirar os filtros" volta ao normal. Pela IA: `browser.find { similarTo: "<caminho>" }`, com a `distance` de cada som. Na primeira abertura depois desta versão, os sons já lidos são lidos de novo uma vez, para ganhar a impressão.
+- **Arranjos** (seletor no topo da playlist, 08/12): versões da mesma música (a curta, a estendida, a do clipe) com os mesmos padrões, canais, mixer e automação. Cada arranjo tem a própria playlist e os próprios marcadores. No seletor: trocar, "Novo arranjo" (playlist vazia, as mesmas raias), "Duplicar este arranjo", renomear e apagar. Desfazer volta cada passo. Pela IA: `arrangement.list`, `arrangement.add { name, clone }`, `arrangement.select { index | name }`, `arrangement.rename { index, to }`, `arrangement.delete { index | name }`.
 
 ## 7d2. Projetos (F11): ouvir sem abrir
 
@@ -301,6 +312,8 @@ Pela IA ou pelo terminal: `library.list`, `library.refresh`, `library.renderPrev
 - **Teclado-piano (Ctrl+T)**: a fileira Z S X D C V G B H N J M é uma oitava, e a vírgula dá o Dó seguinte. A de cima, Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P, vai do Dó central (Q, igual à vírgula) até o Mi 5 (P). Ligado, ele aparece aceso no pé da janela.
   - Os atalhos de uma tecla só (como o L do PAT/SONG) ficam desligados, como no FL. Espaço, as teclas F e os atalhos com Ctrl ou Alt continuam.
   - Num campo de texto (a busca, por exemplo) as letras escrevem, não tocam.
+- **Encaixar na escala ao tocar** (paleta Ctrl+Shift+P, "escala ao tocar", ou `live.setScaleSnap { on? }`; sem `on`, alterna): as notas do teclado-piano e do `live.note` caem na escala do projeto, na nota mais perto (empate: a de baixo). O som, a gravação e o Capture MIDI recebem a nota já encaixada, e a soltura vai para a nota que soou mesmo se o tom mudar no meio. Vale até fechar o app.
+  - O teclado MIDI físico não encaixa: ele toca pelo motor direto, e encaixar ali atrasaria o som. Use o "Levar as notas para a escala do tom" do piano roll depois de gravar.
 
 ## 7f. Versões, autosave e recuperação
 
@@ -483,7 +496,7 @@ Os dois plugins de teste, o Surge XT 1.3.4 e o Surge XT Effects passam no nível
 | Cópia de um projeto antigo antes de converter para o esquema novo | `history\` dentro da pasta do projeto (uma por esquema) |
 | Autosaves | `autosave\` dentro da pasta do projeto; os de projeto nunca salvo em `%APPDATA%\WHYNOT LAB\Autosave\` |
 | Marca de sessão aberta (para achar autosave depois de uma queda) | `%APPDATA%\WHYNOT LAB\sessoes\sessao-<pid>.txt`; some ao fechar pelo Sair |
-| Registro de queda (minidump e texto com o módulo culpado; seção 11b) | `%APPDATA%\WHYNOT LAB\quedas\`; ficam as 5 mais novas |
+| Registro de queda (minidump e texto com o módulo culpado; seção 11b) | `%APPDATA%\WHYNOT LAB\quedas\`; ficam as 10 mais novas |
 | Log da sessão (seção 11b) | `%APPDATA%\WHYNOT LAB\logs\`; um arquivo por abertura, ficam os 10 mais novos |
 | Biblioteca de sons | `Músicas\WHYNOT LAB\Biblioteca\` |
 | Samples do WHYNOT Piano (Salamander) | `%APPDATA%\WHYNOT LAB\Bibliotecas\Salamander\` (`whynot-piano.json`, `CREDITOS.txt` e `samples\`) |
@@ -497,9 +510,11 @@ Os dois plugins de teste, o Surge XT 1.3.4 e o Surge XT Effects passam no nível
 Nada disso sai da sua máquina: a WHYNOT LAB não envia relatório nem telemetria. São arquivos locais, para você (ou quem for ajudar) descobrir o que houve.
 
 - **Registro de queda**, em `%APPDATA%\WHYNOT LAB\quedas\`. Cada queda deixa dois arquivos com o mesmo nome (`<data>-<hora>-<pid>`):
-  - o `.txt`, para ler no Bloco de Notas: versão do app, código e descrição da exceção, endereço, **módulo** (a DLL ou o `.vst3` onde o endereço cai), a pilha da thread que caiu e o **suspeito**, que é o primeiro módulo da pilha que não é o app nem o Windows. Se um plugin derrubou o app, é o nome dele que aparece ali;
+  - o `.txt`, para ler no Bloco de Notas: versão e commit do app, data, versão do Windows, placa de áudio em uso, código e descrição da exceção, endereço, **módulo** (a DLL ou o `.vst3` onde o endereço cai), a pilha da thread que caiu e o **suspeito**, que é o primeiro módulo da pilha que não é o app nem o Windows. Se um plugin derrubou o app, é o nome dele que aparece ali;
   - o `.dmp`, um minidump pequeno (em geral de 1 a 5 MB) com as pilhas de todas as threads.
-  - Ficam as 5 quedas mais novas; as mais antigas saem na abertura seguinte do app.
+  - No fim do `.txt` vêm as últimas 50 linhas do log da sessão.
+  - Ficam as 10 quedas mais novas; as mais antigas saem na abertura seguinte do app.
+- **Aviso na abertura seguinte**: se há registro novo, a WHYNOT abre a janela "A WHYNOT LAB fechou sozinha da última vez", com **Abrir a pasta** (para mandar o `.txt` e o `.dmp` ao suporte) e **Fechar**. Nada é enviado sozinho. O aviso aparece uma vez por registro; as capturas (`--screenshot`) e o autoteste não mostram nem gastam o aviso.
 - **Log da sessão**, em `%APPDATA%\WHYNOT LAB\logs\`, um arquivo de texto por abertura do app (ficam os 10 mais novos; cada um para de crescer em 4 MB). Tem o início e o fim da sessão, a versão, o aparelho de áudio aberto e o que o motor avisou. Se o app caiu, a última linha começa com `QUEDA:` e diz qual registro olhar. O autoteste, o `--render` e as capturas não escrevem log.
 - **Como abrir o `.dmp`**:
   - no Visual Studio: Arquivo > Abrir > Arquivo, escolha o `.dmp` e clique em "Depurar com Somente Nativo". Com o `WHYNOT LAB.pdb` do mesmo build ao lado do `.exe` (ou apontado em Depurar > Opções > Símbolos), a pilha sai com nome de função e linha;

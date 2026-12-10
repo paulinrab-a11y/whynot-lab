@@ -109,7 +109,7 @@ namespace whynot::changescope
     inline constexpr std::string_view byPrefix[] = {
         "pianoroll.addNotes", "pianoroll.updateNotes", "pianoroll.removeNotes", "pianoroll.clear",
         "pianoroll.stepsToNotes", "pianoroll.transform", "pianoroll.importMidi", "pianoroll.setNoteCurve",
-        "steps.set", "steps.setGrid", "steps.clear", "pattern.rename", "pattern.setLength", "playlist.updateItem",
+        "steps.set", "steps.setGrid", "steps.setResolution", "steps.clear", "pattern.rename", "pattern.setLength", "playlist.updateItem",
         "playlist.splitByChannel", "playlist.stretchItem", "playlist.splitItem", "playlist.removeItem",
         "playlist.clear", "playlist.renameTrack", "playlist.setTrack", "playlist.moveTrack", "playlist.addTrack",
         "playlist.removeTrack", "playlist.addMarker", "playlist.updateMarker", "playlist.removeMarker",
@@ -142,6 +142,8 @@ namespace whynot::changescope
         "audio.tuneToScale", "audio.clearNoteTune", "audio.removeSilence", "audio.setProperties", "audio.normalize",
         "audio.reverse", "audio.matchBpm", "audio.warpToProject", "audio.extractGroove", "ideas.generate",
         "record.setMonitor", "record.voice", "record.captureMidi", "record.captureAudio", "takes.choose", "takes.cut",
+        // arranjos alternativos (08/12): trocam a playlist inteira (e as raias que gravam numa trilha do mixer)
+        "arrangement.add", "arrangement.select", "arrangement.rename", "arrangement.delete",
         // grupos e pastas (04/12), juntados na integração: mixer e playlist juntos, por dúvida
         "mixer.group", "mixer.ungroup", "mixer.setCollapsed", "playlist.groupLanes", "playlist.setLaneFolder",
         "playlist.ungroupLanes", "playlist.setLaneCollapsed",
@@ -150,7 +152,7 @@ namespace whynot::changescope
     /** changesModel = false: o registro não chama o changed() por eles. */
     inline constexpr std::string_view notModel[] = {
         "audio.analyzeNotes", "audio.detectBpm", "audio.detectKey", "audio.devices", "audio.findSilence",
-        "audio.performance", "audio.resetXruns", "audio.setDevice", "automation.list", "automation.setRecording",
+        "arrangement.list", "audio.performance", "audio.resetXruns", "audio.setDevice", "automation.list", "automation.setRecording",
         "automation.targets", "browser.find", "browser.info", "browser.setTags", "browser.tags", "channel.layers", "edit.redo", "edit.undo",
         "edit.undoToggle", "export.cancel", "export.producerTag", "export.setProducerTag", "export.status",
         "favorites.list", "favorites.set", "favorites.toggle", "fx.list", "ideas.detectChords", "ideas.options",
@@ -160,10 +162,10 @@ namespace whynot::changescope
         "library.loadDeck", "library.loop", "library.matchLoudness", "library.pause", "library.play",
         "library.refresh", "library.removeFolder", "library.renderPending", "library.renderPreview",
         "library.search", "library.seek", "library.setActive", "library.setMeta", "library.setSync", "library.stop",
-        "library.switchDeck", "library.toggleVersions", "live.note", "midi.cancelLearn", "midi.inputs", "midi.learn",
+        "library.switchDeck", "library.toggleVersions", "live.note", "live.setScaleSnap", "midi.cancelLearn", "midi.inputs", "midi.learn",
         "midi.mappings", "midi.setInputEnabled", "midi.setLiveChannel", "mixer.compare", "mixer.deleteChain",
         "mixer.deleteInsertPreset", "mixer.listChains", "mixer.macros", "mixer.saveChain", "mixer.saveInsertPreset",
-        "mixer.showInsert", "piano.listPresets", "piano.status", "pianoroll.inspectMidi", "playlist.gotoMarker",
+        "mixer.showInsert", "piano.listPresets", "piano.status", "pianoroll.inspectMidi", "pianoroll.stepRecord", "playlist.gotoMarker",
         "plugin.openEditor", "plugin.parameters", "plugin.setParameter", "plugins.blocked", "plugins.list",
         "plugins.scan", "plugins.setFolders", "plugins.unblock", "project.autosave", "project.exportMidi",
         "project.exportMp3", "project.producerTag", "project.exportPack", "project.exportStems", "project.exportWav", "project.new",

@@ -50,16 +50,6 @@ inline std::vector<const PlaylistItem*> itemsOf (const Project& p, const juce::S
     return out;
 }
 
-inline int takeCount (const Project& p, const juce::String& group)
-{
-    std::set<int> numbers;
-
-    for (auto* i : itemsOf (p, group))
-        numbers.insert (i->take);
-
-    return (int) numbers.size();
-}
-
 /** Corta todos os takes do grupo em `at` (a ferramenta Cortar em cima do grupo). Devolve quantos cortou;
     0 se `at` não cai dentro de nenhum, ou se algum pedaço ficaria menor que um passo (aí não corta nenhum). */
 inline int cut (Project& p, const juce::String& group, int at)

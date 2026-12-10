@@ -26,6 +26,7 @@ public:
             inválido à memória)", sem ponto final. Vazio = não há registro novo. Vem preenchido mesmo sem
             autosave a recuperar (autosave == File()). */
         juce::String crash;
+        juce::File crashReport;   // o .txt desse registro (a janela "fechou sozinha" abre a pasta dele)
     };
 
     explicit Session (const juce::File& dataFolder);

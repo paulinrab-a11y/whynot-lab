@@ -3,6 +3,7 @@
 > **Código aberto.** A WHYNOT LAB é software livre sob a [GNU AGPL-3.0 ou posterior](LICENSE).
 > A beta para Windows está em [Releases](https://github.com/paulinrab-a11y/whynot-lab/releases).
 > O nome WHYNOT e a logo não entram na licença: veja [Marca](#marca).
+> **Baixou a beta?** Comece pelo [manual](docs/manual.md): instalar, a primeira música em 10 minutos e os problemas comuns.
 
 DAW desktop para produzir trap e música autoral, inspirada no fluxo de trabalho do FL Studio (channel rack, piano roll, playlist, mixer), com identidade visual própria.
 
@@ -47,7 +48,7 @@ O alvo `whynot_lab` basta para abrir o app. O autoteste (`--self-test`) também 
 ## Mixagem
 
 30 efeitos nativos (entre eles afinação de voz, EQ e EQ dinâmico, compressor com sidechain, de-esser, transiente, clipper,
-saturador, lo-fi, filtro, chorus, flanger, phaser, reverb, delay, estéreo, limitador e medidor de loudness), 194 presets e estilos de mixagem prontos para **trap, funk, rap e pop**: um clique no
+saturador, lo-fi, filtro, chorus, flanger, phaser, reverb, delay, estéreo, limitador e medidor de loudness), 208 presets e estilos de mixagem prontos para **trap, funk, rap, pop, drill, phonk, R&B, lo-fi, afrobeats e reggaeton**: um clique no
 mixer monta a cadeia de cada trilha pelo papel dela, os buses de reverb e delay e o master no alvo de loudness do gênero.
 Guia em [`docs/mixagem.md`](docs/mixagem.md).
 

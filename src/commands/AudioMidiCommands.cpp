@@ -195,7 +195,10 @@ void registerAudioMidiCommands (CommandRegistry& r)
 
                      for (auto* ch : lanes)
                          if (ch != nullptr)
+                         {
+                             pat.stepGrid.erase (ch->id);   // as batidas achadas são de 1/16
                              pat.steps[ch->id].assign ((size_t) pat.lengthSteps, Step {});
+                         }
 
                      for (auto& [lane, step, velocity] : placed)
                      {

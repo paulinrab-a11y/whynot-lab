@@ -362,6 +362,7 @@ namespace
         Entry { "steps.clear",                ok() },
         Entry { "steps.set",                  ok() },
         Entry { "steps.setGrid",              ok() },
+        Entry { "steps.setResolution",        ok() },   // passos em tercina (07/12)
         Entry { "synth.listPresets",          ok() },
         Entry { "synth.loadPreset",           ok() },
         Entry { "synth.params",               ok() },

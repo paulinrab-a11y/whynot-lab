@@ -98,6 +98,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runGainReductionSelfTest (ctx);
     runStepRecordSelfTest (ctx);
     runVelocityShapeSelfTest (ctx);
+    runStepTripletSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

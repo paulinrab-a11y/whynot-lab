@@ -1092,7 +1092,7 @@ void registerRecordCommands (CommandRegistry& r)
                      pat->lengthSteps = juce::jmin (256, ((stepsNeeded + 15) / 16) * 16);
 
                      for (auto& [laneId, steps] : pat->steps)
-                         steps.resize ((size_t) pat->lengthSteps);
+                         steps.resize ((size_t) pat->stepCountFor (laneId));
                  }
 
                  c.app.clearCapture();   // a mesma frase não entra duas vezes

@@ -124,7 +124,8 @@ void ChannelRack::refresh (const Project& p)
                 r.notes = *list;
         }
 
-        r.steps.resize ((size_t) numSteps);
+        r.grid = pattern != nullptr ? pattern->stepTicksFor (c.id) : ticksPerStep;
+        r.steps.resize ((size_t) (pattern != nullptr ? pattern->stepCountFor (c.id) : numSteps));
         rows.push_back (std::move (r));
     }
 
@@ -176,7 +177,7 @@ void ChannelRack::setPlayheadStep (int step)
                 return {};
 
             // o quadrado do passo, com o aro da agulha, e a linha da prévia das notas (proporcional à linha)
-            const auto b = stepBounds (0, s);
+            const auto b = gridBounds (0, s);
             const auto inner = notesBounds (0).toFloat().reduced (5.0f, 4.0f);
             const int lineX = (int) (inner.getX() + inner.getWidth() * (float) s / (float) juce::jmax (1, numSteps));
             return juce::Rectangle<int> (b.getX() - 4, top, b.getWidth() + 8, bottom - top)
@@ -249,17 +250,37 @@ juce::Rectangle<int> ChannelRack::outputBounds (int row) const
     return rowBounds (row).withX (tapeLeft + tapeWidth + 8).withWidth (outputWidth).reduced (0, 8);
 }
 
-juce::Rectangle<int> ChannelRack::stepBounds (int row, int step) const
+juce::Rectangle<int> ChannelRack::gridBounds (int row, int step) const
 {
     const int x = stepsLeft + step * (stepSize + 3) + (step / 4) * 10;
     const auto r = rowBounds (row);
     return { x, r.getCentreY() - stepSize / 2, stepSize, stepSize };
 }
 
+juce::Rectangle<int> ChannelRack::stepBounds (int row, int step) const
+{
+    const int grid = juce::isPositiveAndBelow (row, (int) rows.size()) ? rows[(size_t) row].grid : ticksPerStep;
+
+    if (grid == ticksPerStep)
+        return gridBounds (row, step);
+
+    // tercina: o tempo (as 4 casas de 1/16) dividido em partes iguais, 6 (1/16t) ou 3 (1/8t)
+    const int perBeat = 960 / grid, beat = step / perBeat, k = step % perBeat;
+    const auto first = gridBounds (row, beat * 4), last = gridBounds (row, beat * 4 + 3);
+    const float cell = (float) (last.getRight() - first.getX() + 3) / (float) perBeat;
+    const int x0 = first.getX() + juce::roundToInt (cell * (float) k), x1 = first.getX() + juce::roundToInt (cell * (float) (k + 1));
+    return { x0, first.getY(), juce::jmax (6, x1 - x0 - 3), first.getHeight() };
+}
+
+int ChannelRack::stepsIn (int row) const
+{
+    return juce::isPositiveAndBelow (row, (int) rows.size()) ? (int) rows[(size_t) row].steps.size() : numSteps;
+}
+
 juce::Rectangle<int> ChannelRack::notesBounds (int row) const
 {
-    const auto first = stepBounds (row, 0);
-    const auto last = stepBounds (row, juce::jmax (0, numSteps - 1));
+    const auto first = gridBounds (row, 0);
+    const auto last = gridBounds (row, juce::jmax (0, numSteps - 1));
     return { first.getX(), rowBounds (row).getY() + 5, last.getRight() - first.getX(), rowHeight - 10 };
 }
 
@@ -281,7 +302,7 @@ juce::Rectangle<int> ChannelRack::swingBounds() const
 
 juce::Rectangle<int> ChannelRack::stepRulerBounds() const
 {
-    const auto first = stepBounds (0, 0), last = stepBounds (0, juce::jmax (0, numSteps - 1));
+    const auto first = gridBounds (0, 0), last = gridBounds (0, juce::jmax (0, numSteps - 1));
     return { first.getX() - 2, headerHeight - 22, last.getRight() - first.getX() + 4, 22 };
 }
 
@@ -291,7 +312,7 @@ int ChannelRack::stepAtX (int x) const
     int best = 0;
 
     for (int s = 0; s < numSteps; ++s)
-        if (stepBounds (0, s).getX() - 2 <= x)
+        if (gridBounds (0, s).getX() - 2 <= x)
             best = s;
 
     return best;
@@ -299,7 +320,7 @@ int ChannelRack::stepAtX (int x) const
 
 juce::Point<int> ChannelRack::stepRulerPoint (int step) const
 {
-    return { stepBounds (0, juce::jlimit (0, juce::jmax (0, numSteps - 1), step)).getCentreX(), stepRulerBounds().getCentreY() };
+    return { gridBounds (0, juce::jlimit (0, juce::jmax (0, numSteps - 1), step)).getCentreX(), stepRulerBounds().getCentreY() };
 }
 
 ChannelRack::Hit ChannelRack::hitTest (juce::Point<int> p) const
@@ -326,7 +347,7 @@ ChannelRack::Hit ChannelRack::hitTest (juce::Point<int> p) const
         if (! r.notes.empty())
             return notesBounds (row).contains (p) ? Hit { Hit::Kind::notes, row, -1 } : Hit { Hit::Kind::none, row, -1 };
 
-        for (int s = 0; s < numSteps; ++s)
+        for (int s = 0; s < stepsIn (row); ++s)
             if (stepBounds (row, s).expanded (2, 4).contains (p))
                 return { Hit::Kind::step, row, s };
 
@@ -352,7 +373,7 @@ void ChannelRack::paint (juce::Graphics& g)
 
     for (int beat = 0; beat * 4 < numSteps; ++beat)
     {
-        const auto b = stepBounds (0, beat * 4);
+        const auto b = gridBounds (0, beat * 4);
         g.drawText (juce::String (beat + 1), b.getX() + 2, headerHeight - 18, stepSize, 14, juce::Justification::centredLeft);
     }
 
@@ -360,14 +381,14 @@ void ChannelRack::paint (juce::Graphics& g)
     // marca é o triângulo da agulha da playlist, sobre o passo escolhido (só quando não é o começo)
     if (hover.kind == Hit::Kind::stepRuler && startTicks >= 0)
     {
-        const auto b = stepBounds (0, hover.step);
+        const auto b = gridBounds (0, hover.step);
         g.setColour (colour::raised);
         g.fillRoundedRectangle (juce::Rectangle<float> ((float) b.getX(), (float) headerHeight - 4.0f, (float) b.getWidth(), 2.0f), 1.0f);
     }
 
     if (startTicks > 0)
     {
-        const auto b = stepBounds (0, juce::jlimit (0, juce::jmax (0, numSteps - 1), startTicks / ticksPerStep));
+        const auto b = gridBounds (0, juce::jlimit (0, juce::jmax (0, numSteps - 1), startTicks / ticksPerStep));
         const float x = (float) b.getCentreX(), y = (float) headerHeight - 7.0f;
         juce::Path marker;
         marker.addTriangle (x - 5.0f, y - 1.0f, x + 5.0f, y - 1.0f, x, y + 6.0f);
@@ -471,7 +492,7 @@ void ChannelRack::paint (juce::Graphics& g)
         }
 
         // passos
-        for (int s = 0; s < numSteps; ++s)
+        for (int s = 0; s < stepsIn (row); ++s)
         {
             if (! dirty.intersects (stepBounds (row, s).expanded (4)))
                 continue;
@@ -532,12 +553,12 @@ void ChannelRack::paint (juce::Graphics& g)
             else
             {
                 // grupos de 4 passos alternam o tom: dá para contar os tempos de relance
-                const auto off = (s / 4) % 2 == 0 ? colour::raised : colour::raised.brighter (0.07f);
+                const auto off = (s * r.grid / 960) % 2 == 0 ? colour::raised : colour::raised.brighter (0.07f);
                 g.setColour (over ? colour::raisedHigh.brighter (0.1f) : off);
                 g.fillRoundedRectangle (b, metric::radiusSmall);
             }
 
-            if (s == playhead)
+            if (s == (r.grid == ticksPerStep ? playhead : playhead * ticksPerStep / r.grid))
             {
                 g.setColour (colour::text.withAlpha (0.85f));
                 g.drawRoundedRectangle (b.expanded (2.0f), metric::radiusSmall + 2.0f, 1.5f);
@@ -645,9 +666,21 @@ void ChannelRack::mouseExit (const juce::MouseEvent&)
     repaint();
 }
 
+void ChannelRack::setStepGrid (const juce::String& channel, const juce::String& grid)
+{
+    const auto result = app.run ("steps.setResolution", args ({ { "channel", channel }, { "grid", grid } }));
+
+    if (onStatus)
+        onStatus (result.ok ? "Grade dos passos: "_t + grid + " (" + juce::String ((int) result.value["steps"]) + " passos"
+                                  + ((int) result.value["merged"] > 0 ? ", " + juce::String ((int) result.value["merged"]) + " juntados" : juce::String())
+                                  + "). Ctrl+Z volta."_t
+                            : result.error,
+                  ! result.ok);
+}
+
 void ChannelRack::setStep (int row, int step, bool on)
 {
-    if (! juce::isPositiveAndBelow (row, (int) rows.size()) || ! juce::isPositiveAndBelow (step, numSteps))
+    if (! juce::isPositiveAndBelow (row, (int) rows.size()) || ! juce::isPositiveAndBelow (step, stepsIn (row)))
         return;
 
     if (rows[(size_t) row].steps[(size_t) step].on == on)
@@ -736,11 +769,11 @@ void ChannelRack::mouseDrag (const juce::MouseEvent& e)
         return;
 
     // pinta ao longo da mesma linha, preenchendo passos pulados num arrasto rápido
-    for (int s = 0; s < numSteps; ++s)
+    for (int s = 0; s < stepsIn (paintRow); ++s)
     {
         const auto b = stepBounds (paintRow, s);
 
-        if (e.x >= b.getX() - 2 && e.x < b.getRight() + (s % 4 == 3 ? 12 : 3))
+        if (e.x >= b.getX() - 2 && e.x < b.getRight() + (((s + 1) * rows[(size_t) paintRow].grid) % 960 == 0 ? 12 : 3))
         {
             if (s != lastPaintedStep)
             {
@@ -909,7 +942,7 @@ bool ChannelRack::stepPanWorks (int row) const
 
 void ChannelRack::showStepMenu (int row, int step)
 {
-    if (! juce::isPositiveAndBelow (row, (int) rows.size()) || ! juce::isPositiveAndBelow (step, numSteps))
+    if (! juce::isPositiveAndBelow (row, (int) rows.size()) || ! juce::isPositiveAndBelow (step, stepsIn (row)))
         return;
 
     const auto& s = rows[(size_t) row].steps[(size_t) step];
@@ -1126,6 +1159,17 @@ void ChannelRack::showTapeMenu (int row)
         menu.addSubMenu (r.swing > 0.0f ? "Swing: "_t + juce::String (juce::roundToInt (r.swing)) + "%" : "Swing"_t, swingMenu);
     }
 
+    if (! r.isAudio && r.notes.empty())
+    {
+        // passos em tercina (07/12): 3 passos no lugar de 2 (1/16 tercina) ou de 4 (1/8 tercina)
+        juce::PopupMenu gridMenu;
+        gridMenu.addItem (70, "1/16", true, r.grid == ticksPerStep);
+        gridMenu.addItem (71, "1/16 tercina (trap, hi-hat de 3)"_t, true, r.grid == 160);
+        gridMenu.addItem (72, "1/8 tercina"_t, true, r.grid == 320);
+        menu.addSubMenu (r.grid == 160 ? "Grade dos passos: 1/16 tercina"_t : r.grid == 320 ? "Grade dos passos: 1/8 tercina"_t
+                                                                                           : "Grade dos passos"_t, gridMenu);
+    }
+
     // congelar: a trilha do mixer por onde o canal sai (e os canais que saem por ela) vira um WAV
     menu.addSeparator();
 
@@ -1202,6 +1246,9 @@ void ChannelRack::showTapeMenu (int row)
 
                             if (choice >= 50 && choice <= 58)
                                 app.run ("channel.setChoke", args ({ { "channel", id }, { "group", choice - 50 } }));
+
+                            if (choice >= 70 && choice <= 72)
+                                setStepGrid (id, choice == 70 ? "1/16" : choice == 71 ? "1/16t" : "1/8t");
 
                             if (choice >= 60 && choice <= 64)
                             {

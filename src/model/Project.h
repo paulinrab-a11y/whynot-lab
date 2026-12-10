@@ -217,8 +217,21 @@ struct Pattern
     juce::String id;
     juce::String name;
     int lengthSteps = 16;
-    std::map<juce::String, std::vector<Step>> steps;   // por id de canal; cada vetor tem lengthSteps itens
+    std::map<juce::String, std::vector<Step>> steps;   // por id de canal; cada vetor tem stepCountFor (canal) itens
     std::map<juce::String, std::vector<Note>> notes;   // por id de canal; ordenadas por início
+
+    /** Grade dos passos por canal (07/12, passos em tercina): os ticks de cada passo. Ausente = 1/16 (ticksPerStep);
+        160 = 1/16 de tercina (6 por tempo), 320 = 1/8 de tercina (3 por tempo). Campo opcional no .wnl ("grid" da raia). */
+    std::map<juce::String, int> stepGrid;
+
+    static bool isStepGrid (int ticks) noexcept   { return ticks == ticksPerStep || ticks == 160 || ticks == 320; }
+    int stepTicksFor (const juce::String& channel) const
+    {
+        const auto it = stepGrid.find (channel);
+        return it == stepGrid.end() ? ticksPerStep : it->second;
+    }
+    /** Quantos passos o canal tem no padrão: o tamanho do padrão na grade dele (16 de 1/16 = 24 de 1/16 de tercina). */
+    int stepCountFor (const juce::String& channel) const   { return juce::jmax (1, lengthTicks() / stepTicksFor (channel)); }
 
     int lengthTicks() const noexcept   { return lengthSteps * ticksPerStep; }
 

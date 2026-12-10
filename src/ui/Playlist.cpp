@@ -375,7 +375,7 @@ PlaylistGrid::Preview PlaylistGrid::buildPreview (const Project& p, const Patter
         if (auto it = pat.steps.find (c.id); it != pat.steps.end())
             for (size_t i = 0; i < it->second.size(); ++i)
                 if (it->second[i].on)
-                    pv.marks.push_back ({ (int) i * ticksPerStep, ticksPerStep * 3 / 4, top + laneH * 0.2f, laneH * 0.6f });
+                    pv.marks.push_back ({ (int) i * pat.stepTicksFor (c.id), pat.stepTicksFor (c.id) * 3 / 4, top + laneH * 0.2f, laneH * 0.6f });
 
         if (auto* notes = pat.notesFor (c.id))
         {

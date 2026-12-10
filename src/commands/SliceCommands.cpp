@@ -481,6 +481,103 @@ void registerSliceCommands (CommandRegistry& r)
                  o->setProperty ("items", ids);
                  return CommandResult::success (juce::var (o));
              } });
+
+    // Quantizar áudio (10/12, pesquisa da comunidade item 11): picota nos ataques e puxa cada pedaço para a linha
+    // mais perto da grade; o pedaço de antes vai até o seguinte, mas nunca além do trecho dele no arquivo (senão
+    // tocaria de novo o ataque seguinte): sobra um silêncio curto. O primeiro pedaço não sai do lugar.
+    r.add ({ "audio.quantize", "Quantizar o áudio"_t,
+             schema ({ { "item", "string", true, "Id do bloco de áudio"_t },
+                       { "grid", "string", false, "1/4, 1/8, 1/16 (padrão) ou 1/32"_t },
+                       { "strength", "number", false, "0 a 100 (padrão 100): quanto do caminho até a grade cada ataque anda"_t },
+                       { "sensitivity", "string", false, "Ataques: dull, medium (padrão) ou sharp"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 const auto itemId = params::string (a, "item");
+                 const auto* item = p.findItem (itemId);
+
+                 if (item == nullptr || item->kind != "audio")
+                     return CommandResult::fail ("Bloco de áudio não encontrado."_t);
+
+                 if (item->locked)
+                     return CommandResult::fail ("O bloco está travado."_t);
+
+                 const auto gridName = params::string (a, "grid", "1/16");
+                 const int grid = gridName == "1/4" ? ticksPerBeat : gridName == "1/8" ? ticksPerBeat / 2
+                                : gridName == "1/16" ? ticksPerStep : gridName == "1/32" ? ticksPerStep / 2 : 0;
+
+                 if (grid <= 0)
+                     return CommandResult::fail ("Grade desconhecida: use 1/4, 1/8, 1/16 ou 1/32."_t);
+
+                 const double strength = juce::jlimit (0.0, 100.0, params::number (a, "strength", 100.0)) / 100.0;
+                 const auto* ch = p.findChannel (item->ref);
+
+                 if (ch == nullptr)
+                     return CommandResult::fail ("Canal do clipe não encontrado."_t);
+
+                 const double clipSeconds = ticksToSeconds (item->length, p.bpm);
+                 const double from = item->offsetSeconds, to = from + item->fileSeconds (clipSeconds);
+                 std::vector<int> cuts;
+
+                 for (double at : onsetsIn (blockfile::playedOf (c.model, *ch, *item), from, to, sensitivityOf (a)))
+                     cuts.push_back (item->start + juce::roundToInt (secondsToTicks ((at - from) * item->stretch, p.bpm)));
+
+                 // picota (como o playlist.chopItem), guardando os pedaços em ordem
+                 std::vector<juce::String> pieces { itemId };
+                 int previous = item->start;
+
+                 for (int at : cuts)
+                 {
+                     auto* cur = p.findItem (pieces.back());
+
+                     if (cur == nullptr || at - previous < ticksPerStep / 2 || at >= cur->end() - ticksPerStep / 2)
+                         continue;
+
+                     auto right = playlistedit::splitAt (p, *cur, at);
+                     right.id = makeId ("it");
+                     p.playlistItems.push_back (right);
+                     pieces.push_back (right.id);
+                     previous = at;
+                 }
+
+                 // puxa cada ataque para a grade; o pedaço de antes acompanha. Um ataque não passa o vizinho
+                 // (sobra pelo menos meio passo de cada lado) e o último pedaço termina onde terminava.
+                 const int end = p.findItem (pieces.back())->end();
+                 std::vector<int> fullLength;   // o trecho de cada pedaço no arquivo, em ticks: o teto do comprimento
+
+                 for (auto& id : pieces)
+                     fullLength.push_back (p.findItem (id)->length);
+
+                 int moved = 0;
+
+                 for (size_t k = 1; k < pieces.size(); ++k)
+                 {
+                     auto* cur = p.findItem (pieces[k]);
+                     auto* before = p.findItem (pieces[k - 1]);
+                     const int target = juce::roundToInt (cur->start / (double) grid) * grid;
+                     int to = cur->start + juce::roundToInt ((target - cur->start) * strength);
+                     const int next = k + 1 < pieces.size() ? p.findItem (pieces[k + 1])->start : end;
+                     to = juce::jlimit (before->start + ticksPerStep / 2, next - ticksPerStep / 2, to);
+
+                     if (to != cur->start)
+                         ++moved;
+
+                     cur->length = juce::jmin (fullLength[k], (k + 1 < pieces.size() ? next : end) - to);
+                     cur->start = to;
+                     before->length = juce::jmin (fullLength[k - 1], to - before->start);
+                     before->fadeOut = 0.004;   // sem clique no corte (4 ms antes do ataque seguinte)
+                 }
+
+                 juce::Array<juce::var> ids;
+
+                 for (auto& id : pieces)
+                     ids.add (id);
+
+                 auto o = new juce::DynamicObject();
+                 o->setProperty ("items", ids);
+                 o->setProperty ("moved", moved);
+                 return CommandResult::success (juce::var (o));
+             } });
 }
 
 #undef WHYNOT_SLICE_FIELDS

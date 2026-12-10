@@ -100,7 +100,8 @@ namespace whynot::changescope
         { "project.rename",   change::transport },
         { "project.setSwing", change::transport },
         { "record.setPunch",  change::playlist },
-        { "audio.setGain",    change::playlist },   // os três só mexem no PlaylistItem (as alças do bloco de áudio)
+        { "audio.setGain",    change::playlist },
+        { "audio.quantize",   change::playlist },   // quantizar áudio (10/12): picota e move blocos   // os três só mexem no PlaylistItem (as alças do bloco de áudio)
         { "audio.setFades",   change::playlist },
         { "audio.setPitch",   change::playlist },
     };

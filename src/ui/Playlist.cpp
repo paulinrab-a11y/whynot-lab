@@ -847,6 +847,7 @@ void PlaylistGrid::showBlockMenu (const juce::String& id)
         menu.addItem (22, selection.size() > 1 ? "Consolidar os selecionados num WAV"_t : "Consolidar num WAV"_t);
         menu.addItem (23, "Ganho em 0 dB"_t, item->gainDb != 0.0f);
         menu.addItem (24, "Tirar os fades"_t, item->fadeIn > 0.0 || item->fadeOut > 0.0);
+        menu.addItem (31, "Quantizar nas batidas (grade de 1/16)"_t, ! item->locked);   // quantizar áudio (10/12)
         menu.addSeparator();
         menu.addItem (25, "Acertar o BPM do projeto por este áudio"_t);
         menu.addItem (26, "BPM do projeto em dobro (o beat estava no meio tempo)"_t);
@@ -981,6 +982,13 @@ void PlaylistGrid::showBlockMenu (const juce::String& id)
             if (result.ok && safe->onStatus)
                 safe->onStatus ("Projeto em "_t + juce::String ((double) result.value["bpm"], 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".")
                                     + " BPM; o bloco cobre o áudio inteiro."_t, false);
+        }
+        else if (choice == 31)
+        {
+            result = safe->app.run ("audio.quantize", args ({ { "item", id } }));
+
+            if (result.ok && safe->onStatus)
+                safe->onStatus (juce::String ((int) result.value["moved"]) + " batidas foram para a grade."_t, false);
         }
         else if (choice >= 20)
         {

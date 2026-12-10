@@ -130,6 +130,10 @@ Ordem: primeiro os pedidos com mais voto medido, depois os que se repetem em vá
    **Solo de um insert, feito em 10/12 (branch `extra-solo-insert`):** `mixer.soloInsert { track, insert, on }` e o
    item "Solo" no botão direito do efeito; os outros efeitos da trilha ficam em bypass só no motor (o projeto não
    muda, como a comparação A/B). Autoteste `src/app/selftest/InsertSolo.cpp`.
+   **Quantizar áudio, feito em 10/12 (branch `extra-quantizar-audio`):** `audio.quantize { item, grid, strength,
+   sensitivity }` picota o bloco nos ataques (o mesmo detector do `playlist.chopItem`) e puxa cada pedaço para a grade,
+   com força de 0 a 100; o pedaço de antes estica até o seguinte, com 4 ms de fade no corte. Menu do bloco:
+   "Quantizar nas batidas (grade de 1/16)". Autoteste `src/app/selftest/AudioQuantize.cpp`.
 6. **Limpar projeto (P).** Comando `project.cleanup` com prévia ("3 canais sem notas, 2 trilhas de mixer vazias, 1 raia
    vazia") e um único passo de desfazer. Reaproveita `channel.remove` (`src/commands/CoreCommands.cpp`),
    `mixer.removeTrack` (`src/commands/MixCommands.cpp`) e `playlist.removeTrack` (`src/commands/CompositionCommands.cpp`);

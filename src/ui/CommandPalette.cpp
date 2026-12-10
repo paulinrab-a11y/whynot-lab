@@ -33,7 +33,7 @@ namespace
         "ideas.detectChords", "ideas.options", "ideas.progressions", "library.combos", "library.deck", "library.list",
         "library.search", "midi.inputs", "midi.mappings", "midi.unmap", "mixer.listChains", "piano.listPresets",
         "piano.status", "plugin.openEditor", "plugin.parameters", "plugins.blocked", "plugins.list", "record.arm",
-        "record.commitTake", "record.guide", "record.inputDevices", "record.setInput", "record.state", "shortcuts.list",
+        "record.commitTake", "record.guide", "record.inputDevices", "record.setInput", "record.setLogger", "record.state", "shortcuts.list",
         "synth.listPresets", "synth.params", "takes.list",
     };
 

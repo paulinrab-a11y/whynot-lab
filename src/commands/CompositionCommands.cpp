@@ -6,6 +6,7 @@
 #include "../model/WnlFormat.h"
 #include "../engine/MidiImport.h"
 #include "../engine/SampleAnalysis.h"
+#include "../record/RecordEngine.h"
 
 namespace whynot
 {
@@ -129,6 +130,27 @@ namespace
     {
         auto it = std::find_if (p.mixer.begin(), p.mixer.end(), [] (const MixerTrack& m) { return m.isMaster(); });
         p.mixer.insert (it, std::move (t));
+    }
+
+    /** A primeira raia vazia (a de nome padrão ganha o nome dado); sem nenhuma, uma raia nova. */
+    juce::String freeLane (Project& p, const juce::String& name)
+    {
+        for (auto& t : p.playlistTracks)
+        {
+            if (std::none_of (p.playlistItems.begin(), p.playlistItems.end(), [&t] (const PlaylistItem& i) { return i.track == t.id; }))
+            {
+                if (t.name.startsWith ("Raia "))
+                    t.name = name;
+
+                return t.id;
+            }
+        }
+
+        PlaylistTrack t;
+        t.id = makeId ("pl");
+        t.name = name;
+        p.playlistTracks.push_back (t);
+        return t.id;
     }
 
     /** Cria um canal de áudio (dono de clipes na playlist) com a própria trilha de mixer. */
@@ -850,6 +872,94 @@ void registerCompositionCommands (CommandRegistry& r)
              } });
 
     //==========================================================================
+    // O gravador de entrada sempre ligado (07/12, docs/fl-x-whynot-2026-12.md item 3; o "audio logger" do FL 26.1):
+    // ligado, os últimos minutos da entrada escolhida (record.setInput) ficam na memória; record.captureAudio salva o
+    // que acabou de passar num WAV, num canal de áudio novo, numa raia livre. Fica aqui por causa do addAudioChannel.
+    r.add ({ "record.setLogger", "Gravador sempre ligado"_t,
+             schema ({ { "on", "boolean", false, "Liga ou desliga; ausente = só lê o estado"_t },
+                       { "seconds", "number", false, "Quanto guardar, em segundos (5 a 600, padrão 120); vale na primeira vez que liga"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto* rec = c.app.recorder();
+
+                 if (rec == nullptr)
+                     return CommandResult::fail ("Sem gravação neste modo."_t);
+
+                 auto& logger = rec->input().logger();
+
+                 if (a.hasProperty ("on"))
+                 {
+                     if (params::boolean (a, "on", true)) logger.enable (params::number (a, "seconds", 120.0), rec->sampleRate());
+                     else                                 logger.disable();
+                 }
+
+                 auto o = new juce::DynamicObject();
+                 o->setProperty ("on", logger.isOn());
+                 o->setProperty ("seconds", logger.capacitySeconds());
+                 o->setProperty ("available", logger.availableSeconds());
+                 return CommandResult::success (juce::var (o));
+             } });
+
+    r.add ({ "record.captureAudio", "Salvar o áudio que acabou de passar"_t,
+             schema ({ { "seconds", "number", false, "Os últimos quantos segundos (padrão 30)"_t },
+                       { "at", "integer", false, "Onde o bloco começa na playlist, em ticks (padrão 0)"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto* rec = c.app.recorder();
+
+                 if (rec == nullptr || ! rec->input().logger().isOn())
+                     return CommandResult::fail ("Ligue o gravador sempre ligado primeiro: ele só guarda o que passa depois de ligado."_t);
+
+                 const auto& logger = rec->input().logger();
+                 const auto audio = logger.snapshot (params::number (a, "seconds", 30.0));
+
+                 if (audio.getNumSamples() == 0)
+                     return CommandResult::fail ("Nada na memória ainda: a entrada não mandou som desde que o gravador ligou."_t);
+
+                 const auto folder = c.app.recordingsFolder();
+                 folder.createDirectory();
+                 const auto out = folder.getNonexistentChildFile ("Capturado " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S"),
+                                                                  ".wav", false);
+                 {
+                     std::unique_ptr<juce::OutputStream> stream (out.createOutputStream().release());
+                     juce::WavAudioFormat format;
+                     auto writer = stream == nullptr ? nullptr
+                                                     : format.createWriterFor (stream, juce::AudioFormatWriterOptions{}
+                                                                                          .withSampleRate (logger.sampleRate())
+                                                                                          .withNumChannels (audio.getNumChannels())
+                                                                                          .withBitsPerSample (24));
+
+                     if (writer == nullptr || ! writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples()))
+                     {
+                         writer.reset();
+                         out.deleteFile();
+                         return CommandResult::fail ("Não consegui gravar o WAV em "_t + folder.getFullPathName());
+                     }
+                 }
+
+                 auto& p = c.model.data();
+                 auto& ch = addAudioChannel (p, out, "Capturado"_t);
+                 const double seconds = audio.getNumSamples() / logger.sampleRate();
+
+                 PlaylistItem item;
+                 item.id = makeId ("it");
+                 item.kind = "audio";
+                 item.ref = ch.id;
+                 item.track = freeLane (p, ch.name);
+                 item.start = juce::jlimit (0, maxTimelineTicks - ticksPerStep, (int) params::number (a, "at", 0));
+                 item.length = juce::jmax (ticksPerStep, juce::roundToInt (secondsToTicks (seconds, p.bpm)));
+                 p.playlistItems.push_back (item);
+
+                 auto o = new juce::DynamicObject();
+                 o->setProperty ("channel", ch.id);
+                 o->setProperty ("item", item.id);
+                 o->setProperty ("lane", item.track);
+                 o->setProperty ("path", ch.samplePath);
+                 o->setProperty ("seconds", seconds);
+                 return CommandResult::success (juce::var (o));
+             } });
+
+    //==========================================================================
     // Renderizar no lugar (bloco 2, 23/10; o "bounce" do Ableton e o "render to audio" do FL): o que o canal toca na
     // música vira um WAV, num canal de áudio novo na primeira raia vazia, e o canal original fica mudo. O som da
     // música continua o mesmo, e a CPU folga (o instrumento e os efeitos da trilha param de rodar ao vivo).
@@ -996,29 +1106,7 @@ void registerCompositionCommands (CommandRegistry& r)
 
                  p.channels.push_back (ch);
 
-                 // a primeira raia vazia (a de nome padrão ganha o nome do canal); sem nenhuma, uma raia nova
-                 juce::String lane;
-
-                 for (auto& t : p.playlistTracks)
-                 {
-                     if (std::none_of (p.playlistItems.begin(), p.playlistItems.end(), [&t] (const PlaylistItem& i) { return i.track == t.id; }))
-                     {
-                         lane = t.id;
-
-                         if (t.name.startsWith ("Raia "))
-                             t.name = ch.name;
-                         break;
-                     }
-                 }
-
-                 if (lane.isEmpty())
-                 {
-                     PlaylistTrack t;
-                     t.id = makeId ("pl");
-                     t.name = ch.name;
-                     p.playlistTracks.push_back (t);
-                     lane = t.id;
-                 }
+                 const auto lane = freeLane (p, ch.name);
 
                  PlaylistItem item;
                  item.id = makeId ("it");

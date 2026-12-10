@@ -1250,6 +1250,23 @@ void MainComponent::buildActions()
               const auto result = app.run ("record.captureMidi");
               showStatus (result.ok ? juce::String ((int) result.value["notes"]) + " notas capturadas no padrão atual."_t : result.error, ! result.ok);
           } },
+        { "record.logger",         [this]
+          {
+              // gravador sempre ligado (07/12): a entrada escolhida fica na memória, para salvar o que acabou de passar
+              const bool on = ! (bool) app.run ("record.setLogger").value["on"];
+              const auto result = app.run ("record.setLogger", args ({ { "on", on } }));
+              showStatus (! result.ok ? result.error
+                          : on ? "Gravador sempre ligado: guardando os últimos "_t + juce::String (juce::roundToInt ((double) result.value["seconds"]))
+                                     + " s da entrada. Salve com \"Salvar o áudio que acabou de passar\"."_t
+                               : "Gravador sempre ligado: desligado."_t,
+                          ! result.ok);
+          } },
+        { "record.captureAudio",   [this]
+          {
+              const auto result = app.run ("record.captureAudio");
+              showStatus (result.ok ? "Salvo: "_t + juce::String ((double) result.value["seconds"], 1) + " s num canal de áudio novo, na playlist (Ctrl+Z volta)."_t
+                                    : result.error, ! result.ok);
+          } },
         { "ui.zoomIn",             [this] { setUiScale (uiScale + 0.1f); } },
         { "ui.zoomOut",            [this] { setUiScale (uiScale - 0.1f); } },
         { "ui.zoomReset",          [this] { setUiScale (1.0f); } },

@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 
+#include "InputLogger.h"
 #include "TakeMath.h"
 #include "TakeRecovery.h"
 #include "../audio/SpscQueue.h"
@@ -126,6 +127,9 @@ public:
     /** Um bloco da entrada. streamSample: posição da primeira amostra no relógio da placa. */
     void pushInput (const float* const* channels, int numChannels, int numSamples, int64_t streamSample) noexcept;
 
+    /** O gravador sempre ligado (07/12): a entrada escolhida, os últimos minutos, numa memória circular. */
+    InputLogger& logger() noexcept              { return inputLogger; }
+
 private:
     struct Chunk
     {
@@ -141,6 +145,7 @@ private:
     std::unique_ptr<Queue> queue;
     std::unique_ptr<Writer> writer;
 
+    InputLogger inputLogger;
     std::atomic<bool> capturing { false };
     std::atomic<uint32_t> blocks { 0 };
     std::atomic<int64_t> lost { 0 };

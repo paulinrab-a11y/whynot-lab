@@ -138,6 +138,11 @@ Ordem: primeiro os pedidos com mais voto medido, depois os que se repetem em vá
    sensitivity }` picota o bloco nos ataques (o mesmo detector do `playlist.chopItem`) e puxa cada pedaço para a grade,
    com força de 0 a 100; o pedaço de antes estica até o seguinte, com 4 ms de fade no corte. Menu do bloco:
    "Quantizar nas batidas (grade de 1/16)". Autoteste `src/app/selftest/AudioQuantize.cpp`.
+   **Comping de MIDI, feito em 10/12 (branch `extra-comping-midi`):** gravando MIDI em loop, cada volta vira um take do
+   canal no padrão (`Pattern::midiTakes`, até 16, no .wnl como "takes" da raia, recurso `pattern.midiTakes`); o padrão
+   soma todas, como antes. `pianoroll.loopTakes` lista as voltas e `pianoroll.compTake { take, fromBar?, toBar? }` troca o padrão inteiro
+   ou um trecho pela volta escolhida. Piano roll: Editar > "Voltas gravadas em loop (comping)". Autoteste
+   `src/app/selftest/MidiComping.cpp`.
 6. **Limpar projeto (P).** Comando `project.cleanup` com prévia ("3 canais sem notas, 2 trilhas de mixer vazias, 1 raia
    vazia") e um único passo de desfazer. Reaproveita `channel.remove` (`src/commands/CoreCommands.cpp`),
    `mixer.removeTrack` (`src/commands/MixCommands.cpp`) e `playlist.removeTrack` (`src/commands/CompositionCommands.cpp`);

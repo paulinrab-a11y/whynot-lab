@@ -246,6 +246,12 @@ struct Pattern
     std::map<juce::String, std::vector<Step>> steps;   // por id de canal; cada vetor tem stepCountFor (canal) itens
     std::map<juce::String, std::vector<Note>> notes;   // por id de canal; ordenadas por início
 
+    /** Comping de MIDI (10/12): gravando em loop, cada volta vira um take do canal (as notas daquela volta, em
+        ticks do padrão). O padrão soma todas (overdub); pianoroll.compTake troca um trecho pelas notas de uma.
+        Campo opcional no .wnl ("takes" da raia). */
+    std::map<juce::String, std::vector<std::vector<Note>>> midiTakes;
+    static constexpr int maxMidiTakes = 16;
+
     /** Grade dos passos por canal (07/12, passos em tercina): os ticks de cada passo. Ausente = 1/16 (ticksPerStep);
         160 = 1/16 de tercina (6 por tempo), 320 = 1/8 de tercina (3 por tempo). Campo opcional no .wnl ("grid" da raia). */
     std::map<juce::String, int> stepGrid;

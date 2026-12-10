@@ -1257,6 +1257,85 @@ void registerRecordCommands (CommandRegistry& r)
                  return CommandResult::success (takes::describe (p, group));
              } });
 
+    // Comping de MIDI (10/12, pesquisa da comunidade item 2): as voltas de uma gravação MIDI em loop.
+    r.add ({ "pianoroll.loopTakes", "Voltas gravadas em loop"_t,
+             schema ({ { "channel", "string", false, "Canal; padrão = o canal ao vivo"_t },
+                       { "pattern", "string", false, "Padrão; padrão = o atual"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 const auto& p = c.model.get();
+                 const auto* pat = params::has (a, "pattern") ? p.findPattern (params::string (a, "pattern")) : p.currentPatternPtr();
+                 const auto channel = params::string (a, "channel", c.app.liveChannel());
+
+                 if (pat == nullptr)
+                     return CommandResult::fail ("Padrão não encontrado."_t);
+
+                 juce::Array<juce::var> list;
+
+                 if (auto it = pat->midiTakes.find (channel); it != pat->midiTakes.end())
+                     for (size_t i = 0; i < it->second.size(); ++i)
+                     {
+                         auto o = new juce::DynamicObject();
+                         o->setProperty ("take", (int) i + 1);
+                         o->setProperty ("notes", (int) it->second[i].size());
+                         list.add (juce::var (o));
+                     }
+
+                 auto o = new juce::DynamicObject();
+                 o->setProperty ("channel", channel);
+                 o->setProperty ("takes", list);
+                 return CommandResult::success (juce::var (o));
+             } });
+
+    r.add ({ "pianoroll.compTake", "Usar uma volta do loop"_t,
+             schema ({ { "take", "integer", true, "Qual volta (1 = a primeira)"_t },
+                       { "channel", "string", false, "Canal; padrão = o canal ao vivo"_t },
+                       { "pattern", "string", false, "Padrão; padrão = o atual"_t },
+                       { "fromBar", "integer", false, "Primeiro compasso do trecho (1 = o primeiro); ausente = o padrão inteiro"_t },
+                       { "toBar", "integer", false, "Último compasso do trecho (inclusive); ausente = o fim do padrão"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* pat = params::has (a, "pattern") ? p.findPattern (params::string (a, "pattern")) : p.currentPatternPtr();
+                 const auto channel = params::string (a, "channel", c.app.liveChannel());
+
+                 if (pat == nullptr)
+                     return CommandResult::fail ("Padrão não encontrado."_t);
+
+                 const auto it = pat->midiTakes.find (channel);
+                 const int take = (int) params::number (a, "take", 0);
+
+                 if (it == pat->midiTakes.end() || take < 1 || take > (int) it->second.size())
+                     return CommandResult::fail ("Essa volta não existe: grave em loop (cada volta vira uma) e veja pianoroll.loopTakes."_t);
+
+                 const int bars = juce::jmax (1, (pat->lengthTicks() + ticksPerBar4 - 1) / ticksPerBar4);
+                 const int fromBar = juce::jlimit (1, bars, (int) params::number (a, "fromBar", 1));
+                 const int toBar = juce::jlimit (fromBar, bars, (int) params::number (a, "toBar", bars));
+                 const int from = (fromBar - 1) * ticksPerBar4, to = juce::jmin (pat->lengthTicks(), toBar * ticksPerBar4);
+
+                 // o trecho troca de volta: saem as notas que começam nele, entram as da volta escolhida
+                 auto& notes = pat->notes[channel];
+                 notes.erase (std::remove_if (notes.begin(), notes.end(), [from, to] (const Note& n) { return n.start >= from && n.start < to; }),
+                              notes.end());
+                 int added = 0;
+
+                 for (auto n : it->second[(size_t) take - 1])
+                     if (n.start >= from && n.start < to)
+                     {
+                         n.id = nextNoteId (notes);
+                         notes.push_back (n);
+                         ++added;
+                     }
+
+                 std::stable_sort (notes.begin(), notes.end(), [] (const Note& x, const Note& y) { return x.start < y.start; });
+
+                 auto o = new juce::DynamicObject();
+                 o->setProperty ("notes", added);
+                 o->setProperty ("fromBar", fromBar);
+                 o->setProperty ("toBar", toBar);
+                 return CommandResult::success (juce::var (o));
+             } });
+
     r.add ({ "takes.list", "Takes de um grupo"_t,
              schema ({ { "group", "string", false, "Id do grupo; ausente = todos os grupos do projeto"_t } }), false,
              [] (CommandContext& c, const juce::var& a)
@@ -1461,17 +1540,39 @@ void registerRecordCommands (CommandRegistry& r)
 
                          if (auto* recorded = t["notes"].getArray())
                          {
+                             // Comping de MIDI (10/12): gravado em loop, cada volta ("pass") também vira um take do
+                             // canal. O padrão continua somando todas (o overdub de antes); pianoroll.compTake troca.
+                             std::map<int, std::vector<Note>> passes;
+
                              for (auto& no : *recorded)
                              {
                                  Note n;
-                                 n.id = nextNoteId (notes);
                                  n.start = juce::jlimit (0, pattern->lengthTicks() - 1, tickField (no, "t", 0));
                                  n.length = juce::jlimit (1, pattern->lengthTicks(), tickField (no, "len", ticksPerStep));
                                  n.key = (int) juce::jlimit (0.0, 127.0, field (no, "key", 60));
                                  n.velocity = (int) juce::jlimit (1.0, 127.0, field (no, "vel", 100));
-                                 notes.push_back (n);
-                                 ++noteCount;
+                                 passes[juce::jmax (0, (int) field (no, "pass", 0))].push_back (n);
                              }
+
+                             if (passes.size() > 1)
+                             {
+                                 auto& takes = pattern->midiTakes[channelId];
+                                 takes.clear();
+
+                                 for (auto& [pass, list] : passes)
+                                     takes.push_back (list);
+
+                                 if ((int) takes.size() > Pattern::maxMidiTakes)   // ficam as últimas
+                                     takes.erase (takes.begin(), takes.end() - Pattern::maxMidiTakes);
+                             }
+
+                             for (auto& [pass, list] : passes)
+                                 for (auto n : list)
+                                 {
+                                     n.id = nextNoteId (notes);
+                                     notes.push_back (n);
+                                     ++noteCount;
+                                 }
                          }
                      }
                  }

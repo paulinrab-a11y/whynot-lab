@@ -1044,6 +1044,10 @@ juce::var RecordEngine::finish (const Project& p)
             no->setProperty ("len", n.length);
             no->setProperty ("key", n.key);
             no->setProperty ("vel", n.velocity);
+
+            if (n.pass > 0)
+                no->setProperty ("pass", n.pass);   // comping de MIDI (10/12): a volta do loop
+
             list.add (juce::var (no));
         }
 

@@ -167,7 +167,7 @@ namespace whynot::changescope
         "library.switchDeck", "library.toggleVersions", "live.note", "live.setScaleSnap", "midi.cancelLearn", "midi.inputs", "midi.learn",
         "midi.mappings", "midi.setInputEnabled", "midi.setLiveChannel", "mixer.compare", "mixer.deleteChain",
         "mixer.deleteInsertPreset", "mixer.listChains", "mixer.macros", "mixer.saveChain", "mixer.saveInsertPreset",
-        "mixer.showInsert", "mixer.soloInsert", "piano.listPresets", "piano.status", "pianoroll.inspectMidi", "pianoroll.stepRecord", "playlist.gotoMarker",
+        "mixer.showInsert", "mixer.soloInsert", "piano.listPresets", "piano.status", "pianoroll.inspectMidi", "pianoroll.loopTakes", "pianoroll.stepRecord", "playlist.gotoMarker",
         "plugin.openEditor", "plugin.parameters", "plugin.setOnTop", "plugin.setParameter", "plugins.blocked", "plugins.list",
         "plugins.scan", "plugins.setFolders", "plugins.unblock", "project.autosave", "project.exportMidi",
         "project.exportMp3", "project.producerTag", "project.exportPack", "project.exportStems", "project.exportWav", "project.new",

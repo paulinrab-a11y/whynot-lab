@@ -2891,6 +2891,28 @@ juce::PopupMenu PianoRoll::makeEditMenu()
         if (safe != nullptr)
             safe->toggleStepRecord (! stepping);
     }, stepping);
+    // comping de MIDI (10/12): gravado em loop, cada volta é um take; escolher uma troca o padrão inteiro por ela
+    // (um trecho só, pela IA: pianoroll.compTake com fromBar e toBar)
+    if (const auto loopTakes = app.run ("pianoroll.loopTakes", args ({ { "channel", channel } })).value["takes"]; loopTakes.size() > 0)
+    {
+        juce::PopupMenu takeMenu;
+
+        for (int i = 0; i < loopTakes.size(); ++i)
+            addAction (takeMenu, 900 + i, "Volta "_t + juce::String (i + 1) + " (" + juce::String ((int) loopTakes[i]["notes"]) + " notas)"_t, [safe, i]
+            {
+                if (safe == nullptr)
+                    return;
+
+                const auto result = safe->app.run ("pianoroll.compTake", args ({ { "channel", safe->channel }, { "take", i + 1 } }));
+                safe->grid.repaint();
+
+                if (safe->onStatus)
+                    safe->onStatus (result.ok ? "O padrão agora toca a volta "_t + juce::String (i + 1) + "."_t : result.error, ! result.ok);
+            });
+
+        menu.addSubMenu ("Voltas gravadas em loop (comping)"_t, takeMenu);
+    }
+
     addAction (menu, 14, "Capturar o que eu toquei agora (Capture MIDI)"_t, [safe]
     {
         // a última frase tocada no teclado-piano ou no controlador, gravando ou não (bloco 3)

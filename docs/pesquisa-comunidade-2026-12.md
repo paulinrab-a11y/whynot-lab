@@ -133,7 +133,8 @@ Ordem: primeiro os pedidos com mais voto medido, depois os que se repetem em vá
    **Curva de ganho no bloco, feita em 10/12 (branch `extra-curva-ganho`):** `PlaylistItem::gainCurve` (ms, dB) e
    `audio.setGainCurve { item, points: [{ ms, db }] }`; o motor põe um volume dentro do clipe com a curva no fader (o
    export segue); a playlist desenha a linha e o menu do bloco tira a curva. O .wnl marca "playlist.gainCurve" em
-   app.features. Desenhar os pontos com o mouse fica para depois. Autoteste `src/app/selftest/GainCurve.cpp`.
+   app.features. Com o mouse (10/12, `extra-curva-mouse`): o menu do bloco cria a curva reta,
+   o clique na linha cria um ponto, arrastar move, duplo clique ou botão direito apaga. Autoteste `src/app/selftest/GainCurve.cpp`.
    **Quantizar áudio, feito em 10/12 (branch `extra-quantizar-audio`):** `audio.quantize { item, grid, strength,
    sensitivity }` picota o bloco nos ataques (o mesmo detector do `playlist.chopItem`) e puxa cada pedaço para a grade,
    com força de 0 a 100; o pedaço de antes estica até o seguinte, com 4 ms de fade no corte. Menu do bloco:

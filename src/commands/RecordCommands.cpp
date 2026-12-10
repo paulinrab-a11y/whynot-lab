@@ -611,7 +611,7 @@ void registerRecordCommands (CommandRegistry& r)
              } });
 
     // Curva de ganho no bloco (10/12, pesquisa da comunidade): pontos em ms desde o começo do bloco, somados ao ganho
-    // do bloco. Sem pontos (ou todos em 0 dB) tira a curva. Para vocal de rap e sample sem abrir a automação.
+    // do bloco. Sem pontos tira a curva. Para vocal de rap e sample sem abrir a automação.
     r.add ({ "audio.setGainCurve", "Curva de ganho do bloco"_t,
              schema ({ { "item", "string", true, "Id do bloco de áudio"_t },
                        { "points", "array", false, "[{ ms, db }]: ms desde o começo do bloco, db de -60 a +6. Vazio = sem curva"_t } }), true,

@@ -620,6 +620,61 @@ juce::Rectangle<float> PlaylistGrid::pillBounds (const Block& b) const
     return { r.getRight() - 6.0f - stretchWidth - width, r.getY() + 1.0f, width, headH - 2.0f };
 }
 
+bool PlaylistGrid::gainCurveAt (const Block& b, juce::Point<float> p, int& index, int& ms, float& db) const
+{
+    index = -1;
+
+    if (! b.audio || b.takeRow || b.item.gainCurve.empty())
+        return false;
+
+    // a mesma escala do desenho: o corpo do bloco, de -60 dB embaixo a +6 em cima, ms a partir do começo do bloco
+    const auto r = blockBounds (b);
+    const auto body = r.withTrimmedTop (juce::jmin (17.0f, r.getHeight() * 0.4f));
+    const double msToPx = secondsToTicks (0.001, bpm) * pxPerTick;
+
+    if (! body.contains (p) || msToPx <= 0.0 || body.getHeight() <= 0.0f)
+        return false;
+
+    auto yOf = [&body] (float v) { return body.getBottom() - (v - minGainCurveDb) / (maxGainCurveDb - minGainCurveDb) * body.getHeight(); };
+    auto xOf = [&body, msToPx] (int t) { return body.getX() + (float) (t * msToPx); };
+    const auto& pts = b.item.gainCurve;
+    ms = juce::roundToInt ((p.x - body.getX()) / msToPx);
+    db = juce::jlimit (minGainCurveDb, maxGainCurveDb,
+                       minGainCurveDb + (body.getBottom() - p.y) / body.getHeight() * (maxGainCurveDb - minGainCurveDb));
+
+    for (size_t i = 0; i < pts.size(); ++i)
+        if (juce::Point<float> (xOf (pts[i].t), yOf (pts[i].v)).getDistanceFrom (p) <= 6.0f)
+        {
+            index = (int) i;
+            return true;
+        }
+
+    // a altura da linha neste x: reta entre os pontos, plana antes do primeiro e depois do último
+    float lineDb = pts.front().v;
+
+    for (size_t i = 1; i < pts.size(); ++i)
+        if (ms >= pts[i - 1].t)
+            lineDb = ms >= pts[i].t ? pts[i].v
+                                    : pts[i - 1].v + (pts[i].v - pts[i - 1].v) * (float) (ms - pts[i - 1].t) / (float) juce::jmax (1, pts[i].t - pts[i - 1].t);
+
+    if (std::abs (yOf (lineDb) - p.y) > 5.0f)
+        return false;
+
+    db = lineDb;   // o ponto novo nasce na linha, sem pular
+    return true;
+}
+
+void PlaylistGrid::setGainCurve (const juce::String& item, const std::vector<CurvePoint>& pts)
+{
+    juce::Array<juce::var> list;
+
+    for (auto& pt : pts)
+        list.add (args ({ { "ms", pt.t }, { "db", pt.v } }));
+
+    if (const auto result = app.run ("audio.setGainCurve", args ({ { "item", item }, { "points", list } })); ! result.ok && onStatus)
+        onStatus (result.error, true);
+}
+
 PlaylistGrid::Handles PlaylistGrid::handlesOf (const Block& b) const
 {
     // Só no áudio fora de grupo de takes (lá o crossfade é automático), e em bloco largo o bastante. Os fades
@@ -770,6 +825,15 @@ const PlaylistGrid::Block* PlaylistGrid::blockAt (juce::Point<float> p, Drag& pa
             if (h.gain.contains (p))    { part = Drag::gain;    return &*it; }
         }
 
+        int index = -1, ms = 0;
+        float db = 0.0f;
+
+        if (gainCurveAt (*it, p, index, ms, db))
+        {
+            part = Drag::curvePoint;
+            return &*it;
+        }
+
         const float grab = juce::jmin (8.0f, r.getWidth() * 0.25f);
 
         if (p.x >= r.getRight() - grab)                  part = Drag::resize;
@@ -847,6 +911,7 @@ void PlaylistGrid::showBlockMenu (const juce::String& id)
         menu.addItem (22, selection.size() > 1 ? "Consolidar os selecionados num WAV"_t : "Consolidar num WAV"_t);
         menu.addItem (23, "Ganho em 0 dB"_t, item->gainDb != 0.0f);
         menu.addItem (24, "Tirar os fades"_t, item->fadeIn > 0.0 || item->fadeOut > 0.0);
+        menu.addItem (32, "Curva de ganho (reta em 0 dB, para editar com o mouse)"_t, item->gainCurve.empty() && ! item->locked);   // 10/12
         menu.addItem (30, "Tirar a curva de ganho"_t, ! item->gainCurve.empty());   // a curva (10/12) vem do audio.setGainCurve
         menu.addItem (31, "Quantizar nas batidas (grade de 1/16)"_t, ! item->locked);   // quantizar áudio (10/12)
         menu.addSeparator();
@@ -983,6 +1048,16 @@ void PlaylistGrid::showBlockMenu (const juce::String& id)
             if (result.ok && safe->onStatus)
                 safe->onStatus ("Projeto em "_t + juce::String ((double) result.value["bpm"], 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".")
                                     + " BPM; o bloco cobre o áudio inteiro."_t, false);
+        }
+        else if (choice == 32)
+        {
+            // dois pontos em 0 dB nas pontas: a linha aparece no alto do bloco e o clique nela cria pontos
+            const int blockMs = juce::roundToInt (safe->ticksToSeconds (now->length) * 1000.0);
+            result = safe->app.run ("audio.setGainCurve", args ({ { "item", id }, { "points", juce::Array<juce::var> {
+                                        args ({ { "ms", 0 }, { "db", 0.0 } }), args ({ { "ms", blockMs }, { "db", 0.0 } }) } } }));
+
+            if (result.ok && safe->onStatus)
+                safe->onStatus ("Curva de ganho: clique na linha laranja para pôr pontos e arraste. Duplo clique apaga."_t, false);
         }
         else if (choice == 30)
         {
@@ -2655,6 +2730,9 @@ void PlaylistGrid::updateCursor()
         if (hit != nullptr && part == Drag::gain && (tool == Tool::draw || tool == Tool::paint || tool == Tool::select))
             newCursor = juce::MouseCursor::UpDownResizeCursor;
 
+        if (hit != nullptr && part == Drag::curvePoint && (tool == Tool::draw || tool == Tool::paint || tool == Tool::select))
+            newCursor = juce::MouseCursor::CrosshairCursor;
+
         // takes: a pílula abre o grupo, e um clique num pedaço apagado escolhe ele
         if (hit != nullptr && ((! pillBounds (*hit).isEmpty() && pillBounds (*hit).contains (hoverPos))
                                || (hit->takeRow && hit->item.muted && tool != Tool::slice && tool != Tool::erase)))
@@ -2783,6 +2861,24 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
+    // curva de ganho (10/12): botão direito num ponto apaga o ponto, não o bloco
+    if (e.mods.isPopupMenu() && (tool == Tool::draw || tool == Tool::paint || tool == Tool::select))
+    {
+        Drag part;
+        int index = -1, ms = 0;
+        float db = 0.0f;
+
+        if (const auto* b = blockAt (pos, part); b != nullptr && part == Drag::curvePoint && ! b->item.locked
+                                                 && gainCurveAt (*b, pos, index, ms, db) && index >= 0)
+        {
+            auto pts = b->item.gainCurve;
+            pts.erase (pts.begin() + index);
+            setGainCurve (b->item.id, pts);
+            repaint();
+            return;
+        }
+    }
+
     if (e.mods.isPopupMenu())
     {
         beginEdit ("Apagar blocos");
@@ -2794,6 +2890,36 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
     Drag part = Drag::move;
     const auto* hitPtr = blockAt (pos, part);
     const int tickHere = e.mods.isAltDown() ? juce::jmax (0, juce::roundToInt (xToTick (pos.x))) : snapNearest (xToTick (pos.x));
+
+    // curva de ganho (10/12): o clique na linha cria um ponto ali; num ponto, pega ele; arrastar move
+    if (hitPtr != nullptr && part == Drag::curvePoint && ! e.mods.isPopupMenu() && ! hitPtr->item.locked
+        && (tool == Tool::draw || tool == Tool::paint || tool == Tool::select))
+    {
+        int index = -1, ms = 0;
+        float db = 0.0f;
+
+        if (gainCurveAt (*hitPtr, pos, index, ms, db))
+        {
+            original = hitPtr->item;
+            selectedItem = original.id;
+            selection = { selectedItem };
+            beginEdit ("Curva de ganho"_t);
+
+            if (index < 0)
+            {
+                auto& pts = original.gainCurve;
+                const auto at = std::upper_bound (pts.begin(), pts.end(), ms, [] (int t, const CurvePoint& pt) { return t < pt.t; });
+                index = (int) (at - pts.begin());
+                pts.insert (at, CurvePoint { ms, db });
+                setGainCurve (original.id, pts);
+            }
+
+            curvePoint = index;
+            drag = Drag::curvePoint;
+            repaint();
+            return;
+        }
+    }
 
     // takes: a pílula "3 takes" abre e fecha o grupo; um pedaço apagado de um take passa a tocar com um clique
     if (hitPtr != nullptr && ! e.mods.isPopupMenu())
@@ -3205,6 +3331,32 @@ void PlaylistGrid::mouseDrag (const juce::MouseEvent& e)
             const bool in = drag == Drag::fadeIn;
             app.run ("audio.setFades", args ({ { "item", original.id }, { in ? "in" : "out", juce::jmax (0.0, ticksToSeconds (ticks)) },
                                                { in ? "inCurve" : "outCurve", juce::String (fadeCurveName (curve)) } }));
+            break;
+        }
+
+        case Drag::curvePoint:
+        {
+            // o ponto segue o mouse, sem passar dos vizinhos (nem do começo e do fim do bloco)
+            const auto* b = findBlock (original.id);
+            auto pts = original.gainCurve;
+
+            if (b == nullptr || ! juce::isPositiveAndBelow (curvePoint, (int) pts.size()))
+                break;
+
+            const auto r = blockBounds (*b);
+            const auto body = r.withTrimmedTop (juce::jmin (17.0f, r.getHeight() * 0.4f));
+            const double msToPx = secondsToTicks (0.001, bpm) * pxPerTick;
+            const int blockMs = juce::roundToInt (ticksToSeconds (original.length) * 1000.0);
+            const auto i = (size_t) curvePoint;
+            const int lo = i > 0 ? pts[i - 1].t + 1 : 0, hi = i + 1 < pts.size() ? pts[i + 1].t - 1 : blockMs;
+
+            if (msToPx <= 0.0 || body.getHeight() <= 0.0f || lo > hi)
+                break;
+
+            pts[i].t = juce::jlimit (lo, hi, juce::roundToInt ((pos.x - body.getX()) / msToPx));
+            pts[i].v = juce::jlimit (minGainCurveDb, maxGainCurveDb,
+                                     minGainCurveDb + (body.getBottom() - pos.y) / body.getHeight() * (maxGainCurveDb - minGainCurveDb));
+            setGainCurve (original.id, pts);
             break;
         }
 
@@ -3779,6 +3931,21 @@ void PlaylistGrid::mouseDoubleClick (const juce::MouseEvent& e)
 
     Drag part;
 
+    // curva de ganho (10/12): o duplo clique num ponto apaga ele (o primeiro clique já pegou o ponto)
+    {
+        int index = -1, ms = 0;
+        float db = 0.0f;
+
+        if (const auto* b = blockAt (e.position, part); b != nullptr && part == Drag::curvePoint && ! b->item.locked
+                                                        && gainCurveAt (*b, e.position, index, ms, db) && index >= 0)
+        {
+            auto pts = b->item.gainCurve;
+            pts.erase (pts.begin() + index);
+            setGainCurve (b->item.id, pts);
+            return;
+        }
+    }
+
     if (auto* b = blockAt (e.position, part); b != nullptr && ! b->audio && onOpenPattern)
         onOpenPattern (b->item.ref);
     else if (b != nullptr && b->audio && ! b->takeRow && (tool == Tool::draw || tool == Tool::paint || tool == Tool::select))
@@ -4021,6 +4188,9 @@ juce::String PlaylistGrid::getTooltip()
         if (part == Drag::fadeIn || part == Drag::fadeOut)
             return "Arraste para o fade "_t + (part == Drag::fadeIn ? "de entrada"_t : "de saída"_t) + " (agora "
                    + juce::String (part == Drag::fadeIn ? b->item.fadeIn : b->item.fadeOut, 2).replaceCharacter ('.', ',') + " s)";
+
+        if (part == Drag::curvePoint)
+            return "Curva de ganho: clique na linha cria um ponto, arraste para mover; duplo clique ou botão direito apaga o ponto."_t;
 
         if (part == Drag::gain)
             return "Arraste para cima ou para baixo: o ganho do bloco (agora "_t + juce::String (b->item.gainDb, 1).replaceCharacter ('.', ',')

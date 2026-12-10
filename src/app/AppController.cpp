@@ -948,7 +948,6 @@ void AppController::setTimeSelection (juce::Range<int> r)
 
 te::TimeRange AppController::transportLoopRange() const
 {
-    const auto& p = model.get();
     const auto selection = songSelection();
 
     if (selection.isEmpty())

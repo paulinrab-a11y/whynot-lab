@@ -114,6 +114,7 @@ namespace
         Entry { "audio.mergeNotes",           ok() },   // afinação nota a nota (27/10)
         Entry { "audio.normalize",            ok() },
         Entry { "audio.performance",          ok() },
+        Entry { "audio.quantize",             ok() },   // quantizar áudio (10/12)
         Entry { "audio.removeSilence",        ok() },
         Entry { "audio.resetXruns",           ok() },
         Entry { "audio.reverse",              ok() },

@@ -145,6 +145,7 @@ void runAutosavePlaySelfTest (SelfTestContext&);    // o autosave espera o play 
 void runLiveChordSelfTest (SelfTestContext&);       // nome do acorde ao vivo no visor (10/12)
 void runInsertSoloSelfTest (SelfTestContext&);      // solo de um insert (10/12)
 void runGainCurveSelfTest (SelfTestContext&);       // curva de ganho no bloco de áudio (10/12)
+void runAudioQuantizeSelfTest (SelfTestContext&);   // quantizar áudio (10/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

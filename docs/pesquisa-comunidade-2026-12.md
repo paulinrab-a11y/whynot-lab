@@ -134,6 +134,10 @@ Ordem: primeiro os pedidos com mais voto medido, depois os que se repetem em vá
    `audio.setGainCurve { item, points: [{ ms, db }] }`; o motor põe um volume dentro do clipe com a curva no fader (o
    export segue); a playlist desenha a linha e o menu do bloco tira a curva. O .wnl marca "playlist.gainCurve" em
    app.features. Desenhar os pontos com o mouse fica para depois. Autoteste `src/app/selftest/GainCurve.cpp`.
+   **Quantizar áudio, feito em 10/12 (branch `extra-quantizar-audio`):** `audio.quantize { item, grid, strength,
+   sensitivity }` picota o bloco nos ataques (o mesmo detector do `playlist.chopItem`) e puxa cada pedaço para a grade,
+   com força de 0 a 100; o pedaço de antes estica até o seguinte, com 4 ms de fade no corte. Menu do bloco:
+   "Quantizar nas batidas (grade de 1/16)". Autoteste `src/app/selftest/AudioQuantize.cpp`.
 6. **Limpar projeto (P).** Comando `project.cleanup` com prévia ("3 canais sem notas, 2 trilhas de mixer vazias, 1 raia
    vazia") e um único passo de desfazer. Reaproveita `channel.remove` (`src/commands/CoreCommands.cpp`),
    `mixer.removeTrack` (`src/commands/MixCommands.cpp`) e `playlist.removeTrack` (`src/commands/CompositionCommands.cpp`);

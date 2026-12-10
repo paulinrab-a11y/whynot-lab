@@ -126,6 +126,11 @@ public:
     void clearCapture() override                { captured.clear(); }
     /** Capture MIDI: guarda uma nota tocada ao vivo (o teclado-piano, o live.note e o controlador). */
     void rememberLiveNote (int key, int velocity, bool on, double ms);
+
+    /** O acorde das teclas apertadas agora (teclado do computador, live.note e controlador MIDI), para o visor
+        do transporte; "" com menos de três notas (10/12). */
+    juce::String liveChordName() const;
+
     void stepRecordNote (int key, int velocity, bool on);   // gravação passo a passo: põe a nota e anda o cursor
     KeyMap* keyMap() override                   { return &keys; }
     void shortcutsChanged() override;
@@ -421,6 +426,7 @@ private:
     bool scaleSnap = false;              // encaixar na escala ao tocar (08/12)
     std::map<int, int> snappedHeld;      // tecla apertada → nota que soou (a soltura vai para a mesma, mesmo se a escala mudar)
     StepRecord stepRec;
+    std::set<int> liveHeld;   // as teclas apertadas agora, de qualquer entrada ao vivo (nome do acorde)
     std::set<int> stepHeld;   // teclas apertadas agora (passo a passo): enquanto houver uma, a próxima entra no mesmo passo (acorde)
     int stepChordAt = 0;
     te::EditItemID liveTrack;

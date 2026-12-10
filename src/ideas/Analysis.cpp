@@ -239,4 +239,24 @@ std::vector<DetectedChord> detectChords (const std::vector<GenNote>& notes, int 
     return out;
 }
 
+std::string liveChordName (const std::vector<int>& keys, bool flats)
+{
+    std::vector<int> classes;
+
+    for (int k : keys)
+        if (std::find (classes.begin(), classes.end(), pitchClass (k)) == classes.end())
+            classes.push_back (pitchClass (k));
+
+    if (classes.size() < 3)
+        return {};
+
+    std::vector<GenNote> notes;
+
+    for (int k : keys)
+        notes.push_back ({ 0, ticksPerBeat, k, 100, false });
+
+    const auto found = detectChords (notes, ticksPerBeat, ticksPerBeat);
+    return found.empty() ? std::string() : found.front().event.chord.name (flats);
+}
+
 } // namespace whynot::ideas

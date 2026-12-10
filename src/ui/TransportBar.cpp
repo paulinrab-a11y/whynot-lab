@@ -391,10 +391,14 @@ void TransportBar::tick()
                                   : juce::String (juce::jmax (0, steps) / stepsPerBar + 1) + "." + juce::String ((juce::jmax (0, steps) % stepsPerBar) / stepsPerBeat + 1)
                                         + "." + juce::String (juce::jmax (0, steps) % stepsPerBeat + 1);
 
-    if (text != position || countingIn != (countIn > 0))
+    // nome do acorde ao vivo (10/12, pesquisa da comunidade item 42): enquanto as teclas formam um acorde
+    const auto held = countIn > 0 ? juce::String() : app.liveChordName();
+
+    if (text != position || countingIn != (countIn > 0) || held != chord)
     {
         position = text;
         countingIn = countIn > 0;
+        chord = held;
         repaint (positionSection);
     }
 }
@@ -464,11 +468,21 @@ void TransportBar::paint (juce::Graphics& g)
         g.fillRect (x, lcdArea.getY() + 10, 1, lcdArea.getHeight() - 20);
 
     g.setColour (colour::text);
-    drawTabularText (g, position, valueArea (positionSection).toFloat(), numberFont (19.0f), juce::Justification::centred);
+    if (chord.isNotEmpty())
+    {
+        g.setColour (colour::signal);
+        g.setFont (font (18.0f, Weight::semibold));
+        g.drawText (chord, valueArea (positionSection), juce::Justification::centred, true);
+        g.setColour (colour::text);
+    }
+    else
+    {
+        drawTabularText (g, position, valueArea (positionSection).toFloat(), numberFont (19.0f), juce::Justification::centred);
+    }
 
     g.setColour (colour::textFaint);
     g.setFont (captionFont());
-    g.drawText (countingIn ? "CONTAGEM"_t : "POSIÇÃO"_t, captionArea (positionSection), juce::Justification::centred, false);
+    g.drawText (countingIn ? "CONTAGEM"_t : chord.isNotEmpty() ? "ACORDE"_t : "POSIÇÃO"_t, captionArea (positionSection), juce::Justification::centred, false);
     g.drawText ("BPM", captionArea (bpmSection), juce::Justification::centred, false);
     g.drawText ("COMPASSO", captionArea (signatureSection), juce::Justification::centred, false);
 

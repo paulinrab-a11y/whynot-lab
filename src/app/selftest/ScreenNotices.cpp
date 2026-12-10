@@ -68,7 +68,7 @@ namespace
             auto* d = static_cast<char*> (bytes.getData());
             std::memset (d + 4, 0, 4);
 
-            for (size_t i = 12; i + 8 < juce::jmin<size_t> (bytes.getSize(), 4096); ++i)
+            for (size_t i = 12; i + 8 < std::min<size_t> (bytes.getSize(), 4096); ++i)
             {
                 if (std::memcmp (d + i, "data", 4) == 0)
                 {

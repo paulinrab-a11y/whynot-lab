@@ -49,7 +49,7 @@ namespace
 
         for (size_t i = 0; i < points.size(); ++i)
         {
-            const float x = r.getX() + r.getWidth() * (float) i / (float) juce::jmax<size_t> (1, points.size() - 1);
+            const float x = r.getX() + r.getWidth() * (float) i / (float) std::max<size_t> (1, points.size() - 1);
             const float y = juce::jmap (juce::jlimit (lo, hi, points[i]), lo, hi, r.getBottom(), r.getY());
 
             if (i == 0) p.startNewSubPath (x, y);

@@ -119,7 +119,7 @@ ExportDialog::ExportDialog (AppController& a, Format initial) : app (a)
     noTagButton.setTooltip ("O MP3 sai sem tag"_t);
     noTagButton.onClick = [this]
     {
-        tagFile = {};
+        tagFile = juce::File();
         app.run ("export.setProducerTag", args ({ { "path", juce::String() } }));
         updateTagButton();
     };

@@ -63,7 +63,7 @@ namespace
 
             while (size > 0)
             {
-                const int sent = socket.write (p, (int) juce::jmin<std::size_t> (size, 64 * 1024));
+                const int sent = socket.write (p, (int) std::min<std::size_t> (size, 64 * 1024));
 
                 if (sent <= 0)
                     return;

@@ -83,6 +83,26 @@ O app abre com o **kit WHYNOT** já no channel rack: kick, clap, hat, open hat, 
 
 Em cima ficam as abas **Playlist (F5)**, **Channel rack (F6)** e **Piano roll (F7)**, uma por vez; o **mixer (F9)** fica embaixo. Em tela baixa (notebook), o mixer sai sozinho quando você abre o piano roll ou a playlist e volta quando você volta ao channel rack; F9 traz ele de volta a qualquer hora.
 
+## 4b. Abrir no Mac
+
+O app de Mac sai do GitHub Actions (`.github/workflows/mac.yml`), sem conta paga da Apple: um `.app` universal (Apple Silicon e Intel, macOS 11 ou mais novo) com assinatura ad hoc e sem notarização. Por isso o macOS bloqueia a primeira abertura, e você libera uma vez.
+
+1. Baixe o `WHYNOT-LAB-mac.zip` (artifact do workflow **Mac**, ou o anexo da release) e dê duplo clique para descompactar.
+2. Arraste o **WHYNOT LAB.app** para a pasta **Aplicativos**.
+3. Abra o app. O macOS avisa que não pode verificar o desenvolvedor: clique em **OK** (ou **Concluído**).
+4. Abra **Ajustes do Sistema > Privacidade e Segurança**, desça até **Segurança** e clique em **Abrir Mesmo Assim** ao lado do aviso do WHYNOT LAB. Confirme com a senha do Mac.
+5. Abra o app de novo e clique em **Abrir**. Das próximas vezes ele abre direto.
+
+No macOS 15 (Sequoia) ou mais novo, o atalho antigo, **botão direito > Abrir**, não libera mais: tem de ser pelo passo 4. O botão **Abrir Mesmo Assim** só aparece por cerca de uma hora depois da tentativa do passo 3.
+
+Se o macOS disser que o app "está danificado" (acontece quando o zip foi baixado por alguns navegadores), rode no Terminal e abra de novo:
+
+```
+xattr -dr com.apple.quarantine "/Applications/WHYNOT LAB.app"
+```
+
+O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada a instalar), registro de queda com dump e o atualizador automático (baixe o zip novo e troque o app).
+
 ## 5. Primeiro beat
 
 1. Clique nos passos para ligar; arraste para pintar; botão direito apaga.
@@ -548,13 +568,14 @@ Nada disso sai da sua máquina: a WHYNOT LAB não envia relatório nem telemetri
 
 ## 13. CI (GitHub Actions)
 
-Três arquivos em `.github/workflows/`. Todos rodam na imagem `windows-2022` (VS 2022, o mesmo compilador da seção 1), só com permissão de leitura, e uma execução nova no mesmo branch cancela a anterior.
+Quatro arquivos em `.github/workflows/`. Os três primeiros rodam na imagem `windows-2022` (VS 2022, o mesmo compilador da seção 1), só com permissão de leitura, e uma execução nova no mesmo branch cancela a anterior.
 
 | Arquivo | Quando roda | O que faz |
 |---|---|---|
 | `ci.yml` | push no `main`, todo pull request e à mão | os três jobs abaixo |
 | `asan.yml` | toda segunda de madrugada e à mão | os testes sem JUCE com o AddressSanitizer |
 | `release.yml` | push de uma tag `v*` e à mão | compila, testa, monta o pacote e cria a release em rascunho (`docs/portatil.md`, seção 2f) |
+| `mac.yml` | push no `main`, todo pull request e à mão | roda no `macos-latest`: build universal (arm64 e x86_64, macOS 11+), `ctest`, assinatura ad hoc, zip e `--self-test`. O zip sai como artifact `WHYNOT-LAB-mac` (seção 4b) |
 
 Os jobs do `ci.yml`:
 

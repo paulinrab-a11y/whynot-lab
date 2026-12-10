@@ -494,7 +494,11 @@ bool ControlServer::start (juce::String& error)
 
     scratch = options.scratchFolder != juce::File()
                 ? options.scratchFolder
+               #if JUCE_WINDOWS
                 : juce::File::getSpecialLocation (juce::File::windowsLocalAppData).getChildFile ("WHYNOT LAB").getChildFile ("IA");
+               #else
+                : juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("WHYNOT LAB").getChildFile ("IA");
+               #endif
     scratch.createDirectory();
     cleanScratch();
 

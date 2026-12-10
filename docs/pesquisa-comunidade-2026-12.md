@@ -121,6 +121,9 @@ Ordem: primeiro os pedidos com mais voto medido, depois os que se repetem em vá
    **Feito em 09/12 (branch `extra-fixar`):** o título é o do Windows, então o botão "Na frente" fica numa faixa fina em
    cima do editor (`PluginFrame`). A escolha vale para as próximas janelas (preferência `pluginOnTop`). Pela IA:
    `plugin.setOnTop { on }`. Autoteste `src/app/selftest/PluginOnTop.cpp`.
+   **Backup que espera o play parar, feito em 09/12 (branch `extra-backup`):** o `autosave::Schedule` espera o play
+   parar e grava no tick seguinte; tocando mais de 10 minutos sem parar, grava o projeto sem reler os plugins.
+   Testes em `tests/app/test_autosave_policy.cpp` e `src/app/selftest/AutosavePlay.cpp`.
 6. **Limpar projeto (P).** Comando `project.cleanup` com prévia ("3 canais sem notas, 2 trilhas de mixer vazias, 1 raia
    vazia") e um único passo de desfazer. Reaproveita `channel.remove` (`src/commands/CoreCommands.cpp`),
    `mixer.removeTrack` (`src/commands/MixCommands.cpp`) e `playlist.removeTrack` (`src/commands/CompositionCommands.cpp`);

@@ -22,6 +22,7 @@ struct Busy
     bool gesture = false;     // arraste de nota, bloco, fader ou knob do controlador (CommandRegistry::isInGesture)
     bool recording = false;   // take em andamento
     bool exporting = false;   // export em segundo plano
+    bool playing = false;     // tocando (09/12, pesquisa da comunidade item 38): ler os plugins no meio do play engasga
 
     bool any() const noexcept   { return gesture || recording || exporting; }
 };
@@ -35,7 +36,9 @@ enum class Action
 
 /** O relógio do autosave periódico. tick() é chamado a cada 100 ms pelo Housekeeping.
 
-    Vencido o intervalo: livre, salva. Ocupado (gesto, gravação, export), tenta de novo em retryTicks, até
+    Vencido o intervalo: livre, salva. Tocando (e só isso), espera o play parar e salva no tick seguinte; depois de
+    maxPlayWaitTicks tocando sem parar, salva o modelo sem reler plugin nenhum (saveLight).
+    Ocupado (gesto, gravação, export), tenta de novo em retryTicks, até
     maxDeferrals vezes. Passado o teto, não adia mais para sempre:
       - com gesto aberto, olha a cada tick e salva assim que ele fechar (nunca no meio do arraste);
       - sem gesto, mas gravando ou exportando, salva o modelo sem ler o estado dos plugins (a parte que engasga).
@@ -45,14 +48,16 @@ struct Schedule
     int intervalTicks = 1200;   // 2 minutos
     int retryTicks = 30;        // 3 segundos
     int maxDeferrals = 10;      // 10 x 3 s = até 30 s de espera antes do teto
+    int maxPlayWaitTicks = 6000;   // 10 minutos tocando sem parar: salva leve
 
     int ticksLeft = 1200;
     int deferrals = 0;
+    int playWait = 0;           // ticks esperando o play parar
 
     Schedule() = default;
     Schedule (int interval, int retry, int maxDefer) : intervalTicks (interval), retryTicks (retry), maxDeferrals (maxDefer), ticksLeft (interval) {}
 
-    void restart() noexcept    { ticksLeft = intervalTicks; deferrals = 0; }
+    void restart() noexcept    { ticksLeft = intervalTicks; deferrals = 0; playWait = 0; }
     void makeDue() noexcept    { ticksLeft = 0; }
     bool atLimit() const noexcept   { return deferrals >= maxDeferrals; }
 
@@ -61,10 +66,19 @@ struct Schedule
         if (ticksLeft > 0 && --ticksLeft > 0)
             return Action::wait;
 
-        if (! busy.any())
+        if (! busy.any() && ! busy.playing)
         {
             restart();
             return Action::save;
+        }
+
+        if (! busy.any())   // só tocando: olha a cada tick e salva assim que parar
+        {
+            if (++playWait < maxPlayWaitTicks)
+                return Action::wait;   // ticksLeft fica em 0
+
+            restart();
+            return Action::saveLight;
         }
 
         if (deferrals < maxDeferrals)

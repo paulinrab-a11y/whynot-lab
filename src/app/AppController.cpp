@@ -2788,6 +2788,7 @@ juce::File AppController::serviceAutosave()
     busy.gesture = registry.isInGesture();
     busy.recording = recording != nullptr && recording->isRecording();
     busy.exporting = isExportingInBackground();
+    busy.playing = isPlaying() || autosaveSeesPlaying;   // espera o play parar (09/12)
 
     switch (autosaveSchedule.tick (busy))
     {
@@ -2798,7 +2799,7 @@ juce::File AppController::serviceAutosave()
             return writeAutosave (capturePluginStates (true));   // só os plugins que podem ter mudado
 
         case autosave::Action::saveLight:
-            return writeAutosave (false);   // gravando ou exportando há muito tempo: o modelo vai, os plugins ficam para depois
+            return writeAutosave (false);   // gravando, exportando ou tocando há muito tempo: o modelo vai, os plugins ficam para depois
 
         case autosave::Action::wait:
             break;

@@ -364,7 +364,7 @@ void StemSeparator::runDownload (Status& job)
     if (in == nullptr || (status != 0 && status != 200))
         return fail ("Não consegui baixar o modelo (sem internet, ou o endereço mudou). Código "_t + juce::String (status) + ".");
 
-    bool cancelled = false, diskFull = false;
+    bool stopped = false, diskFull = false;
 
     {
         part.deleteFile();
@@ -393,14 +393,14 @@ void StemSeparator::runDownload (Status& job)
 
             if (! keepGoing ((float) ((double) got / (double) modelBytes) * 0.98f))
             {
-                cancelled = true;
+                stopped = true;
                 break;
             }
         }
     }
 
     // só aqui, com o arquivo já fechado: no Windows não dá para apagar um arquivo aberto
-    if (cancelled || diskFull)
+    if (stopped || diskFull)
     {
         part.deleteFile();
 

@@ -118,6 +118,9 @@ Ordem: primeiro os pedidos com mais voto medido, depois os que se repetem em vá
    ao lado do `src/ui/LevelMeter.h`.
 5. **Fixar janela de plugin na frente (P).** Botão de alfinete no título da `src/ui/PluginWindow.cpp` chamando
    `setAlwaysOnTop` (a `src/ui/SplashWindow.cpp` já usa), guardado nas preferências como a chave "theme" em `src/ui/Theme.cpp`.
+   **Feito em 09/12 (branch `extra-fixar`):** o título é o do Windows, então o botão "Na frente" fica numa faixa fina em
+   cima do editor (`PluginFrame`). A escolha vale para as próximas janelas (preferência `pluginOnTop`). Pela IA:
+   `plugin.setOnTop { on }`. Autoteste `src/app/selftest/PluginOnTop.cpp`.
 6. **Limpar projeto (P).** Comando `project.cleanup` com prévia ("3 canais sem notas, 2 trilhas de mixer vazias, 1 raia
    vazia") e um único passo de desfazer. Reaproveita `channel.remove` (`src/commands/CoreCommands.cpp`),
    `mixer.removeTrack` (`src/commands/MixCommands.cpp`) e `playlist.removeTrack` (`src/commands/CompositionCommands.cpp`);

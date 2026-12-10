@@ -1,5 +1,6 @@
 #include "CommandRegistry.h"
 #include "../engine/PluginHost.h"
+#include "../ui/PluginWindow.h"
 
 namespace whynot
 {
@@ -220,6 +221,22 @@ void registerPluginCommands (CommandRegistry& r)
                      return CommandResult::fail ("Não há um plugin aberto para mostrar aí."_t);
 
                  return CommandResult::success();
+             } });
+
+    // fixar na frente (09/12, pesquisa da comunidade item 37): as janelas de plugin ficam por cima do app
+    r.add ({ "plugin.setOnTop", "Janela do plugin na frente"_t,
+             schema ({ { "on", "boolean", false, "true fixa na frente, false solta; ausente = só lê"_t } }), false,
+             [] (CommandContext&, const juce::var& a)
+             {
+                 int open = 0;
+
+                 if (params::has (a, "on"))
+                     open = PluginWindow::setOnTopForAll (params::boolean (a, "on", false));
+
+                 auto* o = new juce::DynamicObject();
+                 o->setProperty ("on", PluginWindow::onTopByDefault());
+                 o->setProperty ("changedWindows", open);
+                 return CommandResult::success (juce::var (o));
              } });
 
     //==========================================================================

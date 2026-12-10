@@ -1553,7 +1553,7 @@ void MainComponent::showFileMenu()
     {
         juce::PopupMenu::Item item (text);
         item.setEnabled (enabled);
-        item.shortcutKeyDescription = keys.describeKeys (action);
+        item.shortcutKeyDescription = keysForThisSystem (keys.describeKeys (action));
         item.setAction (std::move (run));
         menu.addItem (item);
     };

@@ -90,7 +90,7 @@ namespace
         item.itemID = id;
         item.action = std::move (action);
         item.isTicked = ticked;
-        item.shortcutKeyDescription = keys;
+        item.shortcutKeyDescription = keysForThisSystem (keys);
         menu.addItem (std::move (item));
     }
 

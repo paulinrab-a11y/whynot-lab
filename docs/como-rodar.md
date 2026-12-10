@@ -100,6 +100,7 @@ Em cima ficam as abas **Playlist (F5)**, **Channel rack (F6)** e **Piano roll (F
 4. Arraste o BPM para cima ou para baixo (Shift: ajuste fino), use a rodinha, ou dê duplo clique para digitar.
 5. Arraste samples do Explorer para o channel rack para criar canais. Solte em cima do nome de um canal para trocar o sample dele. O app **acha a nota do sample** sozinho (808, baixo, melodia) e a barra de status mostra qual foi; bateria sem nota definida fica em C4 (60).
 6. Clique na saída de um canal ("→ Kick") ou de uma trilha do mixer para mudar para onde o som vai.
+   - **Redução de ganho**: numa trilha com compressor, limitador, de-esser, console ou multibanda, a barra laranja fina ao lado do medidor desce do alto e mostra quantos dB os efeitos estão abaixando agora (até 24 dB; a soma da cadeia, sem os efeitos em bypass). O gate fica de fora.
 7. Botão direito no nome do canal: ajustes do sampler, renomear, trocar sample, **cortar a si mesmo** (nota nova corta a anterior, ligado no 808 e no open hat) e remover. **Duplo clique no nome** abre os ajustes do sampler (seção 5b).
 8. **Ctrl+S** salva. O projeto vira uma pasta com o `.wnl`, a subpasta `samples/` (cópias dos samples) e `renders/`.
 9. **Ctrl+R** abre o Exportar já em WAV (48 kHz, 24 bits), com a pasta `renders/` sugerida. Por padrão segue o transporte: em **PAT**, o padrão 4 vezes; em **SONG**, a playlist inteira. Veja a seção 7c.

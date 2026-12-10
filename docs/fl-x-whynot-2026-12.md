@@ -39,7 +39,7 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Grupos/filtro de canais no rack | falta (pastas e grupos de **faixas** estão no PR #1) | ChannelRack.cpp | P | baixo |
 | Cor do canal | and. (cor automática) | Project.h:130 `colour` | — | baixo |
 | Sampler: raiz, envelope, loop com crossfade, início, reverso | tem (reverso do canal: parcial, só no bloco de áudio) | `channel.setSampler`, `channel.detectRoot`, Project.h:144-169 | — | alto |
-| Sampler: filtro e LFO do canal (aba "Instrument") | falta (use o filtro no insert) | WhynotSampler.cpp | P | médio |
+| Sampler: filtro e LFO do canal (aba "Instrument") | **filtro feito em 10/12** (extra-filtro-sampler): passa-baixa com ressonância por voz, `channel.setSampler filterHz/filterReso`, grupo FILTRO no painel; LFO ainda falta | SampleVoice.h, WhynotSampler.cpp, SamplerPanel.cpp | P | médio |
 | Ignorar a nota raiz / afinação automática do sample | tem | `channel.detectRoot` | — | alto |
 | Render in place / freeze | tem | `channel.renderInPlace`, `channel.setFrozen` | — | alto |
 

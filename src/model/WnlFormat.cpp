@@ -630,6 +630,8 @@ static void normaliseActive (Project& p)
         fix (c.pitchDrop,   defaults.pitchDrop,   -48.0f, 48.0f);
         fix (c.pitchDropMs, defaults.pitchDropMs, 1.0f, 5000.0f);
         fix (c.start,       defaults.start,       0.0f, 0.99f);
+        fix (c.filterHz,    defaults.filterHz,    20.0f, 20000.0f);
+        fix (c.filterReso,  defaults.filterReso,  0.0f, 1.0f);
         fix (c.loopStart,   defaults.loopStart,   0.0f, 1.0f);
         fix (c.loopEnd,     defaults.loopEnd,     0.0f, 1.0f);
         fix (c.loopXfadeMs, defaults.loopXfadeMs, 0.0f, 500.0f);
@@ -1200,6 +1202,12 @@ juce::String toJsonReference (const Project& p)
         set (sampler, "pitchDrop", roundTo (c.pitchDrop, 2));
         set (sampler, "pitchDropMs", roundTo (c.pitchDropMs, 1));
         set (sampler, "start", roundTo (c.start, 4));
+
+        if (c.filterHz != Channel {}.filterHz || c.filterReso != Channel {}.filterReso)   // filtro (10/12): opcional
+        {
+            set (sampler, "filterHz", roundTo (c.filterHz, 1));
+            set (sampler, "filterReso", roundTo (c.filterReso, 3));
+        }
 
         // Laço: só grava se foi mexido, para um canal sem laço sair igual ao de antes. As pontas vão em
         // milionésimos inteiros: o JSON do .wnl guarda só 4 casas, e 0,0001 de um 808 de 2 s já são 10
@@ -2089,6 +2097,12 @@ juce::String toJson (const Project& p)
         w.member ("pitchDropMs", rounded (c.pitchDropMs, 1));
         w.member ("start", rounded (c.start, 4));
 
+        if (c.filterHz != Channel {}.filterHz || c.filterReso != Channel {}.filterReso)   // filtro (10/12): opcional, igual ao toJsonReference
+        {
+            w.member ("filterHz", rounded (c.filterHz, 1));
+            w.member ("filterReso", rounded (c.filterReso, 3));
+        }
+
         // laço (Fatiar e 808): só quando foi mexido; as pontas em milionésimos inteiros
         if (const Channel plain; c.loop || c.loopStart != plain.loopStart || c.loopEnd != plain.loopEnd || c.loopXfadeMs != plain.loopXfadeMs)
         {
@@ -2753,6 +2767,8 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
             c.pitchDrop = (float) getDouble (co["sampler"], "pitchDrop", c.pitchDrop);
             c.pitchDropMs = (float) getDouble (co["sampler"], "pitchDropMs", c.pitchDropMs);
             c.start = (float) getDouble (co["sampler"], "start", c.start);
+            c.filterHz = (float) getDouble (co["sampler"], "filterHz", c.filterHz);       // filtro (10/12): opcional
+            c.filterReso = (float) getDouble (co["sampler"], "filterReso", c.filterReso);
             c.loop = getBool (co["sampler"], "loop", c.loop);                          // laço: campos opcionais
             c.loopStart = (float) (getDouble (co["sampler"], "loopStartPpm", (double) c.loopStart * 1.0e6) / 1.0e6);
             c.loopEnd = (float) (getDouble (co["sampler"], "loopEndPpm", (double) c.loopEnd * 1.0e6) / 1.0e6);

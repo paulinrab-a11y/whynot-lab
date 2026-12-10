@@ -243,6 +243,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/GainCurve.cpp
     src/app/selftest/AudioQuantize.cpp
     src/app/selftest/MidiComping.cpp
+    src/app/selftest/SamplerFilter.cpp
     src/app/selftest/Slicing.cpp
     src/app/selftest/Stems.cpp
     src/app/selftest/StepRecord.cpp

@@ -678,6 +678,25 @@ void ChannelRack::setStepGrid (const juce::String& channel, const juce::String& 
                   ! result.ok);
 }
 
+void ChannelRack::fillSteps (const juce::String& channel, int every)
+{
+    const auto result = app.run ("steps.fill", args ({ { "channel", channel }, { "every", every } }));
+
+    if (onStatus)
+        onStatus (result.ok ? "Um passo a cada "_t + juce::String (every) + " (" + juce::String ((int) result.value["on"])
+                                  + " ligados). Ctrl+Z volta."_t
+                            : result.error,
+                  ! result.ok);
+}
+
+void ChannelRack::shiftSteps (const juce::String& channel, int by)
+{
+    const auto result = app.run ("steps.shift", args ({ { "channel", channel }, { "by", by } }));
+
+    if (onStatus && ! result.ok)
+        onStatus (result.error, true);
+}
+
 void ChannelRack::setStep (int row, int step, bool on)
 {
     if (! juce::isPositiveAndBelow (row, (int) rows.size()) || ! juce::isPositiveAndBelow (step, stepsIn (row)))
@@ -1168,6 +1187,15 @@ void ChannelRack::showTapeMenu (int row)
         gridMenu.addItem (72, "1/8 tercina"_t, true, r.grid == 320);
         menu.addSubMenu (r.grid == 160 ? "Grade dos passos: 1/16 tercina"_t : r.grid == 320 ? "Grade dos passos: 1/8 tercina"_t
                                                                                            : "Grade dos passos"_t, gridMenu);
+
+        // preencher e girar (10/12): o hat a cada 2, o kick a cada 4; girar desloca a linha inteira
+        juce::PopupMenu fillMenu;
+        for (int i = 0; i < 4; ++i)
+            fillMenu.addItem (80 + i, "A cada "_t + juce::String (fillChoices[i]) + " passos"_t);
+        fillMenu.addSeparator();
+        fillMenu.addItem (84, "Girar um passo para a direita"_t);
+        fillMenu.addItem (85, "Girar um passo para a esquerda"_t);
+        menu.addSubMenu ("Preencher e girar passos"_t, fillMenu);
     }
 
     // congelar: a trilha do mixer por onde o canal sai (e os canais que saem por ela) vira um WAV
@@ -1246,6 +1274,9 @@ void ChannelRack::showTapeMenu (int row)
 
                             if (choice >= 50 && choice <= 58)
                                 app.run ("channel.setChoke", args ({ { "channel", id }, { "group", choice - 50 } }));
+
+                            if (choice >= 80 && choice <= 83) fillSteps (id, fillChoices[choice - 80]);
+                            if (choice == 84 || choice == 85) shiftSteps (id, choice == 84 ? 1 : -1);
 
                             if (choice >= 70 && choice <= 72)
                                 setStepGrid (id, choice == 70 ? "1/16" : choice == 71 ? "1/16t" : "1/8t");

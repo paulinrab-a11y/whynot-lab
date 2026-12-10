@@ -138,6 +138,10 @@ private:
 public:
     /** Passos em tercina (07/12): o item "Grade dos passos" do menu do canal ("1/16", "1/16t" ou "1/8t"). */
     void setStepGrid (const juce::String& channel, const juce::String& grid);
+    /** Preencher e girar passos (10/12): os itens do menu do canal. every = 2, 3, 4 ou 8; by = 1 (direita) ou -1. */
+    void fillSteps (const juce::String& channel, int every);
+    void shiftSteps (const juce::String& channel, int by);
+    static constexpr int fillChoices[] = { 2, 3, 4, 8 };
 private:
     bool stepPanWorks (int row) const;        // o pan do passo só vale no sampler
     void showSamplerPanel (int row);

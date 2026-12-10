@@ -56,21 +56,10 @@ namespace
 
         bool connect (int port)   { return socket.connect ("127.0.0.1", port, 2000); }
 
-        // o write do JUCE é um send() só, que pode mandar menos: repete até ir tudo
+        // o write do JUCE é um send() só, e o read (..., false) deixa o socket não bloqueante no Windows
         void write (const void* data, std::size_t size)
         {
-            const auto* p = static_cast<const char*> (data);
-
-            while (size > 0)
-            {
-                const int sent = socket.write (p, (int) std::min<std::size_t> (size, 64 * 1024));
-
-                if (sent <= 0)
-                    return;
-
-                p += sent;
-                size -= (std::size_t) sent;
-            }
+            control::sendAll (socket.getRawSocketHandle(), static_cast<const std::uint8_t*> (data), size, [this] { return socket.isConnected(); });
         }
 
         void write (const std::string& bytes)                   { write (bytes.data(), bytes.size()); }
@@ -405,6 +394,23 @@ void runControlSelfTest (SelfTestContext& ctx)
                      && ! byId["transport.setBpm"].hasProperty ("confirmsWhen") && ! byId["channel.addPlugin"].hasProperty ("confirmsWhen"),
                    "command.list: o livre que às vezes confirma traz o confirmsWhen (project.save: \""_t
                        + byId["project.save"]["confirmsWhen"].toString() + "\"); o que sempre confirma e o que nunca confirma, não"_t);
+
+        // respostas grandes com o cliente sem ler: o buffer de envio enche e, no Windows, o send dá "would
+        // block" (o read do JUCE deixa o socket não bloqueante). A ponte espera em vez de fechar (issue #43).
+        std::vector<int> bigIds;
+
+        for (int i = 0; i < 16; ++i)
+            bigIds.push_back (ai.send ("command.list"));
+
+        pump (1500);   // a ponte responde enquanto o cliente não lê nada
+        int bigAnswered = 0;
+
+        for (auto id : bigIds)
+            bigAnswered += ai.waitFor (id, 15000)["result"]["commands"].isArray() ? 1 : 0;
+
+        rep.check (bigAnswered == (int) bigIds.size() && ! ai.closed,
+                   "16 command.list seguidos com o cliente sem ler: todos voltam e a conexão continua ("_t
+                       + juce::String (bigAnswered) + " de 16)");
     }
 
     //==========================================================================

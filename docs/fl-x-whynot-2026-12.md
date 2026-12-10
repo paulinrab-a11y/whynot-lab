@@ -32,14 +32,14 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Note repeat / roll no passo | tem | `Step.roll` (2, 3, 4, 6, 8); Alt+roda | — | alto |
 | Swing por canal e global | tem | `channel.setSwing`, `project.setSwing`, `channel.setGroove` | — | alto |
 | **Passos em tercina (grade de 1/3 no step seq)** | **falta** (ideias.md, "Limites": os hats do drill saem como grupos de 3 na grade de 16 avos) | Project.h `Pattern.lengthSteps`, ChannelRack.cpp | M | alto |
-| Fill each 2/4/8 steps, girar os passos (shift) | falta | ChannelRack.cpp (menu do canal) | P | médio |
+| Fill each 2/4/8 steps, girar os passos (shift) | **feito em 10/12** (extra-passos-preencher): `steps.fill`, `steps.shift`, menu do canal | model/StepTools.h, CoreCommands.cpp, ChannelRack.cpp | P | médio |
 | Choke / cut itself | tem | `channel.setChoke`, `channel.setCutItself` | — | alto |
 | Rota canal → trilha do mixer (Ctrl+L), trilha automática | tem | `channel.setOutput`, `MixerTrack.autoFor` | — | alto |
 | Layer (disparar vários canais juntos) | parcial (camadas por força dentro do sampler) | `channel.addLayer` (LayerCommands.cpp) | P | médio |
 | Grupos/filtro de canais no rack | falta (pastas e grupos de **faixas** estão no PR #1) | ChannelRack.cpp | P | baixo |
 | Cor do canal | and. (cor automática) | Project.h:130 `colour` | — | baixo |
 | Sampler: raiz, envelope, loop com crossfade, início, reverso | tem (reverso do canal: parcial, só no bloco de áudio) | `channel.setSampler`, `channel.detectRoot`, Project.h:144-169 | — | alto |
-| Sampler: filtro e LFO do canal (aba "Instrument") | falta (use o filtro no insert) | WhynotSampler.cpp | P | médio |
+| Sampler: filtro e LFO do canal (aba "Instrument") | **filtro feito em 10/12** (extra-filtro-sampler): passa-baixa com ressonância por voz, `channel.setSampler filterHz/filterReso`, grupo FILTRO no painel; LFO ainda falta | SampleVoice.h, WhynotSampler.cpp, SamplerPanel.cpp | P | médio |
 | Ignorar a nota raiz / afinação automática do sample | tem | `channel.detectRoot` | — | alto |
 | Render in place / freeze | tem | `channel.renderInPlace`, `channel.setFrozen` | — | alto |
 
@@ -51,7 +51,7 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Ghost channels | tem (notas dos outros canais de fundo) | PianoRoll.cpp:724 | — | alto |
 | Slide / glide por nota | tem (sampler e synth); VST3 no PR #3 | Project.h `mono`, `glideMs`; `channel.setGlide` | — | alto |
 | Porta notes (glide automático em toda nota) | parcial (o mono com slide nota a nota) | `channel.setGlide` | P | médio |
-| Quick quantize / quantize ([M/pianoroll_qnt.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_qnt.htm)) | parcial (Alt+Q quantiza o início; sem força, sem o fim, sem quantizar pelo groove) | PianoRoll.cpp:1773 | P | médio |
+| Quick quantize / quantize ([M/pianoroll_qnt.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_qnt.htm)) | **feito em 10/12** (extra-quantizar-forca): força de 50 a 100 % e o fim junto, `op: "quantize"`; quantizar pelo groove ainda falta | NoteTools.h `quantize`, PianoRoll.cpp | P | médio |
 | Glue / quick legato / articulate | tem (glue, legato) | NoteTools.h `glue`, `legato`; `pianoroll.transform` | — | médio |
 | **Chop** ([M/pianoroll_chp.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_chp.htm)) | **falta** (só a ferramenta de cortar uma nota) | NoteTools.h | P | alto |
 | Arpeggiate ([M/pianoroll_arpeggiate.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_arpeggiate.htm)) | PR #8 | NoteTools.h, `pianoroll.transform op=arp` | — | médio |

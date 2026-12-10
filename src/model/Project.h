@@ -180,6 +180,11 @@ struct Channel
     float pitchDropMs = 60.0f;
     float start = 0.0f;           // onde a leitura começa, de 0 a 0,99 do sample
 
+    // Sampler: filtro passa-baixa do canal (10/12, docs/fl-x-whynot-2026-12.md 2.1). Campos opcionais:
+    // 20000 Hz e ressonância 0 = aberto, e o som sai igual ao de antes.
+    float filterHz = 20000.0f;    // corte, de 20 a 20000 Hz
+    float filterReso = 0.0f;      // ressonância, de 0 (plana) a 1 (pico forte no corte)
+
     // Sampler: laço (os pontos de loop). Enquanto a nota soa, a leitura volta do fim para o começo
     // do laço, com crossfade: a nota mais longa que o sample continua soando (o 808 esticado).
     // Campos opcionais (não sobem o esquema): um app sem eles toca até o fim do sample.

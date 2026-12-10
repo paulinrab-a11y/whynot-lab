@@ -114,6 +114,10 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    o hi-hat de 3 do trap e do drill) ou **1/8 tercina** (3 por tempo). Cada linha tem a sua grade, na mesma largura das outras;
    os passos ligados vão para o tempo mais perto (Ctrl+Z volta). Pela IA: `steps.setResolution {channel, grid: "1/16"|"1/16t"|"1/8t"}`.
    No `.wnl`, a raia ganha `"grid": 160` ou `320` (sem o campo, 1/16).
+   **Preencher e girar passos (10/12):** botão direito no nome do canal, **Preencher e girar passos**: **a cada 2, 3, 4 ou 8
+   passos** (a linha fica só com esses passos ligados: o hat a cada 2, o kick a cada 4) e **girar um passo** para a direita ou
+   para a esquerda (o que sai de um lado volta do outro, com força, roll, chance, tom e pan junto). Ctrl+Z volta. Vale na grade
+   de tercina também. Pela IA: `steps.fill {channel, every, offset?, velocity?}` e `steps.shift {channel, by}` (by negativo = esquerda).
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
    **Passos mais ricos (26/10):** **Ctrl+Shift + roda** muda o tom do passo (semitons sobre a nota do canal). **Shift + botão direito**
    num passo abre o menu dele: **chance de tocar** (100% a 10%), **tom** e **pan** (só nos canais de sample). O passo mostra o tom
@@ -146,8 +150,9 @@ Duplo clique no nome de um canal do sampler (ou botão direito, "Ajustes do samp
 | **Ataque, Decay, Sustain** | Envelope. Sustain 100% = sem decaimento. Sustain 0% com decay curto = o "decay" do 808: a nota some sozinha, mesmo segurada |
 | **Queda** e **Tempo** | A nota começa tantos semitons acima e cai até ela (o "drop" do 808). Um slide não reinicia a queda |
 | **Início** | Onde a leitura do sample começa: pula silêncio ou o ataque |
+| **Corte** e **Resson.** (grupo FILTRO) | Filtro passa-baixa por nota, antes do mixer: abaixe o corte para escurecer o sample (um hat mais abafado, um 808 sem o estalo) e suba a ressonância para um pico no corte. Com 20 kHz e 0% o filtro sai do caminho e o som é bit a bit o de antes |
 
-Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?, decayMs?, sustain?, pitchDrop?, pitchDropMs?, start?}` e `channel.detectRoot {channel, apply?}`. `channel.addSampler` e `channel.setSample` acham a nota sozinhos (`detectRoot: false` desliga; um `rootKey` dado vence).
+Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?, decayMs?, sustain?, pitchDrop?, pitchDropMs?, start?, filterHz?, filterReso?}` (`filterHz` de 20 a 20000 Hz, `filterReso` de 0 a 1) e `channel.detectRoot {channel, apply?}`. `channel.addSampler` e `channel.setSample` acham a nota sozinhos (`detectRoot: false` desliga; um `rootKey` dado vence).
 
 ## 6. Melodia e 808 com glide (piano roll)
 
@@ -168,6 +173,7 @@ Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?,
     - **Humanizar** (leve, médio ou forte): o tempo e a força mudam um pouco ao acaso.
     - **Strum** (leve, médio ou forte): nas notas que começam juntas, cada uma entra um pouco depois da de baixo, como um violão dedilhado; o fim fica no lugar.
     - **Arpejar os acordes** (07/12): escolha o modo (sobe, desce, sobe e desce, ao acaso) e a velocidade (1/8, 1/16, 1/16 tercina, 1/32), com 1 ou 2 oitavas. Cada acorde (notas que começam juntas) vira uma nota por vez até o fim da nota mais longa; nota solta e notas mudas ficam. Ctrl+Z volta o acorde. Pela IA: `pianoroll.transform` com `op: "arp"`, `mode`, `rate`, `octaves`, `gate` e `seed`.
+    - **Quantizar com força** (10/12): puxa as notas para a grade de 1/16, 1/8 ou 1/16 tercina com 50 %, 75 % ou 100 % do caminho; com menos de 100 % o tempo aperta sem perder o balanço de quem tocou. "Início e fim" leva o fim das notas para a grade também. O **Alt+Q** continua encaixando o início de vez na grade da tela. Pela IA: `pianoroll.transform { op: "quantize", rate, amount, ends }`.
     - **Picotar** (1/8, 1/16, 1/16 tercina, 1/32, 1/32 tercina, e três "sumindo"): cada nota vira repetições da mesma tecla, do tamanho escolhido, até onde ela acabava. É o rolo de hi-hat do trap. Nas "sumindo", a força cai até 30 % na última. Nota menor que a repetição fica como está. Pela IA: `pianoroll.transform { op: "chop", rate, amount }`.
     - **Flam** (curto, médio ou largo): uma nota da mesma tecla, com 60 % da força, 20, 40 ou 80 ticks antes de cada nota (o "tchá" do snare e do clap). Nota no começo do padrão anda para frente para caber o flam. Pela IA: `op: "flam"`.
     - **Espelhar: a grave vira a aguda** e **Espelhar no tempo** (08/12): nas teclas, cada nota troca de lugar em torno do meio entre a mais grave e a mais aguda (nenhuma sai da faixa); no tempo, a frase toca de trás para frente no mesmo trecho. Pela IA: `op: "flip", axis: "keys" | "time"`. As curvas de pitch e mod da nota não viram junto no espelho do tempo.

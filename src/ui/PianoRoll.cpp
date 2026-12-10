@@ -1439,7 +1439,8 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     static const std::map<juce::String, juce::String> titles {
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
         { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
-        { "chop", "Picotar" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" } };
+        { "chop", "Picotar" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" },
+        { "quantize", "Quantizar com força" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
     auto a = args ({ { "channel", channel }, { "op", op }, { "amount", amount } });
@@ -1485,6 +1486,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
                 : op == "glue"    ? "Nada a juntar: só notas da mesma tecla que se encostam viram uma."_t
                 : op == "arp"     ? "Nada a arpejar: selecione um acorde (notas que começam juntas)."_t
                 : op == "chop"    ? "Nada a picotar: as notas já são do tamanho da repetição ou menores."_t
+                : op == "quantize" ? "As notas já estão na grade."_t
                                   : "Nada a mudar."_t;
     else if (op == "legato")   message = count (" nota vai até a próxima (legato)", " notas vão até a próxima (legato)");
     else if (op == "glue")     message = count (" nota juntada na vizinha", " notas juntadas nas vizinhas");
@@ -1498,6 +1500,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     else if (op == "chop")     message = count (" repetição nova (picotar)", " repetições novas (picotar)");
     else if (op == "flam")     message = count (" flam antes da nota", " flams antes das notas");
     else if (op == "velocity") message = count (" nota com a força nova (veja na raia Força)", " notas com a força nova (veja na raia Força)");
+    else if (op == "quantize") message = count (" nota puxada para a grade", " notas puxadas para a grade") + ". Ctrl+Z desfaz."_t;
 
     if (onStatus)
         onStatus (message, false);
@@ -2792,7 +2795,7 @@ void PianoRoll::setIdeasVisible (bool on)
 juce::PopupMenu PianoRoll::makeEditMenu()
 {
     // vale nas notas selecionadas; sem seleção, em todas (como no FL)
-    juce::PopupMenu menu, humanize, strum, chop, flam, shape;
+    juce::PopupMenu menu, humanize, strum, chop, flam, shape, quant;
     juce::Component::SafePointer<PianoRoll> safe (this);
     auto tool = [safe] (const char* op, double amount = 0.5)
     {
@@ -2852,6 +2855,26 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     addAction (shape, 64, "Onda: forte em cada compasso"_t, shapeTool ("wave", "1", 0.6));
     addAction (shape, 65, "Ao acaso"_t, shapeTool ("random", "1/4", 0.4));
     menu.addSubMenu ("Forma da força: crescendo, onda ou ao acaso"_t, shape);
+
+    // quantizar com força (10/12): aperta o tempo sem matar o balanço; o Alt+Q continua encaixando de vez na grade da tela
+    auto quantTool = [safe] (const char* rate, double strength, bool ends)
+    {
+        return [safe, rate, strength, ends]
+        {
+            if (safe != nullptr)
+                safe->grid.runTransform ("quantize", strength, args ({ { "rate", rate }, { "ends", ends } }));
+        };
+    };
+    int quantId = 90;
+
+    for (auto* rate : { "1/16", "1/8", "1/16t" })
+        for (double strength : { 0.5, 0.75, 1.0 })
+            addAction (quant, quantId++, juce::String (rate) + ", "_t + juce::String (juce::roundToInt (strength * 100)) + "%",
+                       quantTool (rate, strength, false));
+
+    quant.addSeparator();
+    addAction (quant, quantId++, "Início e fim na grade de 1/16 (100%)"_t, quantTool ("1/16", 1.0, true));
+    menu.addSubMenu ("Quantizar com força: puxar as notas para a grade"_t, quant);
 
     // espelhar e limitar a uma faixa (08/12, docs/fl-x-whynot-2026-12.md item 9)
     auto extraTool = [safe] (const char* op, juce::var extra)

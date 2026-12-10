@@ -51,7 +51,7 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Ghost channels | tem (notas dos outros canais de fundo) | PianoRoll.cpp:724 | — | alto |
 | Slide / glide por nota | tem (sampler e synth); VST3 no PR #3 | Project.h `mono`, `glideMs`; `channel.setGlide` | — | alto |
 | Porta notes (glide automático em toda nota) | parcial (o mono com slide nota a nota) | `channel.setGlide` | P | médio |
-| Quick quantize / quantize ([M/pianoroll_qnt.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_qnt.htm)) | parcial (Alt+Q quantiza o início; sem força, sem o fim, sem quantizar pelo groove) | PianoRoll.cpp:1773 | P | médio |
+| Quick quantize / quantize ([M/pianoroll_qnt.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_qnt.htm)) | **feito em 10/12** (extra-quantizar-forca): força de 50 a 100 % e o fim junto, `op: "quantize"`; quantizar pelo groove ainda falta | NoteTools.h `quantize`, PianoRoll.cpp | P | médio |
 | Glue / quick legato / articulate | tem (glue, legato) | NoteTools.h `glue`, `legato`; `pianoroll.transform` | — | médio |
 | **Chop** ([M/pianoroll_chp.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_chp.htm)) | **falta** (só a ferramenta de cortar uma nota) | NoteTools.h | P | alto |
 | Arpeggiate ([M/pianoroll_arpeggiate.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_arpeggiate.htm)) | PR #8 | NoteTools.h, `pianoroll.transform op=arp` | — | médio |

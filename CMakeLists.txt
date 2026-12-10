@@ -211,6 +211,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Mixing.cpp
     src/app/selftest/NoteChop.cpp
     src/app/selftest/NoteFlip.cpp
+    src/app/selftest/NoteQuantize.cpp
     src/app/selftest/NoteTune.cpp
     src/app/selftest/Palette.cpp
     src/app/selftest/Performance.cpp

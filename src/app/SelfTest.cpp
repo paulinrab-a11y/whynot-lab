@@ -108,6 +108,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runAudioQuantizeSelfTest (ctx);
     runMidiCompingSelfTest (ctx);
     runStepFillSelfTest (ctx);
+    runNoteQuantizeSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

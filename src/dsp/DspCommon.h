@@ -43,6 +43,12 @@ public:
     ~DenormalGuard() noexcept                            { _mm_setcsr (previous); }
 private:
     unsigned int previous;
+#elif defined(__aarch64__)
+    // Apple Silicon: o bit FZ (24) do FPCR zera os desnormais
+    DenormalGuard() noexcept   { asm volatile ("mrs %0, fpcr" : "=r" (previous)); asm volatile ("msr fpcr, %0" : : "r" (previous | (1ull << 24))); }
+    ~DenormalGuard() noexcept  { asm volatile ("msr fpcr, %0" : : "r" (previous)); }
+private:
+    std::uint64_t previous = 0;
 #endif
 };
 

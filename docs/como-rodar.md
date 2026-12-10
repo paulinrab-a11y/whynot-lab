@@ -101,6 +101,10 @@ Se o macOS disser que o app "está danificado" (acontece quando o zip foi baixad
 xattr -dr com.apple.quarantine "/Applications/WHYNOT LAB.app"
 ```
 
+**WHYNOT Piano no Mac.** A biblioteca (uns 600 MB) não vem no zip. Copie a pasta dela (a que tem o `whynot-piano.json`) para `~/Library/WHYNOT LAB/Bibliotecas/` (no Finder: Ir > Ir para a Pasta, `~/Library`) e reabra o app.
+
+Na primeira gravação, o macOS pergunta se a WHYNOT LAB pode usar o microfone: responda **OK**. Se negou sem querer, libere em Ajustes do Sistema > Privacidade e Segurança > Microfone.
+
 O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada a instalar), registro de queda com dump e o atualizador automático (baixe o zip novo e troque o app).
 
 ## 5. Primeiro beat

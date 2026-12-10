@@ -151,6 +151,10 @@ juce_add_gui_app(whynot_lab
     COMPANY_NAME "WHYNOT"
     VERSION 0.2.0
     ICON_BIG assets/brand/whynot-icon.svg
+    # Mac: sem a frase do microfone no Info.plist, o macOS fecha o app ao abrir a entrada de áudio
+    BUNDLE_ID com.whynot.lab
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "A WHYNOT LAB usa a entrada de áudio para gravar voz e instrumentos."
     NEEDS_CURL FALSE
     NEEDS_WEB_BROWSER FALSE)
 

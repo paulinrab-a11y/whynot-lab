@@ -163,7 +163,7 @@ public:
 private:
     // stretchEnd e stretchStart: segurar A e arrastar a borda direita ou esquerda de um áudio estica no tempo
     enum class Drag { none, move, resize, trimStart, erase, moveMany, select, slice, mute, slip, paint, timeSelect,
-                      stretchEnd, stretchStart, fadeIn, fadeOut, gain, marker, zoomBox };
+                      stretchEnd, stretchStart, fadeIn, fadeOut, gain, marker, zoomBox, curvePoint };
 
     /** Miniatura de um padrão: posição em ticks e faixa vertical (0..1) de cada nota ou passo. */
     struct Mark { int start, length; float y, h; };
@@ -260,6 +260,12 @@ private:
     // edição do clipe (gravar voz, fatia 4): as alças de fade nos cantos de cima e a de ganho embaixo, no meio
     struct Handles { juce::Rectangle<float> fadeIn, fadeOut, gain; };
     Handles handlesOf (const Block&) const;
+
+    /** Curva de ganho no bloco (10/12): o mouse perto da linha laranja. index = o ponto debaixo dele (-1 = só a
+        linha); ms e db = onde o mouse está, na escala do bloco. */
+    bool gainCurveAt (const Block&, juce::Point<float>, int& index, int& ms, float& db) const;
+    void setGainCurve (const juce::String& item, const std::vector<CurvePoint>&);
+    int curvePoint = -1;   // o ponto da curva que o arrasto move
 
     // punch (3.5): a faixa vermelha na régua, onde a gravação vale
     enum class PunchEdge { none, in, out };

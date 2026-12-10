@@ -72,7 +72,8 @@ struct CurvePoint
 };
 
 /** Curva de ganho no bloco de áudio (10/12): até 64 pontos, t de 0 ao fim do bloco (ms), v de -60 a +6 dB numa casa;
-    em ordem de t, um ponto por t (vale o último). Curva toda em 0 dB não muda nada: some. */
+    em ordem de t, um ponto por t (vale o último). Curva toda em 0 dB fica (é o começo da edição com o mouse); sem
+    pontos, não há curva. */
 constexpr int maxGainCurvePoints = 64;
 constexpr float minGainCurveDb = -60.0f, maxGainCurveDb = 6.0f;   // +6: o teto do fader do motor
 inline std::vector<CurvePoint> tidyGainCurve (std::vector<CurvePoint> pts, int blockMs)
@@ -90,9 +91,6 @@ inline std::vector<CurvePoint> tidyGainCurve (std::vector<CurvePoint> pts, int b
         else if ((int) out.size() < maxGainCurvePoints)
             out.push_back (pt);
     }
-
-    if (std::all_of (out.begin(), out.end(), [] (const CurvePoint& pt) { return pt.v == 0.0f; }))
-        out.clear();
 
     return out;
 }

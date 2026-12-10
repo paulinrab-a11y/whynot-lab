@@ -69,9 +69,6 @@ public:
     void process (AudioBlock&) noexcept override;
     int latencySamples() const noexcept override   { return latency; }
 
-    /** A curva de cor (para a interface desenhar e para o teste): `amount` de 0 a 1. */
-    static float colorCurve (float x, float amount) noexcept;
-
 private:
     void update() noexcept;
 

@@ -19,7 +19,6 @@ namespace whynot::control
 
 namespace limits
 {
-    constexpr std::size_t handshakeBytes = ws::maxHandshakeBytes;   // 8 KB
     constexpr std::size_t messageInBytes = 1024 * 1024;             // o que chega ao app
     constexpr std::size_t messageOutBytes = 16 * 1024 * 1024;       // o que sai do app
     constexpr int jsonDepth = 64;

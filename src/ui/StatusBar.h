@@ -38,7 +38,6 @@ public:
 
     bool hasError() const noexcept                  { return error && message.isNotEmpty(); }
     bool hasPill() const noexcept                   { return (error || note) && message.isNotEmpty(); }
-    const juce::String& getMessage() const noexcept { return message; }
 
     void paint (juce::Graphics&) override;
     void resized() override;

@@ -309,6 +309,7 @@ public:
         if (needsSetup)
         {
             needsSetup = false;
+            ratioSemis = -1000.0f;   // a voz pode ter trocado de sample (outra taxa ou nota raiz) com a mesma tecla
             hasRegion = params.regionStart > 0.0f || params.regionEnd < 1.0f;
 
             if (hasRegion)

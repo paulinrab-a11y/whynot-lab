@@ -22,8 +22,6 @@ public:
     std::function<void()> onBeat, onVoice, onExport;
     std::function<void (bool forever)> onClose;
 
-    bool isCollapsed() const noexcept   { return collapsed; }
-
     /** Encolhe ou abre mantendo o canto de cima à direita no lugar. */
     void setCollapsed (bool);
 

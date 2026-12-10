@@ -10,7 +10,7 @@ código ou nome desses produtos entrou aqui; estudamos só como esse tipo de ins
 1. No channel rack, **Adicionar canal → WHYNOT Synth**. O canal ganha a própria trilha de mixer (que
    nasce em -6 dB, como os outros canais) e a janela do synth abre. Ele começa no **Init** (uma serra,
    filtro aberto) e se chama "WHYNOT Synth". O Init aparece no menu do cabeçalho, mas não no
-   navegador, que conta só os 400 presets.
+   navegador, que conta só os 418 presets.
 2. À esquerda fica o **navegador de presets**: busca (sem diferenciar acento; casa com o nome, a
    descrição e a categoria), categoria, um gênero por vez e favoritos. Esc limpa a busca. Clicar num
    preset já carrega e toca uma prévia; as setas do teclado andam pela lista.
@@ -84,9 +84,9 @@ rampas por amostra no meio. `prepare()` é o único lugar que aloca (buffers dos
 
 ## Presets
 
-400 presets próprios, montados em código (`src/synth/Presets*.cpp` com o construtor de
-`PresetBuilder.h`), em quatro levas: os 150 primeiros, 100 de variedade, 86 reforçando rap, phonk,
-funk e lo-fi e 64 completando cada categoria.
+418 presets próprios, montados em código (`src/synth/Presets*.cpp` com o construtor de
+`PresetBuilder.h`), em levas: os 150 primeiros, 100 de variedade, 86 reforçando rap, phonk,
+funk e lo-fi, 64 completando cada categoria, os da página 3 OSC e, em 08/12, 12 para os gêneros novos.
 
 | Categoria | Presets | | Categoria | Presets |
 |---|---|---|---|---|
@@ -98,8 +98,19 @@ funk e lo-fi e 64 completando cada categoria.
 | Keys | 34 | | FX | 22 |
 | | | | Textura | 19 |
 
-Cada preset tem gêneros: trap (123), funk BR (69), rap (59), pop (105), drill (88), R&B (89),
-phonk (62), lo-fi/boom bap (76).
+Cada preset tem gêneros: trap (130), funk BR (71), rap (62), pop (112), drill (91), R&B (94),
+phonk (64), lo-fi/boom bap (78), house (44), afrobeats (41), reggaeton (42), plugg (43) e
+jersey club (42).
+
+**Gêneros novos (08/12).** O Ideias ganhou house, afrobeats, reggaeton, plugg e jersey club, mas o synth
+não conhecia esses gêneros: o painel de Ideias não sugeria som nenhum neles. `PresetsNewGenres.cpp`
+(chamado por último na montagem) faz duas coisas. Marca os gêneros novos em 118 presets que já serviam,
+sem mudar o som (plugg: sinos, kalimba e vidro; house: órgão, stabs, pads largos e baixo pluckado;
+afrobeats: marimba, madeira, flauta e teclado quente; reggaeton: leads e plucks de pop, metais em golpe;
+jersey club: vozes e stabs curtos, 808 com clique). E acrescenta 12 timbres próprios: `orgao-house`,
+`stab-house`, `baixo-house`, `pluck-afro-madeira`, `keys-afro-quente`, `lead-afro-sopro`, `lead-dembow`,
+`pluck-dembow`, `sino-plugg`, `pad-plugg-sonho`, `vox-jersey` e `lead-jersey`. Os 12 foram medidos e
+nivelados como os outros, mas **ninguém ouviu ainda**.
 
 **Por gênero (revisão de 16/10).** O Ideias sugere som por gênero e parte: acordes, melodia, arpejo,
 baixo e 808 (`soundCategories` em `src/ideas/Genres.cpp`). Todo par gênero × categoria que ele pede

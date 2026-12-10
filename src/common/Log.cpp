@@ -479,18 +479,6 @@ void stop() noexcept
     {}
 }
 
-void flushQueued() noexcept
-{
-    try
-    {
-        auto& s = state();
-        const std::lock_guard<std::mutex> lock (s.mutex);
-        drainLocked (s);
-    }
-    catch (...)
-    {}
-}
-
 std::size_t popQueuedLine (char* out, std::size_t capacity) noexcept
 {
     return out != nullptr && capacity >= queuedLineBytes ? queue.pop (out) : 0;

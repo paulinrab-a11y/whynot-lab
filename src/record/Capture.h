@@ -34,8 +34,6 @@ public:
     }
 
     void clear() noexcept         { events.clear(); }
-    bool isEmpty() const noexcept { return events.empty(); }
-    size_t size() const noexcept  { return events.size(); }
 
     /** A última frase (as notas depois da última pausa de mais de 2,5 s), em notas do padrão.
         - Tocada com o padrão rodando: cada nota fica onde caiu nele (`inTime` = true).

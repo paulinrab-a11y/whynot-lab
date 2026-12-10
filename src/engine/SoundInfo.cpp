@@ -5,6 +5,8 @@
 #include "../ideas/KeyDetect.h"
 #include "../record/BeatTempo.h"
 
+#include <limits>
+
 #if JUCE_WINDOWS
 extern "C" __declspec (dllimport) unsigned long __stdcall GetFileAttributesW (const wchar_t*);
 #endif
@@ -246,6 +248,99 @@ juce::var SoundInfo::toVar (const juce::File& f) const
 }
 
 //==============================================================================
+std::vector<float> soundinfo::fingerprint (const float* mono, int numSamples, double rate)
+{
+    if (mono == nullptr || numSamples <= 0 || rate <= 0.0)
+        return {};
+
+    const int n = juce::jmin (numSamples, (int) (3.0 * rate));
+    std::vector<float> print;
+
+    // o envelope: o RMS de 6 pedaços iguais, relativo ao maior (a forma do ataque e da queda)
+    constexpr int pieces = 6;
+    float env[pieces] {}, peak = 1.0e-9f;
+
+    for (int p = 0; p < pieces; ++p)
+    {
+        const int from = n * p / pieces, to = juce::jmax (from + 1, n * (p + 1) / pieces);
+        double sum = 0.0;
+
+        for (int i = from; i < juce::jmin (to, n); ++i)
+            sum += (double) mono[i] * mono[i];
+
+        env[p] = (float) std::sqrt (sum / (to - from));
+        peak = juce::jmax (peak, env[p]);
+    }
+
+    for (float e : env)
+        print.push_back (e / peak);
+
+    print.push_back ((float) juce::jlimit (0.0, 1.0, std::log2 (numSamples / rate + 0.05) / 8.0 + 0.5));   // a duração (todo o arquivo)
+
+    // o espectro médio, em quadros de 2048 (até 64), em 8 bandas de oitava e pouco de 40 Hz a 16 kHz
+    constexpr int order = 11, size = 1 << order;
+    juce::dsp::FFT fft (order);
+    std::vector<float> frame ((size_t) size * 2);
+    std::vector<double> power ((size_t) size / 2, 0.0);
+    const int hop = juce::jmax (size, (n - size) / 64);
+    int frames = 0;
+
+    for (int start = 0; start == 0 || start + size <= n; start += hop)
+    {
+        std::fill (frame.begin(), frame.end(), 0.0f);
+
+        for (int i = 0; i < size && start + i < n; ++i)
+            frame[(size_t) i] = mono[start + i] * (0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) size));
+
+        fft.performFrequencyOnlyForwardTransform (frame.data());
+
+        for (int b = 0; b < size / 2; ++b)
+            power[(size_t) b] += (double) frame[(size_t) b] * frame[(size_t) b];
+
+        ++frames;
+
+        if (start + size >= n)
+            break;
+    }
+
+    constexpr int bands = 8;
+    const double edges[bands + 1] { 40, 100, 200, 400, 800, 1600, 3200, 6400, 16000 };
+    double bandPower[bands] {}, total = 1.0e-12, weighted = 0.0;
+
+    for (int b = 1; b < size / 2; ++b)
+    {
+        const double hz = b * rate / size;
+        total += power[(size_t) b];
+        weighted += power[(size_t) b] * hz;
+
+        for (int k = 0; k < bands; ++k)
+            if (hz >= edges[k] && hz < edges[k + 1])
+                bandPower[k] += power[(size_t) b];
+    }
+
+    for (double bp : bandPower)
+        print.push_back ((float) std::sqrt (bp / total));   // a raiz: uma banda fraca ainda conta
+
+    const double centroid = weighted / total;
+    print.push_back ((float) juce::jlimit (0.0, 1.0, std::log2 (juce::jmax (40.0, centroid) / 40.0) / 9.0));
+    juce::ignoreUnused (frames);
+    return print;
+}
+
+float soundinfo::distance (const std::vector<float>& a, const std::vector<float>& b)
+{
+    if (a.empty() || a.size() != b.size())
+        return std::numeric_limits<float>::infinity();
+
+    double sum = 0.0;
+
+    for (size_t i = 0; i < a.size(); ++i)
+        sum += (double) (a[i] - b[i]) * (a[i] - b[i]);
+
+    return (float) std::sqrt (sum);
+}
+
+//==============================================================================
 namespace soundinfo
 {
     /** Uma passada pelas palavras do nome: as formas por extenso ou as curtas. */
@@ -410,6 +505,7 @@ SoundInfo soundinfo::analyse (const juce::File& file, const std::atomic<bool>* c
     }
 
     reader.reset();
+    info.print = fingerprint (mono.data(), total, rate);   // sons parecidos (08/12)
 
     // one-shot: curto demais, com nome de um toque só (kick, 808, prato...), ou com menos de 3 ataques
     const bool namedOneShot = nameRole != SampleRole::unknown && nameRole != SampleRole::loop && nameRole != SampleRole::vocal;
@@ -957,6 +1053,12 @@ void SoundInfoCache::save()
             o->setProperty ("note", info.isNote);
             o->setProperty ("keySource", info.keySource);
             o->setProperty ("role", info.role);
+            juce::Array<juce::var> print;
+
+            for (float v : info.print)
+                print.add (std::round (v * 1000.0f) / 1000.0f);
+
+            o->setProperty ("print", print);
             sounds.add (juce::var (o));
         }
     }
@@ -1009,6 +1111,14 @@ void SoundInfoCache::load()
             info.isNote = (bool) s["note"];
             info.keySource = s["keySource"].toString();
             info.role = s["role"].toString();
+
+            if (auto* print = s["print"].getArray())
+                for (auto& v : *print)
+                    info.print.push_back ((float) (double) v);
+
+            // um som lido antes da impressão (08/12) é lido de novo, uma vez: sem ele aqui, o stamp não pede a leitura
+            if (info.readable && info.print.empty())
+                continue;
 
             const auto k = juce::File (path).getFullPathName().toLowerCase();
             known[k] = info;

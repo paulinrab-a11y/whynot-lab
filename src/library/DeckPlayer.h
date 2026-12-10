@@ -68,7 +68,6 @@ public:
 
     /** Ganho do deck (1 = como foi renderizado). A troca anda em rampa de 20 ms. */
     void setDeckGain (int deck, float newGain);
-    float deckGain (int deck) const;
 
     void service();
 

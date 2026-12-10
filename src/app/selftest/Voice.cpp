@@ -94,11 +94,26 @@ namespace
     void feed (RecordEngine& rec, const Audio& in, int block)
     {
         const int total = in.buffer.getNumSamples();
+        constexpr int64_t slack = (int64_t) record::InputRecorder::queueChunks * record::InputRecorder::chunkFrames / 2;
+        int64_t captured = 0;
 
         for (int pos = 0, n = 0; pos < total; pos += block, ++n)
         {
+            // Sem placa, o teste empurra centenas de vezes mais rápido que o tempo real: com a máquina carregada a
+            // fila de 5 s enchia, o fim do take se perdia e os takes em loop saíam 3 em vez de 4. Espera o escritor
+            // (até 5 s) quando a fila passa da metade, como a placa, que nunca adianta o disco.
+            for (const auto until = juce::Time::getMillisecondCounter() + 5000;
+                 rec.input().isCapturing() && captured - (int64_t) (rec.input().writtenSeconds() * rate) > slack
+                     && juce::Time::getMillisecondCounter() < until;)
+                juce::Thread::sleep (1);
+
             const float* ptrs[1] { in.buffer.getReadPointer (0, pos) };
-            rec.input().pushInput (ptrs, 1, juce::jmin (block, total - pos), pos);
+            const int count = juce::jmin (block, total - pos);
+
+            if (rec.input().isCapturing())
+                captured += count;
+
+            rec.input().pushInput (ptrs, 1, count, pos);
 
             if (n % 64 == 63)
                 juce::Thread::sleep (1);   // o tempo real daria esse fôlego ao escritor

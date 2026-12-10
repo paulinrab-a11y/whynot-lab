@@ -7,6 +7,8 @@
 #include "../app/AppController.h"
 #include "../dsp/FxCatalog.h"
 #include "../dsp/LoudnessMeter.h"
+#include "../engine/Projector.h"
+#include "../engine/WhynotFx.h"
 
 #include <tuple>
 
@@ -32,6 +34,57 @@ namespace
 }
 
 //==============================================================================
+namespace
+{
+    // Quantos medidores do começo de cada efeito são redução de ganho em dB positivos (Processor::meter):
+    // os compressores e o limitador têm a redução no 0; o console, a do compressor no 0; o multibanda, uma por banda.
+    // O gate fica de fora: fechado no silêncio, marcaria 80 dB de "redução" sem nada tocar.
+    int reducerMeters (const juce::String& type)
+    {
+        if (type == "comp" || type == "limiter" || type == "opto" || type == "fet" || type == "deesser" || type == "console")
+            return 1;
+
+        return type == "multiband" ? 4 : 0;
+    }
+}
+
+float MixerStrip::reductionOf (const juce::String& fxType, const dsp::Processor& proc)
+{
+    float db = 0.0f;
+
+    for (int i = 0, n = reducerMeters (fxType); i < n; ++i)
+        db = juce::jmax (db, proc.meter (i));
+
+    return std::isfinite (db) ? db : 0.0f;
+}
+
+void MixerStrip::tick()
+{
+    meter.tick();
+    float db = 0.0f;
+
+    for (auto& id : dynamicsInserts)
+        if (auto* fx = app.getProjector().fxFor (trackId, id); fx != nullptr && ! fx->getHost().isBypassed())
+            db += reductionOf (fx->getFxType(), fx->getHost().processor());
+
+    showReduction (db);
+}
+
+void MixerStrip::showReduction (float db)
+{
+    // sobe na hora e desce a 30 dB/s, como o medidor do compressor; repinta só a barra
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    const float dt = lastReductionTick < 0.0 ? 1.0f / 30.0f : (float) juce::jlimit (0.0, 0.1, (now - lastReductionTick) * 0.001);
+    lastReductionTick = now;
+    const float next = juce::jmax (juce::jmax (0.0f, db), reductionDb - 30.0f * dt);
+
+    if (std::abs (next - reductionDb) > 0.05f)
+    {
+        reductionDb = next < 0.05f ? 0.0f : next;
+        repaint (reductionArea());
+    }
+}
+
 MixerStrip::MixerStrip (AppController& a, const juce::String& id) : app (a), trackId (id)
 {
     fader.setRange (-100.0, 6.0, 0.01);
@@ -166,18 +219,24 @@ void MixerStrip::update (const Project& p, const MixerTrack& m)
 
     // Resumo dos efeitos ("EQ · Comp · Sat"), para ver a cadeia sem abrir o painel.
     juce::StringArray names;
+    dynamicsInserts.clear();
 
     for (auto& ins : m.inserts)
     {
         const auto* info = ins.kind == "whynot" ? dsp::findEffect (ins.type.toStdString()) : nullptr;
         names.add (info != nullptr ? juce::String::fromUTF8 (info->shortName) : ins.type);
+
+        if (info != nullptr && reducerMeters (ins.type) > 0)
+            dynamicsInserts.add (ins.id);
     }
 
     fxCount = names.size();
     fxSummary = names.isEmpty() ? juce::String ("sem efeitos") : names.joinIntoString (juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 ")));
     setTooltip (isMaster ? juce::String ("Saída final do projeto"_t)
                          : "Trilha "_t + name + (frozen ? ", congelada" : "")
-                               + ". Duplo clique no nome renomeia; botão direito no nome: renomear e congelar."_t);
+                               + ". Duplo clique no nome renomeia; botão direito no nome: renomear e congelar."_t
+                               + (dynamicsInserts.isEmpty() ? juce::String()
+                                                            : " A barra laranja ao lado do medidor mostra quanto os compressores estão abaixando."_t));
 
     if (shown() != before)
         repaint();
@@ -244,6 +303,14 @@ void MixerStrip::paint (juce::Graphics& g)
         g.fillRoundedRectangle (bar, 1.5f);
         g.setColour (inputLevel > 0.95f ? colour::meterHigh : colour::meterLow);
         g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * inputLevel), 1.5f);
+    }
+
+    // redução de ganho dos compressores da trilha: a barra laranja desce do alto, ao lado do medidor (0 a 24 dB)
+    if (const auto area = reductionArea(); reductionDb > 0.0f && fluid::needsPaint (g, area))
+    {
+        const auto bar = area.toFloat();
+        g.setColour (colour::signal);
+        g.fillRoundedRectangle (bar.withHeight (juce::jmax (2.0f, bar.getHeight() * juce::jmin (1.0f, reductionDb / 24.0f))), 1.5f);
     }
 
     if (const juce::Rectangle<int> volumeArea (0, getHeight() - 108, getWidth(), 18); fluid::needsPaint (g, volumeArea))

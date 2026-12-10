@@ -364,6 +364,8 @@ void StemSeparator::runDownload (Status& job)
     if (in == nullptr || (status != 0 && status != 200))
         return fail ("Não consegui baixar o modelo (sem internet, ou o endereço mudou). Código "_t + juce::String (status) + ".");
 
+    bool cancelled = false, diskFull = false;
+
     {
         part.deleteFile();
         juce::FileOutputStream out (part);
@@ -382,17 +384,30 @@ void StemSeparator::runDownload (Status& job)
                 break;
 
             if (! out.write (buffer, (size_t) n))
-                return fail ("Faltou espaço em disco para o modelo (84 MB)."_t);
+            {
+                diskFull = true;
+                break;
+            }
 
             got += n;
 
             if (! keepGoing ((float) ((double) got / (double) modelBytes) * 0.98f))
             {
-                out.flush();
-                part.deleteFile();
-                return;
+                cancelled = true;
+                break;
             }
         }
+    }
+
+    // só aqui, com o arquivo já fechado: no Windows não dá para apagar um arquivo aberto
+    if (cancelled || diskFull)
+    {
+        part.deleteFile();
+
+        if (diskFull)
+            fail ("Faltou espaço em disco para o modelo (84 MB)."_t);
+
+        return;
     }
 
     if (part.getSize() != modelBytes)

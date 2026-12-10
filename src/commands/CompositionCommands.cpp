@@ -40,7 +40,10 @@ namespace
             return fallback;
 
         const auto& v = o[key];
-        return (v.isDouble() || v.isInt() || v.isInt64()) ? (double) v : v.toString().getDoubleValue();
+        const double d = (v.isDouble() || v.isInt() || v.isInt64()) ? (double) v : v.toString().getDoubleValue();
+
+        // quem chama converte para int: NaN ou 1e12 vindo de um comando seria comportamento indefinido
+        return std::isfinite (d) ? juce::jlimit (-2.0e9, 2.0e9, d) : fallback;
     }
 
     /** Aceita "C", "C#", "Db"... ou um número de 0 a 11. */
@@ -332,7 +335,8 @@ void registerCompositionCommands (CommandRegistry& r)
                        { "op", "string", true, "legato (cada nota até a próxima), glue (junta notas da mesma tecla que se encostam), "
                                                 "mute, unmute, humanize (tempo e força ao acaso), toScale (leva para a escala do projeto) "
                                                 "strum (dedilha os acordes, da grave para a aguda), arp (arpeja os acordes), chop (picota cada nota "
-                                                "em repetições no rate), flam (uma nota mais fraca logo antes de cada nota) ou velocity (forma da força: shape)"_t },
+                                                "em repetições no rate), flam (uma nota mais fraca logo antes de cada nota), flip (espelha: axis keys = a grave vira a aguda, "
+                                                "time = de trás para frente), limit (dobra as notas de oitava em oitava para dentro de low..high) ou velocity (forma da força: shape)"_t },
                        { "ids", "array", false, "Ids das notas; ausente = todas as notas do canal no padrão"_t },
                        { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas); "
                                                     "chop: quanto a força cai até a última repetição, de 0 (padrão, igual) a 1; flam: de 0 a 1 (0,5 = 40 ticks antes); "
@@ -344,6 +348,9 @@ void registerCompositionCommands (CommandRegistry& r)
                                                   "1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t, 1/32 ou 1/32t; velocity wave: o período, 1/8, 1/4 (padrão), 1/2 ou 1 (compasso)"_t },
                        { "octaves", "integer", false, "arp: 1 a 4 oitavas (padrão 1)"_t },
                        { "gate", "number", false, "arp: quanto do passo cada nota soa, de 0,1 a 1 (padrão 0,8)"_t },
+                       { "axis", "string", false, "flip: keys (padrão) ou time"_t },
+                       { "low", "integer", false, "limit: a tecla mais grave da faixa (padrão 48, Dó3)"_t },
+                       { "high", "integer", false, "limit: a tecla mais aguda (padrão 71, Si4); a faixa precisa de pelo menos uma oitava"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
@@ -408,6 +415,24 @@ void registerCompositionCommands (CommandRegistry& r)
                      if (changed < 0)
                          return CommandResult::fail ("Forma desconhecida: "_t + params::string (a, "shape") + ". Use up, down, wave ou random."_t);
                  }
+                 else if (op == "flip")
+                 {
+                     const auto axis = params::string (a, "axis", "keys");
+
+                     if (axis != "keys" && axis != "time")
+                         return CommandResult::fail ("Eixo desconhecido: "_t + axis + ". Use keys ou time."_t);
+
+                     changed = axis == "keys" ? notetools::flipKeys (notes, ids) : notetools::flipTime (notes, ids);
+                 }
+                 else if (op == "limit")
+                 {
+                     const int low = (int) params::number (a, "low", 48), high = (int) params::number (a, "high", 71);
+
+                     if (low < 0 || high > 127 || high - low < 11)
+                         return CommandResult::fail ("A faixa precisa estar entre 0 e 127 e ter pelo menos uma oitava (high - low >= 11)."_t);
+
+                     changed = notetools::limitRange (notes, ids, low, high);
+                 }
                  else if (op == "humanize")
                  {
                      const double amount = juce::jlimit (0.0, 1.0, params::number (a, "amount", 0.5));
@@ -437,7 +462,7 @@ void registerCompositionCommands (CommandRegistry& r)
                  }
                  else
                  {
-                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, arp, chop, flam ou velocity."_t);
+                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, arp, chop, flam, flip, limit ou velocity."_t);
                  }
 
                  std::stable_sort (notes.begin(), notes.end(), [] (const Note& x, const Note& y) { return x.start < y.start; });

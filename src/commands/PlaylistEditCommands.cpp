@@ -22,6 +22,157 @@ namespace
 {
     using params::schema;
 
+    //==========================================================================
+    // Arranjos alternativos (08/12, item 11 da pesquisa FL x WHYNOT): cada arranjo é uma playlist (raias, blocos e
+    // marcadores) sobre os mesmos padrões, canais, mixer e automação. O ativo mora nos campos do Project.
+    juce::var arrangementList (const Project& p)
+    {
+        juce::Array<juce::var> list;
+        const int count = juce::jmax (1, (int) p.arrangements.size());
+
+        for (int i = 0; i < count; ++i)
+        {
+            auto* o = new juce::DynamicObject();
+            const bool active = i == p.activeArrangement;
+            o->setProperty ("index", i);
+            o->setProperty ("name", p.arrangements.empty() ? juce::String ("Arranjo 1"_t) : p.arrangements[(size_t) i].name);
+            o->setProperty ("active", active);
+            o->setProperty ("items", (int) (active ? p.playlistItems.size() : p.arrangements[(size_t) i].playlistItems.size()));
+            list.add (juce::var (o));
+        }
+
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("arrangements", list);
+        o->setProperty ("active", p.activeArrangement);
+        return juce::var (o);
+    }
+
+    /** O índice pelo "index" ou pelo "name" (sem diferença de maiúsculas); -1 = não achou. */
+    int arrangementIndex (const Project& p, const juce::var& a)
+    {
+        const int count = juce::jmax (1, (int) p.arrangements.size());
+
+        if (params::has (a, "index"))
+        {
+            const int i = (int) params::number (a, "index", -1);
+            return juce::isPositiveAndBelow (i, count) ? i : -1;
+        }
+
+        const auto name = params::string (a, "name").trim();
+
+        for (int i = 0; i < (int) p.arrangements.size(); ++i)
+            if (p.arrangements[(size_t) i].name.equalsIgnoreCase (name))
+                return i;
+
+        return p.arrangements.empty() && name.equalsIgnoreCase ("Arranjo 1"_t) ? 0 : -1;
+    }
+
+    void registerArrangementCommands (CommandRegistry& r)
+    {
+        r.add ({ "arrangement.list", "Arranjos"_t, schema ({}), false,
+                 [] (CommandContext& c, const juce::var&) { return CommandResult::success (arrangementList (c.model.get())); } });
+
+        r.add ({ "arrangement.add", "Novo arranjo"_t,
+                 schema ({ { "name", "string", false, "Nome; padrão = Arranjo N"_t },
+                           { "clone", "boolean", false, "true: começa igual ao arranjo atual (os blocos, as raias e os marcadores); "
+                                                        "false (padrão): começa com a playlist vazia"_t } }), true,
+                 [] (CommandContext& c, const juce::var& a)
+                 {
+                     auto& p = c.model.data();
+
+                     if ((int) p.arrangements.size() >= maxArrangements)
+                         return CommandResult::fail ("O projeto já tem "_t + juce::String (maxArrangements) + " arranjos."_t);
+
+                     if (p.arrangements.empty())
+                         p.arrangements.push_back ({ "Arranjo 1"_t, {}, {}, {} });   // o de hoje vira o primeiro
+
+                     Arrangement fresh;
+                     fresh.name = params::string (a, "name").trim().substring (0, maxArrangementName);
+
+                     if (fresh.name.isEmpty())
+                         fresh.name = "Arranjo "_t + juce::String ((int) p.arrangements.size() + 1);
+
+                     if (params::boolean (a, "clone", false))
+                     {
+                         fresh.playlistTracks = p.playlistTracks;
+                         fresh.playlistItems = p.playlistItems;
+                         fresh.markers = p.markers;
+                     }
+                     else
+                     {
+                         for (auto& t : p.playlistTracks)   // as mesmas raias (nomes e cores), sem os blocos
+                             fresh.playlistTracks.push_back (t);
+                     }
+
+                     p.arrangements.push_back (std::move (fresh));
+                     p.selectArrangement ((int) p.arrangements.size() - 1);
+                     return CommandResult::success (arrangementList (p));
+                 } });
+
+        r.add ({ "arrangement.select", "Trocar de arranjo"_t,
+                 schema ({ { "index", "integer", false, "Posição na lista (0 = o primeiro)"_t },
+                           { "name", "string", false, "Ou o nome do arranjo"_t } }), true,
+                 [] (CommandContext& c, const juce::var& a)
+                 {
+                     auto& p = c.model.data();
+                     const int i = arrangementIndex (p, a);
+
+                     if (i < 0)
+                         return CommandResult::fail ("Arranjo não encontrado."_t);
+
+                     p.selectArrangement (i);   // o mesmo que já toca: nada muda
+                     return CommandResult::success (arrangementList (p));
+                 } });
+
+        r.add ({ "arrangement.rename", "Renomear arranjo"_t,
+                 schema ({ { "index", "integer", false, "Posição na lista; padrão = o atual"_t },
+                           { "to", "string", true, "Nome novo"_t } }), true,
+                 [] (CommandContext& c, const juce::var& a)
+                 {
+                     auto& p = c.model.data();
+                     const int i = params::has (a, "index") ? arrangementIndex (p, a) : p.activeArrangement;
+                     const auto name = params::string (a, "to").trim().substring (0, maxArrangementName);
+
+                     if (i < 0)
+                         return CommandResult::fail ("Arranjo não encontrado."_t);
+
+                     if (name.isEmpty())
+                         return CommandResult::fail ("O nome não pode ficar vazio."_t);
+
+                     if (p.arrangements.empty())
+                         p.arrangements.push_back ({ name, {}, {}, {} });   // o único ganha nome: a lista passa a existir
+                     else
+                         p.arrangements[(size_t) i].name = name;
+
+                     return CommandResult::success (arrangementList (p));
+                 } });
+
+        r.add ({ "arrangement.delete", "Apagar arranjo"_t,
+                 schema ({ { "index", "integer", false, "Posição na lista; padrão = o atual"_t },
+                           { "name", "string", false, "Ou o nome do arranjo"_t } }), true,
+                 [] (CommandContext& c, const juce::var& a)
+                 {
+                     auto& p = c.model.data();
+                     const int i = params::has (a, "index") || params::has (a, "name") ? arrangementIndex (p, a) : p.activeArrangement;
+
+                     if (i < 0)
+                         return CommandResult::fail ("Arranjo não encontrado."_t);
+
+                     if (p.arrangements.size() < 2)
+                         return CommandResult::fail ("O projeto precisa de pelo menos um arranjo."_t);
+
+                     if (i == p.activeArrangement)
+                         p.selectArrangement (i == 0 ? 1 : i - 1);   // passa a tocar o vizinho antes de apagar
+
+                     p.arrangements.erase (p.arrangements.begin() + i);
+
+                     if (p.activeArrangement > i)
+                         --p.activeArrangement;
+
+                     return CommandResult::success (arrangementList (p));
+                 } });
+    }
+
     constexpr double maxTicks = (double) maxTimelineTicks;
 
     int toTicks (const juce::var& args, double value)
@@ -623,6 +774,7 @@ void registerPlaylistEditCommands (CommandRegistry& r)
              } });
 
     registerMarkerCommands (r);
+    registerArrangementCommands (r);
 }
 
 } // namespace whynot

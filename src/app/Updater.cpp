@@ -540,7 +540,6 @@ void Checker::check (std::function<void (const Found&)> done)
         if (const auto r = readLocal (appFolder, local); r.failed())
         {
             f.ok = true;
-            f.devCopy = true;
             f.message = "Atualização automática desligada: "_t + r.getErrorMessage() + ".";
         }
         else

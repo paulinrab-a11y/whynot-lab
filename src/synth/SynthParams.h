@@ -114,10 +114,6 @@ float variationRange (int index) noexcept;
 /** Lista de escolha com rótulos numéricos ("1", "2"...): a IA pode mandar o número em vez da posição. */
 bool hasNumericChoices (int index) noexcept;
 
-/** Rótulos curtos das listas, para a interface e a IA. */
-std::span<const char* const> sourceNames();
-std::span<const char* const> destNames();
-
 /** Tempo musical das divisões de LFO, em batidas (semínimas) por ciclo. */
 double lfoDivisionBeats (int division) noexcept;
 

@@ -44,11 +44,11 @@ namespace
 }
 #endif
 
-juce::Result encodeMp3 (const juce::File& wavIn, const juce::File& mp3Out, const Mp3Settings& settings,
-                        const std::function<bool()>& shouldStop)
+static juce::Result encodeInto (const juce::File& wavIn, const juce::File& mp3Out, const Mp3Settings& settings,
+                                const std::function<bool()>& shouldStop, bool& started)
 {
    #if ! WHYNOT_HAS_LAME
-    juce::ignoreUnused (wavIn, mp3Out, settings, shouldStop);
+    juce::ignoreUnused (wavIn, mp3Out, settings, shouldStop, started);
     return juce::Result::fail ("Este build da WHYNOT LAB não tem o codificador de MP3 (LAME). Veja docs/como-rodar.md."_t);
    #else
     juce::WavAudioFormat wav;
@@ -95,6 +95,7 @@ juce::Result encodeMp3 (const juce::File& wavIn, const juce::File& mp3Out, const
         return juce::Result::fail ("O LAME recusou as configurações (taxa "_t + juce::String (rate) + " Hz).");
 
     mp3Out.deleteFile();
+    started = true;
     juce::FileOutputStream out (mp3Out);
 
     // O JUCE abre o arquivo para escrever no fim: se o antigo não saiu (aberto num player que deixa
@@ -164,6 +165,19 @@ juce::Result encodeMp3 (const juce::File& wavIn, const juce::File& mp3Out, const
     return out.getStatus().wasOk() ? juce::Result::ok()
                                    : juce::Result::fail ("Erro ao gravar o MP3: "_t + out.getStatus().getErrorMessage());
    #endif
+}
+
+juce::Result encodeMp3 (const juce::File& wavIn, const juce::File& mp3Out, const Mp3Settings& settings,
+                        const std::function<bool()>& shouldStop)
+{
+    bool started = false;
+    const auto result = encodeInto (wavIn, mp3Out, settings, shouldStop, started);
+
+    // MP3 pela metade (erro do LAME, disco cheio, cancelado) não fica no lugar parecendo uma exportação boa
+    if (result.failed() && started)
+        mp3Out.deleteFile();
+
+    return result;
 }
 
 } // namespace whynot

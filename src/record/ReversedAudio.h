@@ -33,9 +33,11 @@ inline juce::Result write (const juce::File& source, const juce::File& target, d
     all.reverse (0, all.getNumSamples());
     seconds = all.getNumSamples() / reader->sampleRate;
 
+    // escreve ao lado e só troca no fim: um arquivo pela metade (disco cheio) tocaria mudo e nunca seria refeito
     target.getParentDirectory().createDirectory();
-    target.deleteFile();
-    std::unique_ptr<juce::OutputStream> stream (target.createOutputStream().release());
+    const auto part = target.getSiblingFile (target.getFileName() + ".part");
+    part.deleteFile();
+    std::unique_ptr<juce::OutputStream> stream (part.createOutputStream().release());
 
     if (stream == nullptr)
         return juce::Result::fail ("Não consegui criar "_t + target.getFullPathName());
@@ -47,8 +49,15 @@ inline juce::Result write (const juce::File& source, const juce::File& target, d
                                                  .withBitsPerSample (32)
                                                  .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
 
-    if (writer == nullptr || ! writer->writeFromAudioSampleBuffer (all, 0, all.getNumSamples()))
+    const bool written = writer != nullptr && writer->writeFromAudioSampleBuffer (all, 0, all.getNumSamples());
+    writer.reset();   // fecha o arquivo antes de trocar
+    stream.reset();
+
+    if (! written || ! part.moveFileTo (target))
+    {
+        part.deleteFile();
         return juce::Result::fail ("Não consegui escrever "_t + target.getFullPathName());
+    }
 
     return juce::Result::ok();
 }

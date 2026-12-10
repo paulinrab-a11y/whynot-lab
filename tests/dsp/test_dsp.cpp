@@ -1087,7 +1087,7 @@ static void testCatalog()
 {
     std::printf ("Catálogo, presets e estilos\n");
 
-    CHECK (allEffects().size() == 30, "30 efeitos nativos (%d)", (int) allEffects().size());
+    CHECK (allEffects().size() == 31, "31 efeitos nativos (%d)", (int) allEffects().size());
 
     // O menu do mixer abre uma seção por categoria nova: cada categoria vem junta na lista.
     {
@@ -1178,7 +1178,7 @@ static void testCatalog()
         stylesOk &= s.recipeFor ("vocal") != nullptr && s.recipeFor ("bass") != nullptr;
     }
 
-    CHECK (allStyles().size() == 4 && stylesOk, "estilos trap, funk, rap e pop completos e válidos");
+    CHECK (allStyles().size() == 10 && stylesOk, "10 estilos (trap, funk, rap, pop, drill, phonk, R&B, lo-fi, afrobeats e reggaeton) completos e válidos");
 
     CHECK (std::string (guessRole ("Kick")) == "kick" && std::string (guessRole ("808")) == "bass"
            && std::string (guessRole ("Clap")) == "snare" && std::string (guessRole ("Open hat")) == "hats"

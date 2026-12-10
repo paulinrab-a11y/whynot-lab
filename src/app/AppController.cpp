@@ -1421,7 +1421,9 @@ void AppController::installPluginLoader()
             return {};
         }
 
-        // rodar isolado: o plugin abre noutro processo; se cair, quem cai é ele, não o app
+        // rodar isolado: o plugin abre noutro processo; se cair, quem cai é ele, não o app.
+        // Só no Windows (IsolatedPlugin.h): no Mac a marca fica guardada e o plugin abre no próprio app.
+       #if JUCE_WINDOWS
         if (catalog->isIsolated (d.fileOrIdentifier))
         {
             auto isolated = IsolatedPluginInstance::create (d, rate, block, error);
@@ -1431,6 +1433,7 @@ void AppController::installPluginLoader()
 
             return isolated;
         }
+       #endif
 
         const auto marker = loadingMarker();
         marker.getParentDirectory().createDirectory();

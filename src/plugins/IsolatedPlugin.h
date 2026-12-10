@@ -49,7 +49,7 @@ public:
     /** Chamado na thread de mensagem quando o processo do plugin cai ou trava. */
     std::function<void (IsolatedPluginInstance&)> onFailure;
 
-    struct Stats { int blocks = 0, late = 0, dropped = 0; double maxWaitMs = 0, totalWaitMs = 0; };
+    struct Stats { int blocks = 0, late = 0; };
     Stats stats() const;
 
     /** Só para o autoteste: derruba o processo filho como uma queda de verdade. */
@@ -128,8 +128,7 @@ private:
     juce::uint32 sentSeq = 0;
     double lateMs = 0;               // atraso acumulado em seguida; passa do limite = travou
 
-    std::atomic<int> statBlocks { 0 }, statLate { 0 }, statDropped { 0 };
-    std::atomic<double> statMaxWait { 0 }, statTotalWait { 0 };
+    std::atomic<int> statBlocks { 0 }, statLate { 0 };
 
     juce::MemoryBlock lastState;   // o último estado bom: sai daqui se o filho cair
     juce::String failureText;

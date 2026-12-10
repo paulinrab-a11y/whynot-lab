@@ -38,7 +38,7 @@ namespace
     double densityWeight (float itemDensity, double wanted)
     {
         const double x = itemDensity - wanted;
-        return std::exp (-x * x / 0.05) + 0.02;
+        return std::exp (-x * x / 0.08) + 0.02;
     }
 
     template <typename T>
@@ -50,6 +50,44 @@ namespace
             w.push_back (densityWeight (it.density, density));
 
         return rng.weighted (w);
+    }
+
+    /** Compasso de resposta: o 4º de cada frase sempre, o 2º às vezes. É onde a levada pode mudar. */
+    bool answerBar (int bar, Random& rng)
+    {
+        return bar % 4 == 3 || (bar % 2 == 1 && rng.chance (0.5));
+    }
+
+    /** A grade do padrão inteiro (16 passos por compasso): a levada principal e, nos compassos
+        de resposta, às vezes uma segunda levada do mesmo gênero. Sem isso, todo compasso é igual. */
+    template <typename T>
+    std::string phraseGrid (const std::vector<T>& pool, double density, double complexity, int bars, Random& rng)
+    {
+        const size_t main = chooseByDensity (pool, density, rng);
+        size_t alt = main;
+
+        if (pool.size() > 1)
+        {
+            std::vector<double> w;
+
+            for (size_t i = 0; i < pool.size(); ++i)
+                w.push_back (i == main ? 0.0 : densityWeight (pool[i].density, density));
+
+            alt = rng.weighted (w);
+        }
+
+        const double pAlt = 0.35 + 0.5 * complexity;
+        std::string out;
+
+        for (int bar = 0; bar < bars; ++bar)
+        {
+            const bool useAlt = bar > 0 && answerBar (bar, rng) && rng.chance (pAlt);
+            const std::string_view grid ((useAlt ? pool[alt] : pool[main]).grid);
+            const int gridBars = std::max (1, (int) grid.size() / 16);
+            out += grid.substr ((size_t) (bar % gridBars) * 16, 16);
+        }
+
+        return out;
     }
 
     Random partRandom (const Request& r)
@@ -178,9 +216,11 @@ namespace
     void makeChords (const Request& r, const GenreProfile& g, const std::vector<ChordEvent>& chords,
                      Random& rng, std::vector<GenNote>& out)
     {
-        const auto& rhythm = g.chordRhythms[chooseByDensity (g.chordRhythms, r.density, rng)];
-        const int shift = 12 * r.octave;
+        const auto rhythm = phraseGrid (g.chordRhythms, r.density, r.complexity, r.bars, rng);
+        // A janela do voicing anda um pouco por ideia: outra inversão de partida, outra nota no topo.
+        const int shift = 12 * r.octave + rng.between (-2, 2);
         const int low = g.chordLow + shift, high = g.chordHigh + shift;
+        const int maxNotes = std::max (3, g.chordMaxNotes - (rng.chance (0.3) ? 1 : 0));
         const auto mood = moodOf (r, g);
 
         std::vector<std::vector<int>> voicings;
@@ -188,12 +228,12 @@ namespace
 
         for (auto& e : chords)
         {
-            auto v = voiceChord (e.chord, prev, low, high, g.chordMaxNotes, g.spreadVoicing);
+            auto v = voiceChord (e.chord, prev, low, high, maxNotes, g.spreadVoicing);
             voicings.push_back (v);
             prev = v;
         }
 
-        for (auto& hit : gridHits (rhythm.grid, r.bars))
+        for (auto& hit : gridHits (rhythm.c_str(), r.bars))
         {
             int s = hit.start;
             const int e = hit.start + hit.length;
@@ -458,6 +498,18 @@ namespace
         return std::clamp (m.scale.snap (key), m.low, m.high);
     }
 
+    /** A nota permitida (faixa, escala ou tríade do acorde) mais perto de `key`. */
+    int fitMelody (const MelodyContext& m, const Chord& chord, int key)
+    {
+        for (int d = 0; d <= 12; ++d)
+        {
+            if (allowed (m, chord, key - d)) return key - d;
+            if (allowed (m, chord, key + d)) return key + d;
+        }
+
+        return adaptToChord (m, chord, chord, key);
+    }
+
     struct MotifNote
     {
         int offset = 0, length = 0, key = 60;
@@ -526,7 +578,16 @@ namespace
         const int motifTicks = motifBars * ticksPerBar;
         const int totalTicks = r.bars * ticksPerBar;
         const int motifs = (r.bars + motifBars - 1) / motifBars;
-        const std::string_view form (g.form);
+
+        // A forma da frase: a do gênero vale mais, mas outras formas clássicas também saem.
+        static const char* forms[] = { "AaAB", "AAaB", "ABAb", "AaBa", "ABAB", "AABa" };
+        std::vector<double> fw { 3.0 };
+
+        for (auto* f : forms)
+            fw.push_back (std::string_view (f) == g.form ? 0.0 : 1.0);
+
+        const size_t formIndex = rng.weighted (fw);
+        const std::string_view form (formIndex == 0 ? g.form : forms[formIndex - 1]);
 
         std::vector<MotifNote> motifA, motifB;
         int startA = 0, startB = 0;
@@ -572,19 +633,57 @@ namespace
 
                 if (vary && notes.size() >= 2)
                 {
-                    // Variação: o último terço do motivo ganha notas novas.
-                    const size_t from = notes.size() - std::max<size_t> (1, notes.size() / 3);
-                    int p = from > 0 ? notes[from - 1].key : notes.front().key;
-                    int pp = from > 1 ? notes[from - 2].key : p;
-
-                    for (size_t k = from; k < notes.size(); ++k)
+                    auto chordFor = [&] (const MotifNote& n)
                     {
-                        const auto* ev = chordAt (chords, motifStart + notes[k].offset);
-                        const Chord chord = ev != nullptr ? ev->chord : Chord {};
-                        Slot s { notes[k].offset, notes[k].length, notes[k].strong };
-                        notes[k].key = choosePitch (m, chord, s, p, pp, (double) notes[k].offset / motifTicks, rng);
-                        pp = p;
-                        p = notes[k].key;
+                        const auto* ev = chordAt (chords, motifStart + n.offset);
+                        return ev != nullptr ? ev->chord : Chord {};
+                    };
+
+                    // Técnicas de variação de um motivo: notas novas no fim, sequência (o motivo
+                    // inteiro um ou dois graus acima ou abaixo), espelho do fim e divisão de uma nota longa.
+                    const int technique = (int) rng.weighted ({ 3.0, 1.5 + r.complexity, 1.0 + r.complexity, 1.0 + r.density });
+
+                    if (technique == 1)
+                    {
+                        const int steps = rng.chance (0.5) ? (rng.chance (0.6) ? 1 : 2) : (rng.chance (0.6) ? -1 : -2);
+
+                        for (auto& n : notes)
+                            n.key = fitMelody (m, chordFor (n), r.scale.stepFrom (n.key, steps));
+                    }
+                    else if (technique == 2)
+                    {
+                        const size_t from = notes.size() / 2;
+                        const int pivot = notes[from].key;
+
+                        for (size_t k = from + 1; k < notes.size(); ++k)
+                            notes[k].key = fitMelody (m, chordFor (notes[k]), r.scale.snap (2 * pivot - notes[k].key));
+                    }
+                    else if (technique == 3 && std::any_of (notes.begin(), notes.end(), [] (const MotifNote& n) { return n.length >= 480; }))
+                    {
+                        auto longest = std::max_element (notes.begin(), notes.end(),
+                                                         [] (const MotifNote& a, const MotifNote& b) { return a.length < b.length; });
+                        MotifNote half = *longest;
+                        longest->length /= 2;
+                        half.offset += longest->length;
+                        half.length -= longest->length;
+                        half.strong = false;
+                        half.key = fitMelody (m, chordFor (half), r.scale.stepFrom (longest->key, rng.chance (0.5) ? 1 : -1));
+                        notes.insert (longest + 1, half);
+                    }
+                    else
+                    {
+                        // O último terço do motivo ganha notas novas.
+                        const size_t from = notes.size() - std::max<size_t> (1, notes.size() / 3);
+                        int p = from > 0 ? notes[from - 1].key : notes.front().key;
+                        int pp = from > 1 ? notes[from - 2].key : p;
+
+                        for (size_t k = from; k < notes.size(); ++k)
+                        {
+                            Slot s { notes[k].offset, notes[k].length, notes[k].strong };
+                            notes[k].key = choosePitch (m, chordFor (notes[k]), s, p, pp, (double) notes[k].offset / motifTicks, rng);
+                            pp = p;
+                            p = notes[k].key;
+                        }
                     }
                 }
 
@@ -616,15 +715,110 @@ namespace
                   Random& rng, std::vector<GenNote>& out)
     {
         const int shift = 12 * r.octave;
-        const int low = g.melodyLow - 7 + shift, high = g.melodyLow + 14 + shift;
+        // Às vezes o arpejo abre por duas oitavas (mais com complexidade).
+        const int span = rng.chance (0.25 + 0.35 * r.complexity) ? 21 : 14;
+        const int low = g.melodyLow - 7 + shift, high = g.melodyLow + span + shift;
         int rate = g.arpTicks;
 
         if (r.density > 0.7 && rate == 480)        rate = 240;
         else if (r.density < 0.25 && rate == 240)  rate = 480;
 
-        const int pattern = rng.between (0, 3);   // sobe, desce, sobe e desce, alterna grave e agudo
+        // Desenhos: sobe, desce, sobe e desce, de fora para dentro, em terças quebradas,
+        // pedal no grave, desce e sobe, passeio (anda um degrau para cima ou para baixo).
+        constexpr int numPatterns = 8;
+        const int pattern = rng.between (0, numPatterns - 1);
+        const int answerPattern = (pattern + rng.between (1, numPatterns - 1)) % numPatterns;
+        const double pAnswer = 0.2 + 0.5 * r.complexity;
+
+        // Portão: buracos que fazem o arpejo virar levada. Um caractere por nota do compasso
+        // (16 semicolcheias, 12 tercinas de colcheia; nas colcheias vale um sim, um não).
+        static const char* straight[] = { "xxxxxxxxxxxxxxxx", "x.xxx.xxx.xxx.xx", "xx.xxx.xxx.xx.x.",
+                                           "x.x.xxx.x.x.xxx.", "xxx.xxx.xxx.xx.x", "x.xxx.x.x.xxx.x." };
+        static const char* triplets[] = { "xxxxxxxxxxxx", "xx.xx.xx.xxx", "x.xx.xx.xx.x", "xxx.xxxxx.x." };
+        const bool tri = rate == 320;
+        std::vector<double> gw;
+
+        for (int i = 0; i < (tri ? 4 : 6); ++i)
+            gw.push_back (i == 0 ? 0.6 + r.density : 1.0 - 0.6 * r.density);
+
+        const auto gateOf = [&] (size_t i) { return std::string_view (tri ? triplets[i] : straight[i]); };
+        const auto gate = gateOf (rng.weighted (gw));
+        auto altGate = gate;
+
+        for (int tries = 0; tries < 4 && altGate == gate; ++tries)
+            altGate = gateOf (rng.weighted (gw));
+
+        std::vector<bool> answers;
+
+        for (int bar = 0; bar < r.bars; ++bar)
+            answers.push_back (bar > 0 && answerBar (bar, rng) && rng.chance (pAnswer));
+
         const auto mood = moodOf (r, g);
         int counter = 0;
+
+        auto sequence = [&rng] (const std::vector<int>& pool, int kind)
+        {
+            const int n = (int) pool.size();
+            std::vector<int> seq;
+
+            switch (kind)
+            {
+                case 0: seq = pool; break;
+                case 1: seq.assign (pool.rbegin(), pool.rend()); break;
+                case 2:
+                    seq = pool;
+                    for (int i = n - 2; i > 0; --i)
+                        seq.push_back (pool[(size_t) i]);
+                    break;
+                case 3:
+                    for (int i = 0, j = n - 1; i <= j; ++i, --j)
+                    {
+                        seq.push_back (pool[(size_t) i]);
+                        if (i != j) seq.push_back (pool[(size_t) j]);
+                    }
+                    break;
+                case 4:
+                    for (int i = 0; i < n; ++i)
+                    {
+                        seq.push_back (pool[(size_t) i]);
+                        seq.push_back (pool[(size_t) std::min (n - 1, i + 2)]);
+                    }
+                    break;
+                case 5:
+                    for (int i = 1; i < n; ++i)
+                    {
+                        seq.push_back (pool[0]);
+                        seq.push_back (pool[(size_t) i]);
+                    }
+                    break;
+                case 6:
+                    seq.assign (pool.rbegin(), pool.rend());
+                    for (int i = 1; i < n - 1; ++i)
+                        seq.push_back (pool[(size_t) i]);
+                    break;
+                default:
+                {
+                    int at = 0;
+
+                    for (int i = 0; i < n * 2; ++i)
+                    {
+                        seq.push_back (pool[(size_t) at]);
+                        int step = rng.chance (0.6) ? 1 : -1;
+
+                        if (at + step < 0 || at + step >= n)
+                            step = -step;
+
+                        at = std::clamp (at + step, 0, n - 1);
+                    }
+                    break;
+                }
+            }
+
+            if (seq.empty())
+                seq = pool;
+
+            return seq;
+        };
 
         for (auto& e : chords)
         {
@@ -637,29 +831,19 @@ namespace
             if (pool.empty())
                 continue;
 
-            std::vector<int> seq;
-
-            switch (pattern)
-            {
-                case 0: seq = pool; break;
-                case 1: seq.assign (pool.rbegin(), pool.rend()); break;
-                case 2:
-                    seq = pool;
-                    for (int i = (int) pool.size() - 2; i > 0; --i)
-                        seq.push_back (pool[(size_t) i]);
-                    break;
-                default:
-                    for (size_t i = 0, j = pool.size() - 1; i <= j && j < pool.size(); ++i, --j)
-                    {
-                        seq.push_back (pool[i]);
-                        if (i != j) seq.push_back (pool[j]);
-                        if (j == 0) break;
-                    }
-                    break;
-            }
+            const auto seq = sequence (pool, answers[(size_t) (e.start / ticksPerBar)] ? answerPattern : pattern);
 
             for (int t = e.start; t < e.end(); t += rate)
             {
+                const auto& gt = answers[(size_t) (t / ticksPerBar)] ? altGate : gate;
+                const int slot = tri ? (t % ticksPerBar) / 320 : (t % ticksPerBar) / ticksPerStep;
+
+                if (gt[(size_t) slot % gt.size()] == '.')
+                {
+                    ++counter;
+                    continue;
+                }
+
                 const int key = seq[(size_t) (counter++ % (int) seq.size())];
                 const bool onBeat = t % ticksPerBeat == 0;
                 const double vel = (onBeat ? 100 : 84) + moodVelocity (mood) + rng.between (-4, 4);
@@ -673,11 +857,11 @@ namespace
     void makeBass (const Request& r, const GenreProfile& g, const std::vector<ChordEvent>& chords,
                    Random& rng, std::vector<GenNote>& out)
     {
-        const auto& groove = g.bassGrooves[chooseByDensity (g.bassGrooves, r.density, rng)];
+        const auto groove = phraseGrid (g.bassGrooves, r.density, r.complexity, r.bars, rng);
         const int shift = 12 * r.octave;
         const int low = g.bassLow + shift, high = g.bassHigh + shift;
         int anchor = nearestKey (40 + shift, r.scale.root, low, high);
-        const auto hits = gridHits (groove.grid, r.bars);
+        const auto hits = gridHits (groove.c_str(), r.bars);
 
         for (size_t i = 0; i < hits.size(); ++i)
         {
@@ -689,10 +873,16 @@ namespace
 
             const int root = nearestKey (anchor, ev->chord.root, low, high);
             int key = root;
+            char symbol = h.symbol;
 
-            switch (h.symbol)
+            // Fundamental fora do tempo forte: às vezes pula a oitava (mais com complexidade).
+            if (symbol == 'r' && h.start % ticksPerBeat != 0 && rng.chance (g.octaveChance * r.complexity))
+                symbol = 'o';
+
+            switch (symbol)
             {
                 case 'f': key = ev->chord.has (7) ? root + 7 : root; break;
+                case 't': key = ev->chord.has (3) ? root + 3 : ev->chord.has (4) ? root + 4 : root; break;
                 case 'o': key = root + 12 <= high + 5 ? root + 12 : root; break;
                 case 'a':
                 {
@@ -720,15 +910,62 @@ namespace
     }
 
     //==========================================================================
+    /** Uma raia da bateria (0 = bumbo ... 4 = percussão) no padrão inteiro, 16 passos por compasso:
+        a batida escolhida e, nos compassos de resposta, às vezes a mesma raia de outra batida do
+        gênero. Não depende de "Variar": o bumbo fica, e o 808 segue este mesmo bumbo. */
+    std::string laneGrid (const Request& r, const GenreProfile& g, int beatIndex, int lane)
+    {
+        auto pick = [lane] (const Beat& b)
+        {
+            const char* lanes[] = { b.kick, b.snare, b.hat, b.openhat, b.perc };
+            return std::string_view (lanes[lane]);
+        };
+
+        Random rng (mixSeed (r.seed, 20 + (uint64_t) lane));
+        const auto& main = g.beats[(size_t) beatIndex];
+        int alt = -1;
+        double best = 1e9;
+
+        for (size_t i = 0; i < g.beats.size(); ++i)
+        {
+            const double d = std::abs (g.beats[i].density - main.density) + 0.3 * rng.unit();
+
+            if ((int) i != beatIndex && ! pick (g.beats[i]).empty() && d < best)
+            {
+                best = d;
+                alt = (int) i;
+            }
+        }
+
+        const auto mainGrid = pick (main);
+
+        if (mainGrid.empty() && alt < 0)
+            return {};
+
+        const double pAlt = lane == 0 ? 0.15 + 0.35 * r.complexity : 0.25 + 0.5 * r.complexity;
+        const std::string rest (32, '.');
+        std::string out;
+
+        for (int bar = 0; bar < r.bars; ++bar)
+        {
+            const bool useAlt = alt >= 0 && bar > 0 && answerBar (bar, rng) && rng.chance (pAlt);
+            const std::string_view grid = useAlt ? pick (g.beats[(size_t) alt]) : mainGrid.empty() ? std::string_view (rest) : mainGrid;
+            out += grid.substr ((size_t) (bar % 2) * 16, 16);
+        }
+
+        return out;
+    }
+
+    //==========================================================================
     // 808: segue o bumbo da batida escolhida, segura até a próxima nota e desliza.
     void make808 (const Request& r, const GenreProfile& g, const std::vector<ChordEvent>& chords, int beatIndex,
                   Random& rng, std::vector<GenNote>& out)
     {
-        const auto& beat = g.beats[(size_t) beatIndex];
+        const auto kick = laneGrid (r, g, beatIndex, 0);
         const int totalTicks = r.bars * ticksPerBar;
         std::vector<int> starts;
 
-        for (auto& h : gridHits (beat.kick, r.bars))
+        for (auto& h : gridHits (kick.c_str(), r.bars))
             if (h.symbol == 'x' || h.symbol == 'X')
                 starts.push_back (h.start);
 
@@ -816,6 +1053,58 @@ namespace
     }
 }
 
+namespace
+{
+    /** Progressão do banco que cabe duas vezes no padrão: às vezes a segunda volta troca o último
+        acorde por outro que leva de volta ao começo (dominante, subdominante, empréstimo). O texto
+        continua sendo graus romanos, então a ideia toda (acordes, melodia, baixo) segue a mesma harmonia. */
+    std::string withTurnaround (const std::string& text, const Request& r, int bars)
+    {
+        std::vector<std::string> tokens;
+        int weights = 0;
+        size_t pos = 0;
+
+        while (pos < text.size())
+        {
+            const auto end = std::min (text.find (' ', pos), text.size());
+
+            if (end > pos)
+            {
+                tokens.push_back (text.substr (pos, end - pos));
+                const auto star = tokens.back().find ('*');
+                weights += star == std::string::npos ? 1 : std::max (1, std::atoi (tokens.back().c_str() + star + 1));
+            }
+
+            pos = end + 1;
+        }
+
+        Random rng (mixSeed (r.seed, 5));
+
+        if (tokens.empty() || bars < 2 * weights || ! rng.chance (0.35 + 0.5 * r.complexity))
+            return text;
+
+        const bool rich = r.complexity > 0.5;
+        const std::vector<std::string> options = r.scale.isMajor()
+            ? std::vector<std::string> { rich ? "V7" : "V", "IV", rich ? "ii7" : "ii", "bVII", "iii" }
+            : std::vector<std::string> { rich ? "V7" : "V", "VII", "iv", "VI", "bII" };
+
+        auto& last = tokens.back();
+        const auto star = last.find ('*');
+        const std::string body = last.substr (0, star), suffix = star == std::string::npos ? "" : last.substr (star);
+        std::vector<double> w;
+
+        for (auto& o : options)
+            w.push_back (o == body ? 0.0 : 1.0);
+
+        std::string out = text;
+
+        for (size_t i = 0; i + 1 < tokens.size(); ++i)
+            out += " " + tokens[i];
+
+        return out + " " + options[rng.weighted (w)] + suffix;
+    }
+}
+
 //==============================================================================
 int chooseBeat (const Request& r)
 {
@@ -894,6 +1183,7 @@ std::vector<ChordEvent> chordTimeline (const Request& r, std::string& text, std:
         }
 
         text = options[rng.weighted (w)]->text;
+        text = withTurnaround (text, r, bars);
     }
 
     auto prog = parseProgression (text, r.scale);
@@ -1014,20 +1304,18 @@ DrumResult generateDrums (const Request& request)
     const auto& g = genreOf (r);
     res.beat = chooseBeat (r);
     res.lengthSteps = r.bars * 16;
-    const auto& beat = g.beats[(size_t) res.beat];
     r.part = Part::drums;
     auto rng = partRandom (r);
 
-    struct Lane { const char* role; const char* grid; int base; };
-    const Lane lanes[] = {
-        { "kick", beat.kick, 110 }, { "snare", beat.snare, 106 }, { "hat", beat.hat, 88 },
-        { "openhat", beat.openhat, 90 }, { "perc", beat.perc, 84 },
-    };
+    struct Lane { const char* role; int base; };
+    const Lane lanes[] = { { "kick", 110 }, { "snare", 106 }, { "hat", 88 }, { "openhat", 90 }, { "perc", 84 } };
 
-    for (auto& lane : lanes)
+    for (int li = 0; li < 5; ++li)
     {
+        const auto& lane = lanes[li];
         std::vector<DrumStep> steps ((size_t) res.lengthSteps);
-        const std::string_view grid (lane.grid);
+        const auto laneSteps = laneGrid (r, g, res.beat, li);
+        const std::string_view grid (laneSteps);
         const bool isHat = std::string_view (lane.role) == "hat";
 
         for (int s = 0; s < res.lengthSteps && ! grid.empty(); ++s)

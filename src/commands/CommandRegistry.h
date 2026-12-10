@@ -182,6 +182,9 @@ struct AppServices
     /** Toca ou solta uma nota ao vivo no canal (vazio = o canal ao vivo). false se o canal não toca. */
     virtual bool liveNote (const juce::String& /*channel*/, int /*key*/, int /*velocity*/, bool /*on*/)   { return false; }
 
+    /** Encaixar na escala ao tocar (08/12): as notas do teclado do computador e do live.note caem na escala do projeto. */
+    virtual void setLiveScaleSnap (bool) {}
+    virtual bool liveScaleSnap() const   { return false; }
     /** Gravação passo a passo (07/12, docs/fl-x-whynot-2026-12.md): ligada e com o transporte parado, cada nota tocada ao
         vivo entra no canal ao vivo em `at` (ticks do padrão), com `length`, e o cursor anda `length`; as teclas apertadas
         juntas (acorde) caem no mesmo passo. */

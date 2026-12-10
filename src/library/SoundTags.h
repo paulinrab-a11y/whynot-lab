@@ -46,9 +46,6 @@ public:
     /** Todas as tags do usuário, sem repetir, em ordem natural (para o menu e o filtro). */
     juce::StringArray allLabels() const;
 
-    /** Muda a cada gravação: quem guarda resultado por arquivo sabe quando refazer. */
-    int revision() const noexcept   { return rev; }
-
     /** O aviso da última leitura (arquivo estragado), ou vazio. */
     juce::String loadProblem() const   { return problem; }
 
@@ -61,7 +58,6 @@ private:
     juce::File storeFile;
     std::map<juce::String, UserTags> entries;   // chave: o caminho em minúsculas (o Windows não diferencia)
     juce::String problem;
-    int rev = 0;
 };
 
 } // namespace whynot::soundtags

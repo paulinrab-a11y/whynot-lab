@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 
+#include <map>
 #include <set>
 
 #include "AutosavePolicy.h"
@@ -56,6 +57,8 @@ public:
 
     /** Posição do transporte em passos do padrão atual (para o playhead). */
     double positionInSteps() const;
+    /** Onde um tick cai, em segundos, pelo mapa de tempo do motor (com a curva de andamento, 08/12). */
+    double secondsAt (int ticks) const;
 
     juce::File getKitFolder() const;
     juce::File getDefaultProjectsFolder() const;
@@ -115,6 +118,8 @@ public:
     void setLiveChannel (const juce::String&) override;
     juce::String liveChannel() const override   { return liveChannelId; }
     bool liveNote (const juce::String& channel, int key, int velocity, bool on) override;
+    void setLiveScaleSnap (bool on) override   { scaleSnap = on; }
+    bool liveScaleSnap() const override        { return scaleSnap; }
     StepRecord stepRecord() const override                 { return stepRec; }
     void setStepRecord (const StepRecord& s) override      { stepRec = s; stepHeld.clear(); }
     std::vector<Note> capturedPhrase (double bpm, bool& inTime) const override;
@@ -294,21 +299,7 @@ public:
     {
         juce::String question;      // o texto da caixa que oferece bloquear
         juce::String file, name;    // o suspeito (file vazio = ninguém a oferecer)
-
-        // (avisos-tela, 16/11) o registro da queda (Session::lastCrash), que vem mesmo sem autosave e sem suspeito
-        juce::String crash;         // "Da última vez, a WHYNOT LAB caiu em Plugin.vst3 (acesso inválido à memória)."
-        juce::File report, dump;    // o .txt e o .dmp do registro (File() = não há)
-
-        bool isEmpty() const noexcept       { return file.isEmpty() && crash.isEmpty(); }
-        bool hasSuspect() const noexcept    { return file.isNotEmpty(); }
-
-        /** O texto da caixa única: a frase da queda, a oferta de bloquear o suspeito e onde fica o registro. */
-        juce::String message() const;
     };
-
-    /** Junta ao aviso do suspeito (pode vir vazio) o registro de queda lido pela sessão. Sem registro novo,
-        devolve o aviso como veio. Estático: o autoteste fabrica um registro e confere a frase. */
-    static CrashNotice withCrashRecord (CrashNotice suspect, const CrashReport::LastCrash&);
 
     /** A queda da sessão anterior: a frase do registro e, se houver, o suspeito a bloquear. Lê e limpa. */
     CrashNotice takeCrashNotice()               { return std::exchange (crashNotice, {}); }
@@ -367,6 +358,7 @@ private:
     void noteInsertedPlugins();
     bool capturePluginStates (bool onlyDirty);
     juce::File writeAutosave (bool pluginsChanged);
+    bool autosaveFailWarned = false;
     void offerRecoveredTakes (int howMany);
     void collectOrphanTakes (const juce::File& folder);
     void addProjectNotice (const juce::String& text, bool warning);
@@ -425,6 +417,8 @@ private:
     juce::StringArray newerAppFeatures;             // o projeto aberto declara recursos que este app não conhece...
     juce::File newerAppFile;                        // ...e este é o arquivo dele, ainda não salvo por cima
     juce::String liveChannelId;
+    bool scaleSnap = false;              // encaixar na escala ao tocar (08/12)
+    std::map<int, int> snappedHeld;      // tecla apertada → nota que soou (a soltura vai para a mesma, mesmo se a escala mudar)
     StepRecord stepRec;
     std::set<int> stepHeld;   // teclas apertadas agora (passo a passo): enquanto houver uma, a próxima entra no mesmo passo (acorde)
     int stepChordAt = 0;

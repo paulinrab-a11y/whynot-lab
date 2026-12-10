@@ -399,7 +399,8 @@ private:
         if (mode == "--self-test" && juce::File::isAbsolutePath (args[1].unquoted()))
             crashes = juce::File (args[1].unquoted()).getParentDirectory().getChildFile ("quedas");
 
-        CrashReport::install ({ toPath (crashes), getApplicationVersion().toStdString(), 5 });
+        // shortcut: WHYNOT_COMMIT é o commit da hora do configure do CMake; num build local sem reconfigurar pode ficar velho
+        CrashReport::install ({ toPath (crashes), (getApplicationVersion() + " (" WHYNOT_COMMIT ")").toStdString(), 10 });
 
         if (mode == "--self-test" || mode == "--render" || mode.startsWith ("--screenshot"))
             return;
@@ -421,15 +422,15 @@ private:
     /** O aparelho de áudio que o motor abriu ao nascer (as trocas depois disso são da janela de áudio, F10). */
     void logAudioDevice()
     {
-        if (! sessionlog::isOpen() || controller == nullptr)
+        if (controller == nullptr)
             return;
 
-        if (auto* device = controller->getEngine().getDeviceManager().deviceManager.getCurrentAudioDevice())
-            whynot::log ("Áudio: "_t + device->getTypeName() + " / " + device->getName() + ", "
-                           + juce::String (device->getCurrentSampleRate(), 0) + " Hz, buffer de "_t
-                           + juce::String (device->getCurrentBufferSizeSamples()) + " amostras");
-        else
-            whynot::log ("Áudio: nenhum aparelho aberto"_t);
+        // as trocas depois disso também chegam ao registro de queda (MainComponent::changeListenerCallback)
+        const auto audio = MainComponent::describeAudioDevice (controller->getEngine().getDeviceManager().deviceManager);
+        CrashReport::setAudioDevice (audio.toStdString());
+
+        if (sessionlog::isOpen())
+            whynot::log ("Áudio: "_t + audio);
     }
 
     void openFromCommandLine (const juce::File& file)

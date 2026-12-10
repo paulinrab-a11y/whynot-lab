@@ -94,6 +94,11 @@ namespace
 
     // Em ordem alfabética (o static_assert abaixo confere). Os motivos vão para a IA e para a tela.
     constexpr std::array table {
+        Entry { "arrangement.add",            ok() },   // arranjos alternativos (08/12): desfazem num passo
+        Entry { "arrangement.delete",         ok() },
+        Entry { "arrangement.list",           ok() },
+        Entry { "arrangement.rename",         ok() },
+        Entry { "arrangement.select",         ok() },
         Entry { "audio.analyzeNotes",         ok() },   // afinação nota a nota (27/10)
         Entry { "audio.cancelStems",          ok() },   // separação de stems (06/12)
         Entry { "audio.clearNoteTune",        ok() },   // afinação nota a nota (27/10)
@@ -133,7 +138,7 @@ namespace
         Entry { "automation.setTension",      ok() },   // (26/10)
         Entry { "automation.shape",           ok() },   // (07/12) forma pronta num trecho, com desfazer
         Entry { "automation.targets",         ok() },
-        Entry { "browser.find",               reading ("folder") },
+        Entry { "browser.find",               also (reading ("folder"), reads ("similarTo")) },   // similarTo: o som de referência (08/12)
         Entry { "browser.info",               reading ("path") },
         Entry { "browser.preview",            reading ("path") },
         Entry { "browser.setTags",            also (confirm (preference), readsList ("paths")) },   // grava tags-sons.json
@@ -217,6 +222,7 @@ namespace
         Entry { "library.switchDeck",         ok() },
         Entry { "library.toggleVersions",     reading ("path") },
         Entry { "live.note",                  blocked ("nota ao vivo fica pendurada se o \"solta\" não chegar; para ouvir, use o render_preview") },
+        Entry { "live.setScaleSnap",          ok() },   // encaixar na escala ao tocar (08/12)
         Entry { "midi.cancelLearn",           ok() },
         Entry { "midi.inputs",                ok() },
         Entry { "midi.learn",                 ok() },

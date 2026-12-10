@@ -78,7 +78,7 @@ private:
 
     std::array<DelayLine, 2> lines;
     double lfoPhase = 0.0;
-    std::array<float, 2> currentDelay {}, delayStep {}, lastTap {};
+    std::array<float, 2> currentDelay {}, delayStep {};
     int controlCounter = 0;
     Smoothed minMs, sweepMs, fb, phaseOffset, wet;
 };

@@ -111,11 +111,14 @@ Session::Session (const juce::File& dataFolder)
     }
 
     // o porquê da queda, se o registro de queda (CrashReport) deixou um .txt que ninguém viu ainda
-    crashRecord = CrashReport::lastCrash (std::filesystem::path (dataFolder.getChildFile ("quedas").getFullPathName().toWideCharPointer()));
+    // As capturas (--screenshot*) não contam a queda a ninguém: ela fica para a próxima abertura de verdade.
+    if (! juce::JUCEApplicationBase::getCommandLineParameters().trimStart().startsWith ("--screenshot"))
+        crashRecord = CrashReport::lastCrash (std::filesystem::path (dataFolder.getChildFile ("quedas").getFullPathName().toWideCharPointer()));
 
     if (crashRecord.found)
     {
         recovery.crash = juce::String::fromUTF8 (crashRecord.sentence().c_str());
+        recovery.crashReport = juce::File (juce::String (crashRecord.textFile.wstring().c_str()));
         whynot::log ("A sessão anterior "_t + recovery.crash + ". Registro: "_t
                        + juce::String (crashRecord.textFile.wstring().c_str()));
     }

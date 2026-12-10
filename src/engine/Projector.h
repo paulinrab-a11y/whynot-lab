@@ -59,12 +59,9 @@ public:
     /** Duração do que toca: padrão × loops (PAT) ou a música inteira (SONG). */
     double lengthSeconds() const noexcept    { return currentLengthSeconds; }
 
-    bool isSongMode() const noexcept         { return songMode; }
-
     /** Gravar automação (26/10): enquanto a pessoa mexe num controle com a gravação ligada, a curva dele fica de
         fora e o controle manda no som (chaves de AutomationTarget::key()). Refaz as curvas na hora. */
     void setAutomationHold (const std::set<juce::String>& keys, const Project&);
-    const std::set<juce::String>& automationHold() const noexcept   { return automationHeld; }
 
     /** O valor (0 a 1) que um parâmetro VST3 tinha antes da curva, e que ele volta a ter quando a curva sai
         (26/10: sem a "automação fantasma"). Não troca um valor já guardado: a primeira curva vence. */
@@ -107,7 +104,6 @@ public:
     /** Comparação A/B da mixagem, fora do modelo e do desfazer: todos os inserts em bypass e os envios
         desligados, e/ou um ganho no fim do master (depois do medidor). Vale a partir do próximo sync(). */
     void setAudition (bool bypassInserts, float trimDb) noexcept   { auditionBypass = bypassInserts; auditionTrimDb = trimDb; }
-    bool isAuditionBypass() const noexcept                         { return auditionBypass; }
 
     /** Inserts que não puderam ser criados (tipo desconhecido, plugin ausente), com o motivo. */
     const juce::StringPairArray& insertProblems() const noexcept   { return fxProblems; }
@@ -390,6 +386,7 @@ private:
     void switchOnInputs (const juce::String& mixerId);
 
     double appliedBpm = -1.0;
+    std::vector<std::pair<int, double>> appliedTempoMap;   // a curva de andamento posta no Tracktion (tick, BPM)
     int appliedNum = -1, appliedDen = -1;
     bool tempoChanged = false;   // neste sync o BPM ou o denominador do compasso mudou: os segundos dos clipes mudam
     bool songMode = false;

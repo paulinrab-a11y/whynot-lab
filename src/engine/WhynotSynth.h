@@ -32,11 +32,6 @@ public:
     void setOwner (const juce::String& channelId)      { ownerChannel = channelId; }
     const juce::String& getOwnerChannel() const noexcept { return ownerChannel; }
 
-    synth::Synth& getSynth() noexcept                  { return engine; }
-
-    /** Nível de saída recente (0..1, pico), para a janela. */
-    float outputLevel() const noexcept                 { return level.load (std::memory_order_relaxed); }
-
     juce::String getName() const override              { return "WHYNOT Synth"; }
     juce::String getPluginType() override              { return xmlTypeName; }
     juce::String getVendor() override                  { return "WHYNOT LAB"; }
@@ -67,7 +62,6 @@ private:
     int preparedBlock = 0;
     std::array<synth::Event, maxEvents> events {};
     juce::AudioBuffer<float> scratch;
-    std::atomic<float> level { 0.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WhynotSynthPlugin)
 };

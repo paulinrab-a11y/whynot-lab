@@ -257,7 +257,6 @@ public:
 
     /** Painel do WHYNOT Ideias à direita da grade. */
     void setIdeasVisible (bool);
-    bool isIdeasVisible() const                       { return ideas.isVisible(); }
 
     /** Dicas do beat: liga e desliga (vale para a sessão). O botão só aparece com um beat analisado no projeto. */
     void setBeatHintsOn (bool);

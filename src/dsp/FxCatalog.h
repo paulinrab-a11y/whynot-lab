@@ -78,7 +78,7 @@ struct RoleRecipe
 
 struct MixStyle
 {
-    const char* id;            // "trap", "funk", "rap", "pop"
+    const char* id;            // "trap", "funk", "rap", "pop", "drill", "phonk", "rnb", "lofi", "afro", "reggaeton"
     const char* name;
     const char* description;
     float targetLufs;

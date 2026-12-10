@@ -28,6 +28,65 @@ namespace
     // Ordem das células: quarter, eighths, sixteenths, eighthTwoSixteenths, twoSixteenthsEighth,
     //                    dotted, snap, offEighth, offSixteenths, triplet, rest, hold
 
+    /** Um ritmo que vale para vários gêneros (ids separados por espaço). */
+    struct SharedGroove
+    {
+        const char* grid;
+        float density;
+        const char* genres;
+    };
+
+    // Levadas de acompanhamento comuns, escritas por nós: segurar, empurrar no contratempo,
+    // tresillo (3+3+2), stab de house, comping de jazz, colcheia pontuada do trap.
+    const SharedGroove sharedChordRhythms[] = {
+        { "x---------x-----",                    0.3f,  "trap drill rap pop rnb lofi plugg" },
+        { "x-------x--x----",                    0.45f, "pop rnb lofi plugg rap afro" },
+        { "x--x--x---------",                    0.4f,  "trap plugg pop rnb afro reggaeton house" },
+        { "x--x--x-----x---",                    0.55f, "trap drill plugg pop reggaeton afro" },
+        { "x--.x--.x--.x-..",                    0.7f,  "trap drill phonk plugg" },
+        { "x-----x-..x-x---",                    0.6f,  "plugg rnb lofi rap" },
+        { "..x-..x-..x-..x-",                    0.55f, "afro reggaeton house funk" },
+        { "..x...x...x..x..",                    0.5f,  "house jersey afro" },
+        { "x.x...x.x...x.x.",                    0.75f, "house jersey funk" },
+        { "x---x---x---x---",                    0.55f, "pop house jersey rap" },
+        { "x---.--x--.x----",                    0.5f,  "lofi rnb rap" },
+        { "x---------------" "x-------x--x----", 0.3f,  "trap pop rnb lofi plugg rap" },
+        { "x-----x---------" "x-----x-----x-x-", 0.55f, "trap drill plugg pop afro" },
+        { "x--x--x-..x-----" "..x--x--x-..x---", 0.7f,  "afro reggaeton funk house rnb" },
+        { "x-------..x-x---" "x-------x-------", 0.4f,  "lofi rnb rap phonk" },
+    };
+
+    // Linhas de baixo comuns. r = fundamental, f = quinta, t = terça, o = oitava, a = aproximação.
+    const SharedGroove sharedBassGrooves[] = {
+        { "r-----r---r---a-",                    0.55f, "trap drill rap plugg phonk" },
+        { "r-----r-o-----a-",                    0.65f, "trap phonk plugg" },
+        { "r--r--r---r-o---",                    0.6f,  "afro reggaeton pop house" },
+        { "r---f---r---o---",                    0.5f,  "pop house rnb lofi" },
+        { "..r-..r-..r-..r-",                    0.5f,  "house afro jersey" },
+        { "r-.r-.r-..r-f-..",                    0.7f,  "funk house afro" },
+        { "r---------t-f---",                    0.45f, "rnb lofi pop rap" },
+        { "r-------t---f-a-",                    0.55f, "rnb lofi pop afro" },
+        { "r--.r--.r-.o..a.",                    0.8f,  "funk phonk jersey" },
+        { "r--r--r-r--r--a-",                    0.75f, "reggaeton afro pop funk" },
+        { "r---------------" "r-------f---a---", 0.3f,  "lofi rap rnb trap" },
+        { "r-----r---r-----" "r-----r--r--o-a-", 0.6f,  "trap drill plugg rap" },
+        { "r--r--r---t-f---" "r--r--r---o---a-", 0.7f,  "pop afro reggaeton rnb house" },
+    };
+
+    void addSharedVocabulary (std::vector<GenreProfile>& genres)
+    {
+        for (auto& g : genres)
+        {
+            for (auto& s : sharedChordRhythms)
+                if (hasWord (s.genres, g.id))
+                    g.chordRhythms.push_back ({ s.grid, s.density });
+
+            for (auto& s : sharedBassGrooves)
+                if (hasWord (s.genres, g.id))
+                    g.bassGrooves.push_back ({ s.grid, s.density });
+        }
+    }
+
     std::vector<GenreProfile> buildGenres()
     {
         std::vector<GenreProfile> g;
@@ -451,6 +510,7 @@ namespace
                   "", "", 0.3f },
             } });
 
+        addSharedVocabulary (g);
         return g;
     }
 }
@@ -638,6 +698,26 @@ std::span<const ProgressionEntry> allProgressions()
         { "iv7 VII7 IIImaj7 VImaj7", true, "rnb lofi house",             "chill happy" },
         { "i9 VII7 VImaj7 V7",  true,  "rnb lofi rap",                   "sad dark" },
         { "VImaj7 VII7 i7 i7",  true,  "house rnb afro",                 "chill epic" },
+        { "i VII VI V7",        true,  "trap drill phonk rap reggaeton", "dark epic" },
+        { "i iv VII VI",        true,  "trap rap pop afro",              "sad" },
+        { "i v iv VII",         true,  "rap lofi trap plugg",            "sad chill" },
+        { "iv i VII VI",        true,  "trap drill rap",                 "dark sad" },
+        { "i III VI VII",       true,  "trap pop reggaeton jersey",      "epic sad" },
+        { "VI i VII iv",        true,  "trap plugg rnb",                 "sad" },
+        { "i*2 III*2",          true,  "house afro pop",                 "chill epic" },
+        { "i7 iv7 v7 i7",       true,  "lofi rnb rap",                   "chill dark" },
+        { "i9 VImaj7 iv9 V7",   true,  "rnb lofi",                       "sad chill" },
+        { "i IV i IV",          true,  "house funk afro lofi",           "chill happy" },
+        { "i7 IV7 i7 IV7",      true,  "funk house lofi rnb",            "chill happy" },
+        { "i bII i VII",        true,  "phonk drill",                    "dark" },
+        { "i VI bII V",         true,  "phonk drill trap",               "dark epic" },
+        { "i VII i iv",         true,  "funk phonk rap jersey",          "dark" },
+        { "i*2 iv VII",         true,  "trap rap funk afro",             "dark sad" },
+        { "VI iv i V",          true,  "drill trap rap",                 "dark sad" },
+        { "isus4 i VI VII",     true,  "trap pop drill",                 "epic" },
+        { "i III VII VI",       true,  "pop rnb afro reggaeton",         "sad chill" },
+        { "iih7 V7 i VI",       true,  "lofi rnb rap drill",             "dark sad" },
+        { "i VI III iv",        true,  "pop afro house jersey",          "sad epic" },
 
         // Maior
         { "I V vi IV",          false, "pop rnb funk trap afro house jersey plugg reggaeton",              "happy epic" },
@@ -663,6 +743,21 @@ std::span<const ProgressionEntry> allProgressions()
         { "IVmaj7 Imaj7 ii7 vi7", false, "plugg rnb",                    "chill sad" },
         { "Imaj7 iii7 IVmaj7 V7", false, "plugg pop rnb",                "happy chill" },
         { "ii7 V7 Imaj7 vi7",   false, "lofi rnb house",                 "chill happy" },
+        { "I V vi iii IV I IV V", false, "pop afro",                     "happy epic" },
+        { "I IV I V",           false, "pop funk afro reggaeton jersey", "happy" },
+        { "I vi ii V",          false, "pop rnb lofi plugg",             "happy chill" },
+        { "Imaj7 IVmaj7 iii7 vi7", false, "rnb lofi plugg house",        "chill" },
+        { "I II7 IV I",         false, "pop rnb",                        "happy" },
+        { "I III7 vi IV",       false, "pop rnb trap",                   "sad epic" },
+        { "I bVII IV IV",       false, "pop rap funk house",             "epic happy" },
+        { "Iadd9 V vi IV",      false, "pop plugg afro",                 "happy chill" },
+        { "ii V I vi",          false, "lofi rnb rap",                   "chill happy" },
+        { "Imaj9*2 IVmaj9*2",   false, "house rnb lofi plugg",           "chill" },
+        { "I iv I iv",          false, "pop rnb plugg",                  "sad" },
+        { "IV iv I I",          false, "pop rnb lofi plugg",             "sad happy" },
+        { "I bVI bVII I",       false, "pop trap jersey",                "epic" },
+        { "vi V IV iii",        false, "pop rnb afro",                   "sad" },
+        { "vi7 ii7 V7 Imaj7",   false, "lofi rnb house",                 "chill sad" },
     };
 
     return table;

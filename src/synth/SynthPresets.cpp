@@ -19,6 +19,11 @@ namespace
         { "rnb", "R&B", presets::RNB },
         { "phonk", "Phonk", presets::PHONK },
         { "lofi", "Lo-fi / boom bap", presets::LOFI },
+        { "house", "House", presets::HOUSE },
+        { "afro", "Afrobeats", presets::AFRO },
+        { "reggaeton", "Reggaeton", presets::REGGAETON },
+        { "plugg", "Plugg", presets::PLUGG },
+        { "jersey", "Jersey club", presets::JERSEY },
     };
 
     const CategoryInfo categories[] = {
@@ -92,6 +97,7 @@ namespace
         presets::addGenreWave (list);
         presets::addFinalWave (list);
         presets::add3Osc (list);
+        presets::addNewGenres (list);
 
         for (auto& p : list)
         {

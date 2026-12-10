@@ -1437,7 +1437,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     static const std::map<juce::String, juce::String> titles {
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
         { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
-        { "chop", "Picotar" }, { "flam", "Flam" } };
+        { "chop", "Picotar" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
     auto a = args ({ { "channel", channel }, { "op", op }, { "amount", amount } });
@@ -2832,6 +2832,21 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     addAction (flam, 51, "Médio"_t, tool ("flam", 0.5));
     addAction (flam, 52, "Largo"_t, tool ("flam", 1.0));
     menu.addSubMenu ("Flam: uma nota mais fraca logo antes de cada nota"_t, flam);
+    // espelhar e limitar a uma faixa (08/12, docs/fl-x-whynot-2026-12.md item 9)
+    auto extraTool = [safe] (const char* op, juce::var extra)
+    {
+        return [safe, op, extra] { if (safe != nullptr) safe->grid.runTransform (op, 0.5, extra); };
+    };
+    juce::PopupMenu limit;
+    addAction (menu, 70, "Espelhar: a grave vira a aguda"_t, extraTool ("flip", args ({ { "axis", "keys" } })));
+    addAction (menu, 71, "Espelhar no tempo: de trás para frente"_t, extraTool ("flip", args ({ { "axis", "time" } })));
+    int limitId = 72;
+
+    for (int low : { 36, 48, 60 })
+        addAction (limit, limitId++, noteNamePt (low) + " a "_t + noteNamePt (low + 23),
+                   extraTool ("limit", args ({ { "low", low }, { "high", low + 23 } })));
+
+    menu.addSubMenu ("Limitar a duas oitavas (as de fora mudam de oitava)"_t, limit);
     addAction (menu, 8, "Levar as notas para a escala do tom"_t, tool ("toScale"));
     addAction (menu, 9, "Encaixar na escala ao desenhar e mover"_t, [safe]
     {

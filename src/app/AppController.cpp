@@ -1,6 +1,7 @@
 #include "AppController.h"
 #include "AutomationRecording.h"
 #include "../automation/Macros.h"
+#include "../common/Log.h"
 #include "../dsp/FxCatalog.h"
 #include "../dsp/Master.h"
 #include "../engine/Exporter.h"
@@ -8,6 +9,7 @@
 #include "../engine/Mp3Encoder.h"
 #include "../engine/PianoLibrary.h"
 #include "../engine/PluginHost.h"
+#include "../model/NoteTools.h"
 #include "../plugins/IsolatedPlugin.h"
 #include "../engine/SoundInfo.h"
 #include "../engine/WhynotFx.h"
@@ -864,7 +866,7 @@ void AppController::playFrom (int ticks)
     auto& transport = edit->getTransport();
     loopHoldUntil.reset();
     applyTransportLoop();
-    transport.setPosition (te::TimePosition::fromSeconds (ticksToSeconds (juce::jmax (0, ticks), model.get().bpm)));
+    transport.setPosition (te::TimePosition::fromSeconds (secondsAt (ticks)));
 
     if (! headless)
         transport.play (false);
@@ -892,7 +894,7 @@ void AppController::setPlayStart (int ticks)
     auto& transport = edit->getTransport();
 
     if (model.get().songMode || transport.isPlaying())
-        transport.setPosition (te::TimePosition::fromSeconds (ticksToSeconds (needleTicks, model.get().bpm)));
+        transport.setPosition (te::TimePosition::fromSeconds (secondsAt (needleTicks)));
 }
 
 void AppController::setPatternStart (int ticks)
@@ -903,7 +905,7 @@ void AppController::setPatternStart (int ticks)
 
     // como a agulha do SONG: parado, o transporte já fica no ponto; tocando o padrão, pula para ele
     if (! model.get().songMode)
-        edit->getTransport().setPosition (te::TimePosition::fromSeconds (ticksToSeconds (patternStartTicks, model.get().bpm)));
+        edit->getTransport().setPosition (te::TimePosition::fromSeconds (secondsAt (patternStartTicks)));
 }
 
 int AppController::patternStart() const
@@ -939,8 +941,7 @@ te::TimeRange AppController::transportLoopRange() const
     if (selection.isEmpty())
         return { te::TimePosition(), te::TimePosition::fromSeconds (projector->lengthSeconds()) };
 
-    return { te::TimePosition::fromSeconds (ticksToSeconds (selection.getStart(), p.bpm)),
-             te::TimePosition::fromSeconds (ticksToSeconds (selection.getEnd(), p.bpm)) };
+    return { te::TimePosition::fromSeconds (secondsAt (selection.getStart())), te::TimePosition::fromSeconds (secondsAt (selection.getEnd())) };
 }
 
 juce::Range<int> AppController::songSelection() const
@@ -956,14 +957,14 @@ record::StartPlan AppController::startPlan (int countInBars, bool forTake) const
     // PAT: o padrão em loop, do começo do play que a pessoa marcou (29/10; o loop dá a volta no padrão inteiro).
     // Gravando, do começo do padrão: o take dura o que a pessoa gravar (o padrão vai junto para a playlist).
     if (! p.songMode)
-        return record::planStart (forTake ? 0.0 : ticksToSeconds (patternStart(), p.bpm), 0.0, 0.0, record::noLimit, countInBars, barSeconds);
+        return record::planStart (forTake ? 0.0 : secondsAt (patternStart()), 0.0, 0.0, record::noLimit, countInBars, barSeconds);
 
     // Gravando no SONG sem seleção, a música passa do fim em vez de voltar (applyTransportLoop), como
     // no FL: o take segue. Com seleção e o loop ligado, o take vale até a volta.
     const auto selection = songSelection();
-    const double selStart = ticksToSeconds (selection.getStart(), p.bpm), selEnd = ticksToSeconds (selection.getEnd(), p.bpm);
+    const double selStart = secondsAt (selection.getStart()), selEnd = secondsAt (selection.getEnd());
     const double loopEnd = p.loop && ! selection.isEmpty() ? selEnd : record::noLimit;
-    return record::planStart (ticksToSeconds (needleTicks, p.bpm), selStart, selEnd, loopEnd, countInBars, barSeconds);
+    return record::planStart (secondsAt (needleTicks), selStart, selEnd, loopEnd, countInBars, barSeconds);
 }
 
 void AppController::applyTransportLoop (bool starting)
@@ -1036,8 +1037,13 @@ void AppController::togglePause()
 
 double AppController::positionInSteps() const
 {
-    const auto stepSeconds = 15.0 / model.get().bpm;   // semicolcheia
-    return stepSeconds > 0.0 ? edit->getTransport().getPosition().inSeconds() / stepSeconds : 0.0;
+    // pelo mapa de tempo, como o Projector põe as notas (toTime): segue a curva de andamento (08/12)
+    return edit->tempoSequence.toBeats (edit->getTransport().getPosition()).inBeats() * (ticksPerBeat / (double) ticksPerStep);
+}
+
+double AppController::secondsAt (int ticks) const
+{
+    return edit->tempoSequence.toTime (te::BeatPosition::fromBeats (juce::jmax (0, ticks) / (double) ticksPerBeat)).inSeconds();
 }
 
 //==============================================================================
@@ -2966,6 +2972,19 @@ juce::File AppController::writeAutosave (bool pluginsChanged)
 
     auto saved = target;
 
+    // sem autosave nenhum, o usuário precisa saber (uma vez por sessão): achava que tinha cópia a cada 2 minutos
+    const auto failed = [this, &target]
+    {
+        if (! autosaveFailWarned)
+        {
+            autosaveFailWarned = true;
+            notice ("O autosave não conseguiu gravar (disco cheio ou pasta protegida?). Salve com Ctrl+S."_t, true);
+        }
+
+        whynot::log ("autosave falhou: " + target.getFullPathName());
+        return juce::File();
+    };
+
     if (wnl::save (copy, saved, false).failed())
     {
         // Pasta do projeto sem permissão (pendrive protegido, projeto aberto de dentro de um zip, pasta
@@ -2973,12 +2992,12 @@ juce::File AppController::writeAutosave (bool pluginsChanged)
         const auto fallback = dataFolder.getChildFile ("Autosave");
 
         if (folder == fallback)
-            return {};
+            return failed();
 
         saved = fallback.getChildFile (target.getFileName());
 
         if (wnl::save (copy, saved, false).failed())
-            return {};
+            return failed();
     }
 
     // guarda só os mais novos deste projeto
@@ -3258,6 +3277,25 @@ std::vector<Note> AppController::capturedPhrase (double bpm, bool& inTime) const
 bool AppController::liveNote (const juce::String& channel, int key, int velocity, bool on)
 {
     const auto target = channel.isNotEmpty() ? channel : liveChannelId;
+
+    // Encaixar na escala (08/12): a nota vira a da escala mais perto (empate: a de baixo). A soltura vai para a nota
+    // que soou, mesmo se a escala mudou no meio. Shortcut: o teclado MIDI físico toca pelo Tracktion e não passa
+    // aqui; para ele, seria preciso desligar a monitoração do Tracktion e reinjetar pela thread de mensagem.
+    if (on && scaleSnap)
+    {
+        const auto& p = model.get();
+        const int snapped = notetools::nearestInScale (juce::jlimit (0, 127, key), p.keyRoot, Project::scaleDegrees (p.scale));
+        snappedHeld[key] = snapped;
+        key = snapped;
+    }
+    else if (! on)
+    {
+        if (auto it = snappedHeld.find (key); it != snappedHeld.end())
+        {
+            key = it->second;
+            snappedHeld.erase (it);
+        }
+    }
     rememberLiveNote (key, velocity, on, juce::Time::getMillisecondCounterHiRes());
 
     // gravando: a nota entra no take com o tempo de agora (o teclado-piano e o live.note passam aqui)

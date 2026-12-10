@@ -1,4 +1,5 @@
 #include "AppController.h"
+#include "../ideas/Analysis.h"
 #include "AutomationRecording.h"
 #include "../automation/Macros.h"
 #include "../common/Log.h"
@@ -3234,7 +3235,20 @@ void AppController::rememberLiveNote (int key, int velocity, bool on, double ms)
         patternTick = std::fmod (juce::jmax (0.0, positionInSteps() * ticksPerStep), (double) pat->lengthTicks());
 
     captured.add ({ ms, juce::jlimit (0, 127, key), juce::jlimit (0, 127, velocity), on && velocity > 0, patternTick });
+
+    if (on && velocity > 0)
+        liveHeld.insert (juce::jlimit (0, 127, key));
+    else
+        liveHeld.erase (juce::jlimit (0, 127, key));
+
     stepRecordNote (key, velocity, on);
+}
+
+juce::String AppController::liveChordName() const
+{
+    const auto& p = model.get();
+    const bool flats = ideas::Scale::fromName (p.keyRoot, p.scale.toStdString()).prefersFlats();
+    return juce::String::fromUTF8 (ideas::liveChordName (std::vector<int> (liveHeld.begin(), liveHeld.end()), flats).c_str());
 }
 
 void AppController::stepRecordNote (int key, int velocity, bool on)

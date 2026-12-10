@@ -109,6 +109,9 @@ public:
         passo de desfazer só, fechado 2 s depois da última. */
     void tapTempo();
 
+    /** O que o visor mostra na POSIÇÃO agora (o acorde tocado, a contagem ou a posição), para o autoteste. */
+    juce::String positionText() const   { return chord.isNotEmpty() ? chord : position; }
+
     std::function<void()> onFileMenu, onSave;
     std::function<void()> onTypingKeyboard;   // o botão do teclado-piano (Ctrl+T)
     std::function<void (const juce::String&, bool isError)> onStatus;
@@ -155,6 +158,7 @@ private:
     juce::Rectangle<int> lcdArea, positionSection, bpmSection, signatureSection, speakerArea;
     juce::String position { "1.1.1" };
     bool countingIn = false;          // gravando com contagem: a POSIÇÃO mostra os tempos que faltam
+    juce::String chord;               // teclas apertadas formando um acorde: a POSIÇÃO mostra o nome dele (10/12)
     bool recMenuClick = false;        // o botão direito no REC abriu o menu: o clique dele não liga o REC
     juce::StringArray patternIds, patternNames;
     bool refreshing = false;

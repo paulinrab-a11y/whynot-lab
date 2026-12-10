@@ -411,6 +411,27 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     if (! headless)
         edit->getTransport().ensureContextAllocated();
 
+   #if JUCE_ANDROID
+    // O JUCE abre o Oboe com 40 a 100 ms de buffer, e a voz e o teclado chegam atrasados. Na primeira vez, o app pede o
+    // menor buffer da lista com pelo menos 10 ms; depois vale o que a pessoa escolher em Áudio e MIDI.
+    if (auto& storage = engine.getPropertyStorage();
+        ! headless && ! storage.getPropertyItem (te::SettingID::audiosettings, "whynotAndroidBuffer", false))
+    {
+        auto& dm = engine.getDeviceManager().deviceManager;
+
+        if (auto* device = dm.getCurrentAudioDevice())
+        {
+            auto setup = dm.getAudioDeviceSetup();
+
+            for (auto size : device->getAvailableBufferSizes())   // em ordem crescente, múltiplos do burst do aparelho
+                if (size >= device->getCurrentSampleRate() * 0.010) { setup.bufferSize = size; break; }
+
+            if (dm.setAudioDeviceSetup (setup, true).isEmpty())
+                storage.setPropertyItem (te::SettingID::audiosettings, "whynotAndroidBuffer", true);
+        }
+    }
+   #endif
+
     recording = std::make_unique<RecordEngine> (engine, *edit, dataFolder, headless);
 
     // Capture MIDI (bloco 3): as notas do controlador também ficam guardadas, com a hora em que chegaram
@@ -597,7 +618,12 @@ juce::File AppController::getKitFolder() const
 
 juce::File AppController::getDefaultProjectsFolder() const
 {
+   #if JUCE_ANDROID
+    // A pasta Música do Android é do sistema (Operation not permitted): o app guarda na própria pasta.
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("WHYNOT LAB");
+   #else
     return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("WHYNOT LAB");
+   #endif
 }
 
 void AppController::projectChanged (const ProjectModel&)

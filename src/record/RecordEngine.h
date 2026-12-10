@@ -260,6 +260,10 @@ private:
     int messageCount = 0;
 
     JUCE_DECLARE_NON_COPYABLE (RecordEngine)
+
+   #if JUCE_ANDROID
+    JUCE_DECLARE_WEAK_REFERENCEABLE (RecordEngine)   // o "sim" do microfone chega depois, numa janela do sistema
+   #endif
 };
 
 } // namespace whynot

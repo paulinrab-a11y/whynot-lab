@@ -509,24 +509,39 @@ void TransportBar::resized()
 
     const juce::String playCap ("TOCAR"), stopCap ("PARAR"), recCap ("GRAVAR"), loopCap ("LOOP"), clickCap ("CLIQUE"), typingCap ("TECLADO"),
                        tapCap ("BATER"), autoCap ("AUTO");
-    const int playCol = column (playCap, 40), stopCol = column (stopCap, 40), recCol = column (recCap, 40), autoCol = column (autoCap, c);
-    const int loopCol = column (loopCap, c), clickCol = column (clickCap, c), typingCol = column (typingCap, c);
-    const int tapKey = tapButton.getIdealWidth (c), tapCol = column (tapCap, tapKey);
+    // Barra estreita (celular deitado, janela no mínimo): saem refazer, salvar, AUTO, CLIQUE, TECLADO e BATER,
+    // que continuam no menu Arquivo e nos atalhos. Larga, tudo fica como sempre.
+    const bool narrow = getWidth() < 1180;
+    for (juce::Component* b : { (juce::Component*) &redoButton, (juce::Component*) &saveButton, (juce::Component*) &autoRecButton,
+                                (juce::Component*) &metronomeButton, (juce::Component*) &typingButton, (juce::Component*) &tapButton })
+        b->setVisible (! narrow);
+
+    const int playCol = column (playCap, 40), stopCol = column (stopCap, 40), recCol = column (recCap, 40);
+    const int autoCol = narrow ? 0 : column (autoCap, c), loopCol = column (loopCap, c);
+    const int clickCol = narrow ? 0 : column (clickCap, c), typingCol = narrow ? 0 : column (typingCap, c);
+    const int tapKey = tapButton.getIdealWidth (c), tapCol = narrow ? 0 : column (tapCap, tapKey);
+    const int patternWidth = narrow ? 120 : 164;
 
     // esquerda: arquivo e edição
     fileButton.setBounds (r.removeFromLeft (fileButton.getIdealWidth (c)));
     r.removeFromLeft (metric::gap);
     undoButton.setBounds (r.removeFromLeft (c));
-    r.removeFromLeft (2);
-    redoButton.setBounds (r.removeFromLeft (c));
-    r.removeFromLeft (2);
-    saveButton.setBounds (r.removeFromLeft (c));
+
+    if (! narrow)
+    {
+        r.removeFromLeft (2);
+        redoButton.setBounds (r.removeFromLeft (c));
+        r.removeFromLeft (2);
+        saveButton.setBounds (r.removeFromLeft (c));
+    }
+
     r.removeFromLeft (metric::pad);
 
     // o que não cabe sai primeiro: o medidor master, depois a CPU, e por fim o visor encolhe
     int lcdWidth = 288;
-    const int fixedCentre = 112 + 12 + playCol + 4 + stopCol + 4 + recCol + 2 + autoCol + 12 + 12 + loopCol + 2 + clickCol + 2 + typingCol + 2 + tapCol;
-    const int rightBase = 164 + 4 + c;
+    const int fixedCentre = narrow ? 112 + 12 + playCol + 4 + stopCol + 4 + recCol + 12 + 12 + loopCol
+                                   : 112 + 12 + playCol + 4 + stopCol + 4 + recCol + 2 + autoCol + 12 + 12 + loopCol + 2 + clickCol + 2 + typingCol + 2 + tapCol;
+    const int rightBase = patternWidth + 4 + c;
     const int perfBlock = PerformanceMeter::idealWidth + metric::pad;
     const int meterBlock = 24 + 16 + 8 + 96;
     const int needed = fixedCentre + lcdWidth + rightBase + metric::pad * 2;
@@ -534,7 +549,7 @@ void TransportBar::resized()
     const bool showMeter = r.getWidth() >= needed + perfBlock + meterBlock;
 
     if (! showPerf)
-        lcdWidth = juce::jlimit (210, 288, r.getWidth() - fixedCentre - rightBase - metric::pad * 2);
+        lcdWidth = juce::jlimit (narrow ? 176 : 210, 288, r.getWidth() - fixedCentre - rightBase - metric::pad * 2);
 
     // direita: padrão, CPU e saída master
     masterMeter.setVisible (showMeter);
@@ -556,7 +571,7 @@ void TransportBar::resized()
 
     newPatternButton.setBounds (r.removeFromRight (c));
     r.removeFromRight (4);
-    patternBox.setBounds (r.removeFromRight (164));
+    patternBox.setBounds (r.removeFromRight (patternWidth));
     r.removeFromRight (metric::pad);
 
     // centro: centrado na barra quando cabe; senão, no meio do espaço que sobrou
@@ -587,19 +602,28 @@ void TransportBar::resized()
     place (stopButton, stopCol, 40, stopCap);
     centre.removeFromLeft (4);
     place (recButton, recCol, 40, recCap);
-    centre.removeFromLeft (2);
-    place (autoRecButton, autoCol, c, autoCap);
+
+    if (! narrow)
+    {
+        centre.removeFromLeft (2);
+        place (autoRecButton, autoCol, c, autoCap);
+    }
+
     centre.removeFromLeft (12);
     lcdArea = juce::Rectangle<int> (centre.getX(), (getHeight() - lcdHeight) / 2, lcdWidth, lcdHeight);
     centre.removeFromLeft (lcdWidth);
     centre.removeFromLeft (12);
     place (loopButton, loopCol, c, loopCap);
-    centre.removeFromLeft (2);
-    place (metronomeButton, clickCol, c, clickCap);
-    centre.removeFromLeft (2);
-    place (typingButton, typingCol, c, typingCap);
-    centre.removeFromLeft (2);
-    place (tapButton, tapCol, tapKey, tapCap);
+
+    if (! narrow)
+    {
+        centre.removeFromLeft (2);
+        place (metronomeButton, clickCol, c, clickCap);
+        centre.removeFromLeft (2);
+        place (typingButton, typingCol, c, typingCap);
+        centre.removeFromLeft (2);
+        place (tapButton, tapCol, tapKey, tapCap);
+    }
 
     auto lcd = lcdArea;
     positionSection = lcd.removeFromLeft (lcd.getWidth() * 36 / 100);

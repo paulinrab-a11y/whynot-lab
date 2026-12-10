@@ -1,0 +1,75 @@
+apply plugin: 'com.android.application'
+
+// Pasta do JUCE (o mesmo submódulo do build do Windows).
+def juce = "../../external/tracktion_engine/modules/juce/modules"
+
+android {
+    namespace = "com.whynot.lab"
+    compileSdk = 35
+    ndkVersion = "28.1.13356709"
+
+    defaultConfig {
+        applicationId = "com.whynot.lab"
+        minSdk = 24
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+
+        ndk {
+            abiFilters(*project.property("abis").split(","))
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments("-DANDROID_STL=c++_static", "-DANDROID_CPP_FEATURES=exceptions rtti", "-DANDROID_WEAK_API_DEFS=ON",
+                          // no máximo 3 compilações ao mesmo tempo: o JUCE e o Tracktion comem a RAM (docs/android.md)
+                          "-DCMAKE_JOB_POOLS=compile=3", "-DCMAKE_JOB_POOL_COMPILE=compile")
+                // -O2 também no debug: com -O0 o Tracktion não dá conta do buffer de áudio.
+                cFlags("-O2")
+                cppFlags("-O2")
+                targets("juce_jni")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("CMakeLists.txt")
+            version = "3.31.6"
+        }
+    }
+
+    // Chave do APK final: fica fora do repositório (docs/android.md, "APK final").
+    // Sem o arquivo, o assembleRelease sai sem assinatura e o Android recusa instalar.
+    def assinatura = new File(System.getProperty("user.home"), ".whynot-android/assinatura.properties")
+    if (assinatura.exists()) {
+        def p = new Properties()
+        assinatura.withInputStream { p.load(it) }
+        signingConfigs {
+            release {
+                storeFile = file(p.storeFile)
+                storePassword = p.storePassword
+                keyAlias = p.keyAlias
+                keyPassword = p.keyPassword
+            }
+        }
+        buildTypes.release.signingConfig = signingConfigs.release
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+
+    // As classes Java que o JUCE espera dentro do APK (as outras ele embute no código nativo).
+    // A JuceActivity (javaopt) fica de fora: ela chama callbacks nativos que o JUCE só registra com notificações
+    // push ligadas. A tela é a MainActivity, sem código nativo.
+    sourceSets {
+        main.java.srcDirs += [
+            "$juce/juce_core/native/javacore/init",
+            "$juce/juce_core/native/javacore/app",
+            "$juce/juce_gui_basics/native/javaopt/app"   // o JuceSharingContentProvider e o Receiver (Compartilhar, marco 4)
+        ]
+        main.java.exclude "**/JuceActivity.java"
+    }
+}

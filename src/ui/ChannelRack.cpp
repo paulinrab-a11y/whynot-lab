@@ -5,6 +5,7 @@
 #include "SamplerPanel.h"
 #include "Theme.h"
 #include "../app/AppController.h"
+#include "../common/ChosenFile.h"
 #include "../audio/PianoPresets.h"
 #include "../model/LaneStack.h"
 #include "../record/RecordEngine.h"
@@ -1326,7 +1327,7 @@ void ChannelRack::chooseSamples (int row)
 
     chooser->launchAsync (chooserFlags, [this, channel] (const juce::FileChooser& fc)
     {
-        for (auto& f : fc.getResults())
+        for (auto& f : chosenFiles (fc))
         {
             const auto result = channel.isEmpty()
                 ? app.run ("channel.addSampler", args ({ { "path", f.getFullPathName() } }))
@@ -1463,7 +1464,7 @@ void ChannelRack::chooseBeatToSlice()
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
                           {
-                              const auto file = fc.getResult();
+                              const auto file = chosenFile (fc);
 
                               if (! file.existsAsFile())
                                   return;

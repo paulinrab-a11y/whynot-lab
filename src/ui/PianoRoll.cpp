@@ -2,6 +2,7 @@
 #include "NoteNames.h"
 #include "Theme.h"
 #include "../app/AppController.h"
+#include "../common/ChosenFile.h"
 #include "../ideas/Theory.h"
 #include "../model/NoteCurves.h"
 #include "../model/NoteTools.h"
@@ -3038,7 +3039,7 @@ void PianoRoll::chooseMidiFile()
 
     midiChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc)
     {
-        const auto file = fc.getResult();
+        const auto file = chosenFile (fc);
 
         if (safe == nullptr || file == juce::File())
             return;

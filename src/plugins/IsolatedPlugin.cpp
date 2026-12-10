@@ -924,6 +924,18 @@ std::unique_ptr<juce::ChildProcessWorker> startIsolatedPluginWorker (const juce:
 }
 
 // shortcut: só Windows (Win32 para memória e eventos); Mac/Linux precisam de shm_open e semáforos quando houver build lá
+#else
+// Fora do Windows (o Android não hospeda plugin): ninguém é isolado, e o app segue com o plugin no processo.
+std::unique_ptr<IsolatedPluginInstance> IsolatedPluginInstance::create (const juce::PluginDescription&, double, int, juce::String& error)
+{
+    error = "o plugin isolado só existe no Windows"_t;
+    return {};
+}
+
+bool IsolatedPluginInstance::isAlive (const IsolatedPluginInstance*) { return false; }
+juce::String IsolatedPluginInstance::problem() const { return {}; }
+bool IsolatedPluginInstance::reload (juce::String&) { return false; }
+std::unique_ptr<juce::ChildProcessWorker> startIsolatedPluginWorker (const juce::String&) { return {}; }
 #endif
 
 } // namespace whynot

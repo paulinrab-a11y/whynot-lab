@@ -65,15 +65,18 @@ void ViewRail::resized()
     auto r = getLocalBounds().reduced (8, 0);
     r.removeFromTop (metric::topBar);   // a marca fica alinhada com a barra do transporte
 
+    // tela baixa (celular deitado): os 8 itens encolhem para caber; no desktop ficam com 58
+    const int h = juce::jmin (itemHeight, (r.getHeight() - 16 - metric::gap) / 8);
+
     for (size_t i = 0; i < numScreens; ++i)
-        items[i].bounds = r.removeFromTop (itemHeight).reduced (0, 2);
+        items[i].bounds = r.removeFromTop (h).reduced (0, 2);
 
     r.removeFromTop (16);               // mixer, sons e plugins são camadas à parte: separados das telas de cima
 
     for (size_t i = numScreens; i < numScreens + 3; ++i)
-        items[i].bounds = r.removeFromTop (itemHeight).reduced (0, 2);
+        items[i].bounds = r.removeFromTop (h).reduced (0, 2);
 
-    items.back().bounds = r.removeFromBottom (itemHeight).reduced (0, 2).translated (0, -metric::gap);
+    items.back().bounds = r.removeFromBottom (h).reduced (0, 2).translated (0, -metric::gap);
 }
 
 int ViewRail::itemAt (juce::Point<int> p) const
@@ -109,7 +112,11 @@ void ViewRail::paint (juce::Graphics& g)
         }
 
         const auto ink = lit ? colour::text : ((int) i == hover ? colour::text : colour::textDim);
-        icons::draw (g, item.icon, juce::Rectangle<float> (r.getCentreX() - 11.0f, r.getY() + 9.0f, 22.0f, 22.0f), ink);
+        const bool withLabel = r.getHeight() >= 48.0f;   // no celular o item fica baixo: só o ícone, centrado
+        icons::draw (g, item.icon, juce::Rectangle<float> (r.getCentreX() - 11.0f, withLabel ? r.getY() + 9.0f : r.getCentreY() - 11.0f, 22.0f, 22.0f), ink);
+
+        if (! withLabel)
+            continue;
 
         g.setColour (lit ? colour::text : ((int) i == hover ? colour::textDim : colour::textFaint.brighter (0.25f)));
         g.setFont (font (11.0f, lit ? Weight::semibold : Weight::medium));

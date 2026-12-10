@@ -11,7 +11,8 @@ public:
     Writer (Queue& q, std::unique_ptr<juce::AudioFormatWriter> w, juce::OutputStream* stream, int channels, double sampleRate,
             const std::atomic<int64_t>& lostCounter)
         : juce::Thread ("WHYNOT gravação"_t), queue (q), writer (std::move (w)), fileStream (stream), numChannels (channels),
-          maxSilenceToFill ((int64_t) (sampleRate * 2.0)), flushEvery (juce::jmax<int64_t> (1, (int64_t) sampleRate)), lost (lostCounter) {}
+          maxSilenceToFill ((int64_t) (sampleRate * 2.0)), maxRepeat ((int64_t) (sampleRate * 0.1)),
+          flushEvery (juce::jmax<int64_t> (1, (int64_t) sampleRate)), lost (lostCounter) {}
 
     void run() override
     {
@@ -56,7 +57,7 @@ private:
         // Buraco de falha de buffer, ou de fila cheia (o disco atrasou), vira silêncio de qualquer
         // tamanho, para o resto seguir no tempo. Pulo sem explicação: o take para aqui.
         const int64_t lostNow = lost.load (std::memory_order_relaxed);
-        const auto s = record::stitch (expected, c.streamSample, c.numFrames, lostNow - lostFilled, maxSilenceToFill);
+        const auto s = record::stitch (expected, c.streamSample, c.numFrames, lostNow - lostFilled, maxSilenceToFill, maxRepeat);
         int skip = 0;
 
         switch (s.action)
@@ -92,7 +93,7 @@ private:
         if (n > 0 && ! writer->writeFromFloatArrays (ptrs, numChannels, n))
             writeFailed = true;
 
-        expected = c.streamSample + c.numFrames;
+        expected = std::max (expected, c.streamSample + c.numFrames);   // um pedaço todo repetido não volta o relógio
         written.fetch_add (juce::jmax (0, n), std::memory_order_relaxed);
         sinceFlush += juce::jmax (0, n);
     }
@@ -138,6 +139,7 @@ private:
     juce::OutputStream* const fileStream;   // o arquivo, que é do writer (vive enquanto ele viver)
     const int numChannels;
     const int64_t maxSilenceToFill;      // 2 s: até isso é falha de buffer; mais, só se a fila perdeu
+    const int64_t maxRepeat;             // 100 ms: o bloco que o Tracktion calou com a CPU no limite (ver stitch)
     const int64_t flushEvery;            // 1 s de áudio entre um flush do cabeçalho e o próximo
     int64_t sinceFlush = 0;
     int flushes = 0;
@@ -318,7 +320,7 @@ std::vector<InputRecorder::RecoveredTake> InputRecorder::recoverOrphanTakes (con
         }
 
         const auto size = wav.getSize();
-        std::vector<uint8_t> head ((size_t) juce::jmin<juce::int64> (size, (juce::int64) recovery::headBytesWanted));
+        std::vector<uint8_t> head ((size_t) std::min<juce::int64> (size, (juce::int64) recovery::headBytesWanted));
 
         {
             juce::FileInputStream in (wav);

@@ -220,6 +220,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/PlaylistBlocks.cpp
     src/app/selftest/PluginGlide.cpp
     src/app/selftest/Plugins.cpp
+    src/app/selftest/Pro.cpp
     src/app/selftest/Producer.cpp
     src/app/selftest/ProducerPiano.cpp
     src/app/selftest/Recording.cpp
@@ -286,6 +287,7 @@ set(WHYNOT_SOURCES
     src/commands/StemCommands.cpp
     src/commands/TemplateCommands.cpp
     src/common/Log.cpp
+    src/common/ProKey.cpp
     src/control/AudioPreview.cpp
     src/control/CommandGate.cpp
     src/control/CommandPolicy.cpp
@@ -402,6 +404,7 @@ set(WHYNOT_SOURCES
     src/ui/PianoRoll.cpp
     src/ui/Playlist.cpp
     src/ui/PluginBrowser.cpp
+    src/ui/ProDialog.cpp
     src/ui/PluginWindow.cpp
     src/ui/SampleBrowser.cpp
     src/ui/SamplerPanel.cpp

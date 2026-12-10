@@ -45,7 +45,7 @@ public:
 
     /** Põe o arquivo no deck, a partir de `startSeconds` (dentro do loop, se houver). Continua tocando se já
         estava. false = não abriu. */
-    bool load (int deck, const juce::File&, double startSeconds = 0.0, Loop = {});
+    bool load (int deck, const juce::File&, double startSeconds = 0.0, Loop = Loop { 0.0, 0.0 });   // clang não aceita {} aqui
     void unload (int deck);
 
     /** Tira o arquivo de todos os decks (para regravar a prévia). true se ele estava em algum. */

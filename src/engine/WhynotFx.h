@@ -93,6 +93,8 @@ private:
     const juce::String fxType, pluginType;
     juce::String ownerTrack, ownerInsert;
     dsp::FxHost host;
+    const bool proOnly;                   // efeito da Pro: no Android sem chave fica em bypass (ProKey.h)
+    std::atomic<bool> userBypassed { false };
     std::vector<AutoParam> autoParams;                          // montado no construtor; depois só lido
     std::array<std::atomic<float>, maxAutomated> modelValues;   // o valor do Insert de cada parâmetro
     std::array<bool, maxAutomated> wasAutomated {};             // só a thread de áudio

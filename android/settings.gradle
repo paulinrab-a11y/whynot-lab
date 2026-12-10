@@ -1,0 +1,2 @@
+rootProject.name = 'WhynotLab'
+include ':app'

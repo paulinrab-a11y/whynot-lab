@@ -1,6 +1,7 @@
 #include "SamplerPanel.h"
 #include "Theme.h"
 #include "../app/AppController.h"
+#include "../common/ChosenFile.h"
 
 namespace whynot
 {
@@ -650,8 +651,8 @@ void SamplerPanel::chooseLayerFile()
 
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc)
     {
-        if (safe != nullptr && fc.getResult().existsAsFile())
-            safe->addLayerFile (fc.getResult());
+        if (const auto file = chosenFile (fc); safe != nullptr && file.existsAsFile())
+            safe->addLayerFile (file);
     });
 }
 
@@ -690,8 +691,8 @@ void SamplerPanel::showLayerMenu (int layer)
             safe->chooser = std::make_unique<juce::FileChooser> ("Outro sample para a camada"_t, juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
             safe->chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe, layer] (const juce::FileChooser& fc)
             {
-                if (safe != nullptr && fc.getResult().existsAsFile())
-                    safe->app.run ("channel.setLayer", args ({ { "channel", safe->channelId }, { "layer", layer }, { "path", fc.getResult().getFullPathName() } }));
+                if (const auto file = chosenFile (fc); safe != nullptr && file.existsAsFile())
+                    safe->app.run ("channel.setLayer", args ({ { "channel", safe->channelId }, { "layer", layer }, { "path", file.getFullPathName() } }));
             });
             return;
         }

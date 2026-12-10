@@ -144,6 +144,7 @@ void runPluginOnTopSelfTest (SelfTestContext&);     // janela do plugin na frent
 void runAutosavePlaySelfTest (SelfTestContext&);    // o autosave espera o play parar (09/12)
 void runLiveChordSelfTest (SelfTestContext&);       // nome do acorde ao vivo no visor (10/12)
 void runInsertSoloSelfTest (SelfTestContext&);      // solo de um insert (10/12)
+void runGainCurveSelfTest (SelfTestContext&);       // curva de ganho no bloco de áudio (10/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

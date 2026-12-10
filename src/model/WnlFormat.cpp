@@ -182,6 +182,19 @@ namespace
             // arranjos alternativos (08/12): Project::arrangements. Um app que não conhece o campo abriria só o ativo
             // e apagaria os outros ao salvar
             { "arrangements", [] (const Project& p) { return ! p.arrangements.empty(); } },
+
+            // curva de ganho no bloco (10/12): PlaylistItem::gainCurve. Um app que não conhece o campo tocaria o bloco
+            // sem a curva e a apagaria ao salvar
+            { "playlist.gainCurve", [] (const Project& p)
+              {
+                  auto has = [] (const std::vector<PlaylistItem>& items)
+                  {
+                      return std::any_of (items.begin(), items.end(), [] (const PlaylistItem& i) { return ! i.gainCurve.empty(); });
+                  };
+
+                  return has (p.playlistItems)
+                      || std::any_of (p.arrangements.begin(), p.arrangements.end(), [&has] (const Arrangement& a) { return has (a.playlistItems); });
+              } },
         };
 
         return table;
@@ -742,6 +755,7 @@ static void normaliseActive (Project& p)
         i.reversed = i.kind == "audio" && i.reversed;
         // playlist fatia 6 (27/10, noite): o pan e o arquivo do bloco só no áudio; travar vale em qualquer bloco
         i.pan = i.kind == "audio" && std::isfinite (i.pan) ? std::round (juce::jlimit (-1.0f, 1.0f, i.pan) * 100.0f) / 100.0f : 0.0f;
+        i.gainCurve = i.kind == "audio" ? tidyGainCurve (i.gainCurve, juce::roundToInt (blockSeconds * 1000.0)) : std::vector<CurvePoint>();
         i.file = i.kind == "audio" ? i.file.trim() : juce::String();
 
         if (i.kind == "audio")
@@ -1000,6 +1014,21 @@ static juce::var playlistVar (const std::vector<PlaylistTrack>& tracks, const st
         // playlist fatia 6 (27/10, noite): opcionais, iguais no toJson
         if (i.pan != 0.0f)
             set (io, "pan", roundTo (i.pan, 2));
+
+        if (! i.gainCurve.empty())   // curva de ganho (10/12): [{ t (ms), v (dB) }], igual no toJson
+        {
+            juce::Array<juce::var> pointList;
+
+            for (auto& pt : i.gainCurve)
+            {
+                auto pointObj = obj();
+                set (pointObj, "t", pt.t);
+                set (pointObj, "v", roundTo (pt.v, 1));
+                pointList.add (pointObj);
+            }
+
+            set (io, "gainCurve", pointList);
+        }
 
         if (i.locked)
             set (io, "locked", true);
@@ -1843,6 +1872,21 @@ static void writePlaylist (JsonWriter& w, const std::vector<PlaylistTrack>& trac
         // playlist fatia 6 (27/10, noite): opcionais, iguais no toJsonReference
         if (i.pan != 0.0f)
             w.member ("pan", rounded (i.pan, 2));
+
+        if (! i.gainCurve.empty())   // curva de ganho (10/12), igual no toJsonReference
+        {
+            w.key ("gainCurve").beginArray();
+
+            for (auto& pt : i.gainCurve)
+            {
+                w.item().beginObject();
+                w.member ("t", pt.t);
+                w.member ("v", rounded (pt.v, 1));
+                w.endObject();
+            }
+
+            w.endArray();
+        }
 
         if (i.locked)
             w.member ("locked", true);
@@ -2939,6 +2983,11 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                 i.pitch = (float) getDouble (io, "pitch", 0.0);
                 i.reversed = getBool (io, "reversed", false);
                 i.pan = (float) getDouble (io, "pan", 0.0);   // playlist fatia 6 (27/10, noite); o normalise limita
+
+                if (auto* pts = io["gainCurve"].getArray())   // curva de ganho (10/12); o normalise arruma
+                    for (auto& pt : *pts)
+                        if (pt.isObject() && i.gainCurve.size() < (size_t) maxGainCurvePoints * 4)
+                            i.gainCurve.push_back ({ getInt (pt, "t", 0), (float) getDouble (pt, "v", 0.0) });
                 i.locked = getBool (io, "locked", false);
                 i.file = readPath (io, "file");
                 i.channel = getString (io, "channel");   // bloco por canal (16/11); o normalise confere o canal

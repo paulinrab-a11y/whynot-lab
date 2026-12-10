@@ -90,6 +90,10 @@ Em cima ficam as abas **Playlist (F5)**, **Channel rack (F6)** e **Piano roll (F
    o hi-hat de 3 do trap e do drill) ou **1/8 tercina** (3 por tempo). Cada linha tem a sua grade, na mesma largura das outras;
    os passos ligados vão para o tempo mais perto (Ctrl+Z volta). Pela IA: `steps.setResolution {channel, grid: "1/16"|"1/16t"|"1/8t"}`.
    No `.wnl`, a raia ganha `"grid": 160` ou `320` (sem o campo, 1/16).
+   **Preencher e girar passos (10/12):** botão direito no nome do canal, **Preencher e girar passos**: **a cada 2, 3, 4 ou 8
+   passos** (a linha fica só com esses passos ligados: o hat a cada 2, o kick a cada 4) e **girar um passo** para a direita ou
+   para a esquerda (o que sai de um lado volta do outro, com força, roll, chance, tom e pan junto). Ctrl+Z volta. Vale na grade
+   de tercina também. Pela IA: `steps.fill {channel, every, offset?, velocity?}` e `steps.shift {channel, by}` (by negativo = esquerda).
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
    **Passos mais ricos (26/10):** **Ctrl+Shift + roda** muda o tom do passo (semitons sobre a nota do canal). **Shift + botão direito**
    num passo abre o menu dele: **chance de tocar** (100% a 10%), **tom** e **pan** (só nos canais de sample). O passo mostra o tom

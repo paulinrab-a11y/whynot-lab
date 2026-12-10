@@ -806,9 +806,9 @@ static void testCommandPolicy()
 {
     std::printf ("Tabela de risco dos comandos\n");
 
-    CHECK (ruleCount() == 307, "307 comandos classificados: os 220 do main d27a974 (23/10), os 18 do bloco 4, as 2 das raias sem teto, as 2 do pitch bend, os 3 da "
+    CHECK (ruleCount() == 309, "309 comandos classificados: os 220 do main d27a974 (23/10), os 18 do bloco 4, as 2 das raias sem teto, as 2 do pitch bend, os 3 da "
                                "automação completa (26/10), os 6 da voz na playlist, os 7 da afinação nota a nota e os 3 da playlist fatia 6 (27/10) "
-                               "e os 3 do swing e do começo do play no PAT (29/10), o separar bloco por canal, os 7 dos templates e os 2 das tags dos sons (16/11) os 7 dos grupos e pastas (04/12), o plugin isolado e os 4 dos stems (06/12), a tag de produtor (2), a forma da automação, limpar o projeto e a cor do canal e a gravação passo a passo, a grade dos passos em tercina (07/12), os 2 do gravador sempre ligado (07/12), encaixar na escala ao tocar e os 5 dos arranjos (08/12) a janela do plugin na frente (09/12) o solo de um insert, a curva de ganho no bloco, quantizar áudio e os 2 do comping de MIDI (10/12) (%zu)",
+                               "e os 3 do swing e do começo do play no PAT (29/10), o separar bloco por canal, os 7 dos templates e os 2 das tags dos sons (16/11) os 7 dos grupos e pastas (04/12), o plugin isolado e os 4 dos stems (06/12), a tag de produtor (2), a forma da automação, limpar o projeto e a cor do canal e a gravação passo a passo, a grade dos passos em tercina (07/12), os 2 do gravador sempre ligado (07/12), encaixar na escala ao tocar e os 5 dos arranjos (08/12) a janela do plugin na frente (09/12) o solo de um insert, a curva de ganho no bloco, quantizar áudio, os 2 do comping de MIDI e os 2 de preencher e girar passos (10/12) (%zu)",
            ruleCount());
     CHECK (ruleFor ("playlist.splitByChannel").risk == Risk::free,
            "bloco por canal: separar o bloco por canal é livre (só o projeto, com desfazer)");

@@ -1,5 +1,6 @@
 #include "CommandRegistry.h"
 #include "../model/WnlFormat.h"
+#include "../model/StepTools.h"
 #include "../engine/SampleAnalysis.h"
 
 namespace whynot
@@ -734,6 +735,67 @@ void registerCoreCommands (CommandRegistry& r)
                      if (channel.isEmpty() || id == channel)
                          std::fill (steps.begin(), steps.end(), Step{});
 
+                 return CommandResult::success();
+             } });
+
+    // preencher e girar passos (10/12, docs/fl-x-whynot-2026-12.md 2.1): o hat a cada 2, o kick a cada 4, a linha deslocada
+    r.add ({ "steps.fill", "Preencher passos"_t,
+             schema ({ { "channel", "string", true, "Id do canal" },
+                       { "every", "integer", true, "Liga um passo a cada N (1 a 32); os outros desligam"_t },
+                       { "offset", "integer", false, "Primeiro passo ligado, a partir de 0 (padrão 0)"_t },
+                       { "velocity", "integer", false, "Velocity dos passos ligados (padrão 100)"_t },
+                       { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* pat = targetPattern (p, a);
+                 const auto channel = params::string (a, "channel");
+                 const int every = (int) params::number (a, "every", 0);
+                 const int offset = (int) params::number (a, "offset", 0);
+
+                 if (pat == nullptr)
+                     return CommandResult::fail ("Padrão não encontrado."_t);
+
+                 if (p.findChannel (channel) == nullptr)
+                     return CommandResult::fail ("Canal não encontrado: "_t + channel);
+
+                 const int count = pat->stepCountFor (channel);
+
+                 if (every < 1 || every > 32)
+                     return CommandResult::fail ("Use um passo a cada 1 a 32."_t);
+
+                 if (offset < 0 || offset >= count)
+                     return CommandResult::fail ("Começo fora do padrão: "_t + juce::String (offset));
+
+                 auto& steps = pat->steps[channel];
+                 steps.resize ((size_t) count);
+                 const int on = steptools::fillEvery (steps, every, offset, juce::jlimit (1, 127, (int) params::number (a, "velocity", 100)));
+                 return CommandResult::success (object ({ { "on", on }, { "steps", count } }));
+             } });
+
+    r.add ({ "steps.shift", "Girar passos"_t,
+             schema ({ { "channel", "string", true, "Id do canal" },
+                       { "by", "integer", true, "Passos para a direita (negativo = para a esquerda); o que sai de um lado volta do outro"_t },
+                       { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* pat = targetPattern (p, a);
+                 const auto channel = params::string (a, "channel");
+                 const int by = (int) params::number (a, "by", 0);
+
+                 if (pat == nullptr)
+                     return CommandResult::fail ("Padrão não encontrado."_t);
+
+                 if (p.findChannel (channel) == nullptr)
+                     return CommandResult::fail ("Canal não encontrado: "_t + channel);
+
+                 if (by == 0)
+                     return CommandResult::fail ("Diga quantos passos girar (by diferente de 0)."_t);
+
+                 auto& steps = pat->steps[channel];
+                 steps.resize ((size_t) pat->stepCountFor (channel));
+                 steptools::rotate (steps, by);
                  return CommandResult::success();
              } });
 

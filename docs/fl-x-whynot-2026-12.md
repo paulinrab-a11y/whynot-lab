@@ -32,7 +32,7 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Note repeat / roll no passo | tem | `Step.roll` (2, 3, 4, 6, 8); Alt+roda | — | alto |
 | Swing por canal e global | tem | `channel.setSwing`, `project.setSwing`, `channel.setGroove` | — | alto |
 | **Passos em tercina (grade de 1/3 no step seq)** | **falta** (ideias.md, "Limites": os hats do drill saem como grupos de 3 na grade de 16 avos) | Project.h `Pattern.lengthSteps`, ChannelRack.cpp | M | alto |
-| Fill each 2/4/8 steps, girar os passos (shift) | falta | ChannelRack.cpp (menu do canal) | P | médio |
+| Fill each 2/4/8 steps, girar os passos (shift) | **feito em 10/12** (extra-passos-preencher): `steps.fill`, `steps.shift`, menu do canal | model/StepTools.h, CoreCommands.cpp, ChannelRack.cpp | P | médio |
 | Choke / cut itself | tem | `channel.setChoke`, `channel.setCutItself` | — | alto |
 | Rota canal → trilha do mixer (Ctrl+L), trilha automática | tem | `channel.setOutput`, `MixerTrack.autoFor` | — | alto |
 | Layer (disparar vários canais juntos) | parcial (camadas por força dentro do sampler) | `channel.addLayer` (LayerCommands.cpp) | P | médio |

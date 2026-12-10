@@ -103,6 +103,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runPluginOnTopSelfTest (ctx);
     runAutosavePlaySelfTest (ctx);
     runLiveChordSelfTest (ctx);
+    runInsertSoloSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

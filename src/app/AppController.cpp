@@ -609,6 +609,18 @@ void AppController::projectChanged (const ProjectModel&)
         projector->setAudition (false, 0.0f);
     }
 
+    // solo de um insert: o insert (ou a trilha) sumiu, o solo some junto
+    if (soloInsertId.isNotEmpty())
+    {
+        auto* m = model.get().findMixer (soloInsertTrack);
+
+        if (m == nullptr || m->findInsert (soloInsertId) == nullptr)
+        {
+            soloInsertTrack = soloInsertId = {};
+            projector->setInsertSolo ({}, {});
+        }
+    }
+
     ++editsSinceAutosave;
     noteInsertedPlugins();
 
@@ -1969,6 +1981,14 @@ void AppController::setAudition (bool bypassInserts, float trimDb)
     auditionOn = bypassInserts || std::abs (trimDb) > 0.001f;
     auditionMixer = auditionOn ? model.get().mixer : std::vector<MixerTrack>();
     projector->setAudition (bypassInserts, trimDb);
+    projector->sync (model.get(), model.projectFolder());
+}
+
+void AppController::setInsertSolo (const juce::String& mixerId, const juce::String& insertId)
+{
+    soloInsertTrack = insertId.isEmpty() ? juce::String() : mixerId;
+    soloInsertId = insertId;
+    projector->setInsertSolo (soloInsertTrack, soloInsertId);
     projector->sync (model.get(), model.projectFolder());
 }
 

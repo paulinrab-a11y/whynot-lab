@@ -127,6 +127,9 @@ Ordem: primeiro os pedidos com mais voto medido, depois os que se repetem em vá
    **Nome do acorde ao vivo, feito em 10/12 (branch `extra-acorde`):** `ideas::liveChordName` sobre as teclas apertadas
    (teclado do computador, `live.note` e controlador MIDI); o visor do transporte mostra o acorde no lugar da POSIÇÃO
    enquanto as teclas estão apertadas. Autoteste `src/app/selftest/LiveChord.cpp`.
+   **Solo de um insert, feito em 10/12 (branch `extra-solo-insert`):** `mixer.soloInsert { track, insert, on }` e o
+   item "Solo" no botão direito do efeito; os outros efeitos da trilha ficam em bypass só no motor (o projeto não
+   muda, como a comparação A/B). Autoteste `src/app/selftest/InsertSolo.cpp`.
 6. **Limpar projeto (P).** Comando `project.cleanup` com prévia ("3 canais sem notas, 2 trilhas de mixer vazias, 1 raia
    vazia") e um único passo de desfazer. Reaproveita `channel.remove` (`src/commands/CoreCommands.cpp`),
    `mixer.removeTrack` (`src/commands/MixCommands.cpp`) e `playlist.removeTrack` (`src/commands/CompositionCommands.cpp`);

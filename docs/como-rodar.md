@@ -270,6 +270,7 @@ Como usar:
 - **Arranjos** (seletor no topo da playlist, 08/12): versões da mesma música (a curta, a estendida, a do clipe) com os mesmos padrões, canais, mixer e automação. Cada arranjo tem a própria playlist e os próprios marcadores. No seletor: trocar, "Novo arranjo" (playlist vazia, as mesmas raias), "Duplicar este arranjo", renomear e apagar. Desfazer volta cada passo. Pela IA: `arrangement.list`, `arrangement.add { name, clone }`, `arrangement.select { index | name }`, `arrangement.rename { index, to }`, `arrangement.delete { index | name }`.
 - **Plugin na frente** (09/12): na faixa de cima da janela de um plugin, "Na frente" deixa a janela por cima do app enquanto você mexe na playlist ou no piano roll. A escolha vale para as próximas janelas. Pela IA: `plugin.setOnTop { on }`.
 - **Nome do acorde ao vivo** (10/12): segurando três notas ou mais (no teclado do computador ou no controlador MIDI), o visor do transporte mostra o nome do acorde ("Am7", "C/E") no lugar da POSIÇÃO. Soltou, a posição volta.
+- **Solo de um efeito** (10/12): botão direito num efeito do mixer → "Solo (ouvir só este efeito da trilha)". Os outros efeitos daquela trilha calam (aparecem apagados) e o do solo ganha um "S". De novo no mesmo item tira o solo. Não muda o projeto nem o export. Pela IA: `mixer.soloInsert { track, insert, on }`.
 
 ## 7d2. Projetos (F11): ouvir sem abrir
 

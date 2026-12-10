@@ -137,6 +137,8 @@ public:
 
     // AppServices: comparação A/B da mixagem
     void setAudition (bool bypassInserts, float trimDb) override;
+    void setInsertSolo (const juce::String& mixerId, const juce::String& insertId) override;
+    juce::String soloedInsert() const override   { return soloInsertId; }
     bool isAuditioning() const override         { return auditionOn; }
     float renderLoudness (const Project&, bool song, bool bypassInserts, float trimDb) override;
 
@@ -428,6 +430,7 @@ private:
     StepRecord stepRec;
     std::set<int> liveHeld;   // as teclas apertadas agora, de qualquer entrada ao vivo (nome do acorde)
     std::set<int> stepHeld;   // teclas apertadas agora (passo a passo): enquanto houver uma, a próxima entra no mesmo passo (acorde)
+    juce::String soloInsertTrack, soloInsertId;   // solo de um insert (10/12), fora do modelo
     int stepChordAt = 0;
     te::EditItemID liveTrack;
     int liveInputCount = -1;

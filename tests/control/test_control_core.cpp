@@ -774,6 +774,14 @@ static void testFuzz()
                   && q.find ("\\..\\") == std::string::npos && q.find ("\\.\\") == std::string::npos
                   && ws::isValidUtf8 (q);
 
+       #if ! defined (_WIN32)
+        // Mac: também a forma "/pasta/arquivo", com as mesmas regras
+        shape = shape || (q[0] == '/' && q.find ('\\') == std::string::npos && q.find (':') == std::string::npos
+                          && q.find ("//") == std::string::npos && (q.size() == 1 || q.back() != '/')
+                          && q.find ("/../") == std::string::npos && q.find ("/./") == std::string::npos
+                          && ws::isValidUtf8 (q));
+       #endif
+
         const auto again = normalisePath (q);
         pathsOk = pathsOk && shape && again.ok && again.path == q;
     }

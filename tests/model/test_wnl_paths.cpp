@@ -85,7 +85,13 @@ static void testClassify()
     expect ("C:kick.wav", Kind::invalid);            // relativo à pasta atual da unidade C
     expect ("C:", Kind::invalid);
     expect ("\\Windows\\win.ini", Kind::invalid);    // raiz da unidade atual
+   #if defined (_WIN32)
     expect ("/etc/passwd", Kind::invalid);
+   #else
+    expect ("/Users/x/Samples/kick.wav", Kind::absolute);   // Mac: o caminho completo começa com "/"
+    expect ("/Users/x/../../../kick.wav", Kind::invalid);   // sobe acima da raiz
+    expect ("/Users/x/kick.wav:oculto", Kind::invalid);     // as regras de nome do Windows valem também aqui
+   #endif
     expect ("samples/kick.wav:oculto", Kind::invalid);
     expect ("C:/x/arquivo.txt:fluxo.wav", Kind::invalid);
     expect ("samples/CON", Kind::invalid);

@@ -48,6 +48,8 @@ private:
     juce::Rectangle<int> tapeArea() const     { return { 6, 8, getWidth() - 12, 28 }; }
     juce::Rectangle<int> outputArea() const   { return { 6, 42, getWidth() - 12, 24 }; }
     juce::Rectangle<int> fxArea() const       { return { 6, 70, getWidth() - 12, 20 }; }
+    juce::Rectangle<int> foldArea() const     { return { 6, 70, 30, 20 }; }   // grupos (04/12): recolher, no começo da linha dos efeitos
+    void toggleCollapsed();
     void showOutputMenu();
     void showNameMenu();
     void showMonitorMenu();   // botão direito no armar: monitorar a entrada (gravar voz)
@@ -64,6 +66,9 @@ private:
     juce::String fxSummary;
     int fxCount = 0;
     bool armed = false, frozen = false;
+    int groupSize = 0;             // grupos (04/12): quantas trilhas saem por esta; > 0 = é um grupo
+    bool collapsed = false;
+    juce::Array<juce::Colour> groupColours;   // os grupos por onde ela sai, do mais perto ao mais longe (as faixas no topo)
     juce::String monitor;          // MixerTrack::monitor: "" = quando armada, "off", "on"
     bool armMenuClick = false;     // o botão direito no armar abriu o menu: o clique dele não arma
     float inputLevel = 0.0f;   // 0 a 1 na escala do medidor

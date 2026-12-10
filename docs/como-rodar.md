@@ -46,6 +46,17 @@ Confira os hashes antes de extrair:
 
 Tem de ficar `external\lame-3.100\include\lame.h` e `external\asiosdk\common\iasiodrv.h`. Depois, rode de novo o primeiro comando da seção 3 (o `cmake -S . -B build`). A mensagem do CMake diz se achou cada um, e o primeiro build depois disso é cheio (de 15 a 20 min). As licenças estão em `docs/licencas.md`: o LAME é LGPL e o ASIO SDK é usado pela GPLv3.
 
+**Separar stems (06/12).** O motor é o demucs.cpp (MIT) com o Eigen (MPL-2.0), também em `external/` e fora do git. Sem eles o app compila igual, e o "Separar stems" explica que o build não tem o motor. Use o commit do Eigen que o demucs.cpp fixa (o 3.4.0 não compila com ele):
+
+```powershell
+git clone https://github.com/sevagh/demucs.cpp.git external\demucs.cpp
+git -C external\demucs.cpp checkout 4edae49
+git clone https://gitlab.com/libeigen/eigen.git external\eigen
+git -C external\eigen checkout dd8c71e62852b2fe429edb6682ac91fd1c578a26
+```
+
+O modelo (84 MB) não vem no pacote: o app baixa na primeira separação, depois de perguntar, para `%APPDATA%\WHYNOT LAB\Modelos\ggml-model-htdemucs-4s-f16.bin`. Para gerar esse arquivo a partir dos pesos oficiais da Meta, veja `tools/stems/converter-pesos.py` (precisa do PyTorch). O motor sai compilado com AVX2; num processador sem AVX2, o app recusa a separação com uma mensagem.
+
 ## 3. Compilar
 
 Abra o "x64 Native Tools Command Prompt for VS 2022" (ou rode `vcvars64.bat`) e, na pasta do projeto:
@@ -128,11 +139,17 @@ Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?,
     - **Mudo (Alt+M)** e **Tirar o mudo (Alt+Shift+M)**: a nota fica no piano roll, apagada, mas não toca nem sai no MIDI.
     - **Humanizar** (leve, médio ou forte): o tempo e a força mudam um pouco ao acaso.
     - **Strum** (leve, médio ou forte): nas notas que começam juntas, cada uma entra um pouco depois da de baixo, como um violão dedilhado; o fim fica no lugar.
+    - **Arpejar os acordes** (07/12): escolha o modo (sobe, desce, sobe e desce, ao acaso) e a velocidade (1/8, 1/16, 1/16 tercina, 1/32), com 1 ou 2 oitavas. Cada acorde (notas que começam juntas) vira uma nota por vez até o fim da nota mais longa; nota solta e notas mudas ficam. Ctrl+Z volta o acorde. Pela IA: `pianoroll.transform` com `op: "arp"`, `mode`, `rate`, `octaves`, `gate` e `seed`.
+    - **Picotar** (1/8, 1/16, 1/16 tercina, 1/32, 1/32 tercina, e três "sumindo"): cada nota vira repetições da mesma tecla, do tamanho escolhido, até onde ela acabava. É o rolo de hi-hat do trap. Nas "sumindo", a força cai até 30 % na última. Nota menor que a repetição fica como está. Pela IA: `pianoroll.transform { op: "chop", rate, amount }`.
+    - **Flam** (curto, médio ou largo): uma nota da mesma tecla, com 60 % da força, 20, 40 ou 80 ticks antes de cada nota (o "tchá" do snare e do clap). Nota no começo do padrão anda para frente para caber o flam. Pela IA: `op: "flam"`.
+    - **Espelhar: a grave vira a aguda** e **Espelhar no tempo** (08/12): nas teclas, cada nota troca de lugar em torno do meio entre a mais grave e a mais aguda (nenhuma sai da faixa); no tempo, a frase toca de trás para frente no mesmo trecho. Pela IA: `op: "flip", axis: "keys" | "time"`. As curvas de pitch e mod da nota não viram junto no espelho do tempo.
+    - **Limitar a duas oitavas** (Dó2, Dó3 ou Dó4 até o Si duas oitavas acima): a nota fora da faixa muda de oitava até caber. Pela IA: `op: "limit", low, high` (a faixa precisa de pelo menos uma oitava).
     - **Capturar o que eu toquei agora (Capture MIDI)**: o app guarda o que você tocou no teclado-piano ou no controlador, mesmo sem gravar. A última frase (depois da última pausa de 2,5 s) vira notas do canal: tocada com o padrão rodando, cada nota fica onde caiu; parado, ela começa no início do padrão. Também é uma ação no editor de atalhos, sem tecla de fábrica. Comando: `record.captureMidi`.
     - **Levar para a escala**: cada nota fora do tom vai para a nota do tom mais perto.
     - **Encaixar na escala ao desenhar e mover**: desenhar, arrastar e as setas só caem em notas do tom.
     - **Carimbo de acorde**: escolha um acorde e cada clique do Desenhar põe o acorde inteiro, com o baixo na nota clicada. Os "da escala" usam as notas do tom (tríade, com 7ª, com 9ª); as formas fixas são maior, menor, quinta, sus2, sus4, 7ª e outras. **Esc** desliga. Enquanto o carimbo ou o encaixe estão ligados, um aviso fica no canto da grade.
 12. **Importar MIDI**: arraste um `.mid` tipo 0 ou 1 (pacote de acordes, melodia) para o piano roll, ou use Arquivo > Importar MIDI ou Editar > Importar MIDI no piano roll. Um cartão pergunta quais trilhas entram (todas ou uma; no tipo 0, uma por canal MIDI), se as notas trocam ou somam ao que o canal toca no padrão atual, e se começam no começo do padrão ou no compasso da agulha (no PAT, tocando ou pausado com Ctrl+Espaço). Enter importa e Esc cancela. Tom, força e duração vêm convertidos para 960 ticks por tempo; uma nota de força 0 no arquivo é o fim da nota anterior. Compassos vazios no começo do arquivo saem, o padrão cresce até 16 compassos, e o app avisa se o arquivo foi feito em outro BPM. Um Ctrl+Z desfaz tudo. Pela IA: `pianoroll.inspectMidi` lista as trilhas e `pianoroll.importMidi` aceita `track`, `replace` e `at`. O pitch bend e o mod wheel (CC1) do arquivo voltam como as curvas das notas (item 13).
+    - **Exportar o MIDI só de um canal** (07/12): botão direito no nome do canal, no channel rack, > **Exportar o MIDI só deste canal...**. Sai um `.mid` com uma faixa só, a desse canal: o padrão atual no PAT, a música inteira no SONG (para mandar a melodia ou o 808 para outro produtor). Pela IA: `project.exportMidi` com `channels` (ids ou nomes); sem `channels`, todos os canais, como antes.
 13. **Pitch bend e mod wheel na nota**: a faixa de baixo tem três abas, à esquerda, embaixo do teclado: **Força**, **Pitch** e **Mod**.
     - **Pitch**: desenhe a curva de cada nota, do começo ao fim dela. O meio da faixa é o tom da nota e as bordas são o alcance do instrumento (o número embaixo das abas, como ±2 st). O valor cai em semitons inteiros; com **Alt**, fica livre (em cents). Desenhar numa nota sem curva sai do tom dela e segura até onde o arrasto começou (clicar no fim da nota e puxar faz o bend só no fim). **Botão direito** apaga pontos (arrastando, apaga vários) e o **duplo clique** tira a curva da nota. Com notas selecionadas, só elas mudam.
     - **O alcance**: clique no ±2 st para trocar entre 2, 7, 12 e 24 semitons. No WHYNOT Synth é o parâmetro Pitch bend dele; no sampler e no WHYNOT Piano é o alcance do canal (eles também aceitam o RPN 0 de um MIDI que chega). Num instrumento VST3, deixe o mesmo valor que o plugin usa (o padrão dos plugins é 2).
@@ -176,6 +193,12 @@ Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?,
    - **Seco**: só o instrumento; o áudio sai pela mesma trilha, e os efeitos dela continuam ao vivo.
    - O canal precisa tocar na playlist (no SONG). Ctrl+Z desfaz tudo num passo. Comando: `channel.renderInPlace` (`effects`, `mute`).
 12. **Organizar as raias**: o ponto à direita do nome da raia é o mudo (cheio toca, vazado está mudo). **Ctrl+clique** nele põe a raia em **solo**: com alguma raia em solo, só as em solo tocam, e as outras ficam apagadas, com "fora do solo". O mudo sempre vence. O botão direito no nome da raia tem a **cor** (uma faixa na beira, para achar a voz, a bateria, o 808), mover para cima e para baixo (os blocos vão junto), renomear e a entrada para gravar. O mudo e o solo valem para tocar e para exportar. Comandos: `playlist.setTrack` (`color`, `muted`, `solo`) e `playlist.moveTrack`.
+13. **Um canal só por bloco** (montar o arranjo: a melodia entra sozinha, depois o kick...): um bloco de padrão pode tocar **só um canal** do padrão, sem clonar o padrão. Ele continua ligado ao padrão: editar o padrão muda o bloco.
+   - **Setinha no cabeçalho do bloco de padrão** (o botão direito na grade apaga, como no FL): **Tocar só o canal** (a lista dos canais com notas ou passos no padrão, e "Todos os canais" para voltar) e **Separar por canal**, que troca o bloco por um para cada canal, um embaixo do outro, nas primeiras raias livres naquele trecho (cria raias se faltar; não pisa nos blocos que já estão lá). Depois é só apagar, mover ou aparar o bloco de cada canal. Com vários blocos de padrão selecionados, vale para todos, num Ctrl+Z só.
+   - O bloco de um canal mostra **"Canal · Padrão"** (o canal primeiro, para continuar visível num bloco curto), a pílula com a cor do canal e a miniatura só dele. Copiar, colar, duplicar, cortar e o carimbo (clicar num bloco e depois na grade) levam o canal junto.
+   - **No channel rack**, botão direito no nome do canal > **Pôr na playlist (só este canal)**: um bloco do padrão atual só com esse canal, na agulha (ou no começo do trecho selecionado), na primeira raia livre.
+   - Apagar o canal no rack tira os blocos que só tocavam ele (Ctrl+Z traz o canal e os blocos). O export WAV, MIDI e os stems seguem o que cada bloco toca. "Separar por canal" também é uma ação sem tecla no editor de atalhos (grupo Playlist).
+   - Comandos: `playlist.addItem` e `playlist.updateItem` com `channel` (`""` volta a tocar todos) e `playlist.splitByChannel` (`item`).
 
 ### Áudio para MIDI (bloco 4e)
 
@@ -209,6 +232,8 @@ Um diálogo só, como o render do FL. **Ctrl+R** abre em WAV, **Ctrl+Shift+R** e
 | MIDI | Uma faixa por canal, com o nome do canal, mais o andamento e o compasso. As notas saem como o motor toca: passos viram notas, o padrão repete e o mono/slide do 808 vale. O glide do 808 sai como uma nota só com pitch bend (não mais notas sobrepostas), e as curvas de pitch e mod desenhadas saem como pitch wheel e CC1; com bend maior que 2 semitons, a faixa começa com o alcance (RPN 0). Canais de áudio ficam de fora |
 | Stems | Um WAV por trilha do mixer, escolhendo quais. Vêm marcadas as que recebem som de um canal que toca. Cada stem é a saída da própria trilha, como no FL: o envio para o bus de reverb sai no stem do bus, não no da trilha. Por padrão os efeitos do master ficam de fora (volume e pan do master continuam), como nos stems para mixar ou masterizar em outro lugar. Assim, somando os stems de trilhas paralelas, dá a mixagem sem a cadeia do master. A caixa "Com os efeitos do master" (ou `masterChain: true` no comando) passa cada stem pela cadeia do master, sozinho |
 
+**Tag de produtor no MP3** (item 31, 07/12): na aba MP3, a linha "Tag" liga a sua tag (WAV ou MP3, até 30 s), a cada 2, 4, 8 ou 16 compassos e no volume escolhido. Ela entra no começo do MP3 e volta a cada N compassos (pelo BPM e pela fórmula de compasso do projeto), para mandar o beat a cliente sem risco de roubo. Fica guardada no projeto (.wnl) e tem desfazer. Ligada e sem o arquivo, o MP3 é recusado, para o beat nunca sair sem a proteção sem você saber. O WAV sai sempre limpo. Pelos comandos: `project.setProducerTag` (`on`, `path`, `everyBars`, `gainDb`) e `project.producerTag`. A tag do pacote "Para vender" continua a dela, em segundos.
+
 "O que sai" escolhe entre **Padrão atual** (repetido 1, 2, 4, 8 ou 16 vezes) e **Música inteira** (a playlist até o fim do último bloco).
 
 **Para vender** (a quinta aba, bloco 2 de 23/10) monta o pacote de quem vende beat numa ação só, em segundo plano. Escolha a pasta, e o app cria dentro dela uma pasta com o nome do beat, o BPM e o tom ("Noite 140bpm Cm"):
@@ -234,6 +259,8 @@ Como usar:
 - A **busca** procura em todas as pastas.
 - **BPM e tom**: cada som mostra o andamento e o tom ("120 BPM · Lá menor"), ou a nota de um one-shot (o 808 em "Fá"). Vêm do nome do arquivo ("Loop Am 140bpm", "C#min", "F minor", "Lá menor"), e, sem nome, da leitura do áudio em segundo plano. Um loop curto é repetido até dar o andamento, e o tamanho dele precisa fechar em tempos inteiros. Bateria de um toque só (kick, caixa, prato) não ganha nota. A dica da linha diz de onde veio cada um. No nome, a forma por extenso vence ("Loop Em Lá Menor" é Lá menor), e "AM" só vale num nome todo em maiúsculas ("LOOP_AM_120", Lá menor); "FM" e "GM" não são tom. A leitura fica guardada em `sons-analise.json`, na pasta de dados, e um arquivo que não mudou não é lido de novo. Um arquivo que só está na nuvem (o OneDrive com "Arquivos sob demanda") não é lido, porque abrir baixaria o arquivo: baixe a pasta antes, se quiser o BPM e o tom dele.
 - **Filtro** (a nota musical no cabeçalho): mostra, de todas as pastas, só os sons com **as mesmas notas do projeto** (o mesmo tom ou o relativo; num modo, os tons dele: Ré dórico aceita Dó maior e Lá menor; e o one-shot cuja nota está na escala) ou que **combinam** (também os vizinhos, uma quinta acima e abaixo). O menu diz quais tons entram em cada um; com o **BPM perto do projeto** (4% para mais ou para menos, ou a metade e o dobro); e só **loops** ou só **one-shots**. Os sons ainda não lidos entram na fila e aparecem quando a leitura disser que combinam. A busca continua valendo junto. Pela IA: `browser.info` e `browser.find`.
+- **Sons parecidos** (botão direito num som > Sons parecidos com este, 08/12): a lista mostra os sons das pastas do navegador mais parecidos com ele, o mais parecido primeiro. A comparação usa uma "impressão" dos primeiros 3 s, lida junto com o BPM e o tom: o envelope (o ataque e a queda), a energia em 8 bandas e o brilho. Soma com a busca e os outros filtros; "Tirar os filtros" volta ao normal. Pela IA: `browser.find { similarTo: "<caminho>" }`, com a `distance` de cada som. Na primeira abertura depois desta versão, os sons já lidos são lidos de novo uma vez, para ganhar a impressão.
+- **Arranjos** (seletor no topo da playlist, 08/12): versões da mesma música (a curta, a estendida, a do clipe) com os mesmos padrões, canais, mixer e automação. Cada arranjo tem a própria playlist e os próprios marcadores. No seletor: trocar, "Novo arranjo" (playlist vazia, as mesmas raias), "Duplicar este arranjo", renomear e apagar. Desfazer volta cada passo. Pela IA: `arrangement.list`, `arrangement.add { name, clone }`, `arrangement.select { index | name }`, `arrangement.rename { index, to }`, `arrangement.delete { index | name }`.
 
 ## 7d2. Projetos (F11): ouvir sem abrir
 
@@ -278,10 +305,14 @@ Pela IA ou pelo terminal: `library.list`, `library.refresh`, `library.renderPrev
 - **Teclado-piano (Ctrl+T)**: a fileira Z S X D C V G B H N J M é uma oitava, e a vírgula dá o Dó seguinte. A de cima, Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P, vai do Dó central (Q, igual à vírgula) até o Mi 5 (P). Ligado, ele aparece aceso no pé da janela.
   - Os atalhos de uma tecla só (como o L do PAT/SONG) ficam desligados, como no FL. Espaço, as teclas F e os atalhos com Ctrl ou Alt continuam.
   - Num campo de texto (a busca, por exemplo) as letras escrevem, não tocam.
+- **Encaixar na escala ao tocar** (paleta Ctrl+Shift+P, "escala ao tocar", ou `live.setScaleSnap { on? }`; sem `on`, alterna): as notas do teclado-piano e do `live.note` caem na escala do projeto, na nota mais perto (empate: a de baixo). O som, a gravação e o Capture MIDI recebem a nota já encaixada, e a soltura vai para a nota que soou mesmo se o tom mudar no meio. Vale até fechar o app.
+  - O teclado MIDI físico não encaixa: ele toca pelo motor direto, e encaixar ali atrasaria o som. Use o "Levar as notas para a escala do tom" do piano roll depois de gravar.
 
 ## 7f. Versões, autosave e recuperação
 
 - **Salvar nova versão** (Ctrl+N no preset FL): grava `Beat_2.wnl` ao lado de `Beat.wnl`, depois `Beat_3.wnl`, e passa a trabalhar na versão nova. Projeto nunca salvo pergunta onde salvar.
+- **Limpar o projeto** (Arquivo > Limpar o projeto, ou o comando `project.cleanup`): tira o que não toca nem é usado. Sai o canal sem passo ligado, sem nota, sem bloco na playlist e sem curva de automação; o padrão vazio que não está na playlist (o atual fica); e a trilha de mixer sem nada entrando nela e sem efeito (em cadeia). Antes, a janela mostra a lista do que sai (`dryRun: true` no comando). Um Ctrl+Z volta tudo.
+- **Cor do canal**: botão direito no nome do canal > Cor. São as 8 cores da paleta, cada uma pintada no menu, e a automática (a paleta pela posição do canal). Pelo comando: `channel.setColour { channel, colour: "#RRGGBB" | "auto" }`. A trilha de mixer criada para o canal muda junto, se ainda estava com a cor dele.
 - **Autosave**: a cada 2 minutos, se houve mudança desde o último salvar, vai uma cópia para `autosave\` dentro da pasta do projeto. Projeto nunca salvo vai para `%APPDATA%\WHYNOT LAB\Autosave`.
   - Ficam os 10 mais novos de cada projeto.
   - O autosave não marca o projeto como salvo e guarda os samples por caminho absoluto, então abre de qualquer pasta.
@@ -293,9 +324,11 @@ Os atalhos são configuráveis em **Arquivo → Atalhos de teclado**. Há dois p
 - **Estilo FL Studio** (padrão): as teclas que o FL usa para as mesmas ações.
 - **WHYNOT**: o costume dos outros programas.
 
-Além do preset, dá para trocar a tecla de qualquer ação: clique na ação e aperte a tecla nova. Uma tecla só dispara uma ação; se já estava em outra, sai de lá. As trocas ficam em `%APPDATA%\WHYNOT LAB\atalhos.json`.
+Além do preset, dá para trocar a tecla de qualquer ação: clique na ação e aperte a tecla nova. Uma tecla só dispara uma ação; se já estava em outra, sai de lá (a mesma tecla pode valer na playlist e no piano roll, cada um com a sua ação: o P é o lápis nos dois). As trocas ficam em `%APPDATA%\WHYNOT LAB\atalhos.json`.
 
-As teclas do piano roll (P, B, E, S, Delete, Backspace, setas, Ctrl+A, Esc e Alt) são **fixas**: não aparecem no editor e valem nos dois presets. Na tabela abaixo elas estão marcadas como fixas.
+As ferramentas e a edição da **playlist** e do **piano roll** (P, B, C, D, E, T, S, Y, Z, Ctrl+C/X/V/B, Delete, setas, Alt+Q...) também estão no editor, nos grupos **Playlist** e **Piano roll**, com as mesmas teclas nos dois presets; valem com o teclado no editor. Continuam **fixas** só o Esc, o Alt de ignorar a grade e o A de segurar para esticar o áudio. Na tabela abaixo, onde está "fixa" leia "de fábrica": dá para trocar.
+
+**Seguir a reprodução** (tecla **F**, ou o botão da setinha na barra da playlist e do piano roll): tocando, quando a agulha sai da vista a tela pula uma página e deixa a agulha perto da borda esquerda. Vem ligado. Rolar, dar zoom ou arrastar a barra de rolagem desliga sozinho (o botão apaga) até você tocar de novo ou clicar no botão; com o mouse apertado na grade a tela não anda. A escolha fica em `%APPDATA%\WHYNOT LAB\Editores.settings`.
 
 Algumas ações não têm tecla no preset FL e ficam só no menu: **Novo projeto** e **Exportar stems**. **Atalhos de teclado** não tem tecla em nenhum dos dois presets; dá para pôr uma no editor.
 
@@ -347,6 +380,17 @@ No preset **WHYNOT** muda isto:
 | Ctrl+Alt+N | Salvar nova versão |
 | Ctrl+Alt+R | Exportar stems |
 
+## 8b. Paleta de comandos (buscar uma ação)
+
+A paleta acha qualquer ação pelo nome, sem decorar o atalho nem procurar no menu. A ação se chama **Paleta de comandos** (`view.commandPalette`) e fica no editor de atalhos, no grupo Telas; a tecla prevista é **Ctrl+Shift+P**.
+
+- Ela abre no alto da janela. Digite um pedaço do nome: "exportar", "bpm", "mixer". Acento e maiúscula não importam, e as letras não precisam estar coladas ("exwav" acha Exportar WAV). Também vale o id da ação, que aparece apagado ao lado do nome.
+- À direita de cada linha fica o atalho da ação, quando ela tem um.
+- **Setas** escolhem a linha (Page Up e Page Down pulam uma tela; Ctrl+Home e Ctrl+End vão à primeira e à última). **Enter** ou um clique executa e fecha. **Esc**, um clique fora ou a mesma tecla de novo fecham sem fazer nada.
+- Com a busca vazia, as ações que você usou por último nesta sessão vêm primeiro.
+- Aparecem as ações do editor de atalhos e os comandos que rodam sem pedir nada (Parar, Novo padrão, Limpar playlist...). O que precisa de um valor (mudar o BPM, renomear) ainda não entra.
+- Se o comando falhar, o motivo aparece na barra de status, como nas outras telas.
+
 ## 9. Áudio
 
 **F10** (ou Arquivo → Áudio e MIDI) abre quatro coisas:
@@ -386,11 +430,17 @@ O autoteste é dividido por área, um arquivo por área em `src/app/selftest/`. 
 - PitchBend (26/10): as contas das curvas, os comandos e o desfazer, o `.wnl` igual nos dois escritores, o render medido (a nota com +2 st toca 123,47 Hz em vez de 110, igual à nota 2 st acima), o glide do 808 que sai como uma nota com pitch bend no MIDI, a curva que vai e volta pelo MIDI, e a raia desenhada com o mouse (capturas `pitch-raia.png` e `pitch-raia-mod.png`);
 - "Arquivos inválidos", sempre por último.
 
-O `ctest --test-dir build` roda dois testes, sem abrir o app:
-- `audio_core`: o núcleo de tempo real;
-- `dsp`: os efeitos nativos da mixagem.
+O `ctest --test-dir build` roda 21 testes, todos sem JUCE e sem abrir o app (a lista está em `tests/CMakeLists.txt`):
+- núcleo e som: `audio_core` (tempo real), `dsp` (efeitos da mixagem e o sobreamostrador), `pitch`, `notetune`,
+  `synth`, `perf` e `rt_bench --check` (nenhuma alocação no `process`);
+- composição: `ideas`, `key`, `automation`, `record` (inclusive o conserto do take que ficou sem fechar);
+- formato e IA: `control` (a ponte, as pastas permitidas e a cobertura da tabela de risco), `params` (a conferência
+  dos parâmetros dos comandos), `wnl_paths` (caminhos de um `.wnl` de terceiros);
+- app: `crash`, `autosave`, `sample_loads`, `ui_logic`, `palette`, `editors` (atalhos com contexto) e `lane_stack`.
 
-Para isso, compile antes os alvos `whynot_audio_tests` e `whynot_dsp_tests` (seção 3).
+Um `cmake --build build` compila todos junto com o app.
+
+O alvo `whynot_crash_tests` (teste `crash`) confere o registro de queda e o log da sessão: derruba processos filhos de propósito, sem abrir janela, e olha se o `.dmp` e o `.txt` nasceram.
 
 Outros modos:
 
@@ -439,12 +489,32 @@ Os dois plugins de teste, o Surge XT 1.3.4 e o Surge XT Effects passam no nível
 | Cópia de um projeto antigo antes de converter para o esquema novo | `history\` dentro da pasta do projeto (uma por esquema) |
 | Autosaves | `autosave\` dentro da pasta do projeto; os de projeto nunca salvo em `%APPDATA%\WHYNOT LAB\Autosave\` |
 | Marca de sessão aberta (para achar autosave depois de uma queda) | `%APPDATA%\WHYNOT LAB\sessoes\sessao-<pid>.txt`; some ao fechar pelo Sair |
+| Registro de queda (minidump e texto com o módulo culpado; seção 11b) | `%APPDATA%\WHYNOT LAB\quedas\`; ficam as 10 mais novas |
+| Log da sessão (seção 11b) | `%APPDATA%\WHYNOT LAB\logs\`; um arquivo por abertura, ficam os 10 mais novos |
 | Biblioteca de sons | `Músicas\WHYNOT LAB\Biblioteca\` |
 | Samples do WHYNOT Piano (Salamander) | `%APPDATA%\WHYNOT LAB\Bibliotecas\Salamander\` (`whynot-piano.json`, `CREDITOS.txt` e `samples\`) |
 | Pastas extras e abertas do navegador de sons | `%APPDATA%\WHYNOT LAB\Navegador.settings` |
 | Ponte da IA: arquivo de controle (porta e token) | `%APPDATA%\WHYNOT LAB\control\<porta>.json`; só existe com o app aberto com `--control` |
 | O que a IA fez | `%APPDATA%\WHYNOT LAB\control\ia.log` (e `ia.anterior.log`) |
 | Prévias e capturas da IA | `%LOCALAPPDATA%\WHYNOT LAB\IA\`; o que tem mais de 24 h sai sozinho |
+
+## 11b. Quando o app cai: registro de queda e log
+
+Nada disso sai da sua máquina: a WHYNOT LAB não envia relatório nem telemetria. São arquivos locais, para você (ou quem for ajudar) descobrir o que houve.
+
+- **Registro de queda**, em `%APPDATA%\WHYNOT LAB\quedas\`. Cada queda deixa dois arquivos com o mesmo nome (`<data>-<hora>-<pid>`):
+  - o `.txt`, para ler no Bloco de Notas: versão e commit do app, data, versão do Windows, placa de áudio em uso, código e descrição da exceção, endereço, **módulo** (a DLL ou o `.vst3` onde o endereço cai), a pilha da thread que caiu e o **suspeito**, que é o primeiro módulo da pilha que não é o app nem o Windows. Se um plugin derrubou o app, é o nome dele que aparece ali;
+  - o `.dmp`, um minidump pequeno (em geral de 1 a 5 MB) com as pilhas de todas as threads.
+  - No fim do `.txt` vêm as últimas 50 linhas do log da sessão.
+  - Ficam as 10 quedas mais novas; as mais antigas saem na abertura seguinte do app.
+- **Aviso na abertura seguinte**: se há registro novo, a WHYNOT abre a janela "A WHYNOT LAB fechou sozinha da última vez", com **Abrir a pasta** (para mandar o `.txt` e o `.dmp` ao suporte) e **Fechar**. Nada é enviado sozinho. O aviso aparece uma vez por registro; as capturas (`--screenshot`) e o autoteste não mostram nem gastam o aviso.
+- **Log da sessão**, em `%APPDATA%\WHYNOT LAB\logs\`, um arquivo de texto por abertura do app (ficam os 10 mais novos; cada um para de crescer em 4 MB). Tem o início e o fim da sessão, a versão, o aparelho de áudio aberto e o que o motor avisou. Se o app caiu, a última linha começa com `QUEDA:` e diz qual registro olhar. O autoteste, o `--render` e as capturas não escrevem log.
+- **Como abrir o `.dmp`**:
+  - no Visual Studio: Arquivo > Abrir > Arquivo, escolha o `.dmp` e clique em "Depurar com Somente Nativo". Com o `WHYNOT LAB.pdb` do mesmo build ao lado do `.exe` (ou apontado em Depurar > Opções > Símbolos), a pilha sai com nome de função e linha;
+  - no WinDbg: abra o `.dmp` e digite `.ecxr` e depois `k` para ver a pilha da queda, ou `!analyze -v` para o resumo.
+  - Sem o `.pdb`, o `.txt` já dá o módulo e o deslocamento (`Plugin.vst3+0x1234`), que é o que o fabricante do plugin precisa.
+- **O que não gera registro**: processo morto pelo Gerenciador de Tarefas, falta de luz, e as falhas que o Windows encerra sem avisar o programa (proteção de pilha, parte dos erros de heap). Nesses casos sobra o log da sessão, sem a linha `QUEDA:`.
+- O processo do scan de plugins (`--scan-plugin`) não grava registro: plugin que cai no scan vai para Bloqueados com o motivo, como sempre.
 
 ## 12. Problemas comuns
 
@@ -460,3 +530,57 @@ Os dois plugins de teste, o Surge XT 1.3.4 e o Surge XT Effects passam no nível
 - **O controlador não toca**: ligue a entrada em F10 e clique no nome do canal que deve tocar. O controlador toca o canal escolhido.
 - **As letras pararam de funcionar como atalho**: o teclado-piano está ligado (aceso no pé da janela). Ctrl+T desliga.
 - **"git@github.com: Permission denied"** ao baixar o JUCE: rode o segundo comando da seção 2.
+
+## 13. CI (GitHub Actions)
+
+Três arquivos em `.github/workflows/`. Todos rodam na imagem `windows-2022` (VS 2022, o mesmo compilador da seção 1), só com permissão de leitura, e uma execução nova no mesmo branch cancela a anterior.
+
+| Arquivo | Quando roda | O que faz |
+|---|---|---|
+| `ci.yml` | push no `main`, todo pull request e à mão | os três jobs abaixo |
+| `asan.yml` | toda segunda de madrugada e à mão | os testes sem JUCE com o AddressSanitizer |
+| `release.yml` | push de uma tag `v*` e à mão | compila, testa, monta o pacote e cria a release em rascunho (`docs/portatil.md`, seção 2f) |
+
+Os jobs do `ci.yml`:
+
+| Job | O que roda | Tempo esperado |
+|---|---|---|
+| **Testes sem JUCE** | `cmake -DWHYNOT_TESTS_ONLY=ON -DWHYNOT_WERROR=ON`, os alvos de `tests/CMakeLists.txt` e o `ctest` inteiro. Não baixa o Tracktion nem o JUCE | uns 5 min |
+| **App, autoteste e MCP com o app** | os submódulos como na seção 2, o LAME e o ASIO SDK com o sha256 conferido, o build Release com `-DWHYNOT_WERROR=ON`, o `ctest`, o `--self-test` (o relatório sai como artifact `autoteste-relatorio`) e o `npm test` do `mcp/` com o `WHYNOT_EXE` apontando para o app | do zero, o tempo do build; com o cache, só o que mudou |
+| **MCP (sem o app)** | Node 24 (o `mcp/package.json` pede `>=24`), `npm ci` e `npm test`. Os testes de integração se pulam sozinhos sem o exe | 1 a 2 min |
+
+O `ctest` roda sem lista de nomes: um alvo novo com `add_test` em `tests/CMakeLists.txt` entra no CI sem mexer no workflow.
+
+**O autoteste no runner.** Ele não precisa de placa de som nem de janela: o app abre no modo sem janela, não inicia o aparelho de áudio, e as telas das capturas são desenhadas fora da área de trabalho. Precisa dos plugins de `build\test_plugins`, que o job compila. As áreas que medem tempo (Fluidity, Performance, HeavyProject) nunca rodaram numa máquina virtual: se uma delas falhar só no CI, o relatório do artifact diz a linha.
+
+**Opções do CMake para o CI.** Todas desligadas por padrão; sem elas, o build é o da seção 3.
+
+| Opção | O que faz |
+|---|---|
+| `-DWHYNOT_TESTS_ONLY=ON` | configura só `tests/`, sem o JUCE nem o Tracktion (o submódulo pode estar vazio) |
+| `-DWHYNOT_WERROR=ON` | aviso vira erro (`/WX`) nos fontes da WHYNOT e nos testes; o JUCE, o Tracktion e o LAME ficam de fora |
+| `-DWHYNOT_ASAN=ON` | `/fsanitize=address` em tudo o que o build compila. Só com Release ou RelWithDebInfo. Rode os testes num prompt com o `vcvars64`: a DLL do ASan fica na pasta do compilador |
+| `-DWHYNOT_GUARD_CF=ON` | Control Flow Guard (`/guard:cf`). Nenhum workflow liga ainda: falta medir o custo no áudio |
+
+O `/Qspectre` ficou de fora: pede as bibliotecas "Spectre-mitigated" do Visual Studio, instaladas à parte, e custa CPU nos laços do áudio.
+
+Para rodar em casa o mesmo que o job dos testes, num prompt do VS:
+
+```
+cmake -S . -B build-testes -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_TESTS_ONLY=ON -DWHYNOT_WERROR=ON
+cmake --build build-testes
+ctest --test-dir build-testes --output-on-failure
+```
+
+**Scripts do CI** (`tools/ci/`, PowerShell 5.1 ou 7):
+
+| Script | O que faz |
+|---|---|
+| `ambiente-msvc.ps1` | acha o VS 2022 pelo `vswhere`, roda o `vcvars64.bat` e passa o ambiente para os passos seguintes |
+| `terceiros.ps1` | confere `external\lame-3.100` e `external\asiosdk`, arquivo por arquivo, com `tools/ci/terceiros.sha256`. Pasta que não existe não é erro. Com `-Baixar`, baixa os dois das fontes da seção 2b, confere o sha256 do arquivo baixado com o de `docs/licencas.md` antes de extrair e não sobrescreve nada. Serve também no seu PC: `powershell -ExecutionPolicy Bypass -File tools\ci\terceiros.ps1` |
+| `datas-do-cache.ps1` | faz o cache da pasta `build` valer: o fonte com o mesmo conteúdo do build guardado recebe de volta a data daquele build, e o Ninja recompila só o que mudou |
+| `autoteste.ps1` | roda o `--self-test`, espera, mostra as falhas e sai com o número delas |
+
+**Cache do build.** Só o `main` grava; os pull requests leem o do `main`. A chave tem a versão do MSVC e do SDK do Windows, o commit do Tracktion e o hash dos três `CMakeLists.txt`. Para jogar o cache fora, troque `build-v1` por `build-v2` no `ci.yml`.
+
+**ASan.** Roda à parte para não dobrar o tempo de cada push. Com ele os testes ficam bem mais lentos, e os que medem tempo podem falhar por isso: no disparo manual, o campo "excluir" tira testes pelo nome (a expressão do `ctest -E`).

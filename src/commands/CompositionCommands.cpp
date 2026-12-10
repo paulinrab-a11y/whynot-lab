@@ -1,4 +1,5 @@
 #include "CommandRegistry.h"
+#include "../model/LaneStack.h"
 #include "../model/PlaylistEdit.h"
 #include "../model/NoteCurves.h"
 #include "../model/NoteTools.h"
@@ -39,7 +40,10 @@ namespace
             return fallback;
 
         const auto& v = o[key];
-        return (v.isDouble() || v.isInt() || v.isInt64()) ? (double) v : v.toString().getDoubleValue();
+        const double d = (v.isDouble() || v.isInt() || v.isInt64()) ? (double) v : v.toString().getDoubleValue();
+
+        // quem chama converte para int: NaN ou 1e12 vindo de um comando seria comportamento indefinido
+        return std::isfinite (d) ? juce::jlimit (-2.0e9, 2.0e9, d) : fallback;
     }
 
     /** Aceita "C", "C#", "Db"... ou um número de 0 a 11. */
@@ -107,6 +111,18 @@ namespace
 
         const auto id = v.toString();
         return p.findPlaylistTrack (id) != nullptr ? id : juce::String();
+    }
+
+    /** Bloco por canal (16/11): o canal que um bloco de padrão toca sozinho precisa existir e tocar notas. */
+    juce::String itemChannelProblem (const Project& p, const juce::String& channel)
+    {
+        const auto* ch = p.findChannel (channel);
+
+        if (ch == nullptr)
+            return "Canal não encontrado: "_t + channel;
+
+        return ch->isAudio() ? "O canal \""_t + ch->name + "\" é de áudio: ele não toca notas do padrão (o áudio já é um bloco só dele)."_t
+                             : juce::String();
     }
 
     void insertBeforeMaster (Project& p, MixerTrack t)
@@ -318,10 +334,21 @@ void registerCompositionCommands (CommandRegistry& r)
              schema ({ { "channel", "string", true, "Id do canal" },
                        { "op", "string", true, "legato (cada nota até a próxima), glue (junta notas da mesma tecla que se encostam), "
                                                 "mute, unmute, humanize (tempo e força ao acaso), toScale (leva para a escala do projeto) "
-                                                "ou strum (dedilha os acordes, da grave para a aguda)"_t },
+                                                "strum (dedilha os acordes, da grave para a aguda), arp (arpeja os acordes), chop (picota cada nota "
+                                                "em repetições no rate), flam (uma nota mais fraca logo antes de cada nota), flip (espelha: axis keys = a grave vira a aguda, "
+                                                "time = de trás para frente) ou limit (dobra as notas de oitava em oitava para dentro de low..high)"_t },
                        { "ids", "array", false, "Ids das notas; ausente = todas as notas do canal no padrão"_t },
-                       { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas)"_t },
-                       { "seed", "integer", false, "humanize: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
+                       { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas); "
+                                                    "chop: quanto a força cai até a última repetição, de 0 (padrão, igual) a 1; flam: de 0 a 1 (0,5 = 40 ticks antes)"_t },
+                       { "seed", "integer", false, "humanize e arp random: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
+                       { "mode", "string", false, "arp: up (padrão), down, upDown ou random"_t },
+                       { "rate", "string", false, "arp: 1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t ou 1/32; chop: o tamanho de cada repetição: "
+                                                  "1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t, 1/32 ou 1/32t"_t },
+                       { "octaves", "integer", false, "arp: 1 a 4 oitavas (padrão 1)"_t },
+                       { "gate", "number", false, "arp: quanto do passo cada nota soa, de 0,1 a 1 (padrão 0,8)"_t },
+                       { "axis", "string", false, "flip: keys (padrão) ou time"_t },
+                       { "low", "integer", false, "limit: a tecla mais grave da faixa (padrão 48, Dó3)"_t },
+                       { "high", "integer", false, "limit: a tecla mais aguda (padrão 71, Si4); a faixa precisa de pelo menos uma oitava"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
@@ -349,6 +376,41 @@ void registerCompositionCommands (CommandRegistry& r)
                  else if (op == "unmute")  changed = notetools::setMuted (notes, ids, false);
                  else if (op == "toScale") changed = notetools::toScale (notes, ids, p.keyRoot, Project::scaleDegrees (p.scale));
                  else if (op == "strum")   changed = notetools::strum (notes, ids, juce::roundToInt (juce::jlimit (0.0, 1.0, params::number (a, "amount", 0.5)) * 80.0));
+                 else if (op == "chop")
+                 {
+                     const auto rate = params::string (a, "rate").isEmpty() ? juce::String ("1/16") : params::string (a, "rate");
+                     const std::map<juce::String, int> rates { { "1/4", 960 }, { "1/8", 480 }, { "1/8t", 320 }, { "1/16", 240 },
+                                                               { "1/16t", 160 }, { "1/32", 120 }, { "1/32t", 80 } };
+                     const auto it = rates.find (rate);
+
+                     if (it == rates.end())
+                         return CommandResult::fail ("Rate desconhecido: "_t + rate + ". Use 1/4, 1/8, 1/8t, 1/16, 1/16t, 1/32 ou 1/32t."_t);
+
+                     changed = notetools::chop (notes, ids, it->second, (float) juce::jlimit (0.0, 1.0, params::number (a, "amount", 0.0)));
+                 }
+                 else if (op == "flam")
+                 {
+                     // a nota do flam sai com 60 % da força: o "tchá" do snare e do clap no trap
+                     changed = notetools::flam (notes, ids, juce::jmax (1, juce::roundToInt (juce::jlimit (0.0, 1.0, params::number (a, "amount", 0.5)) * 80.0)), 0.6f);
+                 }
+                 else if (op == "flip")
+                 {
+                     const auto axis = params::string (a, "axis", "keys");
+
+                     if (axis != "keys" && axis != "time")
+                         return CommandResult::fail ("Eixo desconhecido: "_t + axis + ". Use keys ou time."_t);
+
+                     changed = axis == "keys" ? notetools::flipKeys (notes, ids) : notetools::flipTime (notes, ids);
+                 }
+                 else if (op == "limit")
+                 {
+                     const int low = (int) params::number (a, "low", 48), high = (int) params::number (a, "high", 71);
+
+                     if (low < 0 || high > 127 || high - low < 11)
+                         return CommandResult::fail ("A faixa precisa estar entre 0 e 127 e ter pelo menos uma oitava (high - low >= 11)."_t);
+
+                     changed = notetools::limitRange (notes, ids, low, high);
+                 }
                  else if (op == "humanize")
                  {
                      const double amount = juce::jlimit (0.0, 1.0, params::number (a, "amount", 0.5));
@@ -359,9 +421,26 @@ void registerCompositionCommands (CommandRegistry& r)
 
                      changed = notetools::humanize (notes, ids, juce::roundToInt (amount * 40.0), juce::roundToInt (amount * 20.0), rng);
                  }
+                 else if (op == "arp")
+                 {
+                     static const std::map<juce::String, int> rates { { "1/4", 960 }, { "1/8", 480 }, { "1/8t", 320 },
+                                                                      { "1/16", 240 }, { "1/16t", 160 }, { "1/32", 120 } };
+                     const auto rate = params::string (a, "rate", "1/16");
+                     const auto mode = params::string (a, "mode", "up");
+
+                     if (rates.count (rate) == 0)
+                         return CommandResult::fail ("Velocidade do arpejo desconhecida: "_t + rate + ". Use 1/4, 1/8, 1/8t, 1/16, 1/16t ou 1/32."_t);
+                     if (! juce::StringArray { "up", "down", "upDown", "random" }.contains (mode))
+                         return CommandResult::fail ("Modo do arpejo desconhecido: "_t + mode + ". Use up, down, upDown ou random."_t);
+
+                     juce::Random rng ((juce::int64) params::number (a, "seed", 1));
+                     for (int id : notetools::arpeggiate (notes, ids, rates.at (rate), mode, (int) params::number (a, "octaves", 1),
+                                                          params::number (a, "gate", 0.8), rng, changed))
+                         removed.add (id);
+                 }
                  else
                  {
-                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale ou strum."_t);
+                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, arp, chop, flam, flip ou limit."_t);
                  }
 
                  std::stable_sort (notes.begin(), notes.end(), [] (const Note& x, const Note& y) { return x.start < y.start; });
@@ -590,13 +669,29 @@ void registerCompositionCommands (CommandRegistry& r)
              } });
 
     r.add ({ "channel.setGlide", "Tempo do glide",
-             schema ({ { "channel", "string", true, "Id do canal" }, { "ms", "number", true, "Duração do slide em milissegundos (0 a 2000)"_t } }), true,
+             schema ({ { "channel", "string", true, "Id do canal" }, { "ms", "number", false, "Duração do slide em milissegundos (0 a 2000)"_t },
+                       { "mode", "string", false, "Só em canal de VST3: bend (o slide vira pitch bend, até o alcance do canal; padrão) "
+                                                  "ou cc (notas em legato com portamento por CC 5, 65 e 84, para o plugin deslizar sozinho)"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  auto* ch = c.model.data().findChannel (params::string (a, "channel"));
 
                  if (ch == nullptr)
                      return CommandResult::fail ("Canal não encontrado."_t);
+
+                 // glide em VST3 (item 5)
+                 if (a.hasProperty ("mode"))
+                 {
+                     const auto mode = params::string (a, "mode");
+
+                     if (mode != "bend" && mode != "cc")
+                         return CommandResult::fail ("Use mode \"bend\" ou \"cc\"."_t);
+
+                     if (! ch->isPlugin())
+                         return CommandResult::fail ("O modo do glide só vale para canal de VST3 (os instrumentos da WHYNOT deslizam sozinhos)."_t);
+
+                     ch->glideMode = mode;
+                 }
 
                  ch->glideMs = (float) juce::jlimit (0.0, 2000.0, params::number (a, "ms", ch->glideMs));
                  return CommandResult::success();
@@ -767,7 +862,9 @@ void registerCompositionCommands (CommandRegistry& r)
                  for (auto& i : p.playlistItems)
                  {
                      const auto* pat = i.kind == "audio" ? nullptr : p.findPattern (i.ref);
-                     const bool plays = p.itemSounds (i) && (i.kind == "audio" ? i.ref == id : pat != nullptr && patternPlays (*pat));
+                     // (16/11) o bloco de padrão que toca outro canal só não conta: este canal não soa nele
+                     const bool plays = p.itemSounds (i) && (i.kind == "audio" ? i.ref == id
+                                                                               : pat != nullptr && i.playsChannel (id) && patternPlays (*pat));
 
                      if (plays)
                      {
@@ -1015,6 +1112,9 @@ void registerCompositionCommands (CommandRegistry& r)
                        { "tape", "boolean", false, "Áudio: o esticar muda o tom junto, como uma fita"_t },
                        { "file", "string", false, "Áudio: o arquivo próprio do bloco no lugar do sample do canal (o consolidado; copiar um bloco leva ele)"_t },
                        { "pan", "number", false, "Áudio: o pan do bloco, de -1 a 1"_t },
+                       { "channel", "string", false, "Padrão: o bloco toca só este canal do padrão (id do canal); ausente ou \"\" = todos. "
+                                                     "Serve para montar o arranjo sem clonar o padrão: a melodia entra sozinha, depois o kick, "
+                                                     "depois tudo. O bloco continua ligado ao padrão (editar o padrão muda o bloco)"_t },
                        { "unit", "string", false, "Unidade de start/length: ticks (padrão), steps, beats ou bars"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
@@ -1065,6 +1165,9 @@ void registerCompositionCommands (CommandRegistry& r)
                      item.length = params::has (a, "length") ? toTicks (a, params::number (a, "length", 0))
                                                              : juce::jmax (ticksPerStep, fileTicks);
                      item.offsetSeconds = roundToMicroseconds (juce::jmax (0.0, params::number (a, "offsetSeconds", 0.0)));
+
+                     if (params::string (a, "channel").isNotEmpty())
+                         return CommandResult::fail ("Só bloco de padrão toca um canal só (channel); o bloco de áudio já é de um canal."_t);
                  }
                  else
                  {
@@ -1077,6 +1180,11 @@ void registerCompositionCommands (CommandRegistry& r)
 
                      item.length = params::has (a, "length") ? toTicks (a, params::number (a, "length", 0)) : pat->lengthTicks();
                      item.patternOffset = juce::jlimit (0, maxTimelineTicks, (int) params::number (a, "patternOffset", 0));
+                     item.channel = params::string (a, "channel");   // bloco por canal (16/11)
+
+                     if (item.channel.isNotEmpty())
+                         if (const auto problem = itemChannelProblem (p, item.channel); problem.isNotEmpty())
+                             return CommandResult::fail (problem);
                  }
 
                  item.muted = params::boolean (a, "muted", false);
@@ -1101,6 +1209,8 @@ void registerCompositionCommands (CommandRegistry& r)
                        { "muted", "boolean", false, "Bloco mudo (ferramenta Mudo)"_t },
                        { "stretch", "number", false, "Áudio: o esticar, sem mudar a duração (playlist.stretchItem muda os dois)"_t },
                        { "tape", "boolean", false, "Áudio: o esticar muda o tom junto, como uma fita"_t },
+                       { "channel", "string", false, "Padrão: o bloco passa a tocar só este canal do padrão (id do canal); \"\" volta a tocar "
+                                                     "todos. Para o arranjo: o mesmo padrão com só a melodia na intro e só o kick depois"_t },
                        { "unit", "string", false, "Unidade: ticks (padrão), steps, beats ou bars"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
@@ -1109,6 +1219,16 @@ void registerCompositionCommands (CommandRegistry& r)
 
                  if (item == nullptr)
                      return CommandResult::fail ("Bloco da playlist não encontrado."_t);
+
+                 // bloco por canal (16/11): confere antes de mexer em qualquer campo (o comando não fica pela metade)
+                 if (const auto channel = params::string (a, "channel"); channel.isNotEmpty())
+                 {
+                     if (item->kind != "pattern")
+                         return CommandResult::fail ("Só bloco de padrão toca um canal só (channel); o bloco de áudio já é de um canal."_t);
+
+                     if (const auto problem = itemChannelProblem (p, channel); problem.isNotEmpty())
+                         return CommandResult::fail (problem);
+                 }
 
                  if (params::has (a, "track"))
                  {
@@ -1139,7 +1259,109 @@ void registerCompositionCommands (CommandRegistry& r)
                  if (params::has (a, "tape") && item->kind == "audio")
                      item->tape = params::boolean (a, "tape", false);
 
+                 if (params::has (a, "channel") && item->kind == "pattern")
+                     item->channel = params::string (a, "channel");
+
                  return CommandResult::success();
+             } });
+
+    // Bloco por canal (16/11, pedido do usuário: "colocar cada channel rack separadamente na playlist"): o bloco de
+    // um padrão vira um bloco por canal que tem notas ou passos nele, um embaixo do outro. Cada um é o mesmo padrão
+    // (PlaylistItem::channel), então editar o padrão muda todos; para o arranjo, é só apagar, mover ou aparar o do kick.
+    // O primeiro canal fica no próprio bloco (mesmo id, mesma raia); os outros descem para a primeira raia livre no
+    // trecho (model/LaneStack.h), criando raias se faltar.
+    r.add ({ "playlist.splitByChannel", "Separar bloco por canal",
+             schema ({ { "item", "string", true, "Id do bloco de padrão. Ele vira um bloco para cada canal com notas ou passos no padrão "
+                                                 "(kick, hat, 808, melodia...), empilhados nas raias de baixo, no mesmo trecho. Serve para "
+                                                 "montar o arranjo: depois apague ou apare o bloco de cada canal (a melodia entra sozinha, "
+                                                 "depois o kick...). playlist.updateItem com channel \"\" volta um bloco a tocar tudo"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 const auto* found = p.findItem (params::string (a, "item"));
+
+                 if (found == nullptr)
+                     return CommandResult::fail ("Bloco da playlist não encontrado."_t);
+
+                 const PlaylistItem source = *found;   // a cópia: os blocos novos mudam o endereço dos que já existem
+                 const auto* pat = p.findPattern (source.ref);
+
+                 if (source.kind != "pattern" || pat == nullptr)
+                     return CommandResult::fail ("Só bloco de padrão separa por canal."_t);
+
+                 if (source.locked)
+                     return CommandResult::fail ("O bloco está travado: destrave para separar por canal."_t);
+
+                 if (source.channel.isNotEmpty())
+                     return CommandResult::fail ("Este bloco já toca um canal só."_t);
+
+                 juce::StringArray channels;
+
+                 for (auto& ch : p.channels)
+                     if (! ch.isAudio() && pat->hasContent (ch.id))
+                         channels.add (ch.id);
+
+                 if (channels.isEmpty())
+                     return CommandResult::fail ("O padrão \""_t + pat->name + "\" está vazio: nenhum canal tem notas ou passos nele."_t);
+
+                 // as raias: o primeiro canal no lugar do bloco; os outros, de cima para baixo, sem pisar em bloco nenhum
+                 int lane = 0;
+                 std::vector<lanestack::Busy> busy;
+
+                 for (int t = 0; t < (int) p.playlistTracks.size(); ++t)
+                 {
+                     const auto& id = p.playlistTracks[(size_t) t].id;
+
+                     if (id == source.track)
+                         lane = t;
+
+                     for (auto& i : p.playlistItems)
+                         if (i.track == id && i.id != source.id)
+                             busy.push_back ({ t, i.start, i.end() });
+                 }
+
+                 const auto below = lanestack::stack (busy, lane + 1, source.start, source.end(), channels.size() - 1, maxPlaylistTracks);
+
+                 if (below.empty() && channels.size() > 1)
+                     return CommandResult::fail ("Faltam raias livres na playlist para um bloco por canal (o máximo é "_t
+                                                 + juce::String (maxPlaylistTracks) + " raias)."_t);
+
+                 while (! below.empty() && (int) p.playlistTracks.size() <= below.back())
+                 {
+                     PlaylistTrack t;
+
+                     do
+                         t.id = makeId ("pl");
+                     while (p.findPlaylistTrack (t.id) != nullptr);
+
+                     t.name = "Raia " + juce::String ((int) p.playlistTracks.size() + 1);
+                     p.playlistTracks.push_back (t);
+                 }
+
+                 juce::Array<juce::var> ids, lanes, channelIds;
+
+                 for (int k = 0; k < channels.size(); ++k)
+                 {
+                     channelIds.add (channels[k]);
+
+                     if (k == 0)
+                     {
+                         p.findItem (source.id)->channel = channels[0];
+                         ids.add (source.id);
+                         lanes.add (lane + 1);
+                         continue;
+                     }
+
+                     auto copy = source;   // o mesmo trecho, patternOffset e mudo
+                     copy.id = makeId ("it");
+                     copy.channel = channels[k];
+                     copy.track = p.playlistTracks[(size_t) below[(size_t) (k - 1)]].id;
+                     p.playlistItems.push_back (copy);
+                     ids.add (copy.id);
+                     lanes.add (below[(size_t) (k - 1)] + 1);
+                 }
+
+                 return CommandResult::success (object ({ { "items", ids }, { "channels", channelIds }, { "lanes", lanes } }));
              } });
 
     // Esticar o áudio no tempo (21/10): segurar A e arrastar a borda do bloco. A duração e o esticar mudam

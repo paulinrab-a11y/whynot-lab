@@ -175,7 +175,8 @@ MixerStrip::MixerStrip (AppController& a, const juce::String& id) : app (a), tra
 void MixerStrip::update (const Project& p, const MixerTrack& m)
 {
     // o mixer inteiro se atualiza a cada mudança do projeto: só repinta a trilha cujo desenho mudou (fluidez, 21/10)
-    const auto shown = [this] { return std::make_tuple (name, colour, isMaster, volumeDb, outputName, outputIsMaster, armed, frozen, monitor, fxSummary, fxCount); };
+    const auto shown = [this] { return std::make_tuple (name, colour, isMaster, volumeDb, outputName, outputIsMaster, armed, frozen, monitor, fxSummary, fxCount,
+                                                        groupSize, collapsed, groupColours); };
     const auto before = shown();
 
     name = m.name;
@@ -185,6 +186,12 @@ void MixerStrip::update (const Project& p, const MixerTrack& m)
     outputName = isMaster ? juce::String ("Placa de som") : (p.findMixer (p.resolveOutput (m.output)) != nullptr
                                                                   ? p.findMixer (p.resolveOutput (m.output))->name : juce::String ("Master"));
     outputIsMaster = ! isMaster && p.resolveOutput (m.output) == masterTrackId;
+    groupSize = isMaster ? 0 : p.mixerGroupSize (m.id);
+    collapsed = m.collapsed && groupSize > 0;
+    groupColours.clear();
+
+    for (auto* g : p.mixerGroups (m.id))
+        groupColours.add (theme::fromHex (g->colour));
 
     fader.setTooltip (isMaster ? juce::String ("Volume do master: entra antes dos efeitos do master, e o limitador no fim segura o pico. "
                                                "Duplo clique volta a 0 dB."_t)
@@ -259,11 +266,33 @@ void MixerStrip::paint (juce::Graphics& g)
     if (fluid::needsPaint (g, outputArea()))
         drawRoutePill (g, outputArea().toFloat(), outputName, false, isMaster || outputIsMaster, type::small);
 
+    // grupos (04/12): uma faixa fina no topo para cada grupo por onde a trilha sai, na cor dele (o mais perto embaixo)
+    for (int k = 0; k < groupColours.size() && k < 3; ++k)
+        if (const juce::Rectangle<float> bar (6.0f, 1.0f + 2.5f * (float) k, (float) getWidth() - 12.0f, 2.0f);
+            fluid::needsPaint (g, bar.toNearestInt()))
+        {
+            g.setColour (groupColours[groupColours.size() - 1 - k].withAlpha (0.9f));
+            g.fillRoundedRectangle (bar, 1.0f);
+        }
+
     if (fluid::needsPaint (g, fxArea()))
     {
+        auto text = fxArea();
+
+        // o grupo: a seta recolhe e expande, e o número diz quantas trilhas saem por ele
+        if (groupSize > 0)
+        {
+            const auto fold = foldArea().toFloat();
+            icons::draw (g, collapsed ? Icon::chevronRight : Icon::chevronDown, fold.withWidth (14.0f).reduced (1.0f), colour::text);
+            g.setColour (colour::textDim);
+            g.setFont (numberFont (type::small));
+            g.drawText (juce::String (groupSize), fold.withTrimmedLeft (14.0f), juce::Justification::centredLeft, false);
+            text.removeFromLeft (foldArea().getWidth());
+        }
+
         g.setColour (fxCount > 0 ? colour::textDim : colour::textFaint);
         g.setFont (font (type::small));
-        g.drawFittedText (fxSummary, fxArea().reduced (4, 0), juce::Justification::centred, 1, 0.75f);
+        g.drawFittedText (fxSummary, text.reduced (4, 0), juce::Justification::centred, 1, 0.75f);
     }
 
     // armada: o medidor fino da entrada, logo abaixo do resumo dos efeitos
@@ -377,6 +406,8 @@ void MixerStrip::mouseDown (const juce::MouseEvent& e)
 
     if (outputArea().contains (e.getPosition()) && ! isMaster)
         showOutputMenu();
+    else if (groupSize > 0 && foldArea().contains (e.getPosition()) && ! e.mods.isPopupMenu())
+        toggleCollapsed();
     else if (tapeArea().contains (e.getPosition()) && e.mods.isPopupMenu())
         showNameMenu();
 }
@@ -415,7 +446,7 @@ void MixerStrip::showMonitorMenu()
 
 void MixerStrip::showNameMenu()
 {
-    // o que é raro fica no menu do nome: renomear e congelar (o master só renomeia)
+    // o que é raro fica no menu do nome: renomear, congelar e os grupos (o master só renomeia)
     juce::PopupMenu menu;
     menu.addItem (1, "Renomear");
 
@@ -423,6 +454,18 @@ void MixerStrip::showNameMenu()
     {
         menu.addSeparator();
         menu.addItem (2, "Congelar trilha: o som vira um WAV e a CPU folga"_t, true, frozen);
+        menu.addSeparator();
+        menu.addSectionHeader ("Grupo"_t);
+        menu.addItem (3, "Novo grupo com esta trilha (ela passa a sair por ele)"_t);
+
+        if (groupSize > 0)
+        {
+            menu.addItem (4, collapsed ? "Expandir o grupo ("_t + juce::String (groupSize) + " trilhas)"_t
+                                       : "Recolher o grupo ("_t + juce::String (groupSize) + " trilhas)"_t);
+            menu.addItem (5, "Desfazer o grupo: as trilhas saem por onde ele saía"_t);
+        }
+
+        menu.addItem (-1, "Para pôr outra trilha no grupo, escolha o grupo na saída dela"_t, false);
     }
 
     juce::Component::SafePointer<MixerStrip> safe (this);
@@ -435,7 +478,29 @@ void MixerStrip::showNameMenu()
 
                             if (choice == 1) safe->rename();
                             if (choice == 2) safe->toggleFrozen();
+                            if (choice == 4) safe->toggleCollapsed();
+
+                            if (choice == 3 || choice == 5)
+                            {
+                                const auto result = choice == 3
+                                    ? safe->app.run ("mixer.group", args ({ { "tracks", juce::Array<juce::var> { safe->trackId } } }))
+                                    : safe->app.run ("mixer.ungroup", args ({ { "track", safe->trackId } }));
+
+                                if (safe != nullptr && safe->onStatus)
+                                    safe->onStatus (result.ok ? (choice == 3 ? "Grupo criado: a trilha sai por ele. Ctrl+Z desfaz."_t
+                                                                             : "Grupo desfeito. Ctrl+Z desfaz."_t)
+                                                              : result.error,
+                                                    ! result.ok);
+                            }
                         });
+}
+
+void MixerStrip::toggleCollapsed()
+{
+    const auto result = app.run ("mixer.setCollapsed", args ({ { "track", trackId } }));
+
+    if (! result.ok && onStatus)
+        onStatus (result.error, true);
 }
 
 void MixerStrip::toggleFrozen()
@@ -708,7 +773,7 @@ void MixerView::refresh (const Project& p)
     juce::StringArray wanted;
 
     for (auto& m : p.mixer)
-        if (! m.isMaster())
+        if (! m.isMaster() && ! p.mixerHidden (m.id))   // grupos (04/12): o grupo recolhido esconde as trilhas dele
             wanted.add (m.id);
 
     juce::StringArray existing;
@@ -742,6 +807,12 @@ void MixerView::refresh (const Project& p)
 
     if (auto* master = p.findMixer (masterTrackId))
         masterStrip->update (p, *master);
+
+    // A trilha escolhida sumiu dentro de um grupo recolhido: o grupo que aparece (o recolhido mais de fora).
+    if (p.mixerHidden (selectedTrack))
+        for (auto* g : p.mixerGroups (selectedTrack))
+            if (g->collapsed)
+                selectedTrack = g->id;
 
     // A trilha escolhida saiu (ou nenhuma ainda): a primeira, ou o master.
     if (selectedTrack.isEmpty() || p.findMixer (selectedTrack) == nullptr)

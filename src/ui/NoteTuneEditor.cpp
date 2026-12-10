@@ -1163,10 +1163,4 @@ void NoteTuneWindow::open (AppController& app, const juce::String& itemId, juce:
             setNativeWindowOwner (window->getWindowHandle(), top->getWindowHandle());
 }
 
-void NoteTuneWindow::closeAll()
-{
-    if (NoteTuneWindows::instance != nullptr)
-        NoteTuneWindows::instance->list.clear();
-}
-
 } // namespace whynot

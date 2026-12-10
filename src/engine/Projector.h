@@ -59,12 +59,9 @@ public:
     /** Duração do que toca: padrão × loops (PAT) ou a música inteira (SONG). */
     double lengthSeconds() const noexcept    { return currentLengthSeconds; }
 
-    bool isSongMode() const noexcept         { return songMode; }
-
     /** Gravar automação (26/10): enquanto a pessoa mexe num controle com a gravação ligada, a curva dele fica de
         fora e o controle manda no som (chaves de AutomationTarget::key()). Refaz as curvas na hora. */
     void setAutomationHold (const std::set<juce::String>& keys, const Project&);
-    const std::set<juce::String>& automationHold() const noexcept   { return automationHeld; }
 
     /** O valor (0 a 1) que um parâmetro VST3 tinha antes da curva, e que ele volta a ter quando a curva sai
         (26/10: sem a "automação fantasma"). Não troca um valor já guardado: a primeira curva vence. */
@@ -107,7 +104,6 @@ public:
     /** Comparação A/B da mixagem, fora do modelo e do desfazer: todos os inserts em bypass e os envios
         desligados, e/ou um ganho no fim do master (depois do medidor). Vale a partir do próximo sync(). */
     void setAudition (bool bypassInserts, float trimDb) noexcept   { auditionBypass = bypassInserts; auditionTrimDb = trimDb; }
-    bool isAuditionBypass() const noexcept                         { return auditionBypass; }
 
     /** Inserts que não puderam ser criados (tipo desconhecido, plugin ausente), com o motivo. */
     const juce::StringPairArray& insertProblems() const noexcept   { return fxProblems; }
@@ -124,6 +120,15 @@ public:
 
     /** Canais com problema (sample ou plugin não encontrado, plugin bloqueado ou com erro), com o motivo. */
     const juce::StringPairArray& sampleProblems() const noexcept   { return problems; }
+
+    /** Carregar samples fora da thread de mensagem (samples-async, 10/11). Desligado (o padrão: render, export,
+        autoteste, sem janela), o sync() decodifica na hora, como sempre. Ligado (o app com janela), o sample que
+        não está no cache carrega numa thread de trabalho: o canal fica em silêncio, sem problema, até ele chegar. */
+    void setAsyncSampleLoads (bool on) noexcept   { asyncSampleLoads = on; }
+    int pendingSampleLoads() const;                               // canais esperando sample
+    bool isSampleLoading (const juce::String& channelId) const;
+    void flushPendingLoads();                                     // espera e publica tudo agora (antes de renderizar o Edit ao vivo)
+    std::function<void()> onSampleLoadsChanged;                   // um canal recebeu o sample (ou o erro): a tela se atualiza
 
     /** Congelar (3.5): a trilha do mixer está congelada agora (o motor renderizou o som dela)? */
     bool isFrozen (const juce::String& mixerId) const;
@@ -198,6 +203,7 @@ private:
         float bendRange = 2.0f;    // pitch bend (26/10): o alcance do instrumento, para as curvas das notas virarem pitch wheel
         bool restPitch = false;    // clipe sem curva de pitch num canal que tem curva em outro clipe: o tom volta ao meio (27/10)
         bool restMod = false;      // o mesmo para o mod wheel (CC1 em 0)
+        int portamento = -1;       // glide em VST3 por CC (item 5): o CC 5 (tempo do portamento, 0 a 127); -1 = sem CC
         bool operator== (const MidiSpec&) const = default;
     };
 
@@ -274,6 +280,7 @@ private:
     void rebuildClips (ChannelBinding&, const juce::String& name, std::vector<MidiSpec>, std::vector<AudioSpec>, bool everything);
     te::Clip::Ptr insertMidiClip (te::AudioTrack&, const juce::String& name, const MidiSpec&);
     void writeMidi (te::MidiClip&, const MidiSpec&);
+    te::ClipPosition midiPosition (const MidiSpec&) const;   // o lugar do clipe, em segundos no andamento de agora
     std::vector<MidiSpec> midiFor (const Project&, const Channel&) const;
     void addChokeCuts (const Project&, const Channel&, std::vector<MidiSpec>&) const;
     void syncInstrument (ChannelBinding&, const Channel&);
@@ -303,6 +310,9 @@ private:
 
     te::Edit& edit;
     SampleCache& cache;
+    struct SampleLoads;                         // samples-async: os lotes que os canais esperam (Projector.cpp)
+    std::shared_ptr<SampleLoads> sampleLoads;   // some com o Projector: o pedido em voo vê que ele saiu
+    bool asyncSampleLoads = false;
     const PluginCatalog* catalog;
     const Mode mode;
     const int loops;
@@ -376,8 +386,9 @@ private:
     void switchOnInputs (const juce::String& mixerId);
 
     double appliedBpm = -1.0;
+    std::vector<std::pair<int, double>> appliedTempoMap;   // a curva de andamento posta no Tracktion (tick, BPM)
     int appliedNum = -1, appliedDen = -1;
-    bool tempoChanged = false;
+    bool tempoChanged = false;   // neste sync o BPM ou o denominador do compasso mudou: os segundos dos clipes mudam
     bool songMode = false;
     bool transportLoopManaged = false;
     double currentPatternSeconds = 0.0;

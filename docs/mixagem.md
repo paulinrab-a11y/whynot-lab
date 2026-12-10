@@ -1,6 +1,6 @@
 # Mixagem na WHYNOT LAB
 
-Efeitos nativos, presets e estilos de mixagem para trap, funk, rap e pop. Tudo é da WHYNOT: DSP escrito do zero
+Efeitos nativos, presets e estilos de mixagem para trap, funk, rap, pop, drill, phonk, R&B, lo-fi, afrobeats e reggaeton. Tudo é da WHYNOT: DSP escrito do zero
 (`src/dsp/`), sem copiar código, presets ou curvas de DAW ou plugin comercial. Os presets são pontos de partida
 pensados a partir de práticas de mixagem conhecidas; o ouvido decide o resto.
 
@@ -25,9 +25,9 @@ pensados a partir de práticas de mixagem conhecidas; o ouvido decide o resto.
 
 ![Mixer com o estilo trap: resumo da cadeia em cada faixa e o painel de efeitos do 808](screenshots/3.3-mixer-trap.png)
 
-## Os 30 efeitos
+## Os 31 efeitos
 
-No menu do slot eles vêm por categoria: Voz, Equalização, Dinâmica, Cor, Modulação, Espaço, Imagem e Master. Os doze marcados
+No menu do slot eles vêm por categoria: Voz, Equalização, Dinâmica, Cor, Modulação, Ritmo, Espaço, Imagem e Master. Os doze marcados
 com "(novo)" entraram em 21/10 e estão explicados em [Voz gravada em casa e beat pronto](#voz-gravada-em-casa-e-beat-pronto-efeitos-de-2110).
 Os seis marcados com "(26/10)" vieram do pedido de 26/10 e estão em [Clipper, lo-fi, modulação e EQ dinâmico](#clipper-lo-fi-modulação-e-eq-dinâmico-efeitos-de-2610).
 
@@ -58,6 +58,7 @@ Os seis marcados com "(26/10)" vieram do pedido de 26/10 e estão em [Clipper, l
 | **Chorus** (26/10) | Pad, guitarra e backing mais gordos e largos | 2 ou 4 cópias, velocidade, profundidade, atraso, largura, brilho das cópias |
 | **Flanger** (26/10) | O "avião passando" em hat, pad e transição | Atraso de 0,1 a 10 ms, varredura, realimentação positiva ou negativa, estéreo |
 | **Phaser** (26/10) | Movimento suave em Rhodes, synth e guitarra | 4, 6, 8 ou 12 estágios, centro, profundidade, realimentação, estéreo |
+| **Picote** (08/12) | Stutter do trap, tape stop do phonk, gate rítmico | Preso à grade da música: gate, picote, freio de fita e meia velocidade; veja [Picote](#picote-efeito-de-0812) |
 | **Reverb** | Espaço | Sala, Placa, Salão (rede de atraso com 8 linhas e modulação) |
 | **Delay** | Eco no tempo | Sincronizado ao BPM (1/32 a 1 compasso, com tercinas e pontuadas) ou tempo livre de 1 a 2000 ms, pingue-pongue, filtros, abaixa sob a voz |
 | **Estéreo** | Imagem | Largura 0-200%, grave mono abaixo de uma frequência, balanço, inverter fase, conferir em mono |
@@ -81,8 +82,35 @@ Detalhes técnicos que importam no uso:
   transição suave (testado em `tests/dsp`).
 - **Latência compensada:** saturador, Comp FET, Console e clipper (38 amostras), lo-fi (6 ms), gate (1,5 ms), limitador (~3 ms), afinação (15 ms),
   limpa-voz (21 ms a 48 kHz), tom da voz e harmonia (50 ms) informam a latência e o motor alinha o resto (conferido no autoteste: o ataque não sai do lugar).
+- **Sobreamostragem 4x (10/11):** dois meios-banda FIR de fase linear (63 e 29 coeficientes; os zeros do meia banda são pulados)
+  em estrutura polifásica, com o produto interno em SSE (4 produtos por instrução; caminho escalar equivalente para outros alvos).
+  Mesmos coeficientes e mesma latência (38 amostras na ida e volta, 19 só na ida). A ordem das somas mudou em relação à versão
+  escalar, então a saída difere no arredondamento do float: no pior ponto -123 dBFS com ruído de fundo de escala (rms -144 dBFS);
+  no limitador do master, no máximo -125 dBFS (pico real, LUFS e redução mudam menos de 0,00001 dB). Contra a conta em double, a
+  versão nova erra menos que a antiga. Custo (bloco de 256, i5-9400F): ida e volta estéreo de 62 para 28 µs; limitador de 180 para 88 µs
+  (3,1% para 1,5% do bloco a 44,1 kHz; 6,7% para 3,3% a 96 kHz). Medida: `whynot_oversampler_bench` (`tests/perf/bench_oversampler.cpp`);
+  comparação com a versão antiga: `tests/dsp` ("nova contra a antiga").
 - **Disparo de outra trilha (sidechain):** no compressor, nos comps óptico e FET, no gate, na multibanda e no EQ dinâmico.
 - **Render igual ao que se ouve:** os valores entram sem rampa no começo do export.
+
+## Picote (efeito de 08/12)
+
+Volume e tempo presos à grade da música, para a virada no fim da frase. Só mexe com a música tocando: parado, o som passa
+como está. Ele guarda até 8 s do que passou e toca de novo do jeito que o modo manda:
+
+- **Gate rítmico:** abre no começo de cada pedaço da grade e cala no resto. "Quanto" é a parte aberta (50% = meio pedaço).
+- **Picote:** repete o começo de cada pedaço, do tamanho de "Pedaço" (1/64 a 1/8). É o stutter e o roll de hat do trap.
+- **Freio de fita:** no fim do pedaço, a fita desacelera até parar, com o volume caindo junto. "Quanto" é quanto do pedaço freia.
+- **Meia velocidade:** cada pedaço toca na metade do tempo, uma oitava abaixo.
+
+"Grade" vai de 1/16 a 1 compasso. "Mistura" decide quanto do som mexido entra: automatize de 0 a 100% para ligar o
+efeito só na virada. Depois de um pulo na régua, o pedaço em que a música caiu fica ao vivo; o próximo já picota.
+Presets: roll de hat, vocal chop, freio no fim do compasso, meia velocidade, gate de trance e gate bombeando.
+
+![Picote com o preset de freio no fim do compasso](screenshots/picote-janela.png)
+
+Para a IA: `mixer.addInsert {track, type: "picote", preset?}` e `mixer.setInsertParam` com `mode` (0 gate, 1 picote, 2 freio,
+3 meia velocidade), `division` (0 = 1/16 ... 4 = 1 compasso), `slice` (0 = 1/64 ... 3 = 1/8), `amount` e `mix` em %.
 
 ## Clipper, lo-fi, modulação e EQ dinâmico (efeitos de 26/10)
 
@@ -296,8 +324,8 @@ O MP3 cria picos entre as amostras ao ser decodificado. Por isso o export de MP3
 
 ## Presets
 
-São 194 ao todo: EQ 23, Compressor 13, Saturador 12, Afinação 8, Reverb 7, Transiente 6, Delay 6, Estéreo 6,
-Gate 6, Multibanda 6, Console 6, EQ vintage 6, Tom da voz 6, Harmonia 6, Lo-fi 6, Chorus 6, Limitador 5, Medidor 5, Comp óptico 5,
+São 208 ao todo: EQ 23, Compressor 13, Saturador 12, Afinação 8, Reverb 7, Transiente 6, Delay 6, Estéreo 6,
+Gate 6, Multibanda 6, Console 6, EQ vintage 6, Tom da voz 6, Harmonia 6, Lo-fi 6, Chorus 6, Limitador 11, Medidor 11, Comp óptico 5,
 Comp FET 5, Dobrador 5, Grave+ 5, EQ dinâmico 5, Clipper 5, Flanger 5, Phaser 5, Filtro 4, Nivelador 4, Limpa-voz 4 e De-esser 3. O nome do preset aparece no topo da janela do efeito; um `*` depois
 dele avisa que algum parâmetro foi mudado. Os nomes e descrições saem no `fx.list`.
 
@@ -344,6 +372,26 @@ O que o estilo faz com o que já existe:
 - sem trilha de kick, o compressor de sidechain do 808 vira um compressor comum, com o preset "808 / baixo controle";
 - sem trilha de voz, a multibanda do beat (que só existe para a voz abrir espaço) sai da cadeia, e o resto fica.
 
+### Os seis estilos de 08/12
+
+Drill, phonk, R&B, lo-fi, afrobeats e reggaeton (`allStyles()` em `src/dsp/FxCatalog.cpp`) seguem as mesmas
+regras e usam os presets que já existiam. Cada um ganhou só um preset de limitador e um de medidor com o próprio
+alvo. Onde cada um muda em relação aos quatro primeiros:
+
+| Estilo | O que muda | Master | Alvo |
+|---|---|---|---|
+| Drill | 808 com saturação dura, sidechain do kick e multibanda segurando o sub; voz agressiva; placa e 1/4 | EQ, cola, clipper, grave mono, limitador | ~ -7,5 LUFS |
+| Phonk | Kick e 808 no clipper; melodia com fita cassete; voz suja; sala curta | EQ, cola, fita, clipper, grave mono, limitador | ~ -6,5 LUFS |
+| R&B | Voz com comp óptico, de-esser e dois estágios; grave por igual; chimbal amaciado; apoio molhado (-6 dB); salão | EQ com ar, cola, fita, imagem, limitador macio | ~ -10 LUFS |
+| Lo-fi | Bateria colada e amaciada; sample com piano empoeirado; voz nivelada; sala e slap | EQ, cola, fita, limitador quase parado | ~ -11 LUFS |
+| Afrobeats | Percussão com ataque e aberta; sidechain leve no grave; voz clara; placa e 1/8 pontuado | EQ com ar, cola, fita, grave mono, limitador | ~ -8,5 LUFS |
+| Reggaeton | Kick com peso e caixa com estalo; grave saturado com sidechain; voz comprimida; placa e 1/4 | EQ com ar, cola, fita, clipper, grave mono, limitador | ~ -7 LUFS |
+
+Os seis foram conferidos pelo teste (todo efeito e preset existe, cadeias de até 8, voz e grave com receita, beat
+com a multibanda disparada pela voz) e aplicados no autoteste do app, mas **ninguém ouviu ainda** num projeto de
+verdade. Na música de demonstração do autoteste, sem tocar em nada, o master sai em: drill -7,6, phonk -5,8,
+R&B -10,2, lo-fi -11,6, afrobeats -8,6 e reggaeton -7,0 LUFS (o ganho dos limitadores foi acertado por essa medida).
+
 Os alvos são referências aproximadas do que se ouve em cada gênero, não regra. As plataformas de streaming
 normalizam para perto de -14 LUFS: um master mais alto que isso só soa mais baixo lá, e perde dinâmica.
 O limitador tem o preset "Streaming (-14)" para quem prefere dinâmica.
@@ -378,12 +426,40 @@ devolve o LUFS integrado de um render com e sem efeitos.
 | `mixer.setInsertSidechain {track, insert, source}` | Quem dispara o compressor, os comps óptico e FET, o gate, a multibanda ou um VST3 com entrada de sidechain |
 | `mixer.setSend {track, to, db?, pre?}`, `mixer.removeSend` | Envios: pós-fader (padrão) ou pré-fader com `pre: true` |
 | `mixer.setRole {track, role}`, `mixer.addTrack {name, role?}`, `mixer.removeTrack` | Papéis e buses. `role: ""` volta ao automático |
+| `mixer.group {tracks, name?}`, `mixer.ungroup {track}`, `mixer.setCollapsed {track, on?}` | Grupos (ver "Grupos e pastas" abaixo) |
+| `playlist.groupLanes {tracks, name?}`, `playlist.setLaneFolder {track, folder}`, `playlist.ungroupLanes {track}`, `playlist.setLaneCollapsed {track, on?}` | Pastas de raias na playlist |
 | `mixer.applyStyle {style, tracks?, master?}` | Estilo inteiro, só algumas trilhas ou só o master (`tracks: ["mx_master"]`) |
 | `mixer.compare {mode, song?}` | Comparação sem efeitos x como está, no mesmo LUFS (ver acima) |
 
 Rotas que fariam o som voltar para a própria trilha (saída, envio ou sidechain) são recusadas com explicação.
 
+## Grupos e pastas (04/12)
+
+Pedido 22 da pesquisa: agrupar trilhas, com grupo dentro de grupo, e recolher o que não se está mexendo.
+
+- **Grupo no mixer:** botão direito no nome da trilha → **Novo grupo com esta trilha**. O grupo é uma trilha de
+  mixer de verdade, com papel **Bus**: fader, pan, mudo, solo, efeitos e envios próprios. As trilhas do grupo saem
+  por ele; a pílula da saída (o ícone de rota, embaixo do nome) mostra o nome do grupo. Para pôr outra trilha no
+  grupo, escolha o grupo na saída dela. Um grupo pode sair por outro (bateria → beat → master).
+- **Recolher:** o grupo mostra uma seta e o número de trilhas que saem por ele, no começo da linha dos efeitos.
+  Clique na seta (ou no menu do nome) e as trilhas de dentro somem do mixer, inclusive os grupos de dentro; elas
+  continuam tocando. As trilhas de um grupo têm uma faixa fina no topo, na cor do grupo (uma por nível).
+- **Desfazer o grupo:** quem saía por ele passa a sair por onde ele saía, e ele sai (os envios para ele também).
+- **Pasta na playlist:** botão direito no nome da raia → **Pasta**: nova pasta com esta raia, pôr numa pasta que
+  existe, tirar da pasta, recolher e desfazer. A pasta é uma raia (pode ter blocos): a seta ao lado do número
+  recolhe e expande, e as raias de dentro ficam recuadas. O **mudo da pasta** cala quem está dentro e o **solo da
+  pasta** faz tocar quem está dentro, no play e no export. Recolhida, as raias de dentro somem da tela e continuam tocando.
+- A pasta da playlist e o grupo do mixer são coisas separadas, como no FL: a raia só desenha; quem roteia é o mixer.
+- **Rotas à prova de confusão:** tudo é guardado pelo id da trilha ou da raia, nunca pela posição. Um grupo que
+  faria o som voltar para a própria trilha é recusado, e um arquivo estranho com saídas ou pastas em laço abre com
+  o laço desfeito (vai para o master / a raia fica solta). Cada comando é um passo de Ctrl+Z.
+
 ## No arquivo `.wnl`
+
+Grupos e pastas (04/12): `collapsed` na trilha de mixer e `folder` e `collapsed` na raia da playlist, todos opcionais
+e só gravados quando usados. O esquema não sobe: um projeto sem grupos abre e salva byte a byte igual. O leitor
+ignora campos que não conhece, então um app antigo deve abrir um projeto com grupos tocando igual (o grupo é uma
+saída comum) e só perder a pasta e o recolher; isso não foi testado com o app antigo.
 
 Cada trilha de mixer tem `role`, `inserts` (id, kind, type, bypass, preset, sidechain, params) e `sends` (to, db e,
 só quando ligado, `pre: true`; campo opcional, o esquema não sobe).

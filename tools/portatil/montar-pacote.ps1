@@ -82,7 +82,17 @@ param(
     [switch] $SoApp,
 
     # Inclui a biblioteca do WHYNOT Piano (a pasta de %APPDATA%\WHYNOT LAB\Bibliotecas com o whynot-piano.json) em app\Bibliotecas.
-    [switch] $Piano
+    [switch] $Piano,
+
+    # Atualização automática (docs/portatil.md, seção 2g): grava app\manifesto.json com esta tag da release como versão.
+    # Sem ele, o app do pacote não procura atualização.
+    [string] $Tag = '',
+
+    # O manifesto.json da release publicada antes: o que não mudou aponta para ela e não sobe de novo. Precisa de -Tag.
+    [string] $ManifestoAnterior = '',
+
+    # Pasta onde ficam os arquivos que esta release publica, cada um com o nome do próprio sha256. Precisa de -Tag.
+    [string] $ArquivosDaRelease = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -461,6 +471,18 @@ Aviso "o histórico do git leva o e-mail de autor dos commits ($($mascarados -jo
 else { Ok 'sem código no pacote (-SoApp): o histórico do git e os e-mails de autor ficam de fora' }
 
 $exeNoPacote = Join-Path $Destino 'app\WHYNOT LAB.exe'
+
+# o manifesto da atualização automática entra antes do conteudo.sha256 e do zip: quem baixa o zip já tem a versão
+if ($Tag) {
+    $argsManifesto = @{ PastaApp = (Join-Path $Destino 'app'); Versao = $Tag }
+    if ($ManifestoAnterior) { $argsManifesto.Anterior = $ManifestoAnterior }
+    if ($ArquivosDaRelease) { $argsManifesto.Arquivos = $ArquivosDaRelease }
+    & (Join-Path $PSScriptRoot 'manifesto.ps1') @argsManifesto
+    if ($LASTEXITCODE -ne 0) { Parar 'o manifesto da atualização não foi gerado' }
+    Ok "app\manifesto.json da versão $Tag"
+}
+elseif ($ManifestoAnterior -or $ArquivosDaRelease) { Parar '-ManifestoAnterior e -ArquivosDaRelease precisam de -Tag' }
+
 $assunto = Git-Exigir $principal @('log', '-1', '--format=%h (%cd)', '--date=format:%d/%m/%Y %H:%M', $Ramo) 'não deu para ler o commit'
 $versao = @(
     'WHYNOT LAB: pacote portátil',

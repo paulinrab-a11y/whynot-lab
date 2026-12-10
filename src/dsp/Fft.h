@@ -39,8 +39,6 @@ public:
         }
     }
 
-    int size() const noexcept   { return n; }
-
     /** No lugar. inverse = true devolve a transformada inversa já dividida por n. */
     void transform (std::complex<float>* x, bool inverse) const noexcept
     {

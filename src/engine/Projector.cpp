@@ -498,15 +498,36 @@ void Projector::syncTempo (const Project& p)
 {
     tempoChanged = false;
 
-    if (p.bpm != appliedBpm)
+    // A curva de andamento (08/12) vira o mapa de tempo do Tracktion: tudo que é posto por toTime (notas, clipes,
+    // automação) segue. Só no SONG, como as outras automações; no PAT vale o BPM do projeto.
+    auto map = songMode ? automation::tempoMap (p) : std::vector<std::pair<int, double>>();
+
+    if (p.bpm != appliedBpm || map != appliedTempoMap)
     {
-        edit.tempoSequence.getTempos()[0]->setBpm (p.bpm);
+        auto& seq = edit.tempoSequence;
+
+        for (int i = seq.getNumTempos(); --i >= 1;)
+            seq.removeTempo (i, false);
+
+        seq.getTempos()[0]->setBpm (map.empty() ? p.bpm : map.front().second);
+        seq.getTempos()[0]->setCurve (0.0f);   // reta até o próximo ponto (o bake já fez a tensão virar retas)
+
+        for (auto& [tick, bpm] : map)
+            if (tick > 0)
+                seq.insertTempo (te::BeatPosition::fromBeats (tick / (double) ticksPerBeat), bpm, 0.0f);
+
         appliedBpm = p.bpm;
-        tempoChanged = true;   // clipes são posicionados em segundos: precisam ser refeitos
+        appliedTempoMap = std::move (map);
+        tempoChanged = true;   // os clipes ficam em segundos: o rebuildClips põe cada um no lugar novo
     }
 
     if (p.timeSigNum != appliedNum || p.timeSigDen != appliedDen)
     {
+        // No Tracktion o tempo do compasso é a figura do denominador (240 / (bpm × denominador) segundos): trocar o
+        // denominador muda os segundos de tudo, como o BPM, e o Tracktion não reposiciona os clipes nesse caso.
+        // O numerador só muda a conta dos compassos.
+        tempoChanged = tempoChanged || p.timeSigDen != appliedDen;
+
         auto* ts = edit.tempoSequence.getTimeSigs()[0];
         ts->numerator = p.timeSigNum;
         ts->denominator = p.timeSigDen;
@@ -569,6 +590,142 @@ void Projector::syncMixer (const Project& p)
     }
 }
 
+//==============================================================================
+/** Carregamento assíncrono dos samples (samples-async, 10/11). Cada canal espera um lote: o sample dele e as
+    camadas por força, publicados juntos num setSample só. O lote tem geração: se o canal trocar de sample ou
+    sair antes de o arquivo chegar, a entrega antiga é descartada. O weak_ptr deste objeto é o "ainda existo"
+    do Projector para os pedidos em voo no SampleCache. Thread de mensagem. */
+struct Projector::SampleLoads
+{
+    struct Item
+    {
+        SampleCache::Data data;
+        juce::String error;
+    };
+
+    /** O que o lote é: se o primeiro item é o sample do canal, e a força e o nome de cada camada. */
+    struct Plan
+    {
+        bool hasMain = false;
+        std::vector<float> layerVelocity;
+        juce::StringArray layerNames;
+    };
+
+    loads::Batches<juce::String, Item> batches;
+
+    /** O lote inteiro vai para o sampler do canal (se ele ainda existe) e o problema, se houver, para a lista. */
+    static void publish (Projector& owner, const juce::String& channelId, const Plan& plan, std::vector<Item> items)
+    {
+        auto found = owner.channels.find (channelId);
+
+        if (found == owner.channels.end() || found->second.sampler == nullptr
+            || items.size() != plan.layerVelocity.size() + (plan.hasMain ? 1u : 0u))
+            return;
+
+        auto& b = found->second;
+        SampleCache::Data data;
+        juce::String error;
+        size_t next = 0;
+
+        if (plan.hasMain)
+        {
+            data = std::move (items[0].data);
+            error = items[0].error;
+            next = 1;
+        }
+
+        std::vector<WhynotSamplerPlugin::Layer> layers;
+        juce::StringArray missing;
+
+        for (size_t i = 0; i < plan.layerVelocity.size(); ++i)
+        {
+            if (auto& item = items[next + i]; item.data != nullptr)
+                layers.push_back ({ std::move (item.data), plan.layerVelocity[i] });
+            else
+                missing.add (plan.layerNames[(int) i]);
+        }
+
+        b.sampler->setSample (data, std::move (layers));
+        b.missingLayers = missing.joinIntoString (", ");
+
+        if (data == nullptr)
+            owner.problems.set (channelId, error.isEmpty() ? juce::String ("Canal sem sample.") : error);
+
+        if (b.missingLayers.isNotEmpty() && owner.problems[channelId].isEmpty())
+            owner.problems.set (channelId, "Camada por força não abriu: "_t + b.missingLayers + " (as notas fortes tocam o sample do canal)");
+    }
+
+    /** Abre o lote do canal. O que já está no cache (ou não existe no disco) entra na hora; se tudo está, o canal
+        é publicado aqui mesmo, sem atraso. O resto é pedido ao cache e chega depois, na thread de mensagem. */
+    void request (Projector& owner, const juce::String& channelId, const std::vector<juce::File>& files, Plan plan, bool silenceWhileLoading)
+    {
+        const auto generation = batches.begin (channelId, files.size());   // aposenta o pedido anterior do canal
+
+        if (files.empty())
+        {
+            publish (owner, channelId, plan, {});
+            return;
+        }
+
+        const auto shared = std::make_shared<const Plan> (std::move (plan));
+        bool waiting = false;
+
+        for (size_t i = 0; i < files.size(); ++i)
+        {
+            Item item;
+            item.data = owner.cache.getIfReady (files[i], item.error);
+
+            if (item.data != nullptr || item.error.isNotEmpty())
+            {
+                if (auto done = batches.deliver (channelId, generation, i, std::move (item)))
+                    publish (owner, channelId, *shared, std::move (*done));   // só no último, e só se nenhum ficou esperando
+
+                continue;
+            }
+
+            waiting = true;
+            owner.cache.request (files[i], [weak = std::weak_ptr<SampleLoads> (owner.sampleLoads), &owner, channelId, generation, i, shared]
+                                           (SampleCache::Data data, const juce::String& error)
+            {
+                const auto alive = weak.lock();
+
+                if (alive == nullptr)
+                    return;   // o Projector saiu com o pedido em voo: `owner` não existe mais
+
+                if (auto done = alive->batches.deliver (channelId, generation, i, Item { std::move (data), error }))
+                {
+                    publish (owner, channelId, *shared, std::move (*done));
+
+                    if (owner.onSampleLoadsChanged)
+                        owner.onSampleLoadsChanged();
+                }
+            });
+        }
+
+        // carregando: o canal que trocou de sample cala o antigo (silêncio, sem problema na lista)
+        if (waiting && silenceWhileLoading)
+            if (auto found = owner.channels.find (channelId); found != owner.channels.end() && found->second.sampler != nullptr
+                                                              && found->second.sampler->hasSample())
+                found->second.sampler->setSample (nullptr);
+    }
+};
+
+int Projector::pendingSampleLoads() const
+{
+    return sampleLoads != nullptr ? (int) sampleLoads->batches.pending() : 0;
+}
+
+bool Projector::isSampleLoading (const juce::String& channelId) const
+{
+    return sampleLoads != nullptr && sampleLoads->batches.isPending (channelId);
+}
+
+void Projector::flushPendingLoads()
+{
+    if (pendingSampleLoads() > 0)
+        cache.flushPendingLoads();   // os lotes fecham aqui dentro, pelos callbacks
+}
+
 void Projector::syncChannels (const Project& p, const juce::File& projectFolder)
 {
     problems.clear();
@@ -582,6 +739,9 @@ void Projector::syncChannels (const Project& p, const juce::File& projectFolder)
         {
             if (it->second.track != nullptr)
                 edit.deleteTrack (it->second.track.get());
+
+            if (sampleLoads != nullptr)
+                sampleLoads->batches.cancel (it->first);   // o sample que ainda chegar para ele é descartado
 
             it = channels.erase (it);
         }
@@ -731,8 +891,38 @@ void Projector::syncChannels (const Project& p, const juce::File& projectFolder)
                 layersKey << (juce::File::isAbsolutePath (l.samplePath) ? juce::File (l.samplePath) : projectFolder.getChildFile (l.samplePath)).getFullPathName()
                           << "@" << l.minVelocity << ";";
 
-            if (resolved != b.resolvedSample || layersKey != b.resolvedLayers)
+            if ((resolved != b.resolvedSample || layersKey != b.resolvedLayers) && asyncSampleLoads)
             {
+                // samples-async: o que não está no cache carrega numa thread de trabalho; o lote do canal (o sample
+                // e as camadas) é publicado junto quando o último chega. Tudo no cache: publica já, como antes.
+                if (sampleLoads == nullptr)
+                    sampleLoads = std::make_shared<SampleLoads>();
+
+                SampleLoads::Plan plan;
+                std::vector<juce::File> files;
+                plan.hasMain = c.samplePath.isNotEmpty();
+
+                if (plan.hasMain)
+                    files.push_back (file);
+
+                for (auto& l : c.layers)
+                {
+                    files.push_back (juce::File::isAbsolutePath (l.samplePath) ? juce::File (l.samplePath) : projectFolder.getChildFile (l.samplePath));
+                    plan.layerVelocity.push_back ((float) l.minVelocity / 127.0f);
+                    plan.layerNames.add (files.back().getFileName());
+                }
+
+                const bool mainChanged = resolved != b.resolvedSample;
+                b.resolvedSample = resolved;
+                b.resolvedLayers = layersKey;
+                b.missingLayers.clear();
+                sampleLoads->request (*this, c.id, files, std::move (plan), mainChanged);
+            }
+            else if (resolved != b.resolvedSample || layersKey != b.resolvedLayers)
+            {
+                if (sampleLoads != nullptr)
+                    sampleLoads->batches.cancel (c.id);   // o modo mudou com um pedido em voo: vale o de agora
+
                 juce::String error;
                 auto data = c.samplePath.isEmpty() ? nullptr : cache.get (file, error);
                 std::vector<WhynotSamplerPlugin::Layer> layers;
@@ -757,7 +947,7 @@ void Projector::syncChannels (const Project& p, const juce::File& projectFolder)
                 if (data == nullptr)
                     problems.set (c.id, error.isEmpty() ? juce::String ("Canal sem sample.") : error);
             }
-            else if (! b.sampler->hasSample())
+            else if (! b.sampler->hasSample() && ! isSampleLoading (c.id))   // carregando não é problema
             {
                 problems.set (c.id, "Sample não encontrado: "_t + resolved);
             }
@@ -842,6 +1032,9 @@ std::vector<Projector::MidiSpec> Projector::midiFor (const Project& p, const Cha
             if (item.kind != "pattern" || ! p.itemSounds (item))   // o mudo do bloco e o da raia, com o solo (bloco 4)
                 continue;
 
+            if (! item.playsChannel (c.id))   // bloco por canal (16/11): o bloco de "só o kick" não gera clipe nos outros
+                continue;
+
             if (auto* pat = p.findPattern (item.ref))
             {
                 // o começo do padrão na linha do tempo: as duas metades de um bloco cortado sorteiam como o bloco inteiro
@@ -863,6 +1056,29 @@ std::vector<Projector::MidiSpec> Projector::midiFor (const Project& p, const Cha
     {
         const int length = pat->lengthTicks() * patternLoops (p, *pat);
         midi.push_back ({ 0, length, notesFor (p, *pat, c, length) });
+    }
+
+    // Glide em VST3 (item 5): o plugin não conhece o slide da nota. Num canal mono, "bend" junta a nota e as que deslizam
+    // dela numa nota só, e o pitch wheel faz o caminho no tempo do glide (como o MIDI exportado); "cc" deixa as notas em
+    // legato (o notesFor já sobrepõe) e manda o portamento por CC, para o synth do plugin deslizar sozinho.
+    if (c.isPlugin() && c.mono)
+    {
+        const bool anySlide = std::any_of (midi.begin(), midi.end(), [] (const MidiSpec& m)
+                                           { return std::any_of (m.notes.begin(), m.notes.end(), [] (const Note& n) { return n.slide; }); });
+
+        if (anySlide && c.glideMode == "cc")
+        {
+            // shortcut: 0 a 2000 ms em linha reta para 0 a 127; cada plugin lê o CC 5 numa curva dele (ajuste o glideMs de ouvido)
+            for (auto& m : midi)
+                m.portamento = juce::jlimit (0, 127, juce::roundToInt (c.glideMs / 2000.0f * 127.0f));
+        }
+        else if (anySlide)
+        {
+            const double glideTicks = secondsToTicks (c.glideMs / 1000.0, p.bpm);   // shortcut: o bpm do projeto, sem a automação de tempo
+
+            for (auto& m : midi)
+                m.notes = curves::glidesAsBend (m.notes, glideTicks, curves::bendRangeFor (c));
+        }
     }
 
     // pitch bend (26/10): mudar o alcance do instrumento reescreve as curvas em pitch wheel; sem curva, o knob do synth
@@ -962,11 +1178,21 @@ void Projector::syncInstrument (ChannelBinding& b, const Channel& c)
     - clipe com o mesmo conteúdo fica como está;
     - clipe MIDI que mudou é reescrito no lugar (o mesmo id: o Tracktion corta só as notas que saíram);
     - só sobra apagar ou criar quando o número de clipes muda.
-    O BPM mexe na posição em segundos de tudo: aí é tudo de novo, como antes. */
+    O BPM (e o denominador do compasso) mexe na posição em segundos de tudo, mas não no conteúdo: as notas do
+    clipe MIDI ficam em tempos musicais. Antes era tudo de novo, e arrastar o BPM com a música tocando
+    disparava de novo o 808 e os pads a cada passo. Agora (10/11) o clipe MIDI fica (o mesmo id) e só ganha a
+    posição nova; os de áudio continuam sendo refeitos, porque o corte, os fades e o esticar deles são em
+    segundos e o Tracktion os ajusta ao tamanho do clipe na hora em que são postos. */
 void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::vector<MidiSpec> midi,
                               std::vector<AudioSpec> audio, bool everything)
 {
+    // Quem chama pede "everything" na primeira vez do canal e quando o andamento muda. Só a primeira vez é
+    // motivo: num canal já montado, o andamento novo é tratado no lugar (retimed).
+    const bool retimed = tempoChanged && b.built;
     b.built = true;
+
+    if (retimed)
+        everything = false;
 
     if (b.track == nullptr)
     {
@@ -997,6 +1223,16 @@ void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::
         b.midi.clear();
         b.audio.clear();
         b.midiClips.clear();
+        b.audioClips.clear();
+    }
+    else if (retimed)
+    {
+        // andamento novo: os clipes de áudio saem todos e nascem de novo mais abaixo, como antes
+        for (auto& clip : b.audioClips)
+            if (clip != nullptr)
+                clip->removeFromParent();
+
+        b.audio.clear();
         b.audioClips.clear();
     }
 
@@ -1045,6 +1281,15 @@ void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::
     for (size_t i = 0; i < b.midi.size(); ++i)
         if (! usedMidi[i] && b.midiClips[i] != nullptr)
             b.midiClips[i]->removeFromParent();
+
+    // 5) andamento novo: cada clipe que ficou vai para os segundos novos. O Tracktion já os moveu no setBpm
+    // (EditTimecodeRemapperSnapshot), mas ida e volta por tempos musicais, e não mexe em quem andou menos de
+    // 1 ms; aqui a posição é escrita sempre, pela mesma conta do clipe novo, para o render depois da troca
+    // sair igual ao de um projeto aberto já no andamento novo.
+    if (retimed)
+        for (size_t j = 0; j < midi.size(); ++j)
+            if (midiClips[j] != nullptr)
+                midiClips[j]->setPosition (midiPosition (midi[j]));
 
     // Áudio: o mesmo bloco fica com o mesmo clipe (o esticar segue tocando); o que mudou é refeito
     std::vector<te::Clip::Ptr> audioClips (audio.size());
@@ -1168,9 +1413,14 @@ te::Clip::Ptr Projector::insertMidiClip (te::AudioTrack& track, const juce::Stri
     return clip;
 }
 
+te::ClipPosition Projector::midiPosition (const MidiSpec& spec) const
+{
+    return { { toTime (spec.start), toTime (spec.start + spec.length) }, te::TimeDuration() };
+}
+
 void Projector::writeMidi (te::MidiClip& clip, const MidiSpec& spec)
 {
-    const te::ClipPosition position { { toTime (spec.start), toTime (spec.start + spec.length) }, te::TimeDuration() };
+    const auto position = midiPosition (spec);
 
     if (clip.getPosition() != position)
         clip.setPosition (position);
@@ -1194,6 +1444,29 @@ void Projector::writeMidi (te::MidiClip& clip, const MidiSpec& spec)
                      te::BeatPosition::fromBeats (n.start / (double) ticksPerBeat),
                      te::BeatDuration::fromBeats (n.length / (double) ticksPerBeat),
                      n.velocity, 0, nullptr);
+
+    // Glide em VST3 por CC (item 5): o tempo (CC 5) no começo; em cada nota, o portamento ligado (CC 65) só se ela desliza,
+    // e a nota de onde ela sai (CC 84, o "portamento control"). No mesmo instante os controles vão antes da nota.
+    if (spec.portamento >= 0)
+    {
+        seq.addControllerEvent (te::BeatPosition::fromBeats (0.0), 5, spec.portamento << 7, nullptr);
+        int on = -1;
+
+        for (size_t i = 0; i < spec.notes.size(); ++i)
+        {
+            const auto& n = spec.notes[i];
+            const auto at = te::BeatPosition::fromBeats (n.start / (double) ticksPerBeat);
+            const bool slides = n.slide && i > 0;
+
+            if (slides)
+                seq.addControllerEvent (at, 84, spec.notes[i - 1].key << 7, nullptr);
+
+            if ((int) slides != on)
+                seq.addControllerEvent (at, 65, (slides ? 127 : 0) << 7, nullptr);
+
+            on = (int) slides;
+        }
+    }
 
     // choke: o "All Sound Off" corta as vozes deste canal quando outro do grupo toca
     for (int t : spec.cuts)
@@ -1844,6 +2117,22 @@ void Projector::syncFreeze (const Project& p)
 
         if (frozenNow && frozenSignatures.count (m.id) != 0 && frozenSignatures[m.id] == key)
             continue;
+
+        // samples-async: com sample ainda carregando, o render do congelamento gravaria silêncio. A trilha toca ao
+        // vivo e entra na fila de congelar de novo: o isRefreezeDue() chama o sync até os samples chegarem.
+        if (pendingSampleLoads() > 0)
+        {
+            pendingFreezes[m.id] = { std::move (key), now };
+
+            if (frozenNow)
+            {
+                switchOnInputs (m.id);
+                (void) track.setFrozen (false, te::Track::individualFreeze);
+            }
+
+            frozenSignatures.erase (m.id);
+            continue;
+        }
 
         // O conteúdo de uma trilha que já estava congelada mudou: com espera, ela toca ao vivo agora e o render
         // sai depois que a pessoa parar de mexer (um render por trilha na thread da tela, não um por clique).

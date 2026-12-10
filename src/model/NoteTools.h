@@ -3,6 +3,8 @@
 #include "NoteCurves.h"
 #include "Project.h"
 
+#include <limits>
+#include <map>
 #include <set>
 
 /** As ferramentas de edição do piano roll que o FL tem e a comunidade pede (bloco 1, 22/10): legato,
@@ -179,6 +181,174 @@ inline int strum (std::vector<Note>& notes, const std::set<int>& ids, int stepTi
     return changed;
 }
 
+/** Arpejador (07/12; LMMS #3880 e pedidos de beatmakers, docs/pesquisa-comunidade-2026-12.md): cada acorde (notas que
+    começam juntas) vira uma sequência de notas, uma a cada `rateTicks`, do começo do acorde até o fim da nota mais longa.
+    mode: "up" (da grave para a aguda), "down", "upDown" (vai e volta sem repetir as pontas) ou "random" (do `rng`).
+    `octaves` (1 a 4) repete o acorde oitavas acima; `gate` (0,1 a 1) é a fração do passo que cada nota soa.
+    A força é a maior do acorde; curvas e slide não passam para as notas novas. Grupos com menos de 2 teclas (contando as
+    oitavas) e notas mudas ficam como estão. Devolve os ids que saíram; `added` = quantas notas entraram. */
+inline std::vector<int> arpeggiate (std::vector<Note>& notes, const std::set<int>& ids, int rateTicks, const juce::String& mode,
+                                    int octaves, double gate, juce::Random& rng, int& added)
+{
+    added = 0;
+    rateTicks = juce::jmax (1, rateTicks);
+    octaves = juce::jlimit (1, 4, octaves);
+    const int length = juce::jlimit (1, rateTicks, juce::roundToInt (rateTicks * juce::jlimit (0.1, 1.0, gate)));
+
+    std::map<int, std::vector<const Note*>> chords;   // por começo
+    int nextId = 1;
+
+    for (auto& n : notes)
+    {
+        nextId = juce::jmax (nextId, n.id + 1);
+
+        if (picked (ids, n) && ! n.muted)
+            chords[n.start].push_back (&n);
+    }
+
+    std::set<int> gone;
+    std::vector<Note> fresh;
+
+    for (auto& [start, list] : chords)
+    {
+        std::vector<int> keys;
+        int end = start, velocity = 1;
+
+        for (auto* n : list)
+        {
+            end = juce::jmax (end, n->end());
+            velocity = juce::jmax (velocity, n->velocity);
+
+            for (int o = 0; o < octaves; ++o)
+                if (n->key + 12 * o <= 127)
+                    keys.push_back (n->key + 12 * o);
+        }
+
+        std::sort (keys.begin(), keys.end());
+        keys.erase (std::unique (keys.begin(), keys.end()), keys.end());
+
+        if (keys.size() < 2)
+            continue;
+
+        std::vector<int> order (keys);
+
+        if (mode == "down")
+            std::reverse (order.begin(), order.end());
+        else if (mode == "upDown")
+            order.insert (order.end(), keys.rbegin() + 1, keys.rend() - 1);
+
+        for (auto* n : list)
+            gone.insert (n->id);
+
+        for (int t = start, i = 0; t < end; t += rateTicks, ++i)
+        {
+            Note n;
+            n.id = nextId++;
+            n.start = t;
+            n.length = juce::jmin (length, end - t);
+            n.key = mode == "random" ? keys[(size_t) rng.nextInt ((int) keys.size())] : order[(size_t) i % order.size()];
+            n.velocity = velocity;
+            fresh.push_back (n);
+        }
+    }
+
+    std::vector<int> removed (gone.begin(), gone.end());
+    notes.erase (std::remove_if (notes.begin(), notes.end(), [&gone] (const Note& n) { return gone.count (n.id) != 0; }), notes.end());
+    added = (int) fresh.size();
+    notes.insert (notes.end(), fresh.begin(), fresh.end());
+    return removed;
+}
+
+/** Picotar (chop, 07/12; docs/fl-x-whynot-2026-12.md): cada nota vira repetições de `rateTicks`, da mesma tecla, até
+    onde ela acabava (a última fica com o resto). `fade` de 0 a 1 baixa a força das repetições até (1 - fade) da
+    original no fim: o rolo de hi-hat que some. No máximo 64 pedaços por nota. A primeira repetição fica com o id da
+    nota; as outras ganham ids novos. Devolve quantas notas novas entraram. */
+inline int chop (std::vector<Note>& notes, const std::set<int>& ids, int rateTicks, float fade)
+{
+    if (rateTicks < 1)
+        return 0;
+
+    int nextId = 1;
+
+    for (auto& n : notes)
+        nextId = juce::jmax (nextId, n.id + 1);
+
+    std::vector<Note> extra;
+
+    for (auto& n : notes)
+    {
+        if (! picked (ids, n) || n.length <= rateTicks)
+            continue;
+
+        // no máximo 64 pedaços: numa nota longa o passo cresce, para os pedaços cobrirem a nota inteira
+        const int step = juce::jmax (rateTicks, (n.length + 63) / 64);
+        const int pieces = (n.length + step - 1) / step;
+        const int end = n.end();
+        const auto original = n;
+
+        for (int i = 0; i < pieces; ++i)
+        {
+            auto piece = original;
+            piece.start = original.start + i * step;
+            piece.length = juce::jmin (step, end - piece.start);
+            piece.velocity = juce::jlimit (1, 127, juce::roundToInt (original.velocity * (1.0f - juce::jlimit (0.0f, 1.0f, fade) * (float) i / (float) juce::jmax (1, pieces - 1))));
+            piece.pitch = curves::from (original.pitch, i * step);   // cada pedaço toca o trecho da curva que era dele
+            piece.mod = curves::from (original.mod, i * step);
+            curves::tidy (piece.pitch, curves::Kind::pitch);
+            curves::tidy (piece.mod, curves::Kind::mod);
+
+            if (i == 0)
+            {
+                n = piece;
+            }
+            else
+            {
+                piece.id = nextId++;
+                extra.push_back (piece);
+            }
+        }
+    }
+
+    notes.insert (notes.end(), extra.begin(), extra.end());
+    return (int) extra.size();
+}
+
+/** Flam (07/12): uma nota mais fraca da mesma tecla `gapTicks` antes de cada nota, com a força vezes `level` (0,1 a 1).
+    Nota no começo do padrão não tem onde pôr o flam: ela anda `gapTicks` para frente. Devolve quantas notas entraram. */
+inline int flam (std::vector<Note>& notes, const std::set<int>& ids, int gapTicks, float level)
+{
+    if (gapTicks < 1)
+        return 0;
+
+    int nextId = 1;
+
+    for (auto& n : notes)
+        nextId = juce::jmax (nextId, n.id + 1);
+
+    std::vector<Note> extra;
+
+    for (auto& n : notes)
+    {
+        if (! picked (ids, n))
+            continue;
+
+        if (n.start < gapTicks)
+            n.start = gapTicks;   // a nota vai para frente e o flam fica no lugar dela
+
+        Note grace;
+        grace.id = nextId++;
+        grace.key = n.key;
+        grace.start = n.start - gapTicks;
+        grace.length = gapTicks;
+        grace.velocity = juce::jlimit (1, 127, juce::roundToInt (n.velocity * juce::jlimit (0.1f, 1.0f, level)));
+        grace.muted = n.muted;
+        extra.push_back (grace);
+    }
+
+    notes.insert (notes.end(), extra.begin(), extra.end());
+    return (int) extra.size();
+}
+
 /** A nota da escala mais perto de `key` (empate: a de baixo). */
 inline int nearestInScale (int key, int scaleRoot, const std::vector<int>& degrees)
 {
@@ -208,6 +378,83 @@ inline int toScale (std::vector<Note>& notes, const std::set<int>& ids, int scal
             continue;
 
         const int k = nearestInScale (n.key, scaleRoot, degrees);
+
+        if (k != n.key)
+        {
+            n.key = k;
+            ++changed;
+        }
+    }
+
+    return changed;
+}
+
+/** Espelhar as teclas (08/12, como o "flip" do FL): a grave vira a aguda, em torno do meio entre a mais grave e
+    a mais aguda das notas escolhidas, então nenhuma sai da faixa. Devolve quantas mudaram. */
+inline int flipKeys (std::vector<Note>& notes, const std::set<int>& ids)
+{
+    int lo = 128, hi = -1;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+        {
+            lo = juce::jmin (lo, n.key);
+            hi = juce::jmax (hi, n.key);
+        }
+
+    int changed = 0;
+
+    for (auto& n : notes)
+        if (picked (ids, n) && lo + hi - n.key != n.key)
+        {
+            n.key = lo + hi - n.key;
+            ++changed;
+        }
+
+    return changed;
+}
+
+/** Espelhar no tempo: a frase toca de trás para frente dentro do trecho que ela ocupa (o fim da última vira o
+    começo da primeira). Shortcut: as curvas de pitch e mod da nota não viram junto; inverter quando alguém pedir. */
+inline int flipTime (std::vector<Note>& notes, const std::set<int>& ids)
+{
+    int first = std::numeric_limits<int>::max(), last = 0;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+        {
+            first = juce::jmin (first, n.start);
+            last = juce::jmax (last, n.end());
+        }
+
+    int changed = 0;
+
+    for (auto& n : notes)
+        if (picked (ids, n) && first + last - n.end() != n.start)
+        {
+            n.start = first + last - n.end();
+            ++changed;
+        }
+
+    return changed;
+}
+
+/** Limitar a uma faixa: a nota fora de [low, high] anda de oitava em oitava até cair dentro (a nota continua a
+    mesma, só a oitava muda). A faixa precisa de pelo menos uma oitava (high - low >= 11). */
+inline int limitRange (std::vector<Note>& notes, const std::set<int>& ids, int low, int high)
+{
+    jassert (high - low >= 11);
+    int changed = 0;
+
+    for (auto& n : notes)
+    {
+        if (! picked (ids, n))
+            continue;
+
+        int k = n.key;
+
+        while (k < low)   k += 12;
+        while (k > high)  k -= 12;
 
         if (k != n.key)
         {

@@ -253,7 +253,7 @@ Esforço estimado já contando com o que JUCE + Tracktion Engine entregam pronto
 | 28 | VST3 | — | P (JUCE) | **MVP** |
 | 29 | CLAP | Adoção crescente, mas quase todo plugin CLAP também existe em VST3 | G (formato próprio) | Depois |
 | 30 | Separação de stems por IA | FL, Live, Fender | G | Depois (se você trabalhar muito com sample) |
-| 31 | Tag de produtor automática no MP3 | 1 thread | P | Depois |
+| 31 | Tag de produtor automática no MP3 | 1 thread | P | Feito (07/12): no MP3 do Exportar, guardada no projeto |
 | 32 | Macros: encadear comandos e dar um atalho a eles | REAPER | P (sai quase de graça da camada de comandos) | Depois (v1.1) |
 | 33 | Edição espectral e remoção de ruído | Audacity, REAPER 7.53 | G | Depois (use um plugin) |
 

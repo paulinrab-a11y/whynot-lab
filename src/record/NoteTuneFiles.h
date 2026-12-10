@@ -32,9 +32,6 @@ std::shared_ptr<const SourceAudio> loadAudio (const juce::File&, juce::String& e
     (e nada vai para o cache). */
 std::shared_ptr<const dsp::NoteAnalysis> analyse (const juce::File&, juce::String& error, const std::atomic<bool>* cancel = nullptr);
 
-/** Só da memória: nullptr se o arquivo ainda não foi analisado nesta execução. */
-std::shared_ptr<const dsp::NoteAnalysis> cachedAnalysis (const juce::File&);
-
 /** Para o autoteste: quantas análises saíram do cache do disco e quantas foram feitas. */
 struct CacheCounts { int memory = 0, disk = 0, computed = 0; };
 CacheCounts cacheCounts();

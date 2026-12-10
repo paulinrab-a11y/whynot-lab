@@ -1,13 +1,18 @@
 #include "MainComponent.h"
 #include "DeviceSettings.h"
+#include "DeviceWatch.h"
 #include "NoteNames.h"
 #include "MainWindow.h"
 #include "ShortcutEditor.h"
 #include "PluginWindow.h"
+#include "StemsUi.h"
 #include "WindowOwner.h"
 #include "fx/FxEditor.h"
 #include "synth/SynthEditor.h"
 #include "../app/AppController.h"
+#include "../app/CrashReport.h"
+#include "../app/Updater.h"
+#include "../library/Templates.h"
 
 namespace whynot
 {
@@ -56,6 +61,16 @@ namespace
         for (auto& [key, note] : typingLayout())
             if (key == code)
                 return true;
+
+        return false;
+    }
+
+    // a saída `name` ainda aparece na lista do driver `type`? (o WASAPI refaz a lista antes de avisar da mudança)
+    bool outputListed (juce::AudioDeviceManager& dm, const juce::String& type, const juce::String& name)
+    {
+        for (auto* t : dm.getAvailableDeviceTypes())
+            if (t->getTypeName() == type)
+                return t->getDeviceNames (false).contains (name);
 
         return false;
     }
@@ -112,6 +127,14 @@ MainComponent::MainComponent (AppController& a)
 
     // MIDI learn (bloco 4d): "mexa um knob...", "CC 21 ligado a...", no pé
     app.onNotice = [this] (const juce::String& text, bool isError) { showStatus (text, isError); };
+    app.onPluginFailure = [this] (const juce::String& text, std::function<void()> reload) { statusBar.showError (text, "Recarregar", std::move (reload)); };
+
+    // separação de stems (06/12): o aviso no fim (os stems já entraram na playlist)
+    app.onStems = [this] (const StemSeparator::Status& s, const CommandResult& placed)
+    {
+        stemsProgress = {};
+        stemsui::finished (app, s, placed, [this] (const juce::String& m, bool e) { showStatus (m, e); });
+    };
 
     // a IA (Fase 4): o aviso no pé só aparece com a ponte ligada (--control), pelo setAiHooks
     addChildComponent (aiNotice);
@@ -158,6 +181,13 @@ MainComponent::MainComponent (AppController& a)
         return {};
     };
     app.onPluginsChanged = [this] { browser.refresh(); };
+
+    // Um sample que acabou de carregar (ou falhou) fora da thread de mensagem: o aviso de "sem sample" é do rack.
+    app.getProjector().onSampleLoadsChanged = [this]
+    {
+        pendingScreens |= refreshplan::rack;
+        refreshScreens (shownScreens());
+    };
     app.onScanProgress = [this] (const juce::String& t, double p) { browser.setScanStatus (t, p); };
     browser.onStatus = toStatus;
     browser.onAddInstrument = [this] (const juce::PluginDescription& d)
@@ -205,6 +235,20 @@ MainComponent::MainComponent (AppController& a)
     addAndMakeVisible (mixer);
     addAndMakeVisible (statusBar);
     addChildComponent (welcome);
+
+    // paleta de comandos: executa as ações pelo mesmo mapa das teclas; o resultado dos comandos vai para o pé
+    addChildComponent (palette);
+    palette.onStatus = toStatus;
+    palette.onAction = [this] (const juce::String& id)
+    {
+        const auto it = actions.find (id);
+
+        if (it == actions.end())
+            return false;
+
+        it->second();
+        return true;
+    };
 
     // "Comece aqui" (revisão de iniciante, 22/10): três passos; cada um encolhe o cartão e deixa a orientação no pé
     welcome.onBeat = [this]
@@ -307,6 +351,13 @@ MainComponent::MainComponent (AppController& a)
 
     app.getModel().addListener (this);
     refreshAll();
+
+    // a placa de som é ouvida o tempo todo, não só com a janela de Áudio e MIDI aberta (ui-atualizacao, 10/11)
+    if (! app.isHeadless())
+    {
+        app.getEngine().getDeviceManager().deviceManager.addChangeListener (this);
+        watchAudioDevice();
+    }
     setUiScale ((float) settings->getDoubleValue ("uiScale", 1.0));
 
     // só num projeto novo (não num aberto do disco) e se a pessoa não pediu para não mostrar
@@ -320,30 +371,59 @@ MainComponent::MainComponent (AppController& a)
 
     // queda na última sessão: oferece o autosave depois que a janela aparecer
     juce::Component::SafePointer<MainComponent> safe (this);
-    juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->offerRecovery(); });
+    juce::MessageManager::callAsync ([safe]
+    {
+        if (safe == nullptr)
+            return;
+
+        safe->offerRecovery();
+
+        // (app-autosave) queda com janela de plugin aberta: oferece bloquear o suspeito, por cima da recuperação
+        // (responder antes de reabrir o autosave, que traria o plugin de volta)
+        if (const auto crash = safe->app.takeCrashNotice(); crash.file.isNotEmpty())
+            juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Plugin suspeito", crash.question,
+                                                "Bloquear", "Agora não"_t, safe.getComponent(),
+                                                juce::ModalCallbackFunction::create ([safe, crash] (int choice)
+                                                {
+                                                    if (safe != nullptr && choice == 1)
+                                                        safe->showStatus (safe->app.blockSuspect (crash), false);
+                                                }));
+
+        safe->startupOffersDone = true;   // (avisos-tela) daqui em diante o timer oferece os takes recuperados
+    });
 }
 
 MainComponent::~MainComponent()
 {
     stopTimer();
+    app.getEngine().getDeviceManager().deviceManager.removeChangeListener (this);
     app.getModel().removeListener (this);
     releaseTypedNotes();
     app.onTogglePanel = nullptr;
     app.onShortcutsChanged = nullptr;
     app.onBeatKey = nullptr;
     app.onNotice = nullptr;
+    app.onPluginFailure = nullptr;
+    app.onStems = nullptr;
     app.onPluginsChanged = nullptr;
+    app.getProjector().onSampleLoadsChanged = nullptr;
     app.onScanProgress = nullptr;
     PluginWindow::onClosed = nullptr;
     PluginWindow::nativeEditorFactory = nullptr;
+    app.setPluginWindowFactory (nullptr);   // a lambda guarda this: uma tela fora (captureOffscreen) não pode ficar nela
     setLookAndFeel (nullptr);
     juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
 }
 
 //==============================================================================
-void MainComponent::projectChanged (const ProjectModel&)
+void MainComponent::projectChanged (const ProjectModel& model)
 {
-    refreshAll();
+    projectChangedMasked (model, change::all);
+}
+
+void MainComponent::projectChangedMasked (const ProjectModel&, change::Mask what)
+{
+    refreshAll (what);
     updateBeatNotice();
 }
 
@@ -398,7 +478,8 @@ void MainComponent::updateBeatNotice()
 
 void MainComponent::beatKeyAnalysed()
 {
-    pianoRoll.refresh (app.getModel().get());   // as dicas do 808 dependem da análise
+    pendingScreens |= refreshplan::pianoRoll;   // as dicas do 808 dependem da análise
+    refreshScreens (shownScreens());
     updateBeatNotice();
 
     // o tom do beat é o do projeto: só uma mensagem, sem pedir nada
@@ -540,6 +621,8 @@ juce::Rectangle<int> MainComponent::capturePng (const juce::String& screenName, 
         return {};
     }
 
+    flushPendingRefresh();   // nenhuma tela entra velha na captura
+
     // de software: no Windows a imagem nativa é do Direct2D, e ler dela com um Graphics aberto já travou o autoteste
     auto image = juce::SoftwareImageType().convert (createComponentSnapshot (getLocalBounds(), true, 1.0f));
 
@@ -578,7 +661,7 @@ void MainComponent::cancelAiQuestion()
     updateAiNotice();
 }
 
-void MainComponent::refreshAll()
+void MainComponent::refreshAll (change::Mask what)
 {
     const auto& p = app.getModel().get();
 
@@ -603,23 +686,56 @@ void MainComponent::refreshAll()
 
     transport.refresh (p);
     rack.setSelectedChannel (selectedChannel);
-    rack.refresh (p);
     pianoRoll.setChannel (selectedChannel);
-    pianoRoll.refresh (p);
-    playlist.refresh (p);
-    mixer.refresh (p);
 
-    // O channel rack ocupa a altura do conteúdo (até 60% da tela); o mixer fica com o resto.
-    // Só reajusta quando o número de canais muda, para não desfazer um arrasto da divisória.
-    if (rack.getIdealHeight() != lastRackHeight)
-    {
-        lastRackHeight = rack.getIdealHeight();
-        updateSplit();
-        resized();
-    }
-
-    fitRack (rack, rackViewport);
+    // Só as telas que dependem do que mudou, e só as que estão à vista: a aba de trás e o mixer recolhido ficam
+    // pendentes e se atualizam ao aparecer (resized) ou no flushPendingRefresh (ui-atualizacao, 10/11). Arrastar
+    // uma nota no piano roll refazia as prévias e os blocos da playlist a cada passo do mouse.
+    pendingScreens |= refreshplan::screensFor (what);
+    refreshScreens (shownScreens());
     updateTitle();
+}
+
+refreshplan::Screens MainComponent::shownScreens() const noexcept
+{
+    // pelo estado (a aba e os painéis), não pelo isShowing(): a captura sem janela monta a tela fora da área de trabalho
+    return refreshplan::visibleScreens (showUpper && view == View::channelRack, showUpper && view == View::pianoRoll,
+                                        showUpper && view == View::playlist, showMixer);
+}
+
+void MainComponent::flushPendingRefresh()
+{
+    refreshScreens (refreshplan::allScreens);
+}
+
+void MainComponent::refreshScreens (refreshplan::Screens allowed)
+{
+    const auto plan = refreshplan::split (pendingScreens, allowed);
+
+    if (plan.now == 0)
+        return;
+
+    pendingScreens = plan.pending;   // antes de chamar: o resized() daqui de baixo passa por aqui de novo
+    const auto& p = app.getModel().get();
+
+    if ((plan.now & refreshplan::rack) != 0)       rack.refresh (p);
+    if ((plan.now & refreshplan::pianoRoll) != 0)  pianoRoll.refresh (p);
+    if ((plan.now & refreshplan::playlist) != 0)   playlist.refresh (p);
+    if ((plan.now & refreshplan::mixer) != 0)      mixer.refresh (p);
+
+    if ((plan.now & refreshplan::rack) != 0)
+    {
+        // O channel rack ocupa a altura do conteúdo (até 60% da tela); o mixer fica com o resto.
+        // Só reajusta quando o número de canais muda, para não desfazer um arrasto da divisória.
+        if (rack.getIdealHeight() != lastRackHeight)
+        {
+            lastRackHeight = rack.getIdealHeight();
+            updateSplit();
+            resized();
+        }
+
+        fitRack (rack, rackViewport);
+    }
 }
 
 void MainComponent::selectChannel (const juce::String& id)
@@ -787,6 +903,15 @@ void MainComponent::timerCallback()
             showStatus (rec->lastMessage(), false);
     }
 
+    // separação de stems (06/12): o progresso no pé, com Cancelar (só repinta quando o número muda)
+    if (const auto t = stemsui::progressText (app); t != stemsProgress)
+    {
+        stemsProgress = t;
+
+        if (t.isNotEmpty())
+            statusBar.showNote (t, "Cancelar"_t, [this] { app.run ("audio.cancelStems"); });
+    }
+
     // a escuta pelo app pergunta uma vez se a pessoa está de fone (fatia 8): nas caixas, a voz vira microfonia
     if (auto* rec = app.recorder(); rec != nullptr && rec->headphoneQuestionSerial() != headphoneQuestionSeen)
     {
@@ -814,6 +939,30 @@ void MainComponent::timerCallback()
     if (welcome.isVisible() && app.getModel().file != juce::File())
         welcome.setVisible (false);
 
+    // (avisos-tela) o que o abrir e o salvar tiveram para contar (projeto de versão mais nova, caminhos recusados,
+    // arquivos que não foram para samples/): um por vez no pé, e cada um fica até ser fechado. Vem depois do
+    // "Aberto: ..." e do "Salvo" do mesmo gesto, que saem da frente.
+    for (auto& n : app.takeProjectNotices())
+        pendingNotices.emplace_back (n.text, n.warning);
+
+    // (avisos-tela) take que uma queda deixou sem guardar (achado na partida ou ao abrir o projeto): oferece pôr na
+    // playlist, um por vez, depois das caixas da partida e sem abrir caixa por cima de outra nem no meio de um take.
+    if (startupOffersDone && ! app.isHeadless() && ! app.recoveredTakes.empty()
+        && juce::ModalComponentManager::getInstance()->getNumModalComponents() == 0
+        && ! (app.recorder() != nullptr && app.recorder()->isRecording()))
+        offerRecoveredTake();
+
+    if (! pendingNotices.empty() && ! statusBar.hasPill())
+    {
+        const auto next = pendingNotices.front();
+        pendingNotices.erase (pendingNotices.begin());
+
+        if (next.second)
+            statusBar.showError (next.first);
+        else
+            statusBar.showNote (next.first);
+    }
+
     updateTitle();
 }
 
@@ -836,6 +985,109 @@ void MainComponent::animateFrame (double dt)
     rack.setPlayheadStep (playing && ! p.songMode ? ((int) std::floor (ticks / ticksPerStep + 1.0e-6)) % juce::jmax (1, length) : -1);
     pianoRoll.setPlayhead (playing && ! p.songMode ? std::fmod (ticks, (double) juce::jmax (1, length * ticksPerStep)) : -1.0);
     playlist.setPlayhead (playing && p.songMode ? ticks : -1.0);
+}
+
+//==============================================================================
+// A placa de som que some e volta (ui-atualizacao, 10/11). Antes, só o play avisava que não havia saída.
+void MainComponent::watchAudioDevice()
+{
+    auto& dm = app.getEngine().getDeviceManager().deviceManager;
+    deviceLost = false;
+    watchedSetup = dm.getAudioDeviceSetup();
+    watchedDeviceType = dm.getCurrentAudioDeviceType();
+    watchedOutput = dm.getCurrentAudioDevice() != nullptr ? watchedSetup.outputDeviceName : juce::String();
+}
+
+juce::String MainComponent::describeAudioDevice (juce::AudioDeviceManager& dm)
+{
+    if (auto* device = dm.getCurrentAudioDevice())
+        return device->getTypeName() + " / " + device->getName() + ", " + juce::String (device->getCurrentSampleRate(), 0)
+                 + " Hz, buffer de "_t + juce::String (device->getCurrentBufferSizeSamples()) + " amostras";
+
+    return "nenhum aparelho aberto"_t;
+}
+
+void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    auto& dm = app.getEngine().getDeviceManager().deviceManager;
+    CrashReport::setAudioDevice (describeAudioDevice (dm).toStdString());   // o registro de queda diz a placa da hora
+    const auto setup = dm.getAudioDeviceSetup();
+
+    devicewatch::Facts f;
+    f.watching = watchedOutput.isNotEmpty();
+    f.lost = deviceLost;
+    f.open = dm.getCurrentAudioDevice() != nullptr;
+    f.isWatched = f.open && f.watching && dm.getCurrentAudioDeviceType() == watchedDeviceType && setup.outputDeviceName == watchedOutput;
+    f.watchedListed = f.watching && outputListed (dm, watchedDeviceType, watchedOutput);
+
+    // a última escolha da pessoa em Áudio e MIDI (o JUCE não mexe nela quando cai na saída padrão)
+    if (const auto chosen = dm.createStateXml(); chosen != nullptr && f.lost)
+    {
+        const auto output = chosen->getStringAttribute ("audioOutputDeviceName", chosen->getStringAttribute ("audioDeviceName"));
+        f.explicitOther = output.isNotEmpty() && (output != watchedOutput || chosen->getStringAttribute ("deviceType") != watchedDeviceType);
+    }
+
+    const auto keys = app.getKeyMap().describeKeys ("view.settings");
+    const auto whereToFix = "Áudio e MIDI"_t + (keys.isNotEmpty() ? " (" + keys + ")" : juce::String());
+    const auto name = juce::String ("\"") + watchedOutput + "\"";
+    auto openSettings = [this] { showAudioSettings(); };
+
+    switch (devicewatch::decide (f))
+    {
+        case devicewatch::Action::none:
+            break;
+
+        case devicewatch::Action::track:
+            watchAudioDevice();
+            break;
+
+        case devicewatch::Action::lostNoSound:
+            deviceLost = true;
+            statusBar.showError ("A placa de som "_t + name + " foi desconectada: sem saída de som. Conecte de novo (ela volta sozinha) ou escolha outra saída em "_t
+                                     + whereToFix + ".",
+                                 "Abrir Áudio e MIDI"_t, openSettings);
+            break;
+
+        case devicewatch::Action::lostFallback:
+            deviceLost = true;
+            statusBar.showNote ("A placa de som "_t + name + " foi desconectada. O som passou para \""_t + setup.outputDeviceName
+                                    + "\". Quando ela voltar, o som volta para ela. Outra saída: "_t + whereToFix + ".",
+                                "Abrir Áudio e MIDI"_t, openSettings);
+            break;
+
+        case devicewatch::Action::returned:
+            watchAudioDevice();
+            statusBar.showInfo ("A placa de som "_t + name + " voltou: o som está nela de novo."_t);
+            break;
+
+        case devicewatch::Action::reopen:
+        {
+            // gravando, a placa não troca no meio do take; e se o driver agora é outro, a escolha fica com a pessoa
+            auto* rec = app.recorder();
+
+            if ((rec != nullptr && rec->isRecording()) || dm.getCurrentAudioDeviceType() != watchedDeviceType)
+            {
+                watchAudioDevice();
+                statusBar.showNote ("A placa de som "_t + name + " voltou. Para usar de novo, escolha a saída em "_t + whereToFix + ".",
+                                    "Abrir Áudio e MIDI"_t, openSettings);
+                break;
+            }
+
+            // do jeito que estava (saída, taxa e buffer). O false não mexe na escolha guardada. O aviso de mudança
+            // que isto dispara chega depois (é assíncrono) e só confirma a vigia.
+            const auto error = dm.setAudioDeviceSetup (watchedSetup, false);
+            const bool opened = error.isEmpty() && dm.getCurrentAudioDevice() != nullptr;
+            watchAudioDevice();   // deu ou não, para de esperar: uma falha não vira laço de tentativas
+
+            if (opened)
+                statusBar.showInfo ("A placa de som "_t + name + " voltou: o som está nela de novo."_t);
+            else
+                statusBar.showError ("A placa de som "_t + name + " voltou, mas não abriu"_t + (error.isNotEmpty() ? " (" + error + ")" : juce::String())
+                                         + ". Escolha a saída em "_t + whereToFix + ".",
+                                     "Abrir Áudio e MIDI"_t, openSettings);
+            break;
+        }
+    }
 }
 
 void MainComponent::showStatus (const juce::String& text, bool isError)
@@ -876,6 +1128,9 @@ void MainComponent::paintOverChildren (juce::Graphics& g)
 
 void MainComponent::resized()
 {
+    // toda troca de aba e todo painel que abre passam por aqui: a tela que apareceu se atualiza antes de ser desenhada
+    refreshScreens (shownScreens());
+
     layoutBeatNotice();
     updateSplit();
 
@@ -987,6 +1242,7 @@ void MainComponent::buildActions()
         { "view.mixer",            toggle ("mixer") },
         { "view.settings",         [this] { showAudioSettings(); } },
         { "view.shortcuts",        [this] { ShortcutEditor::show (app, this); } },
+        { CommandPalette::actionId, [this] { palette.open(); } },
         { "keyboard.typing",       [this] { setTypingKeyboard (! typingKeyboard); } },
         { "record.captureMidi",    [this]
           {
@@ -1219,6 +1475,19 @@ void MainComponent::setSoundsVisible (bool visible)
 
 void MainComponent::togglePanel (const juce::String& panel)
 {
+    // templates (16/11): as duas ações da paleta (template.choose e template.saveDialog) abrem a escolha e o nome
+    if (panel == "template.choose")
+    {
+        templateMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&transport));
+        return;
+    }
+
+    if (panel == "template.saveDialog")
+    {
+        saveTemplateDialog();
+        return;
+    }
+
     // A tecla da tela que já está à vista esconde ela (se o mixer estiver aberto);
     // a de outra tela troca para ela. Nunca fica tudo escondido.
     if (panel == "plugins")
@@ -1275,6 +1544,7 @@ void MainComponent::showFileMenu()
     const bool saved = app.getModel().file != juce::File();
 
     add ("file.new", "Novo projeto", [this] { newProject(); });
+    menu.addSubMenu ("Novo a partir de template"_t, templateMenu());
     add ("file.open", "Abrir...", [this] { openProject(); });
     add ("file.openAutosave", "Abrir um autosave...", [this] { openAutosave(); });
     add ("file.importMidi", "Importar MIDI...", [this] { importMidi(); });
@@ -1282,6 +1552,26 @@ void MainComponent::showFileMenu()
     add ("file.save", "Salvar", [this] { saveProject (false); });
     add ("file.saveAs", "Salvar como...", [this] { saveProject (true); });
     add ("file.saveNewVersion", "Salvar nova versão"_t, [this] { saveNewVersion(); }, saved);
+    add ("template.saveDialog", "Salvar como template..."_t, [this] { saveTemplateDialog(); });
+    {
+        // templates (16/11): qual o "novo projeto" usa, e apagar os seus (vão para Templates/apagados)
+        juce::PopupMenu choose, remove;
+        const auto chosen = templates::defaultName();
+        choose.addItem ("De fábrica (o kit em 140 BPM)"_t, true, chosen.isEmpty(),
+                        [this] { runCommand ("template.setDefault", args ({ { "name", "" } })); });
+
+        for (auto& t : templates::list())
+        {
+            choose.addItem (t.name, true, t.isDefault, [this, name = t.name] { runCommand ("template.setDefault", args ({ { "name", name } })); });
+
+            if (! t.factory)
+                remove.addItem (t.name, [this, name = t.name] { runCommand ("template.delete", args ({ { "name", name } })); });
+        }
+
+        menu.addSubMenu ("Template do novo projeto"_t, choose);
+        menu.addSubMenu ("Apagar template"_t, remove, remove.getNumItems() > 0);
+    }
+    menu.addItem ("Limpar o projeto (tirar o que não é usado)..."_t, [this] { cleanupProject(); });
     menu.addSeparator();
     add ("export.wav", "Exportar WAV...", [this] { showExport (ExportDialog::Format::wav); });
     add ("export.mp3", "Exportar MP3...", [this] { showExport (ExportDialog::Format::mp3); });
@@ -1318,7 +1608,11 @@ void MainComponent::showFileMenu()
 
     menu.addSubMenu ("Tema de cores", themes);
     menu.addSeparator();
-    menu.addItem ("Sobre a WHYNOT LAB...", [this] { showAbout(); });
+
+    juce::PopupMenu help;
+    help.addItem ("Procurar atualização..."_t, [this] { checkForUpdate (true); });
+    help.addItem ("Sobre a WHYNOT LAB...", [this] { showAbout(); });
+    menu.addSubMenu ("Ajuda", help);
     menu.addItem ("Sair", [] { juce::JUCEApplication::getInstance()->systemRequestedQuit(); });
 
     menu.showMenuAsync (juce::PopupMenu::Options().withMinimumWidth (260));
@@ -1331,7 +1625,8 @@ void MainComponent::showAbout()
         "WHYNOT LAB, a DAW da WHYNOT.\n\n"
         "Feita com o JUCE (AGPLv3) e o Tracktion Engine (GPLv3 ou posterior). "
         "MP3 com o LAME (LGPL). ASIO pelo SDK da Steinberg (GPLv3). "
-        "Esticar o áudio no tempo com o signalsmith-stretch (Signalsmith Audio, MIT).\n\n"
+        "Esticar o áudio no tempo com o signalsmith-stretch (Signalsmith Audio, MIT). "
+        "Separar stems com o demucs.cpp (Sevag H, MIT) e o Eigen (MPL-2.0); o modelo HTDemucs (Meta) é baixado à parte.\n\n"
         "WHYNOT Piano: Salamander Grand Piano V3, gravado por Alexander Holm, licença CC BY 3.0 "
         "(creativecommons.org/licenses/by/3.0). Modificado para a WHYNOT LAB: 8 das 16 camadas de força, "
         "sem o ruído do pedal. Origem: freepats.zenvoid.org.");
@@ -1343,6 +1638,123 @@ void MainComponent::showAbout()
                                       .withButton ("Fechar")
                                       .withAssociatedComponent (this),
                                   nullptr);
+}
+
+//==============================================================================
+// Atualização automática (05/12, src/app/Updater.h). Nada aqui interrompe quem está produzindo: a conferência e o
+// download rodam em segundo plano, o aviso fica no pé até ser fechado, e o app só fecha quando a pessoa clica em
+// "Reabrir e atualizar" (perguntando antes do projeto não salvo).
+void MainComponent::startUpdateCheck()
+{
+    juce::Component::SafePointer<MainComponent> safe (this);
+
+    // a instalação da partida (--instalar-atualizacao) não deu certo: conta o porquê
+    if (auto& notice = update::startupNotice(); notice.isNotEmpty())
+    {
+        statusBar.showError (notice);
+        notice.clear();
+    }
+
+    // depois das caixas da partida e do carregamento do piano
+    juce::Timer::callAfterDelay (8000, [safe] { if (safe != nullptr) safe->checkForUpdate (false); });
+}
+
+void MainComponent::checkForUpdate (bool userAsked)
+{
+    if (updater == nullptr)
+        updater = std::make_unique<update::Checker> (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory(),
+                                                     [] { return update::githubSource(); });
+
+    if (updater->isBusy())
+    {
+        if (userAsked)
+            showStatus ("A atualização já está sendo conferida ou baixada."_t, false);
+
+        return;
+    }
+
+    if (userAsked)
+        showStatus ("Procurando atualização..."_t, false);
+
+    juce::Component::SafePointer<MainComponent> safe (this);
+    updater->check ([safe, userAsked] (const update::Checker::Found& found)
+    {
+        if (safe == nullptr)
+            return;
+
+        if (found.available)
+            safe->offerUpdate (found.plan);
+        else if (userAsked)
+            safe->showStatus (found.message, ! found.ok);
+        // na partida, sem rede ou numa cópia de desenvolvimento, fica quieto
+    });
+}
+
+void MainComponent::offerUpdate (const update::Plan& plan)
+{
+    juce::Component::SafePointer<MainComponent> safe (this);
+
+    // um erro ou orientação no pé tem a vez: o aviso da versão nova espera um minuto
+    if (statusBar.hasPill())
+    {
+        juce::Timer::callAfterDelay (60000, [safe, plan] { if (safe != nullptr) safe->offerUpdate (plan); });
+        return;
+    }
+
+    const auto megabytes = juce::String (juce::jmax (0.1, (double) plan.bytes / (1024.0 * 1024.0)), 1) + " MB";
+    statusBar.showNote ("Versão nova da WHYNOT LAB: "_t + plan.remote.version + " (" + megabytes + " para baixar). Os seus projetos não mudam."_t,
+                        "Atualizar", [safe, plan] { if (safe != nullptr) safe->downloadUpdate (plan); });
+}
+
+void MainComponent::downloadUpdate (update::Plan plan)
+{
+    if (updater == nullptr || updater->isBusy())
+        return;
+
+    juce::Component::SafePointer<MainComponent> safe (this);
+    const auto version = plan.remote.version;
+    statusBar.showNote ("Baixando a "_t + version + "... pode continuar produzindo.");
+
+    updater->download (plan,
+                       [safe, version] (float done)
+                       {
+                           if (safe != nullptr)
+                               safe->statusBar.showNote ("Baixando a "_t + version + ": " + juce::String (juce::roundToInt (done * 100.0f))
+                                                         + "%... pode continuar produzindo.");
+                       },
+                       [safe, plan] (juce::Result r)
+                       {
+                           if (safe == nullptr)
+                               return;
+
+                           if (r.failed())
+                               safe->statusBar.showError ("A atualização não foi baixada ("_t + r.getErrorMessage() + "). A versão de agora continua."_t,
+                                                          "Tentar de novo", [safe, plan] { if (safe != nullptr) safe->downloadUpdate (plan); });
+                           else
+                               safe->statusBar.showNote ("A "_t + plan.remote.version + " está baixada e conferida. Reabra o app quando quiser."_t,
+                                                         "Reabrir e atualizar", [safe, plan] { if (safe != nullptr) safe->installUpdate (plan); });
+                       });
+}
+
+void MainComponent::installUpdate (const update::Plan&)
+{
+    if (app.isExportingInBackground())
+    {
+        showStatus ("Espere a exportação terminar para reabrir o app."_t, true);
+        return;
+    }
+
+    if (auto* w = findParentComponentOfClass<MainWindow>(); w != nullptr && ! w->confirmDiscardChanges())
+        return;
+
+    // a troca é na partida do próprio app (Main.cpp, --instalar-atualizacao), com este processo fechado
+    if (updater == nullptr || ! updater->restartToInstall())
+    {
+        showStatus ("Não deu para reabrir o app para atualizar. Feche e abra de novo."_t, true);
+        return;
+    }
+
+    juce::JUCEApplication::quit();
 }
 
 void MainComponent::askHeadphones()
@@ -1378,6 +1790,53 @@ void MainComponent::saveNewVersion()
     showStatus (result.ok ? "Versão nova salva: "_t + juce::File (result.value["path"].toString()).getFileName() : result.error, ! result.ok);
 }
 
+void MainComponent::cleanupProject()
+{
+    const auto preview = app.run ("project.cleanup", [] { auto o = new juce::DynamicObject(); o->setProperty ("dryRun", true); return juce::var (o); }());
+
+    if (! preview.ok || (int) preview.value["total"] == 0)
+    {
+        showStatus (preview.ok ? "O projeto já está limpo: tudo é usado."_t : preview.error, ! preview.ok);
+        return;
+    }
+
+    auto names = [&preview] (const char* key, const juce::String& title)
+    {
+        const auto* list = preview.value[key].getArray();
+
+        if (list == nullptr || list->isEmpty())
+            return juce::String();
+
+        juce::StringArray n;
+
+        for (auto& v : *list)
+            n.add (v["name"].toString());
+
+        return title + " (" + juce::String (list->size()) + "): " + n.joinIntoString (", ") + "\n";
+    };
+
+    const auto text = "Sai do projeto o que não toca nem é usado:\n\n"_t + names ("channels", "Canais")
+                      + names ("patterns", "Padrões vazios"_t) + names ("mixerTracks", "Trilhas de mixer sem entrada"_t)
+                      + "\nCtrl+Z volta tudo de uma vez."_t;
+    juce::Component::SafePointer<MainComponent> safe (this);
+
+    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Limpar o projeto", text, "Limpar", "Cancelar", this,
+                                        juce::ModalCallbackFunction::create ([safe] (int choice)
+                                        {
+                                            if (safe == nullptr)
+                                                return;
+
+                                            safe->grabKeyboardFocus();
+
+                                            if (choice != 1)
+                                                return;
+
+                                            const auto result = safe->app.run ("project.cleanup");
+                                            safe->showStatus (result.ok ? "Projeto limpo: "_t + juce::String ((int) result.value["total"]) + " itens saíram (Ctrl+Z volta)."_t
+                                                                        : result.error, ! result.ok);
+                                        }));
+}
+
 void MainComponent::showExport (ExportDialog::Format format)
 {
     ExportDialog::show (app, format, this, [safe = juce::Component::SafePointer<MainComponent> (this)] (const juce::String& m, bool e)
@@ -1391,6 +1850,37 @@ void MainComponent::offerRecovery()
 {
     const auto recovery = app.takeRecovery();
 
+    // relatório de travamento novo (item 7): avisa primeiro, numa janela; nada é enviado, quem manda é a pessoa
+    if (recovery.crashReport != juce::File())
+    {
+        auto later = recovery;
+        later.crashReport = juce::File();   // a recuperação do autosave vem depois, com o mesmo Recovery
+        juce::Component::SafePointer<MainComponent> safe (this);
+
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "A WHYNOT LAB fechou sozinha da última vez"_t,
+                                            "A sessão anterior "_t + recovery.crash + ".\n\nFicou um relatório (um .txt e um .dmp) na pasta "_t
+                                              + recovery.crashReport.getParentDirectory().getFullPathName()
+                                              + ". Ele não é enviado para lugar nenhum: se quiser ajudar, mande os dois arquivos ao suporte."_t,
+                                            "Abrir a pasta", "Fechar", this,
+                                            juce::ModalCallbackFunction::create ([safe, later, report = recovery.crashReport] (int choice)
+                                            {
+                                                if (choice == 1)
+                                                    report.revealToUser();
+
+                                                if (safe != nullptr)
+                                                {
+                                                    safe->grabKeyboardFocus();
+                                                    safe->offerAutosave (later);
+                                                }
+                                            }));
+        return;
+    }
+
+    offerAutosave (recovery);
+}
+
+void MainComponent::offerAutosave (const Session::Recovery& recovery)
+{
     if (recovery.autosave == juce::File())
         return;
 
@@ -1425,7 +1915,71 @@ void MainComponent::newProject()
         return;
 
     runCommand ("project.new");
-    showStatus ("Projeto novo com o kit WHYNOT", false);
+    const auto chosen = templates::defaultName();
+    showStatus (chosen.isEmpty() ? "Projeto novo com o kit WHYNOT"_t : "Projeto novo a partir do template \""_t + chosen + "\"", false);
+}
+
+juce::PopupMenu MainComponent::templateMenu()
+{
+    // os de fábrica primeiro, depois os seus (templates::list); o do "novo projeto" vem marcado
+    juce::PopupMenu menu;
+    bool userSection = false;
+
+    for (auto& t : templates::list())
+    {
+        if (! t.factory && ! userSection)
+        {
+            menu.addSectionHeader ("Seus templates"_t);
+            userSection = true;
+        }
+
+        juce::PopupMenu::Item item (t.name + (t.isDefault ? " (padrão)"_t : juce::String()));
+        item.setAction ([this, name = t.name] { newFromTemplate (name); });
+        menu.addItem (item);
+    }
+
+    return menu;
+}
+
+void MainComponent::newFromTemplate (const juce::String& name)
+{
+    if (auto* w = findParentComponentOfClass<MainWindow>(); w != nullptr && ! w->confirmDiscardChanges())
+        return;
+
+    const auto r = app.run ("template.new", args ({ { "name", name } }));
+    showStatus (r.ok ? "Projeto novo a partir do template \""_t + name + "\"" : r.error, ! r.ok);
+}
+
+void MainComponent::saveTemplateDialog()
+{
+    // O nome e o que vai junto: tudo (as notas, os blocos e a automação também, um esqueleto de arranjo) ou só a
+    // estrutura (canais, mixer, BPM, tom e raias). O diálogo fica no membro até fechar.
+    templateDialog = std::make_unique<juce::AlertWindow> ("Salvar como template"_t,
+        "O template guarda o projeto aberto como ponto de partida: canais, samples, plugins, mixer, BPM e tom. "
+        "\"Novo a partir de template\" abre uma cópia dele, sem mexer no template."_t,
+        juce::MessageBoxIconType::NoIcon, this);
+    templateDialog->addTextEditor ("name", app.getModel().get().name, "Nome do template"_t);
+    templateDialog->addButton ("Salvar tudo"_t, 1, juce::KeyPress (juce::KeyPress::returnKey));
+    templateDialog->addButton ("Só a estrutura"_t, 2);
+    templateDialog->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<MainComponent> safe (this);
+    templateDialog->enterModalState (true, juce::ModalCallbackFunction::create ([safe] (int choice)
+    {
+        if (safe == nullptr)
+            return;
+
+        const auto name = safe->templateDialog != nullptr ? safe->templateDialog->getTextEditorContents ("name").trim() : juce::String();
+        juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->templateDialog.reset(); });   // fora do aviso dele
+        safe->grabKeyboardFocus();
+
+        if (choice == 0)
+            return;
+
+        const auto r = safe->app.run ("template.save", args ({ { "name", name }, { "clearNotes", choice == 2 } }));
+        safe->showStatus (r.ok ? "Template \""_t + r.value["name"].toString() + "\" salvo. Arquivo > Novo a partir de template abre uma cópia."_t
+                               : r.error, ! r.ok);
+    }), false);
 }
 
 void MainComponent::openProject()
@@ -1487,6 +2041,14 @@ bool MainComponent::saveProject (bool asNew)
 
     if (! asNew && app.getModel().file != juce::File())
     {
+        // (avisos-tela) projeto de uma versão mais nova: pergunta antes do primeiro salvar por cima. Quem chamou
+        // (o "salvar antes de fechar?") recebe false e não segue: a resposta desta caixa é que salva.
+        if (const auto question = app.newerAppSaveQuestion(); question.isNotEmpty())
+        {
+            askNewerAppSave (question, {});
+            return false;
+        }
+
         const auto result = app.run ("project.save");
         showStatus (result.ok ? "Salvo" : result.error, ! result.ok);
         return result.ok;
@@ -1510,10 +2072,111 @@ bool MainComponent::saveProject (bool asNew)
                               if (file.getParentDirectory().getFileName() != file.getFileNameWithoutExtension())
                                   file = file.getParentDirectory().getChildFile (file.getFileNameWithoutExtension()).getChildFile (file.getFileName());
 
-                              const auto result = app.run ("project.save", args ({ { "path", file.withFileExtension ("wnl").getFullPathName() } }));
-                              showStatus (result.ok ? "Salvo em " + file.getParentDirectory().getFullPathName() : result.error, ! result.ok);
+                              // (avisos-tela) "Salvar como" em cima do próprio arquivo da versão mais nova também pergunta
+                              if (const auto question = app.newerAppSaveQuestion (file); question.isNotEmpty())
+                              {
+                                  askNewerAppSave (question, file);
+                                  return;
+                              }
+
+                              const auto save = [this, file]
+                              {
+                                  const auto result = app.run ("project.save", args ({ { "path", file.withFileExtension ("wnl").getFullPathName() } }));
+                                  showStatus (result.ok ? "Salvo em " + file.getParentDirectory().getFullPathName() : result.error, ! result.ok);
+                              };
+
+                              // A pasta do projeto mudou o caminho depois do aviso do seletor: um projeto com o mesmo nome
+                              // já lá dentro seria sobrescrito sem pergunta.
+                              if (file != fc.getResult() && file.withFileExtension ("wnl").existsAsFile())
+                              {
+                                  juce::Component::SafePointer<MainComponent> safe (this);
+                                  juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Projeto já existe"_t,
+                                                                      "Já existe um projeto em "_t + file.withFileExtension ("wnl").getFullPathName()
+                                                                          + ". Salvar por cima dele?",
+                                                                      "Salvar por cima", "Cancelar", this,
+                                                                      juce::ModalCallbackFunction::create ([safe, save] (int choice)
+                                                                      {
+                                                                          if (safe == nullptr)
+                                                                              return;
+
+                                                                          safe->grabKeyboardFocus();
+
+                                                                          if (choice == 1)
+                                                                              save();
+                                                                          else
+                                                                              safe->showStatus ("Não salvou."_t, false);
+                                                                      }));
+                                  return;
+                              }
+
+                              save();
                           });
     return false;
+}
+
+void MainComponent::offerRecoveredTake()
+{
+    // Um take por caixa; o próximo vem pelo timer quando esta fechar. O texto e a ação são da AppController
+    // (o autoteste lê e chama os mesmos). O primeiro botão devolve 1; o segundo e o Esc, 0 (fica na pasta).
+    const auto take = app.recoveredTakes.front();
+    app.recoveredTakes.erase (app.recoveredTakes.begin());
+    juce::Component::SafePointer<MainComponent> safe (this);
+
+    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Gravação recuperada"_t, app.recoveredTakeQuestion (take),
+                                        "Pôr na playlist"_t, "Deixar na pasta", this,
+                                        juce::ModalCallbackFunction::create ([safe, take] (int choice)
+                                        {
+                                            if (safe == nullptr)
+                                                return;
+
+                                            safe->grabKeyboardFocus();   // o aviso fechou: os atalhos voltam para cá
+
+                                            if (choice != 1)
+                                            {
+                                                safe->statusBar.showNote (safe->app.recoveredTakeLeftText (take), "Abrir a pasta"_t,
+                                                                          [take] { take.file.revealToUser(); });
+                                                return;
+                                            }
+
+                                            const auto result = safe->app.placeRecoveredTake (take);
+
+                                            if (! result.ok)
+                                            {
+                                                safe->showStatus (result.error, true);
+                                                return;
+                                            }
+
+                                            safe->showView (View::playlist);
+                                            safe->showStatus (safe->app.recoveredTakePlacedText (take), false);
+                                        }));
+}
+
+void MainComponent::askNewerAppSave (const juce::String& question, const juce::File& target)
+{
+    // A mesma caixa da recuperação: o primeiro botão devolve 1; o segundo e o Esc, 0 (não salva).
+    juce::Component::SafePointer<MainComponent> safe (this);
+
+    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Projeto de uma versão mais nova"_t, question,
+                                        "Salvar por cima", "Cancelar", this,
+                                        juce::ModalCallbackFunction::create ([safe, target] (int choice)
+                                        {
+                                            if (safe == nullptr)
+                                                return;
+
+                                            safe->grabKeyboardFocus();   // o aviso fechou: os atalhos voltam para cá
+
+                                            if (choice != 1)
+                                            {
+                                                safe->showStatus ("Não salvou. Para guardar sem mexer no original: Arquivo > Salvar nova versão."_t, false);
+                                                return;
+                                            }
+
+                                            // o app guarda o original em history/ e conta onde (takeProjectNotices, no pé)
+                                            const auto result = target == juce::File()
+                                                                    ? safe->app.run ("project.save")
+                                                                    : safe->app.run ("project.save", args ({ { "path", target.withFileExtension ("wnl").getFullPathName() } }));
+                                            safe->showStatus (result.ok ? "Salvo" : result.error, ! result.ok);
+                                        }));
 }
 
 void MainComponent::showAudioSettings()

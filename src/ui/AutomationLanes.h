@@ -33,6 +33,10 @@ public:
     /** O cabeçalho e até 3 raias à vista (as outras rolam com a rodinha). */
     int getIdealHeight() const;
 
+    // Formas prontas (07/12): o submenu do botão direito no nome da curva e o que ele roda (a música toda)
+    juce::PopupMenu makeShapeMenu (const juce::String& laneId);
+    bool applyShape (const juce::String& laneId, const juce::String& shape, int cycleTicks);
+
     std::function<int()> getSnapTicks;          // o encaixe da grade da playlist
     std::function<void()> onHeightChanged;      // entrou ou saiu uma curva
     std::function<void (const juce::String&, bool isError)> onStatus;
@@ -51,7 +55,7 @@ public:
     static constexpr int nameWidth = 150, scrollSize = 12;   // as mesmas medidas da grade da playlist
 
 private:
-    enum class Format { percent, db, pan, effect };
+    enum class Format { percent, db, pan, effect, bpm };
 
     struct Lane
     {

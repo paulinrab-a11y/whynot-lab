@@ -110,6 +110,8 @@ namespace
 //==============================================================================
 PianoRollGrid::PianoRollGrid (AppController& a) : app (a)
 {
+    follower.setOn (timegrid::loadViewFlag ("pianoRollFollow", true));
+
     // pinta o fundo inteiro: opaco, a agulha repinta só a grade (sem a tela de trás), fluidez 21/10
     setOpaque (true);
     setWantsKeyboardFocus (true);
@@ -233,9 +235,47 @@ void PianoRollGrid::setPlayhead (double ticks)
         return juce::Rectangle<int> ((int) tickToX (t) - 2, 0, 5, bottom);
     };
 
+    const bool started = playhead < 0.0 && ticks >= 0.0;
+
     if (playhead >= 0.0) repaint (column (playhead));
     playhead = ticks;
     if (playhead >= 0.0) repaint (column (playhead));
+
+    followPlayhead (started);
+}
+
+void PianoRollGrid::followPlayhead (bool started)
+{
+    // roda a cada quadro (animateFrame): só contas, nada de alocação. O mouse apertado na grade é um gesto de edição.
+    const auto r = follower.step (playhead, started, isMouseButtonDown(), scrollTicks, (double) pxPerTick,
+                                  gridArea().getWidth() / (double) pxPerTick);
+
+    if (r.stateChanged && onFollowChanged)
+        onFollowChanged();
+
+    if (r.scroll == scrollTicks)
+        return;
+
+    const double before = scrollTicks;
+    scrollTicks = r.scroll;
+    clampScroll();
+
+    if (scrollTicks != before)
+    {
+        updateScrollBars();
+        repaint();
+    }
+
+    follower.settled (scrollTicks, (double) pxPerTick);
+}
+
+void PianoRollGrid::setFollowing (bool on)
+{
+    follower.setOn (on);
+    timegrid::saveViewFlag ("pianoRollFollow", on);
+
+    if (onFollowChanged)
+        onFollowChanged();
 }
 
 //==============================================================================
@@ -1377,17 +1417,22 @@ std::vector<int> PianoRollGrid::addChord (int start, int key)
     return addNoteList (list);
 }
 
-void PianoRollGrid::runTransform (const juce::String& op, double amount)
+void PianoRollGrid::runTransform (const juce::String& op, double amount, const juce::var& extra)
 {
     if (! channelOk)
         return;
 
     static const std::map<juce::String, juce::String> titles {
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
-        { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" } };
+        { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
+        { "chop", "Picotar" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
     auto a = args ({ { "channel", channel }, { "op", op }, { "amount", amount } });
+
+    if (auto* more = extra.getDynamicObject())
+        for (auto& p : more->getProperties())
+            a.getDynamicObject()->setProperty (p.name, p.value);
 
     if (! selected.empty())
     {
@@ -1424,6 +1469,8 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount)
         message = op == "toScale" ? "As notas já estão na escala."_t
                 : op == "legato"  ? "Nada a mudar: as notas já vão até a próxima."_t
                 : op == "glue"    ? "Nada a juntar: só notas da mesma tecla que se encostam viram uma."_t
+                : op == "arp"     ? "Nada a arpejar: selecione um acorde (notas que começam juntas)."_t
+                : op == "chop"    ? "Nada a picotar: as notas já são do tamanho da repetição ou menores."_t
                                   : "Nada a mudar."_t;
     else if (op == "legato")   message = count (" nota vai até a próxima (legato)", " notas vão até a próxima (legato)");
     else if (op == "glue")     message = count (" nota juntada na vizinha", " notas juntadas nas vizinhas");
@@ -1432,6 +1479,10 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount)
     else if (op == "humanize") message = count (" nota com tempo e força um pouco diferentes", " notas com tempo e força um pouco diferentes");
     else if (op == "toScale")  message = count (" nota levada para a escala", " notas levadas para a escala");
     else if (op == "strum")    message = count (" nota dedilhada (strum)", " notas dedilhadas (strum)");
+    else if (op == "arp")      message = juce::String (result.value["removed"].size()) + " notas do acorde viraram "_t
+                                         + juce::String (changed - result.value["removed"].size()) + " notas de arpejo. Ctrl+Z desfaz."_t;
+    else if (op == "chop")     message = count (" repetição nova (picotar)", " repetições novas (picotar)");
+    else if (op == "flam")     message = count (" flam antes da nota", " flams antes das notas");
 
     if (onStatus)
         onStatus (message, false);
@@ -2294,26 +2345,13 @@ bool PianoRollGrid::keyPressed (const juce::KeyPress& key)
     if (! channelOk)
         return false;
 
+    // As ferramentas e a edição: a tecla de cada ação está no KeyMap (contexto do piano roll), com as de sempre nos
+    // dois presets, e o usuário troca no editor de atalhos. Ação que não se aplica agora (setas sem seleção)
+    // deixa a tecla seguir para a janela.
+    if (const auto id = app.getKeyMap().actionFor (key, KeyMap::pianoRollContext); id.isNotEmpty() && runShortcut (id, key))
+        return true;
+
     const int code = key.getKeyCode();
-    const auto mods = key.getModifiers();
-
-    if ((code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey) && ! selected.empty())
-    {
-        removeNotes (std::vector<int> (selected.begin(), selected.end()));
-        return true;
-    }
-
-    if (key == juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0))
-    {
-        convertSteps();
-        selected.clear();
-
-        for (auto& n : notes)
-            selected.insert (n.id);
-
-        repaint();
-        return true;
-    }
 
     if (code == juce::KeyPress::escapeKey && ! selected.empty())
     {
@@ -2330,51 +2368,95 @@ bool PianoRollGrid::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
-    // as ferramentas do FL (bloco 1, 22/10): Ctrl+L legato, Ctrl+G juntar, Alt+M mudo, Alt+Shift+M tira o mudo
-    if (key == juce::KeyPress ('l', juce::ModifierKeys::commandModifier, 0))   { runTransform ("legato"); return true; }
-    if (key == juce::KeyPress ('g', juce::ModifierKeys::commandModifier, 0))   { runTransform ("glue"); return true; }
-    if (key == juce::KeyPress ('m', juce::ModifierKeys::altModifier, 0))       { runTransform ("mute"); return true; }
-    if (key == juce::KeyPress ('m', juce::ModifierKeys::altModifier | juce::ModifierKeys::shiftModifier, 0))
+    return false;
+}
+
+bool PianoRollGrid::runShortcut (const juce::String& id, const juce::KeyPress& key)
+{
+    if (! channelOk)
+        return false;
+
+    if (id == "pianoroll.delete")
     {
-        runTransform ("unmute");
+        if (selected.empty())
+            return false;
+
+        removeNotes (std::vector<int> (selected.begin(), selected.end()));
         return true;
     }
 
-    // como no FL: Ctrl+C/X/V, Ctrl+B duplica à direita, Alt+Q quantiza na grade
-    const auto ctrl = juce::ModifierKeys::commandModifier;
-
-    if (key == juce::KeyPress ('c', ctrl, 0))   { copySelection(); return true; }
-    if (key == juce::KeyPress ('x', ctrl, 0))   { copySelection(); removeNotes (std::vector<int> (selected.begin(), selected.end())); return true; }
-    if (key == juce::KeyPress ('v', ctrl, 0))   { pasteNotes(); return true; }
-    if (key == juce::KeyPress ('b', ctrl, 0))   { duplicateSelection(); return true; }
-    if (key == juce::KeyPress ('q', juce::ModifierKeys::altModifier, 0))   { quantizeSelection(); return true; }
-
-    // setas: um semitom (ou a próxima nota da escala) e um passo; Ctrl+cima/baixo é a oitava, como no FL
-    // (vídeo do produtor, 22/10), e o Shift+cima/baixo de antes continua
-    if (! selected.empty() && ! mods.isAltDown())
+    if (id == "pianoroll.selectAll")
     {
-        const int snap = getSnapTicks();
-        const int stepTicks = snap > 1 ? snap : ticksPerStep;
-        const bool octave = mods.isShiftDown() || mods.isCommandDown();
+        convertSteps();
+        selected.clear();
 
-        if (code == juce::KeyPress::upKey)     { nudgeSelection (0, octave ? 12 : 1); return true; }
-        if (code == juce::KeyPress::downKey)   { nudgeSelection (0, octave ? -12 : -1); return true; }
+        for (auto& n : notes)
+            selected.insert (n.id);
 
-        if (! mods.isCommandDown())
-        {
-            if (code == juce::KeyPress::leftKey)   { nudgeSelection (-stepTicks, 0); return true; }
-            if (code == juce::KeyPress::rightKey)  { nudgeSelection (stepTicks, 0); return true; }
-        }
+        repaint();
+        return true;
     }
 
-    if (! singleKeyShortcuts)
-        return false;   // teclado-piano ligado: a letra vira nota (no MainComponent)
+    // as ferramentas do FL (bloco 1, 22/10): legato, juntar, mudo e tirar o mudo
+    if (id == "pianoroll.legato")      { runTransform ("legato"); return true; }
+    if (id == "pianoroll.glue")        { runTransform ("glue"); return true; }
+    if (id == "pianoroll.mute")        { runTransform ("mute"); return true; }
+    if (id == "pianoroll.unmute")      { runTransform ("unmute"); return true; }
 
-    if (key == juce::KeyPress ('s'))   { toggleSlideOnSelection(); return true; }
-    if (key == juce::KeyPress ('p'))   { setTool (Tool::draw);   if (onToolChanged) onToolChanged(); return true; }
-    if (key == juce::KeyPress ('b'))   { setTool (Tool::paint);  if (onToolChanged) onToolChanged(); return true; }
-    if (key == juce::KeyPress ('e'))   { setTool (Tool::select); if (onToolChanged) onToolChanged(); return true; }
-    if (key == juce::KeyPress ('c'))   { setTool (Tool::slice);  if (onToolChanged) onToolChanged(); return true; }
+    // como no FL: copiar, recortar, colar, duplicar à direita e quantizar na grade
+    if (id == "pianoroll.copy")        { copySelection(); return true; }
+    if (id == "pianoroll.cut")         { copySelection(); removeNotes (std::vector<int> (selected.begin(), selected.end())); return true; }
+    if (id == "pianoroll.paste")       { pasteNotes(); return true; }
+    if (id == "pianoroll.duplicate")   { duplicateSelection(); return true; }
+    if (id == "pianoroll.quantize")    { quantizeSelection(); return true; }
+
+    // um semitom (ou a próxima nota da escala), uma oitava e um passo da grade; só com notas selecionadas
+    const bool transpose = id == "pianoroll.transposeUp" || id == "pianoroll.transposeDown"
+                        || id == "pianoroll.octaveUp" || id == "pianoroll.octaveDown";
+    const bool nudge = id == "pianoroll.nudgeLeft" || id == "pianoroll.nudgeRight";
+
+    if (transpose || nudge)
+    {
+        if (selected.empty())
+            return false;
+
+        const int snap = getSnapTicks();
+        const int stepTicks = snap > 1 ? snap : ticksPerStep;
+
+        if (id == "pianoroll.transposeUp")         nudgeSelection (0, 1);
+        else if (id == "pianoroll.transposeDown")  nudgeSelection (0, -1);
+        else if (id == "pianoroll.octaveUp")       nudgeSelection (0, 12);
+        else if (id == "pianoroll.octaveDown")     nudgeSelection (0, -12);
+        else if (id == "pianoroll.nudgeLeft")      nudgeSelection (-stepTicks, 0);
+        else                                       nudgeSelection (stepTicks, 0);
+
+        return true;
+    }
+
+    // Daqui para baixo, as ações que nasceram numa letra só. Com o teclado-piano ligado a letra vira nota (no
+    // MainComponent); se o usuário pôs a ação numa tecla com Ctrl ou Alt, ou numa tecla que não é de texto, ela vale.
+    const auto mods = key.getModifiers();
+    const int code = key.getKeyCode();
+
+    if (! singleKeyShortcuts && ! mods.isCommandDown() && ! mods.isAltDown() && code > 32 && code < 127)
+        return false;
+
+    if (id == "pianoroll.follow")
+    {
+        setFollowing (! isFollowing());
+
+        if (onStatus)
+            onStatus (isFollowing() ? "Seguir a reprodução: ligado. A tela anda com a agulha, página por página."_t
+                                    : "Seguir a reprodução: desligado. A tela fica onde você deixar."_t, false);
+
+        return true;
+    }
+
+    if (id == "pianoroll.slide")         { toggleSlideOnSelection(); return true; }
+    if (id == "pianoroll.tool.draw")     { setTool (Tool::draw);   if (onToolChanged) onToolChanged(); return true; }
+    if (id == "pianoroll.tool.paint")    { setTool (Tool::paint);  if (onToolChanged) onToolChanged(); return true; }
+    if (id == "pianoroll.tool.select")   { setTool (Tool::select); if (onToolChanged) onToolChanged(); return true; }
+    if (id == "pianoroll.tool.slice")    { setTool (Tool::slice);  if (onToolChanged) onToolChanged(); return true; }
 
     return false;
 }
@@ -2472,6 +2554,14 @@ PianoRoll::PianoRoll (AppController& a) : app (a), grid (a), ideas (a)
         updateSnapLabel();
     };
 
+    // Seguir a reprodução: aceso enquanto a tela acompanha a agulha; rolar ou dar zoom apaga até tocar de novo
+    followButton.setNeutralWhenOn (true);   // é da vista, não é som ligado: sem laranja
+    followButton.setTooltip ("Seguir a reprodução (F): tocando, a tela anda com a agulha, página por página. "
+                             "Rolar ou dar zoom desliga até você tocar de novo ou clicar aqui."_t);
+    followButton.setToggleState (grid.isFollowing(), juce::dontSendNotification);
+    followButton.onClick = [this] { grid.setFollowing (! grid.isFollowing()); };
+    grid.onFollowChanged = [this] { followButton.setToggleState (grid.isFollowing(), juce::dontSendNotification); };
+
     slideButton.setClickingTogglesState (true);
     slideButton.setTooltip ("Slide (S): notas novas deslizam da nota anterior, como no 808. Com notas selecionadas, S liga ou desliga o slide delas."_t);
     slideButton.onClick = [this] { setSlideMode (slideButton.getToggleState()); };
@@ -2561,7 +2651,7 @@ PianoRoll::PianoRoll (AppController& a) : app (a), grid (a), ideas (a)
     grid.onModesChanged = [this] { syncModeButtons(); };
 
     for (juce::Component* c : { (juce::Component*) &channelBox, (juce::Component*) &toolSwitch, (juce::Component*) &snapBox,
-                                (juce::Component*) &slideButton,
+                                (juce::Component*) &followButton, (juce::Component*) &slideButton,
                                 (juce::Component*) &monoButton, (juce::Component*) &glideButton,
                                 (juce::Component*) &grooveButton,
                                 (juce::Component*) &editButton, (juce::Component*) &keyBox,
@@ -2687,7 +2777,7 @@ void PianoRoll::setIdeasVisible (bool on)
 juce::PopupMenu PianoRoll::makeEditMenu()
 {
     // vale nas notas selecionadas; sem seleção, em todas (como no FL)
-    juce::PopupMenu menu, humanize, strum;
+    juce::PopupMenu menu, humanize, strum, chop, flam;
     juce::Component::SafePointer<PianoRoll> safe (this);
     auto tool = [safe] (const char* op, double amount = 0.5)
     {
@@ -2708,6 +2798,43 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     addAction (strum, 12, "Médio"_t, tool ("strum", 0.5));
     addAction (strum, 13, "Forte"_t, tool ("strum", 1.0));
     menu.addSubMenu ("Strum: dedilhar os acordes, da grave para a aguda"_t, strum);
+    menu.addSubMenu ("Arpejar os acordes"_t, makeArpMenu());
+
+    // picotar e flam (07/12, docs/fl-x-whynot-2026-12.md): o rolo de hi-hat e o flam do snare do trap
+    auto chopTool = [safe] (const char* rate, double fade)
+    {
+        return [safe, rate, fade] { if (safe != nullptr) safe->grid.runTransform ("chop", fade, args ({ { "rate", rate } })); };
+    };
+    int chopId = 40;
+
+    for (auto* rate : { "1/8", "1/16", "1/16t", "1/32", "1/32t" })
+        addAction (chop, chopId++, juce::String (rate), chopTool (rate, 0.0));
+
+    chop.addSeparator();
+
+    for (auto* rate : { "1/16", "1/32", "1/32t" })
+        addAction (chop, chopId++, juce::String (rate) + " sumindo"_t, chopTool (rate, 0.7));
+
+    menu.addSubMenu ("Picotar: cada nota vira repetições (rolo de hi-hat)"_t, chop);
+    addAction (flam, 50, "Curto"_t, tool ("flam", 0.25));
+    addAction (flam, 51, "Médio"_t, tool ("flam", 0.5));
+    addAction (flam, 52, "Largo"_t, tool ("flam", 1.0));
+    menu.addSubMenu ("Flam: uma nota mais fraca logo antes de cada nota"_t, flam);
+    // espelhar e limitar a uma faixa (08/12, docs/fl-x-whynot-2026-12.md item 9)
+    auto extraTool = [safe] (const char* op, juce::var extra)
+    {
+        return [safe, op, extra] { if (safe != nullptr) safe->grid.runTransform (op, 0.5, extra); };
+    };
+    juce::PopupMenu limit;
+    addAction (menu, 70, "Espelhar: a grave vira a aguda"_t, extraTool ("flip", args ({ { "axis", "keys" } })));
+    addAction (menu, 71, "Espelhar no tempo: de trás para frente"_t, extraTool ("flip", args ({ { "axis", "time" } })));
+    int limitId = 72;
+
+    for (int low : { 36, 48, 60 })
+        addAction (limit, limitId++, noteNamePt (low) + " a "_t + noteNamePt (low + 23),
+                   extraTool ("limit", args ({ { "low", low }, { "high", low + 23 } })));
+
+    menu.addSubMenu ("Limitar a duas oitavas (as de fora mudam de oitava)"_t, limit);
     addAction (menu, 8, "Levar as notas para a escala do tom"_t, tool ("toScale"));
     addAction (menu, 9, "Encaixar na escala ao desenhar e mover"_t, [safe]
     {
@@ -2738,6 +2865,41 @@ juce::PopupMenu PianoRoll::makeEditMenu()
                                       : result.error,
                             ! result.ok);
     });
+    return menu;
+}
+
+juce::PopupMenu PianoRoll::makeArpMenu()
+{
+    // um submenu por modo, com as velocidades; o último item de cada um sobe mais uma oitava
+    juce::PopupMenu menu;
+    juce::Component::SafePointer<PianoRoll> safe (this);
+    static const std::pair<const char*, const char*> modes[] { { "up", "Sobe" }, { "down", "Desce" }, { "upDown", "Sobe e desce" }, { "random", "Ao acaso" } };
+    static const std::pair<const char*, const char*> rates[] { { "1/8", "1/8" }, { "1/16", "1/16" }, { "1/16t", "1/16 tercina" }, { "1/32", "1/32" } };
+    int id = 100;
+
+    for (auto& [mode, modeName] : modes)
+    {
+        juce::PopupMenu sub;
+
+        for (int octaves = 1; octaves <= 2; ++octaves)
+        {
+            for (auto& [rate, rateName] : rates)
+            {
+                const auto text = juce::String (rateName) + (octaves == 2 ? ", 2 oitavas"_t : juce::String());
+                addAction (sub, id++, text, [safe, mode, rate, octaves]
+                {
+                    if (safe != nullptr)
+                        safe->grid.runTransform ("arp", 0.5, args ({ { "mode", mode }, { "rate", rate }, { "octaves", octaves } }));
+                });
+            }
+
+            if (octaves == 1)
+                sub.addSeparator();
+        }
+
+        menu.addSubMenu (juce::String::fromUTF8 (modeName), sub);
+    }
+
     return menu;
 }
 
@@ -2897,9 +3059,12 @@ bool PianoRoll::handleClipboardKey (const juce::KeyPress& key)
     if (importDialog != nullptr)
         return false;
 
-    for (auto c : { 'c', 'x', 'v', 'b' })
-        if (key == juce::KeyPress (c, juce::ModifierKeys::commandModifier, 0))
-            return grid.keyPressed (key);
+    // as teclas de copiar, recortar, colar e duplicar são as do KeyMap (Ctrl+C, X, V e B nos presets)
+    const auto id = app.getKeyMap().actionFor (key, KeyMap::pianoRollContext);
+
+    for (const char* action : { "pianoroll.copy", "pianoroll.cut", "pianoroll.paste", "pianoroll.duplicate" })
+        if (id == action)
+            return grid.runShortcut (id, key);
 
     return false;
 }
@@ -3071,13 +3236,25 @@ void PianoRoll::resized()
     dividers.clear();
     const int c = theme::metric::control, gap = theme::metric::gap * 2;
 
-    channelBox.setBounds (bar.removeFromLeft (narrow ? 150 : 180));
+    // O Seguir (só o ícone) não pode tirar largura do resto: a 1240 px a barra já está no limite (a escala em 68).
+    // Com espaço, os 34 px dele (botão + fresta) saem da caixa do canal; na barra estreita ele some e fica a tecla.
+    const int followWidth = c + 2;
+    followButton.setVisible (! narrow);
+
+    channelBox.setBounds (bar.removeFromLeft (narrow ? 150 : 180 - followWidth));
     bar.removeFromLeft (gap / 2);
     dividers.add (bar.getX());
     bar.removeFromLeft (gap / 2);
     toolSwitch.setBounds (bar.removeFromLeft (toolSwitch.getIdealWidth()));
     bar.removeFromLeft (theme::metric::gap);
     snapBox.setBounds (bar.removeFromLeft (narrow ? 140 : 156));
+
+    if (! narrow)
+    {
+        bar.removeFromLeft (2);
+        followButton.setBounds (bar.removeFromLeft (c));   // só o ícone: quadrado, do tamanho dos outros
+    }
+
     bar.removeFromLeft (gap / 2);
     dividers.add (bar.getX());
     bar.removeFromLeft (gap / 2);

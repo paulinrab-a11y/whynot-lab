@@ -3,20 +3,24 @@
 #include <JuceHeader.h>
 
 #include "AiBridgeUi.h"
+#include "../app/Session.h"
 #include "BeatKeyNotice.h"
 #include "ChannelRack.h"
+#include "CommandPalette.h"
 #include "ExportDialogs.h"
 #include "Fluid.h"
 #include "MixerView.h"
 #include "PianoRoll.h"
 #include "PluginBrowser.h"
 #include "Playlist.h"
+#include "RefreshPlan.h"
 #include "SampleBrowser.h"
 #include "Theme.h"
 #include "TransportBar.h"
 #include "StatusBar.h"
 #include "WelcomeCard.h"
 #include "ViewRail.h"
+#include "../app/Updater.h"
 #include "../engine/BeatKey.h"
 #include "../library/ProjectsView.h"
 #include "../model/ProjectModel.h"
@@ -35,6 +39,7 @@ class AppController;
 class MainComponent : public juce::Component,
                       public juce::DragAndDropContainer,
                       private ProjectModel::Listener,
+                      private juce::ChangeListener,
                       private juce::Timer
 {
 public:
@@ -68,7 +73,6 @@ public:
 
     /** Liga ou desliga o teclado do computador como piano (Ctrl+T). */
     void setTypingKeyboard (bool);
-    bool isTypingKeyboardOn() const noexcept   { return typingKeyboard; }
 
     /** A ponte da IA (Fase 4, fatia 4.5), quando o app abriu com --control: o Main.cpp liga o aviso do pé
         ("IA conectada" e "Desligar a IA") e a pergunta da IA nesta tela. Sem isto, o aviso nunca aparece. */
@@ -79,6 +83,10 @@ public:
     };
 
     void setAiHooks (AiHooks);
+
+    /** Atualização automática (05/12): confere em segundo plano, uns segundos depois de abrir, se há beta nova nas
+        Releases do GitHub; achando, deixa um aviso no pé com o botão "Atualizar". Só o Main.cpp chama, com janela. */
+    void startUpdateCheck();
 
     /** Mostra a pergunta da IA (seção 5.5) no alto da tela; `answer` é chamado uma vez (true = Permitir). */
     void askAi (const juce::String& title, const juce::String& commandId, const juce::String& reason,
@@ -98,20 +106,30 @@ public:
     static juce::Rectangle<int> captureOffscreen (AppController&, const juce::String& view, juce::String& channel, int maxWidth,
                                                   const juce::File& png, juce::String& error);
 
-    /** Para o autoteste: o cartão da pergunta aberto (ou nullptr) e o aviso do pé. */
-    AiConfirmCard* getAiCard() const noexcept    { return aiCard.get(); }
-    AiStatusNotice& getAiNotice() noexcept       { return aiNotice; }
+    /** "ASIO / Focusrite USB, 48000 Hz, buffer de 256 amostras" (ou "nenhum aparelho aberto"): log e registro de queda. */
+    static juce::String describeAudioDevice (juce::AudioDeviceManager&);
+
+    /** Tela escondida (aba de trás, mixer recolhido) não é atualizada a cada mudança do projeto: fica pendente e
+        se atualiza ao aparecer. Isto atualiza já todas as pendentes, à vista ou não: para a captura e para o
+        autoteste que for ler o estado de uma tela escondida. Sem pendência, não faz nada. */
+    void flushPendingRefresh();
+
     void updateAiNotice();
 
 private:
 
     void projectChanged (const ProjectModel&) override;
+    void projectChangedMasked (const ProjectModel&, change::Mask) override;
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;   // a placa de som mudou, saiu ou voltou
     void timerCallback() override;
 
     /** Um quadro da tela: agulha (suavizada entre os blocos de áudio), medidores e o visor do transporte. */
     void animateFrame (double dt);
 
-    void refreshAll();
+    void refreshAll (change::Mask what = change::all);
+    refreshplan::Screens shownScreens() const noexcept;   // as telas à vista agora (pelo estado, não pela janela)
+    void refreshScreens (refreshplan::Screens allowed);   // atualiza as pendentes que estão em `allowed`
+    void watchAudioDevice();                              // guarda a saída aberta agora como a vigiada
     void updateSplit();
     void updateTitle();
     void showStatus (const juce::String&, bool isError);
@@ -124,19 +142,30 @@ private:
 
     void showFileMenu();
     void showAbout();
+    void checkForUpdate (bool userAsked);
+    void offerUpdate (const update::Plan&);
+    void downloadUpdate (update::Plan);
+    void installUpdate (const update::Plan&);
     void askHeadphones();          // "Está de fone?": a escuta "Quando armada" só vale de fone
     void newProject();
+    juce::PopupMenu templateMenu();                    // templates (16/11): "Novo a partir de template"
+    void newFromTemplate (const juce::String& name);
+    void saveTemplateDialog();
     void openProject();
     void openAutosave();
     void importMidi();             // Arquivo > Importar MIDI: no piano roll do canal escolhido
     void openProjectFile (const juce::File&);   // da tela Projetos: pergunta se salva o atual
     void saveNewVersion();
+    void cleanupProject();         // Arquivo > Limpar o projeto: mostra o que sai e pede ok (07/12)
     void showExport (ExportDialog::Format);
     void showAudioSettings();
     void togglePanel (const juce::String&);
     void setUiScale (float);
     void buildActions();
     void offerRecovery();
+    void offerAutosave (const Session::Recovery&);
+    void askNewerAppSave (const juce::String& question, const juce::File& target);   // (avisos-tela) File() = o arquivo atual
+    void offerRecoveredTake();     // (avisos-tela) o próximo take que uma queda deixou sem guardar: "Pôr na playlist"?
     void releaseTypedNotes();
     juce::String typingRangeText() const;
 
@@ -171,9 +200,19 @@ private:
     juce::String selectedChannel;
     StatusBar statusBar;           // o pé: mensagem, erro que fica até fechar, teclado-piano e escala (Design)
     WelcomeCard welcome;           // "Comece aqui": só num projeto novo, até fechar (Design)
+    CommandPalette palette { app }; // a busca de ações (ação view.commandPalette do KeyMap), por cima das telas
     bool wasPlaying = false;       // para avisar "sem saída de som" quando o play começa
+    refreshplan::Screens pendingScreens = 0;   // telas escondidas que esperam o refresh (ui-atualizacao, 10/11)
+
+    // a placa de som vigiada: a última saída que esteve aberta. Se ela some, o pé avisa na hora; se volta, reabre nela
+    juce::String watchedDeviceType, watchedOutput;
+    juce::AudioDeviceManager::AudioDeviceSetup watchedSetup;
+    bool deviceLost = false;
     int recordMessageSerial = 0;   // a última mensagem da gravação que já foi para o pé
+    juce::String stemsProgress;    // separação de stems (06/12): o texto de progresso que está no pé
     int headphoneQuestionSeen = 0; // a última vez que a escuta perguntou "Está de fone?" (fatia 8)
+    std::vector<std::pair<juce::String, bool>> pendingNotices;   // (avisos-tela) avisos do .wnl à espera do pé (texto, é aviso)
+    bool startupOffersDone = false;   // (avisos-tela) as caixas da partida (autosave, queda) já foram mostradas
     float uiScale = 1.0f;
 
     std::map<juce::String, std::function<void()>> actions;   // id do KeyMap → o que a tecla faz
@@ -183,7 +222,9 @@ private:
     int typingOctave = 0;                                     // -3 a +3 oitavas sobre o mapa (Z = C3, Q = C4)
     int typingVelocity = 100;                                 // força das notas do teclado-piano
     std::unique_ptr<juce::FileChooser> chooser;
+    std::unique_ptr<juce::AlertWindow> templateDialog;   // "Salvar como template", aberto até fechar
     std::unique_ptr<juce::PropertiesFile> settings;
+    std::unique_ptr<update::Checker> updater;   // (atualização) conferir e baixar em segundo plano
     BeatKeyNotice beatNotice;
     juce::String beatNoticeId, dismissedBeatKey;   // arquivo, versão e tom do aviso; o "Agora não" vale para ele
 

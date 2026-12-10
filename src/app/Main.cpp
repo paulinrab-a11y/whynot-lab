@@ -1,9 +1,14 @@
 #include <JuceHeader.h>
 
 #include "AppController.h"
+#include "CrashReport.h"
 #include "SelfTest.h"
+#include "Session.h"
+#include "Updater.h"
 #include "WindowsPower.h"
+#include "../common/Log.h"
 #include "../control/ControlServer.h"
+#include "../plugins/IsolatedPlugin.h"
 #include "../ui/MainComponent.h"
 #include "../ui/MainWindow.h"
 #include "../ui/SplashWindow.h"
@@ -11,6 +16,25 @@
 
 namespace whynot
 {
+
+namespace
+{
+    std::filesystem::path toPath (const juce::File& file)
+    {
+        return std::filesystem::path (file.getFullPathName().toWideCharPointer());
+    }
+
+    /** O que o JUCE e o Tracktion mandam para o juce::Logger (aparelho de áudio aberto, erros do motor)
+        vai para o log da sessão, junto com as linhas do whynot::log.
+
+        O Logger pode ser chamado de qualquer thread, inclusive a de áudio e a de MIDI: por isso a ponte só
+        enfileira (logFromAnyThread não trava, não aloca e não grava; o toRawUTF8 só devolve o ponteiro do
+        texto, que o juce::String já guarda em UTF-8). Quem grava é a thread do log. */
+    struct LogBridge final : juce::Logger
+    {
+        void logMessage (const juce::String& message) override   { whynot::logFromAnyThread (message.toRawUTF8()); }
+    };
+}
 
 /** Linha de comando:
       whynot-lab                                  abre a janela
@@ -22,6 +46,7 @@ namespace whynot
       --tema=<whynot|claro|colorido|frio>         em qualquer modo com janela: o tema de cores desta vez
                                                   (sem ele, a janela usa o tema salvo e as capturas, o padrão)
       whynot-lab --scan-plugin <plugin.vst3> <saida.xml>   processo filho do scan de plugins
+      whynot-lab --wnl-isolado:<pipe>             processo filho de um plugin isolado (aberto pelo próprio app)
       whynot-lab --control <porta> [projeto.wnl]  abre a janela com a ponte da IA em 127.0.0.1 (Fase 4)
       whynot-lab --headless --control <porta|0> [--control-file <json>] [--data <pasta>] [--parent-pid <pid>]
                                                   sem janela, só a ponte: fecha com app.quit ou quando o pai morre;
@@ -42,6 +67,7 @@ public:
     {
         auto args = juce::StringArray::fromTokens (commandLine, true);
         juce::String themeArg;
+        int waitPid = 0;
 
         for (int i = args.size(); --i >= 0;)
         {
@@ -50,13 +76,28 @@ public:
                 themeArg = args[i].fromFirstOccurrenceOf ("=", false, false);
                 args.remove (i);
             }
+            else if (args[i].startsWith ("--esperar-pid="))   // (atualização) o app antigo ainda fechando
+            {
+                waitPid = args[i].fromFirstOccurrenceOf ("=", false, false).getIntValue();
+                args.remove (i);
+            }
         }
+
+        // a versão nova abre antes de a antiga terminar de fechar: espera (até 20 s), senão a marca de sessão da
+        // antiga pareceria uma queda e o app ofereceria recuperar um projeto que foi salvo
+        for (int i = 0; i < 200 && waitPid > 0 && waitPid != Session::currentPid() && Session::processAlive (waitPid); ++i)
+            juce::Thread::sleep (100);
+
         auto arg = [&args] (int i) { return args[i].unquoted(); };
         auto flag = [&args] (const char* name)   // o valor depois de "--nome", ou vazio
         {
             const int i = args.indexOf (name);
             return i >= 0 && i + 1 < args.size() ? args[i + 1].unquoted() : juce::String();
         };
+
+        // Plugin isolado: este processo hospeda um plugin para o app e some junto com ele.
+        if ((isolatedWorker = startIsolatedPluginWorker (commandLine)) != nullptr)
+            return;
 
         // O scan de plugins roda neste modo, num processo separado: se o plugin travar ou cair,
         // quem sai é este processo, não o app.
@@ -66,6 +107,39 @@ public:
             quit();
             return;
         }
+
+        // --atualizar-de <pasta>: instala uma release falsa de uma pasta, sem janela (teste da atualização automática)
+        if (args[0] == "--atualizar-de")
+        {
+            const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+            setApplicationReturnValue (update::runFromFolder (juce::File (arg (1)), exe.getParentDirectory()));
+            quit();
+            return;
+        }
+
+        // Atualização (Updater.h): o app antigo baixou e conferiu, fechou e reabriu este exe com --instalar-atualizacao.
+        // A troca é aqui, antes de abrir o motor e o piano (nenhum arquivo da pasta aberto). Deu certo: abre o exe
+        // novo e sai. Não deu: a pasta ficou como estava e esta versão abre normalmente, com o motivo no pé.
+        if (args[0] == "--instalar-atualizacao")
+        {
+            const auto folder = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
+            const auto r = update::installStaged (folder);
+
+            if (r.wasOk() && folder.getChildFile ("WHYNOT LAB.exe").startAsProcess ("--esperar-pid=" + juce::String (Session::currentPid())))
+            {
+                quit();
+                return;
+            }
+
+            update::startupNotice() = r.failed() ? "A atualização não foi instalada: "_t + r.getErrorMessage()
+                                                 : "A atualização foi instalada, mas a versão nova não abriu. Feche e abra o app."_t;
+            args.clear();
+        }
+
+        // Registro de queda (CrashReport.h) antes de qualquer outra coisa. O processo do scan, acima, fica de
+        // fora: lá um plugin que cai é o esperado, e o pai lê o código de saída (3 = exceção, abort() também
+        // sai com 3) para dizer o motivo em Bloqueados.
+        startCrashReport (args, flag ("--data"));
 
         // Minimizado ou atrás de outra janela, o app continua nos núcleos rápidos (ver WindowsPower.h).
         keepFullCpuSpeed();
@@ -109,6 +183,7 @@ public:
             const auto dataText = flag ("--data");
             const auto controlFileText = flag ("--control-file");
             controller = std::make_unique<AppController> (true, dataText.isEmpty() ? juce::File() : juce::File (dataText));
+            logAudioDevice();
 
             control::ControlServer::Options options;
             options.port = portText.getIntValue();
@@ -154,12 +229,13 @@ public:
             splash = SplashWindow::showNow();
 
         controller = std::make_unique<AppController> (false);
+        logAudioDevice();
 
         // duplo clique num .wnl: o Windows passa o caminho como primeiro argumento
         if (arg (0).endsWithIgnoreCase (".wnl"))
-            controller->openProject (juce::File (arg (0)));
+            openFromCommandLine (juce::File (arg (0)));
         else if (args[0] == "--control" && arg (2).endsWithIgnoreCase (".wnl"))
-            controller->openProject (juce::File (arg (2)));
+            openFromCommandLine (juce::File (arg (2)));
 
         if (args[0] == "--screenshot" || args[0] == "--screenshot-fx" || args[0] == "--screenshot-synth")
         {
@@ -273,6 +349,10 @@ public:
                 setApplicationReturnValue (ok ? 0 : 1);
                 quit();
             });
+
+        // atualização automática: só com a janela de quem produz (nunca nas capturas)
+        if (! capture)
+            mainWindow->getContent().startUpdateCheck();
     }
 
     void shutdown() override
@@ -282,6 +362,12 @@ public:
         controlServer = nullptr;   // a ponte sai antes da janela e do motor
         mainWindow = nullptr;
         controller = nullptr;
+
+        // o log fecha por último: o que o motor disser ao desligar ainda entra
+        whynot::log ("Sessão encerrada pelo Sair"_t);
+        juce::Logger::setCurrentLogger (nullptr);
+        logBridge = nullptr;
+        sessionlog::stop();
     }
 
     void systemRequestedQuit() override
@@ -299,11 +385,69 @@ public:
     }
 
 private:
+    /** Instala o registro de queda e, com janela ou com a ponte da IA, abre o log da sessão.
+        O autoteste, o --render e as capturas não escrevem log (não deixam marcas na pasta de dados);
+        o registro de queda vale para todos, e o do autoteste fica ao lado do relatório dele. */
+    void startCrashReport (const juce::StringArray& args, const juce::String& dataArg)
+    {
+        const auto mode = args[0];
+        const auto data = mode == "--headless" && dataArg.isNotEmpty()
+                            ? juce::File (dataArg)
+                            : juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("WHYNOT LAB");
+        auto crashes = data.getChildFile ("quedas");
+
+        if (mode == "--self-test" && juce::File::isAbsolutePath (args[1].unquoted()))
+            crashes = juce::File (args[1].unquoted()).getParentDirectory().getChildFile ("quedas");
+
+        // shortcut: WHYNOT_COMMIT é o commit da hora do configure do CMake; num build local sem reconfigurar pode ficar velho
+        CrashReport::install ({ toPath (crashes), (getApplicationVersion() + " (" WHYNOT_COMMIT ")").toStdString(), 10 });
+
+        if (mode == "--self-test" || mode == "--render" || mode.startsWith ("--screenshot"))
+            return;
+
+        if (! sessionlog::start (toPath (data.getChildFile ("logs"))))
+            return;
+
+        CrashReport::setLogFile (sessionlog::currentFile());   // numa queda, a última linha do log diz onde foi
+        logBridge = std::make_unique<LogBridge>();
+        juce::Logger::setCurrentLogger (logBridge.get());
+
+        whynot::log ("WHYNOT LAB "_t + getApplicationVersion() + " - sessão iniciada, pid "_t + juce::String (Session::currentPid()));
+        whynot::log ("Linha de comando: "_t + (args.isEmpty() ? juce::String ("(vazia)") : args.joinIntoString (" ")));
+        whynot::log ("Sistema: "_t + juce::SystemStats::getOperatingSystemName() + ", " + juce::SystemStats::getCpuModel()
+                       + ", " + juce::String (juce::SystemStats::getNumCpus()) + " núcleos, "_t
+                       + juce::String (juce::SystemStats::getMemorySizeInMegabytes()) + " MB");
+    }
+
+    /** O aparelho de áudio que o motor abriu ao nascer (as trocas depois disso são da janela de áudio, F10). */
+    void logAudioDevice()
+    {
+        if (controller == nullptr)
+            return;
+
+        // as trocas depois disso também chegam ao registro de queda (MainComponent::changeListenerCallback)
+        const auto audio = MainComponent::describeAudioDevice (controller->getEngine().getDeviceManager().deviceManager);
+        CrashReport::setAudioDevice (audio.toStdString());
+
+        if (sessionlog::isOpen())
+            whynot::log ("Áudio: "_t + audio);
+    }
+
+    void openFromCommandLine (const juce::File& file)
+    {
+        const auto result = controller->openProject (file);
+        whynot::log (result.wasOk() ? "Projeto aberto pela linha de comando: "_t + file.getFullPathName()
+                                    : "O projeto da linha de comando não abriu: "_t + file.getFullPathName()
+                                        + " (" + result.getErrorMessage() + ")");
+    }
+
+    std::unique_ptr<juce::ChildProcessWorker> isolatedWorker;
     std::unique_ptr<AppController> controller;
     std::unique_ptr<MainWindow> mainWindow;
     std::unique_ptr<SplashWindow> splash;
     std::unique_ptr<control::ControlServer> controlServer;   // Fase 4: só com --control
     std::unique_ptr<control::ParentWatch> parentWatch;       // --headless --parent-pid
+    std::unique_ptr<juce::Logger> logBridge;                 // juce::Logger -> log da sessão
     juce::File screenshotFile;
 };
 

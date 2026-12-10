@@ -1,0 +1,143 @@
+#pragma once
+
+#include <JuceHeader.h>
+
+#include <atomic>
+#include <functional>
+#include <memory>
+
+namespace whynot
+{
+
+/** Plugin VST3 rodando isolado num processo filho (item 11 da pesquisa, "rodar isolado").
+
+    O próprio app vira o host do plugin quando é aberto com --wnl-isolado:<pipe> (como o scan faz com
+    --scan-plugin). Esta classe é a procuradora que fica no app: para o Tracktion ela é um
+    AudioPluginInstance comum, então estado, inserts, janela e PDC seguem o caminho de qualquer VST3.
+
+    - Áudio e MIDI vão por memória compartilhada, com um bloco de atraso (o filho processa o bloco N
+      enquanto o app toca o N-1). Esse atraso é somado em getLatencySamples(): o PDC do Tracktion compensa.
+    - Controle (carregar, preparar, estado, janela) vai pelo pipe do ChildProcessCoordinator do JUCE.
+    - Se o filho cair ou travar, a saída fica em silêncio, onFailure avisa (thread de mensagem) e o
+      último estado bom continua saindo em getStateInformation: o projeto segue salvável. reload()
+      abre outro processo com esse estado.
+
+    Só Windows (memória compartilhada e eventos nomeados do Win32). Thread de mensagem, menos processBlock.
+*/
+class IsolatedPluginInstance final : public juce::AudioPluginInstance,
+                                     private juce::Timer
+{
+public:
+    /** Abre o processo filho e o plugin. nullptr com `error` preenchido se não deu. */
+    static std::unique_ptr<IsolatedPluginInstance> create (const juce::PluginDescription&, double sampleRate,
+                                                           int blockSize, juce::String& error);
+    ~IsolatedPluginInstance() override;
+
+    enum class Health { running, crashed, hung };
+    Health health() const noexcept   { return health_.load(); }
+
+    /** "" se está tocando; senão o motivo, em português, para a barra de status. */
+    juce::String problem() const;
+
+    /** Abre um processo novo com o último estado bom. */
+    bool reload (juce::String& error);
+
+    /** Amostras somadas pelo isolamento (o bloco de atraso), sem a latência do próprio plugin. */
+    int extraLatency() const noexcept   { return fifoLatency; }
+    double sampleRate() const noexcept  { return rate; }
+
+    /** Chamado na thread de mensagem quando o processo do plugin cai ou trava. */
+    std::function<void (IsolatedPluginInstance&)> onFailure;
+
+    struct Stats { int blocks = 0, late = 0; };
+    Stats stats() const;
+
+    /** Só para o autoteste: derruba o processo filho como uma queda de verdade. */
+    void killChildForTest();
+
+    /** Só para o autoteste: o filho cria o editor do plugin fora da tela, mede e fecha. */
+    bool testChildEditor();
+
+    /** O processo do plugin, ou 0 se não está vivo. */
+    int childPid() const;
+
+    /** Tempo de CPU (usuário + sistema) gasto pelo processo do plugin até agora, em ms. */
+    double childCpuMs() const;
+
+    /** Ainda existe (o aviso de queda guarda o ponteiro até o clique em Recarregar). Thread de mensagem. */
+    static bool isAlive (const IsolatedPluginInstance*);
+
+    //==========================================================================
+    const juce::String getName() const override   { return desc.name; }
+    void fillInPluginDescription (juce::PluginDescription& d) const override   { d = desc; }
+
+    void prepareToPlay (double sampleRate, int blockSize) override;
+    void releaseResources() override {}
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using juce::AudioPluginInstance::processBlock;
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
+
+    double getTailLengthSeconds() const override   { return 0.0; }
+    bool acceptsMidi() const override              { return desc.isInstrument; }
+    bool producesMidi() const override             { return false; }
+
+    bool hasEditor() const override                { return true; }
+    juce::AudioProcessorEditor* createEditor() override;
+
+    int getNumPrograms() override                  { return 1; }
+    int getCurrentProgram() override               { return 0; }
+    void setCurrentProgram (int) override          {}
+    const juce::String getProgramName (int) override   { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    /** Pede ao filho para mostrar a janela do plugin (a janela é dele, não do app). */
+    void showChildEditor();
+
+    struct Link;
+
+private:
+    IsolatedPluginInstance (const juce::PluginDescription&, const BusesProperties&, int channels);
+
+    static BusesProperties busesFor (const juce::PluginDescription&);
+    bool start (juce::String& error);   // processo novo + plugin + último estado
+    void resetFifo();
+    void fail (Health);
+    void timerCallback() override;
+
+    const juce::PluginDescription desc;
+    std::unique_ptr<Link> link;
+
+    // thread de áudio: a de mensagem só pega a trava para trocar de processo ou de tamanho de bloco
+    juce::SpinLock audioLock;
+    std::atomic<bool> running { false };
+    std::atomic<Health> health_ { Health::running };
+    double rate = 48000.0;
+    int blockSize = 512;
+    int fifoLatency = 0;     // o bloco de atraso, em amostras
+    int pluginLatency = 0;   // a do plugin, informada pelo filho
+    const int numChannels;
+
+    juce::AudioBuffer<float> fifo;   // saída do filho esperando a vez de tocar
+    juce::MidiBuffer pendingMidi;    // MIDI de blocos que não foram ao filho (filho ocupado)
+    int fifoRead = 0, fifoLevel = 0;
+    bool inFlight = false, inFlightStale = false;
+    int inFlightSamples = 0;
+    juce::uint32 sentSeq = 0;
+    double lateMs = 0;               // atraso acumulado em seguida; passa do limite = travou
+
+    std::atomic<int> statBlocks { 0 }, statLate { 0 };
+
+    juce::MemoryBlock lastState;   // o último estado bom: sai daqui se o filho cair
+    juce::String failureText;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (IsolatedPluginInstance)
+};
+
+/** Modo filho: o app aberto com --wnl-isolado:<pipe>. Devolve o objeto que mantém a conexão viva;
+    nullptr se a linha de comando não é deste modo. O processo sai sozinho quando o app some. */
+std::unique_ptr<juce::ChildProcessWorker> startIsolatedPluginWorker (const juce::String& commandLine);
+
+} // namespace whynot

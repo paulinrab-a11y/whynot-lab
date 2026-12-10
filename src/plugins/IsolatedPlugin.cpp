@@ -1,0 +1,929 @@
+#include "IsolatedPlugin.h"
+#include "../common/Text.h"
+
+#if JUCE_WINDOWS
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <windows.h>
+#endif
+
+#include <condition_variable>
+#include <mutex>
+#include <set>
+
+namespace whynot
+{
+
+namespace
+{
+    constexpr const char* workerId = "wnl-isolado";
+    constexpr int maxChannels = 8;
+    constexpr int maxBlock = 8192;
+    constexpr int midiBytes = 64 * 1024;
+    constexpr double hangAfterMs = 2000.0;   // tanto tempo seguido sem resposta do filho = travou
+
+    /** O bloco de áudio que vai e volta. O app escreve a entrada e reqSeq; o filho processa no
+        mesmo lugar e escreve doneSeq. Um bloco por vez: o app só manda o próximo depois do anterior. */
+    struct SharedBlock
+    {
+        std::atomic<juce::uint32> reqSeq, doneSeq;
+        juce::int32 numSamples, midiSize;
+        float audio[maxChannels][maxBlock];
+        juce::uint8 midi[midiBytes];   // [int32 posição][int32 tamanho][bytes]...
+    };
+
+    static_assert (std::atomic<juce::uint32>::is_always_lock_free, "atomics entre processos precisam ser lock-free");
+
+    juce::MemoryBlock toBlock (const juce::var& v)
+    {
+        const auto text = juce::JSON::toString (v, true);
+        return { text.toRawUTF8(), text.getNumBytesAsUTF8() };
+    }
+
+    juce::var fromBlock (const juce::MemoryBlock& mb)   { return juce::JSON::parse (mb.toString()); }
+
+    juce::var object (std::initializer_list<std::pair<const char*, juce::var>> kv)
+    {
+        auto o = new juce::DynamicObject();
+
+        for (auto& [k, v] : kv)
+            o->setProperty (k, v);
+
+        return juce::var (o);
+    }
+
+    std::set<const IsolatedPluginInstance*>& liveInstances()   // thread de mensagem
+    {
+        static std::set<const IsolatedPluginInstance*> s;
+        return s;
+    }
+}
+
+#if JUCE_WINDOWS
+
+//==============================================================================
+// Lado do app: o processo filho, o pipe de controle e a memória compartilhada.
+struct IsolatedPluginInstance::Link final : public juce::ChildProcessCoordinator
+{
+    HANDLE mapping = nullptr, reqEvent = nullptr, doneEvent = nullptr, process = nullptr;
+    SharedBlock* shared = nullptr;
+    juce::String baseName;
+    DWORD pid = 0;
+
+    std::mutex lock;
+    std::condition_variable replied;
+    int nextId = 0, awaiting = 0;
+    juce::var reply;
+    bool hasReply = false;
+    std::atomic<bool> lost { false };
+
+    ~Link() override
+    {
+        killWorkerProcess();
+        terminate();
+
+        if (shared != nullptr)  UnmapViewOfFile (shared);
+        for (auto h : { mapping, reqEvent, doneEvent, process })
+            if (h != nullptr) CloseHandle (h);
+    }
+
+    bool openShared()
+    {
+        baseName = "Local\\wnl-iso-" + juce::String::toHexString (juce::Random().nextInt64());
+        mapping = CreateFileMappingW (INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, (DWORD) sizeof (SharedBlock),
+                                      (baseName + "-mem").toWideCharPointer());
+        reqEvent = CreateEventW (nullptr, FALSE, FALSE, (baseName + "-req").toWideCharPointer());
+        doneEvent = CreateEventW (nullptr, FALSE, FALSE, (baseName + "-done").toWideCharPointer());
+
+        if (mapping == nullptr || reqEvent == nullptr || doneEvent == nullptr)
+            return false;
+
+        shared = static_cast<SharedBlock*> (MapViewOfFile (mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof (SharedBlock)));
+        return shared != nullptr;   // a memória nova vem zerada: seqs em 0
+    }
+
+    /** Manda e espera a resposta com o mesmo id. var() se o filho não respondeu a tempo ou caiu. */
+    juce::var request (juce::var message, int timeoutMs)
+    {
+        std::unique_lock<std::mutex> l (lock);
+        const int id = ++nextId;
+        awaiting = id;
+        hasReply = false;
+        message.getDynamicObject()->setProperty ("id", id);
+        l.unlock();
+
+        // logo depois de abrir, o filho pode ainda não ter ligado o pipe
+        const auto start = juce::Time::getMillisecondCounter();
+
+        while (! lost.load() && ! sendMessageToWorker (toBlock (message)))
+        {
+            if (juce::Time::getMillisecondCounter() - start > (juce::uint32) juce::jmin (timeoutMs, 5000))
+                return {};
+
+            juce::Thread::sleep (20);
+        }
+
+        l.lock();
+        replied.wait_for (l, std::chrono::milliseconds (timeoutMs), [this] { return hasReply || lost.load(); });
+        return hasReply ? reply : juce::var();
+    }
+
+    void post (const juce::var& message)
+    {
+        if (! lost.load())
+            sendMessageToWorker (toBlock (message));
+    }
+
+    bool processAlive() const   { return process == nullptr || WaitForSingleObject (process, 0) == WAIT_TIMEOUT; }
+
+    void terminate()
+    {
+        if (process != nullptr && processAlive())
+        {
+            TerminateProcess (process, 1);
+            WaitForSingleObject (process, 2000);
+        }
+    }
+
+    void adoptProcess (DWORD id)
+    {
+        pid = id;
+        process = OpenProcess (PROCESS_TERMINATE | SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+    }
+
+private:
+    void handleMessageFromWorker (const juce::MemoryBlock& mb) override
+    {
+        const auto v = fromBlock (mb);
+        {
+            const std::lock_guard<std::mutex> l (lock);
+
+            if ((int) v["id"] == awaiting)
+            {
+                reply = v;
+                hasReply = true;
+            }
+        }
+        replied.notify_all();
+    }
+
+    void handleConnectionLost() override
+    {
+        {
+            const std::lock_guard<std::mutex> l (lock);   // sem a trava, o aviso pode chegar antes de quem espera dormir
+            lost = true;
+        }
+        replied.notify_all();
+    }
+};
+
+//==============================================================================
+namespace
+{
+
+    /** A janela que o app mostra no lugar da do plugin: diz que ele roda isolado, a latência e o que fazer. */
+    class ProxyEditor final : public juce::AudioProcessorEditor, private juce::Timer
+    {
+    public:
+        explicit ProxyEditor (IsolatedPluginInstance& p) : juce::AudioProcessorEditor (p), owner (p)
+        {
+            text.setJustificationType (juce::Justification::topLeft);
+            addAndMakeVisible (text);
+            addAndMakeVisible (showButton);
+            addAndMakeVisible (reloadButton);
+            showButton.onClick = [this] { owner.showChildEditor(); };
+            reloadButton.onClick = [this]
+            {
+                juce::String error;
+                if (! owner.reload (error))
+                    text.setText (error, juce::dontSendNotification);
+            };
+
+            setSize (440, 130);
+            refresh();
+            startTimer (300);
+            owner.showChildEditor();
+        }
+
+    private:
+        void timerCallback() override   { refresh(); }
+
+        void refresh()
+        {
+            const auto problem = owner.problem();
+            const int extra = owner.extraLatency();
+            const auto ms = juce::String (1000.0 * extra / juce::jmax (1.0, owner.sampleRate()), 1);
+
+            text.setText (problem.isNotEmpty()
+                              ? problem
+                              : owner.getName() + " roda isolado, em outro processo: se ele cair, o app continua.\n"_t
+                                    + "Latência extra: " + juce::String (extra) + " amostras (" + ms + " ms), compensada na mixagem."_t,
+                          juce::dontSendNotification);
+            showButton.setEnabled (problem.isEmpty());
+            reloadButton.setVisible (problem.isNotEmpty());
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (12);
+            auto buttons = r.removeFromBottom (28);
+            showButton.setBounds (buttons.removeFromLeft (200));
+            buttons.removeFromLeft (8);
+            reloadButton.setBounds (buttons.removeFromLeft (120));
+            text.setBounds (r);
+        }
+
+        IsolatedPluginInstance& owner;
+        juce::Label text;
+        juce::TextButton showButton { "Mostrar janela do plugin" }, reloadButton { "Recarregar" };
+    };
+}
+
+//==============================================================================
+juce::AudioProcessor::BusesProperties IsolatedPluginInstance::busesFor (const juce::PluginDescription& d)
+{
+    BusesProperties b;
+
+    if (d.numInputChannels > 0)
+        b = b.withInput ("Entrada", juce::AudioChannelSet::canonicalChannelSet (juce::jmin (maxChannels, d.numInputChannels)), true);
+
+    return b.withOutput ("Saída"_t, juce::AudioChannelSet::canonicalChannelSet (juce::jlimit (1, maxChannels, d.numOutputChannels > 0 ? d.numOutputChannels : 2)), true);
+}
+
+std::unique_ptr<IsolatedPluginInstance> IsolatedPluginInstance::create (const juce::PluginDescription& d, double sampleRate,
+                                                                        int block, juce::String& error)
+{
+    const int channels = juce::jlimit (1, maxChannels, juce::jmax (d.numInputChannels, d.numOutputChannels > 0 ? d.numOutputChannels : 2));
+    std::unique_ptr<IsolatedPluginInstance> p (new IsolatedPluginInstance (d, busesFor (d), channels));
+    p->rate = sampleRate > 0.0 ? sampleRate : 48000.0;
+    p->blockSize = juce::jlimit (16, maxBlock, block > 0 ? block : 512);
+
+    if (! p->start (error))
+        return {};
+
+    return p;
+}
+
+IsolatedPluginInstance::IsolatedPluginInstance (const juce::PluginDescription& d, const BusesProperties& buses, int channels)
+    : juce::AudioPluginInstance (buses), desc (d), numChannels (channels)
+{
+    liveInstances().insert (this);
+}
+
+IsolatedPluginInstance::~IsolatedPluginInstance()
+{
+    liveInstances().erase (this);
+    stopTimer();
+    const juce::SpinLock::ScopedLockType sl (audioLock);
+    running = false;
+    link.reset();
+}
+
+bool IsolatedPluginInstance::isAlive (const IsolatedPluginInstance* p)
+{
+    return liveInstances().count (p) > 0;
+}
+
+bool IsolatedPluginInstance::start (juce::String& error)
+{
+    auto next = std::make_unique<Link>();
+
+    if (! next->openShared())
+    {
+        error = "Não deu para criar a memória compartilhada do plugin isolado."_t;
+        return false;
+    }
+
+    if (! next->launchWorkerProcess (juce::File::getSpecialLocation (juce::File::currentExecutableFile), workerId, 3000))
+    {
+        error = "O processo do plugin isolado não abriu."_t;
+        return false;
+    }
+
+    const auto reply = next->request (object ({ { "cmd", "load" },
+                                                { "desc", desc.createXml()->toString (juce::XmlElement::TextFormat().singleLine().withoutHeader()) },
+                                                { "rate", rate }, { "block", blockSize }, { "channels", numChannels },
+                                                { "shm", next->baseName },
+                                                { "state", lastState.isEmpty() ? juce::String() : lastState.toBase64Encoding() } }),
+                                      30000);
+
+    if (! (bool) reply["ok"])
+    {
+        error = desc.name + " não abriu no processo isolado"_t
+                    + (reply["error"].toString().isNotEmpty() ? ": " + reply["error"].toString()
+                                                               : juce::String (next->lost ? " (o processo caiu)." : " (sem resposta)."));
+        return false;
+    }
+
+    next->adoptProcess ((DWORD) (juce::int64) reply["pid"]);
+
+    {
+        const juce::SpinLock::ScopedLockType sl (audioLock);
+        link = std::move (next);
+        pluginLatency = (int) reply["latency"];
+        fifoLatency = blockSize;
+        resetFifo();
+        running = true;
+        health_ = Health::running;
+        failureText.clear();
+    }
+
+    setLatencySamples (fifoLatency + pluginLatency);
+    startTimer (100);
+    return true;
+}
+
+bool IsolatedPluginInstance::reload (juce::String& error)
+{
+    {
+        const juce::SpinLock::ScopedLockType sl (audioLock);
+        running = false;
+    }
+
+    std::unique_ptr<Link> old;
+    {
+        const juce::SpinLock::ScopedLockType sl (audioLock);
+        old = std::move (link);
+    }
+    old.reset();   // fora da trava: fechar o processo antigo pode demorar
+
+    if (start (error))
+        return true;
+
+    health_ = Health::crashed;
+    failureText = error;
+    return false;
+}
+
+void IsolatedPluginInstance::resetFifo()
+{
+    // capacidade: no pior caso (um bloco descartado) a fila chega a latência + um bloco
+    fifo.setSize (numChannels, 2 * maxBlock + 16, false, false, true);
+    fifo.clear();
+    fifoRead = 0;
+    fifoLevel = fifoLatency;   // começa com um bloco de silêncio: é o atraso
+    inFlight = inFlightStale = false;
+    inFlightSamples = 0;
+    lateMs = 0;   // sentSeq só sobe: o filho ignora um seq igual ao último que fez
+}
+
+void IsolatedPluginInstance::prepareToPlay (double sampleRate, int block)
+{
+    const bool wasRunning = link != nullptr && running.load();
+
+    {
+        const juce::SpinLock::ScopedLockType sl (audioLock);
+        running = false;   // o filho troca de tamanho de bloco sem nada em voo
+        rate = sampleRate > 0.0 ? sampleRate : rate;
+        blockSize = juce::jlimit (16, maxBlock, block > 0 ? block : blockSize);
+        pendingMidi.ensureSize (midiBytes);
+    }
+
+    if (wasRunning)
+    {
+        const auto reply = link->request (object ({ { "cmd", "prepare" }, { "rate", rate }, { "block", blockSize } }), 10000);
+
+        if (! (bool) reply["ok"])
+        {
+            fail (link->lost.load() ? Health::crashed : Health::hung);
+        }
+        else
+        {
+            const juce::SpinLock::ScopedLockType sl (audioLock);
+            pluginLatency = (int) reply["latency"];
+            fifoLatency = blockSize;
+            resetFifo();
+            running = true;
+        }
+    }
+
+    setLatencySamples (fifoLatency + pluginLatency);
+}
+
+bool IsolatedPluginInstance::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    // o layout é o que o plugin tinha no scan: o filho abre o plugin com o layout padrão dele
+    return layouts.getMainInputChannels() == getMainBusNumInputChannels()
+        && layouts.getMainOutputChannels() == getMainBusNumOutputChannels();
+}
+
+void IsolatedPluginInstance::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    const int n = buffer.getNumSamples();
+    const juce::SpinLock::ScopedTryLockType tl (audioLock);
+
+    if (! tl.isLocked() || ! running.load() || link == nullptr || n > fifoLatency || n <= 0)
+    {
+        buffer.clear();
+        midi.clear();
+        return;
+    }
+
+    auto* sh = link->shared;
+    ++statBlocks;
+
+    auto push = [this] (const SharedBlock* from, int count)   // from = nullptr: silêncio
+    {
+        const int size = fifo.getNumSamples();
+        int write = (fifoRead + fifoLevel) % size;
+
+        for (int i = 0; i < count;)
+        {
+            const int chunk = juce::jmin (count - i, size - write);
+
+            for (int ch = 0; ch < numChannels; ++ch)
+            {
+                if (from != nullptr)
+                    fifo.copyFrom (ch, write, from->audio[ch] + i, chunk);
+                else
+                    fifo.clear (ch, write, chunk);
+            }
+
+            i += chunk;
+            write = (write + chunk) % size;
+        }
+
+        fifoLevel += count;
+    };
+
+    // 1. a resposta do bloco anterior: o filho teve um bloco inteiro para processar
+    if (inFlight)
+    {
+        bool done = sh->doneSeq.load (std::memory_order_acquire) == sentSeq;
+        double waited = 0;
+
+        if (! done)
+        {
+            // ao vivo espera no máximo meio bloco (o resto do tempo é do motor); no export, o quanto precisar
+            const double budget = isNonRealtime() ? hangAfterMs : juce::jmax (1.0, 500.0 * n / rate);
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+
+            while (! done && waited < budget)
+            {
+                WaitForSingleObject (link->doneEvent, (DWORD) juce::jmax (1.0, std::ceil (budget - waited)));
+                done = sh->doneSeq.load (std::memory_order_acquire) == sentSeq;
+                waited = juce::Time::getMillisecondCounterHiRes() - t0;
+            }
+        }
+
+        if (done)
+        {
+            if (! inFlightStale)
+                push (sh, inFlightSamples);
+
+            inFlight = false;
+            lateMs = 0;
+        }
+        else
+        {
+            ++statLate;
+
+            if (! inFlightStale)
+            {
+                push (nullptr, inFlightSamples);   // atrasou: no lugar dele toca silêncio, o atraso fica igual
+                inFlightStale = true;
+            }
+
+            lateMs += isNonRealtime() ? hangAfterMs + 1.0 : 1000.0 * n / rate;
+
+            if (lateMs > hangAfterMs)
+            {
+                running = false;
+                health_ = Health::hung;   // a thread de mensagem mata o processo (timerCallback)
+            }
+        }
+    }
+
+    // 2. o bloco de agora vai para o filho; se ele ainda está ocupado, este bloco vira silêncio
+    if (! inFlight && running.load())
+    {
+        const int inChannels = juce::jmin (buffer.getNumChannels(), numChannels);
+
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            if (ch < inChannels)
+                std::memcpy (sh->audio[ch], buffer.getReadPointer (ch), sizeof (float) * (size_t) n);
+            else
+                std::fill (sh->audio[ch], sh->audio[ch] + n, 0.0f);
+        }
+
+        int used = 0;
+
+        // o MIDI de blocos descartados vai no começo deste (note-off perdido prende a nota no plugin)
+        if (! pendingMidi.isEmpty())
+        {
+            midi.addEvents (pendingMidi, 0, -1, 0);
+            pendingMidi.clear();
+        }
+
+        for (const auto m : midi)
+        {
+            const int size = m.numBytes;
+
+            if (used + 8 + size > midiBytes)
+                break;
+
+            const juce::int32 header[2] = { m.samplePosition, size };
+            std::memcpy (sh->midi + used, header, sizeof (header));
+            std::memcpy (sh->midi + used + 8, m.data, (size_t) size);
+            used += 8 + size;
+        }
+
+        sh->midiSize = used;
+        sh->numSamples = n;
+        sh->reqSeq.store (++sentSeq, std::memory_order_release);
+        SetEvent (link->reqEvent);
+        inFlight = true;
+        inFlightStale = false;
+        inFlightSamples = n;
+    }
+    else
+    {
+        push (nullptr, n);
+
+        for (const auto m : midi)
+            pendingMidi.addEvent (m.data, m.numBytes, 0);
+    }
+
+    // 3. toca o que está na frente da fila: sempre exatamente fifoLatency amostras atrás da entrada
+    const int size = fifo.getNumSamples();
+
+    for (int i = 0; i < n;)
+    {
+        const int chunk = juce::jmin (n - i, size - fifoRead);
+
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+        {
+            if (ch < numChannels)
+                buffer.copyFrom (ch, i, fifo, ch, fifoRead, chunk);
+            else
+                buffer.clear (ch, i, chunk);
+        }
+
+        i += chunk;
+        fifoRead = (fifoRead + chunk) % size;
+    }
+
+    fifoLevel -= n;
+    midi.clear();
+}
+
+void IsolatedPluginInstance::timerCallback()
+{
+    if (! failureText.isEmpty())
+        return;   // já avisou
+
+    if (health_.load() == Health::hung)
+        fail (Health::hung);
+    else if (link == nullptr || link->lost.load() || ! link->processAlive())
+        fail (Health::crashed);
+}
+
+void IsolatedPluginInstance::fail (Health h)
+{
+    {
+        const juce::SpinLock::ScopedLockType sl (audioLock);
+        running = false;
+    }
+
+    health_ = h;
+    failureText = h == Health::hung
+                      ? desc.name + " travou no processo isolado e foi parado. A trilha ficou muda; o projeto continua salvável."_t
+                      : desc.name + " caiu no processo isolado. A trilha ficou muda; o projeto continua salvável."_t;
+
+    if (link != nullptr)
+        link->terminate();
+
+    if (onFailure)
+        onFailure (*this);
+}
+
+juce::String IsolatedPluginInstance::problem() const
+{
+    if (running.load())
+        return {};
+
+    return failureText.isNotEmpty() ? failureText : desc.name + " está parado."_t;
+}
+
+void IsolatedPluginInstance::getStateInformation (juce::MemoryBlock& dest)
+{
+    if (link != nullptr && running.load())
+    {
+        const auto reply = link->request (object ({ { "cmd", "getState" } }), 5000);
+
+        if ((bool) reply["ok"])
+        {
+            juce::MemoryBlock fresh;
+
+            if (fresh.fromBase64Encoding (reply["state"].toString()))
+                lastState = fresh;
+        }
+    }
+
+    dest = lastState;   // caiu ou não respondeu: o último estado bom
+}
+
+void IsolatedPluginInstance::setStateInformation (const void* data, int size)
+{
+    lastState = juce::MemoryBlock (data, (size_t) juce::jmax (0, size));
+
+    if (link != nullptr && running.load())
+        link->request (object ({ { "cmd", "setState" }, { "state", lastState.toBase64Encoding() } }), 10000);
+}
+
+juce::AudioProcessorEditor* IsolatedPluginInstance::createEditor()
+{
+    return new ProxyEditor (*this);
+}
+
+void IsolatedPluginInstance::showChildEditor()
+{
+    if (link == nullptr || ! running.load())
+        return;
+
+    AllowSetForegroundWindow (link->pid);   // a janela do filho pode vir para a frente
+    link->post (object ({ { "cmd", "showEditor" } }));
+}
+
+bool IsolatedPluginInstance::testChildEditor()
+{
+    return link != nullptr && running.load() && (bool) link->request (object ({ { "cmd", "testEditor" } }), 10000)["ok"];
+}
+
+IsolatedPluginInstance::Stats IsolatedPluginInstance::stats() const
+{
+    return { statBlocks.load(), statLate.load() };
+}
+
+void IsolatedPluginInstance::killChildForTest()
+{
+    if (link != nullptr && link->process != nullptr)
+        TerminateProcess (link->process, 0xDEAD);
+}
+
+double IsolatedPluginInstance::childCpuMs() const
+{
+    FILETIME created, exited, kernel, user;
+
+    if (link == nullptr || link->process == nullptr || ! GetProcessTimes (link->process, &created, &exited, &kernel, &user))
+        return 0;
+
+    auto ms = [] (FILETIME t) { return (double) (((juce::uint64) t.dwHighDateTime << 32) | t.dwLowDateTime) / 10000.0; };
+    return ms (kernel) + ms (user);
+}
+
+int IsolatedPluginInstance::childPid() const
+{
+    return link != nullptr && link->processAlive() ? (int) link->pid : 0;
+}
+
+//==============================================================================
+// Lado do filho: abre o plugin, processa os blocos e mostra a janela.
+namespace
+{
+    class Worker final : public juce::ChildProcessWorker, private juce::Thread
+    {
+    public:
+        Worker() : juce::Thread ("wnl isolado: áudio") {}
+
+        ~Worker() override
+        {
+            stopThread (2000);
+            window.reset();
+            plugin.reset();
+
+            if (shared != nullptr)  UnmapViewOfFile (shared);
+            for (auto h : { mapping, reqEvent, doneEvent })
+                if (h != nullptr) CloseHandle (h);
+        }
+
+    private:
+        void handleMessageFromCoordinator (const juce::MemoryBlock& mb) override
+        {
+            // o plugin só é tocado na thread de mensagem (menos o processBlock)
+            juce::MessageManager::callAsync ([this, v = fromBlock (mb)] { handle (v); });
+        }
+
+        void handleConnectionLost() override
+        {
+            // o app sumiu ou mandou fechar: sai na hora, sem depender da thread de mensagem (que pode estar travada)
+            TerminateProcess (GetCurrentProcess(), 0);
+        }
+
+        void answer (const juce::var& request, juce::var reply)
+        {
+            reply.getDynamicObject()->setProperty ("id", request["id"]);
+            sendMessageToCoordinator (toBlock (reply));
+        }
+
+        void handle (const juce::var& v)
+        {
+            const auto cmd = v["cmd"].toString();
+
+            if (cmd == "load")
+            {
+                juce::String error;
+                const bool ok = load (v, error);
+                answer (v, object ({ { "ok", ok }, { "error", error }, { "pid", (juce::int64) GetCurrentProcessId() },
+                                     { "latency", plugin != nullptr ? plugin->getLatencySamples() : 0 } }));
+            }
+            else if (cmd == "prepare" && plugin != nullptr)
+            {
+                {
+                    const juce::ScopedLock sl (processLock);
+                    plugin->releaseResources();
+                    plugin->prepareToPlay ((double) v["rate"], (int) v["block"]);
+                    lastDone = shared->reqSeq.load();   // bloco pedido antes do prepare não é processado
+                    shared->doneSeq.store (lastDone, std::memory_order_release);
+                }
+                answer (v, object ({ { "ok", true }, { "latency", plugin->getLatencySamples() } }));
+            }
+            else if (cmd == "getState" && plugin != nullptr)
+            {
+                juce::MemoryBlock state;
+                plugin->getStateInformation (state);
+                answer (v, object ({ { "ok", true }, { "state", state.toBase64Encoding() } }));
+            }
+            else if (cmd == "setState" && plugin != nullptr)
+            {
+                juce::MemoryBlock state;
+                const bool ok = state.fromBase64Encoding (v["state"].toString());
+
+                if (ok)
+                    plugin->setStateInformation (state.getData(), (int) state.getSize());
+
+                answer (v, object ({ { "ok", ok } }));
+            }
+            else if (cmd == "showEditor" && plugin != nullptr)
+            {
+                showEditor();
+            }
+            else if (cmd == "testEditor" && plugin != nullptr)
+            {
+                // o autoteste não abre janela na tela: só cria o editor do plugin, mede e fecha
+                std::unique_ptr<juce::AudioProcessorEditor> editor (window == nullptr ? plugin->createEditorAndMakeActive() : nullptr);
+                const bool ok = window != nullptr || (editor != nullptr && editor->getWidth() > 0 && editor->getHeight() > 0);
+                editor.reset();
+                answer (v, object ({ { "ok", ok } }));
+            }
+            else
+            {
+                answer (v, object ({ { "ok", false }, { "error", "comando desconhecido: " + cmd } }));
+            }
+        }
+
+        bool load (const juce::var& v, juce::String& error)
+        {
+            const auto xml = juce::parseXML (v["desc"].toString());
+            juce::PluginDescription d;
+
+            if (xml == nullptr || ! d.loadFromXml (*xml))
+            {
+                error = "descrição do plugin inválida"_t;
+                return false;
+            }
+
+            const auto base = v["shm"].toString();
+            mapping = OpenFileMappingW (FILE_MAP_ALL_ACCESS, FALSE, (base + "-mem").toWideCharPointer());
+            reqEvent = OpenEventW (EVENT_ALL_ACCESS, FALSE, (base + "-req").toWideCharPointer());
+            doneEvent = OpenEventW (EVENT_ALL_ACCESS, FALSE, (base + "-done").toWideCharPointer());
+            shared = mapping != nullptr ? static_cast<SharedBlock*> (MapViewOfFile (mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof (SharedBlock))) : nullptr;
+
+            if (shared == nullptr || reqEvent == nullptr || doneEvent == nullptr)
+            {
+                error = "memória compartilhada não abriu"_t;
+                return false;
+            }
+
+            channels = juce::jlimit (1, maxChannels, (int) v["channels"]);
+            juce::VST3PluginFormat format;
+            plugin = format.createInstanceFromDescription (d, (double) v["rate"], (int) v["block"], error);
+
+            if (plugin == nullptr)
+                return false;
+
+            if (juce::jmax (plugin->getTotalNumInputChannels(), plugin->getTotalNumOutputChannels()) > channels)
+            {
+                error = "o plugin pede mais canais do que o scan registrou"_t;
+                plugin.reset();
+                return false;
+            }
+
+            juce::MemoryBlock state;
+
+            if (v["state"].toString().isNotEmpty() && state.fromBase64Encoding (v["state"].toString()))
+                plugin->setStateInformation (state.getData(), (int) state.getSize());
+
+            plugin->prepareToPlay ((double) v["rate"], (int) v["block"]);
+            lastDone = shared->doneSeq.load();
+            startThread (juce::Thread::Priority::highest);
+            return true;
+        }
+
+        void run() override
+        {
+            juce::MidiBuffer midi;
+            midi.ensureSize (midiBytes);
+
+            while (! threadShouldExit())
+            {
+                if (WaitForSingleObject (reqEvent, 100) != WAIT_OBJECT_0)
+                    continue;
+
+                const juce::ScopedLock sl (processLock);
+                const auto seq = shared->reqSeq.load (std::memory_order_acquire);
+
+                if (seq == lastDone)
+                    continue;
+
+                const int n = juce::jlimit (0, maxBlock, (int) shared->numSamples);
+                float* chans[maxChannels];
+
+                for (int ch = 0; ch < channels; ++ch)
+                    chans[ch] = shared->audio[ch];
+
+                juce::AudioBuffer<float> buffer (chans, channels, n);
+
+                midi.clear();
+
+                for (int used = 0; used + 8 <= shared->midiSize;)
+                {
+                    juce::int32 header[2];
+                    std::memcpy (header, shared->midi + used, sizeof (header));
+
+                    if (header[1] <= 0 || used + 8 + header[1] > shared->midiSize)
+                        break;
+
+                    midi.addEvent (shared->midi + used + 8, header[1], juce::jlimit (0, juce::jmax (0, n - 1), (int) header[0]));
+                    used += 8 + header[1];
+                }
+
+                plugin->processBlock (buffer, midi);
+                lastDone = seq;
+                shared->doneSeq.store (seq, std::memory_order_release);
+                SetEvent (doneEvent);
+            }
+        }
+
+        void showEditor()
+        {
+            if (window == nullptr)
+            {
+                struct Window final : juce::DocumentWindow
+                {
+                    explicit Window (const juce::String& name)
+                        : juce::DocumentWindow (name, juce::Colours::black, juce::DocumentWindow::closeButton) {}
+                    void closeButtonPressed() override   { setVisible (false); }
+                };
+
+                auto* editor = plugin->createEditorAndMakeActive();
+
+                if (editor == nullptr)
+                    return;
+
+                window = std::make_unique<Window> (plugin->getName() + " (isolado)");
+                window->setUsingNativeTitleBar (true);
+                window->setContentOwned (editor, true);
+                window->setAlwaysOnTop (true);
+                window->centreWithSize (window->getWidth(), window->getHeight());
+            }
+
+            window->setVisible (true);
+            window->toFront (true);
+        }
+
+        std::unique_ptr<juce::AudioPluginInstance> plugin;
+        std::unique_ptr<juce::DocumentWindow> window;
+        juce::CriticalSection processLock;
+        HANDLE mapping = nullptr, reqEvent = nullptr, doneEvent = nullptr;
+        SharedBlock* shared = nullptr;
+        juce::uint32 lastDone = 0;
+        int channels = 2;
+    };
+}
+
+std::unique_ptr<juce::ChildProcessWorker> startIsolatedPluginWorker (const juce::String& commandLine)
+{
+    if (! commandLine.contains (juce::String ("--") + workerId + ":"))
+        return {};
+
+    // sem janelas de "o programa parou de funcionar": o processo some e o app percebe
+    SetErrorMode (SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+
+    auto worker = std::make_unique<Worker>();
+
+    if (! worker->initialiseFromCommandLine (commandLine, workerId, 3000))
+        return {};
+
+    return worker;
+}
+
+// shortcut: só Windows (Win32 para memória e eventos); Mac/Linux precisam de shm_open e semáforos quando houver build lá
+#endif
+
+} // namespace whynot

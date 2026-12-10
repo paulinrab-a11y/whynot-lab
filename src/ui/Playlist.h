@@ -6,6 +6,7 @@
 #include "BlockProperties.h"
 #include "Controls.h"
 #include "TimeGrid.h"
+#include "TimelineFollow.h"
 #include "../model/PlaylistEdit.h"
 #include "../model/Project.h"
 
@@ -44,6 +45,12 @@ public:
     double getScrollTicks() const noexcept   { return scrollTicks; }
     void setPlayhead (double ticks);   // < 0 = parado
     void setNeedle (int ticks);        // a agulha com o transporte parado, no SONG; < 0 = não mostra
+
+    /** Seguir a reprodução: tocando, quando a agulha sai da vista a tela pula uma página (TimelineFollow.h).
+        Rolar ou dar zoom desliga sozinho até tocar de novo ou ligar aqui; a escolha do usuário fica gravada. */
+    bool isFollowing() const noexcept   { return follower.isOn(); }
+    void setFollowing (bool on);
+    std::function<void()> onFollowChanged;   // ligou ou desligou (pelo botão, pela tecla ou sozinho)
     juce::String getBrushName() const;
 
     /** Ferramentas, com as teclas do FL (pedido do usuário, 21/10): P desenhar, B pintar, C cortar,
@@ -75,6 +82,17 @@ public:
     /** Blocos selecionados (Ctrl+arrastar ou a ferramenta Selecionar faz a caixa; Shift soma). */
     const std::set<juce::String>& getSelection() const noexcept   { return selection; }
     void selectAll();
+
+    /** Bloco por canal (16/11): o bloco de padrão que toca um canal só (PlaylistItem::channel). O menu do bloco de
+        padrão (a setinha do cabeçalho; o botão direito na grade apaga) tem "Tocar só o canal" e "Separar por canal".
+        Os dois valem para `item` e, se ele está na seleção, para os outros blocos de padrão selecionados, num passo
+        de desfazer; o travado fica de fora. `channel` vazio = o bloco volta a tocar todos os canais. */
+    void setBlockChannel (const juce::String& item, const juce::String& channel);
+    /** Troca cada bloco por um para cada canal com conteúdo no padrão (playlist.splitByChannel). `item` vazio = os
+        blocos selecionados (a ação "playlist.splitByChannel" do KeyMap). Os blocos novos ficam selecionados. */
+    void splitByChannel (const juce::String& item);
+    /** O nome que o bloco mostra no cabeçalho ("Padrão 1", "Kick · Padrão 1", o nome do canal de áudio). */
+    juce::String blockName (const juce::String& item) const;
 
     /** Playlist fatia 6 (27/10 noite): o painel de propriedades do bloco de áudio (duplo clique, ou o menu dele). */
     void showProperties (const juce::String& item);
@@ -114,6 +132,9 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     bool keyPressed (const juce::KeyPress&) override;
+    /** Roda uma ação do KeyMap do contexto da playlist ("playlist.tool.draw", "playlist.duplicate"...). false se
+        ela não se aplica agora (a tecla segue para a janela). `key` é a tecla que a disparou. */
+    bool runShortcut (const juce::String& actionId, const juce::KeyPress& key);
     bool keyStateChanged (bool isKeyDown) override;
     void focusLost (FocusChangeType) override;
     juce::String getTooltip() override;
@@ -155,6 +176,8 @@ private:
         bool audio = false;
         int trackIndex = 0;
         bool takeRow = false;   // o pedaço de um take na sub-raia dele (o grupo está aberto); senão, no comp ou sozinho
+        bool single = false;    // bloco por canal (16/11): toca um canal só; a pílula do cabeçalho leva a cor dele
+        juce::Colour stripe;
     };
 
     struct Thumb
@@ -168,6 +191,8 @@ private:
     void scrollBarMoved (juce::ScrollBar*, double) override;
     void updateScrollBars();
     void clampScroll();
+    void notifyViewChanged();
+    void followPlayhead (bool started);
 
     juce::Rectangle<int> gridArea() const;
     juce::Rectangle<int> headerArea() const;
@@ -190,8 +215,10 @@ private:
     const Block* findBlock (const juce::String& id) const;
     bool stretchHeld() const;          // A segurado: a borda do áudio estica em vez de aparar
     void updateCursor();
-    juce::Rectangle<float> menuButtonBounds (const Block&) const;   // a setinha do menu no cabeçalho do áudio
+    juce::Rectangle<float> menuButtonBounds (const Block&) const;   // a setinha do menu no cabeçalho do bloco
     void showBlockMenu (const juce::String& id);
+    void showPatternMenu (const juce::String& id);                  // o menu do bloco de padrão (bloco por canal, 16/11)
+    std::vector<PlaylistItem> patternTargets (const juce::String& id) const;   // o bloco e os de padrão selecionados com ele
     bool placeBrush (juce::Point<float>);
     void eraseAt (juce::Point<float>);
     void startDrag (const PlaylistItem&, Drag);
@@ -202,6 +229,7 @@ private:
 
     // organizar a playlist (bloco 4, 23/10): o ponto do mudo no cabeçalho (clique = mudo, Ctrl+clique = solo)
     juce::Rectangle<float> laneLed (int index) const;
+    void showFolderMenu (juce::PopupMenu&, const PlaylistTrack&);   // pastas (04/12): os itens 30 a 39 e 400+ do menu da raia
     void toggleLane (int index, bool solo);
     void laneMenuChoice (const juce::String& laneId, int index, int choice);
     juce::String laneSilence (const juce::String& laneId) const;   // "raia muda", "fora do solo" ou vazio (toca)
@@ -216,7 +244,7 @@ private:
     void moveSelectionBy (int deltaTicks, int deltaTracks);
     void sliceAt (juce::Point<float>);
     const PlaylistItem* modelItem (const juce::String& id) const;
-    Preview buildPreview (const Project&, const Pattern&) const;
+    Preview buildPreview (const Project&, const Pattern&, const juce::String& onlyChannel = {}) const;
 
     void paintBlock (juce::Graphics&, const Block&, juce::Rectangle<float> clip);
     void paintTakePiece (juce::Graphics&, const Block&, juce::Rectangle<float> clip);
@@ -262,13 +290,15 @@ private:
     AppController& app;
     std::vector<PlaylistTrack> tracks;
     std::vector<Block> blocks;
-    std::map<juce::String, Preview> previews;
+    std::map<juce::String, Preview> previews;   // por padrão; o bloco de um canal só tem a dele (previewKeyOf)
+    static juce::String previewKeyOf (const PlaylistItem& i)   { return i.channel.isEmpty() ? i.ref : i.ref + "\n" + i.channel; }
     juce::AudioThumbnailCache thumbCache { 32 };
     std::map<juce::String, Thumb> thumbs;   // por canal de áudio, e "f:" + o arquivo próprio de um bloco (fatia 6)
     static juce::String thumbKeyOf (const PlaylistItem& i)   { return i.file.isNotEmpty() ? "f:" + i.file : i.ref; }
 
     juce::String brushKind { "pattern" }, brushRef, brushName, currentPattern;
     juce::String brushFile;                  // o arquivo próprio do bloco que virou pincel (o consolidado, fatia 6)
+    juce::String brushChannel;               // o canal do bloco de padrão que virou pincel (bloco por canal, 16/11)
     juce::String selectedItem;               // o último bloco clicado (o pincel sai dele)
     std::set<juce::String> selection, selectionBefore;
     std::vector<PlaylistItem> originals;     // os blocos no começo de um arrasto de vários
@@ -317,6 +347,11 @@ private:
     std::map<juce::String, juce::String> groupPill;    // o pedaço do comp que leva a pílula "3 takes"
     std::vector<float> laneTops;           // o topo de cada raia, sem a rolagem, com as sub-raias das de cima
     std::vector<int> laneSubRows;          // quantas sub-raias cada raia mostra
+    // pastas (04/12): por raia, se ela some (uma pasta acima está recolhida), quantas pastas tem acima e se é pasta
+    std::vector<char> laneHidden, laneIsFolder;
+    std::vector<int> laneDepth;
+    bool hiddenLane (int index) const   { return juce::isPositiveAndBelow (index, (int) laneHidden.size()) && laneHidden[(size_t) index] != 0; }
+    juce::Rectangle<float> laneFold (int index) const;   // a seta da pasta, depois do número da raia
     juce::String hoverTake;                // o pedaço de take (ou a pílula) com o mouse em cima
     juce::StringArray liveItems;
 
@@ -326,6 +361,7 @@ private:
     int dragIn = 0, dragOut = 0;           // o punch enquanto as pontas são arrastadas
     std::vector<Marker> markers;           // os do projeto, ordenados
     juce::String dragMarker;               // o marcador que está sendo arrastado
+    follow::Follower follower;             // seguir a reprodução (ligado por padrão)
     double notifiedScroll = -1.0;          // o enquadramento que a automação já recebeu
     float notifiedZoom = -1.0f;
     juce::ScrollBar hScroll { false }, vScroll { true };
@@ -348,7 +384,6 @@ public:
     /** Roda o audio.removeSilence com o que está na tela. Devolve se deu certo; `message` diz o que fez ou o erro. */
     bool apply (juce::String& message);
     void setThreshold (double db)   { threshold.setValue (db, juce::sendNotificationSync); }
-    void setLowerInstead (bool on)  { lower.setToggleState (on, juce::dontSendNotification); }
     int regionCount() const noexcept   { return regions; }
     double previewSeconds() const noexcept   { return seconds; }
 
@@ -386,14 +421,23 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    /** O seletor de arranjos (08/12), para o autoteste. */
+    juce::ComboBox& getArrangementBox() noexcept   { return arrangementBox; }
+
 private:
     void updateSnapLabel();
+    void fillArrangements (const Project&);
+    void askArrangementName();
 
     AppController& app;
     juce::ComboBox snapBox;
+    juce::ComboBox arrangementBox;   // arranjos alternativos (08/12): trocar, novo, duplicar, renomear, apagar
+    juce::String arrangementsShown;  // os nomes e o ativo à vista: a lista só se refaz quando muda
+    std::unique_ptr<juce::AlertWindow> renameDialog;
     SegmentedControl toolSwitch;   // P B C D E T S Y
     IconButton songButton { "Tocar a playlist", Icon::play, "Tocar a playlist (SONG)", IconButton::Style::filled };
     IconButton voiceButton { "Gravar voz", Icon::record, "Gravar voz" };   // arma a trilha Voz, conta e grava (fatia 8)
+    IconButton followButton { "Seguir", Icon::chevronRight, "Seguir" };    // a tela anda com a agulha
     PlaylistGrid grid;
     AutomationLanes lanes;
     bool songMode = false;

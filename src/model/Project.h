@@ -5,6 +5,7 @@
 #include "../common/Text.h"
 #include "NoteTuneData.h"
 
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -140,6 +141,9 @@ struct Channel
     int bendRange = 2;            // pitch bend (26/10): quantos semitons o pitch wheel inteiro dobra no instrumento VST3
                                   // (tem que ser o mesmo do plugin); o WHYNOT Synth usa o parâmetro "bend" dele.
                                   // De 1 a 24; campo opcional, 2 = o padrão do MIDI
+    juce::String glideMode { "bend" };   // VST3 (item 5): como o slide de um canal mono chega ao plugin. "bend" = uma nota
+                                  // só e o pitch wheel faz o caminho (até bendRange); "cc" = notas em legato com o
+                                  // portamento por CC 5, 65 e 84, para o plugin deslizar sozinho. Campo opcional
 
     // Sampler: forma da nota. Os padrões deixam o som igual ao de um canal antigo.
     float rootCents = 0.0f;       // quanto o sample está fora de rootKey (-50..50), achado na detecção
@@ -179,9 +183,6 @@ struct Channel
 
     PluginRef plugin;             // kind "plugin": o instrumento
 
-    /** Atraso dos passos ímpares (os 16 avos do contratempo), em ticks, só com o swing do canal. Para tocar, use
-        Project::stepSwingTicks, que soma o swing global. */
-    int swingTicks() const noexcept  { return swingTicksFor (swing); }
     static int swingTicksFor (float percent) noexcept   { return juce::roundToInt (percent / 100.0f * (float) ticksPerStep / 3.0f); }
 
     // Groove das notas do piano roll (29/10): só na hora de tocar (play, export e MIDI); as notas não mudam de lugar
@@ -208,7 +209,6 @@ struct Channel
     bool isPlugin() const noexcept   { return kind == "plugin"; }
     bool isSynth() const noexcept    { return kind == "synth"; }
     bool isPiano() const noexcept    { return kind == "sampler" && instrument == "piano"; }
-    bool isSliced() const noexcept   { return kind == "sampler" && ! slices.empty(); }
     bool operator== (const Channel&) const = default;
 };
 
@@ -226,6 +226,17 @@ struct Pattern
     {
         auto it = notes.find (channel);
         return it == notes.end() || it->second.empty() ? nullptr : &it->second;
+    }
+
+    /** O canal tem algo neste padrão: uma nota no piano roll ou um passo ligado. É o que a miniatura da playlist
+        desenha e o que "separar por canal" conta (bloco por canal, 16/11). */
+    bool hasContent (const juce::String& channel) const
+    {
+        if (notesFor (channel) != nullptr)
+            return true;
+
+        const auto it = steps.find (channel);
+        return it != steps.end() && std::any_of (it->second.begin(), it->second.end(), [] (const Step& s) { return s.on; });
     }
 
     bool operator== (const Pattern&) const = default;
@@ -325,6 +336,8 @@ struct MixerTrack
     std::vector<Send> sends;
     std::vector<Macro> macros;    // o rack (bloco 4c): até maxMacros, na ordem dos knobs; os do fim sem nada não ficam.
                                   // Campo opcional no .wnl ("macros")
+    bool collapsed = false;       // grupos (04/12): o grupo recolhido esconde no mixer as trilhas que saem por ele.
+                                  // Campo opcional no .wnl ("collapsed", só quando ligado)
 
     bool isMaster() const noexcept { return id == masterTrackId; }
 
@@ -381,6 +394,9 @@ struct PlaylistTrack
     juce::String colour;        // organizar a playlist (bloco 4, 23/10): a cor da raia, "#RRGGBB"; vazio = sem cor. Opcional
     bool muted = false;         // a raia inteira muda (o mudo de cada bloco continua valendo). Opcional
     bool solo = false;          // com alguma raia em solo, só as em solo tocam. Opcional
+    juce::String folder;        // pastas (04/12): a raia-pasta que guarda esta; vazio = solta. Pasta dentro de pasta
+                                // vale. O mudo e o solo da pasta valem para quem está dentro. Opcional
+    bool collapsed = false;     // esta raia é uma pasta recolhida: as de dentro somem da playlist (e continuam tocando). Opcional
 
     bool operator== (const PlaylistTrack&) const = default;
 };
@@ -432,8 +448,15 @@ struct PlaylistItem
     bool locked = false;               // travado: o mouse não move, não apara, não corta nem apaga o bloco
     juce::String file;                 // áudio: o arquivo que o bloco toca no lugar do sample do canal (o consolidado ao
                                        // lado do original, sem canal novo); relativo à pasta do projeto, ou absoluto
+    // bloco por canal (16/11), opcional e só no padrão:
+    juce::String channel;              // o bloco toca só este canal do padrão (id do canal); "" = todos, como sempre.
+                                       // Continua uma referência ao padrão: editar o padrão muda o bloco. No .wnl é o
+                                       // recurso "playlist.itemChannel" de app.features (WnlFormat.cpp)
 
     int end() const noexcept   { return start + length; }
+
+    /** O bloco de padrão toca este canal? Sem filtro (channel vazio), toca todos. */
+    bool playsChannel (const juce::String& channelId) const   { return channel.isEmpty() || channel == channelId; }
 
     /** Áudio: segundos do arquivo que cabem em `seconds` da playlist (o inverso do esticar). */
     double fileSeconds (double seconds) const noexcept    { return seconds / stretch; }
@@ -452,6 +475,22 @@ struct Marker
 
 constexpr int maxMarkerName = 40;
 
+/** Um arranjo alternativo da música (08/12, como os "arrangements" do FL): a própria playlist (raias, blocos) e os
+    marcadores. Os padrões, canais, mixer e a automação são do projeto, iguais em todos. O ativo mora nos campos do
+    Project; o lugar dele em Project::arrangements guarda só o nome. */
+struct Arrangement
+{
+    juce::String name;
+    std::vector<PlaylistTrack> playlistTracks;
+    std::vector<PlaylistItem> playlistItems;
+    std::vector<Marker> markers;
+
+    bool operator== (const Arrangement&) const = default;
+};
+
+constexpr int maxArrangements = 32;
+constexpr int maxArrangementName = 40;
+
 /** Um ponto de automação: num tick da música, a posição do knob do parâmetro (0 a 1 na faixa dele). */
 struct AutomationPoint
 {
@@ -465,7 +504,8 @@ struct AutomationPoint
 /** O que uma curva de automação move.
     - kind "mixer": track + param "volume" ou "pan" (vale o master);
     - kind "insert": track + insert + param (id do parâmetro do efeito nativo, ou índice do VST3);
-    - kind "channel": channel + param (índice do parâmetro do instrumento VST3 do canal). */
+    - kind "channel": channel + param (índice do parâmetro do instrumento VST3 do canal);
+    - kind "tempo": param "bpm", sem trilha (08/12): o andamento da música, de 40 a 240 BPM. */
 struct AutomationTarget
 {
     juce::String kind;
@@ -486,6 +526,18 @@ struct AutomationLane
     std::vector<AutomationPoint> points;     // por t, um ponto por t
 
     bool operator== (const AutomationLane&) const = default;
+};
+
+/** Tag de produtor do projeto (item 31, 07/12): a vinheta do produtor somada ao MP3 exportado, no começo e a cada
+    everyBars compassos, para mandar o beat a cliente sem risco de roubo. Campo opcional no .wnl. */
+struct ProducerTag
+{
+    bool on = false;
+    juce::String path;      // WAV ou MP3, até 30 s; caminho completo, ou relativo à pasta do projeto
+    int everyBars = 8;      // 1 a 64
+    float gainDb = -6.0f;   // -24 a +6 dB
+
+    bool operator== (const ProducerTag&) const = default;
 };
 
 struct Project
@@ -515,8 +567,31 @@ struct Project
     std::vector<Marker> markers;              // na régua da playlist, ordenados por t (campo opcional no .wnl)
     std::vector<AutomationLane> automation;   // (3.5) uma curva por alvo
     std::vector<MidiLink> midiMap;            // o MIDI learn (bloco 4d): os CCs do controlador; campo opcional no .wnl
+    ProducerTag producerTag;                  // a tag no MP3 exportado (item 31, 07/12); campo opcional no .wnl
+    std::vector<Arrangement> arrangements;    // arranjos alternativos (08/12); vazio = um só. Campo opcional no .wnl
+    int activeArrangement = 0;                // o que está nos campos da playlist (o lugar dele na lista só tem o nome)
 
     bool operator== (const Project&) const = default;
+
+    /** Troca a playlist e os marcadores do projeto com os do arranjo (os dois lados ficam com o do outro). */
+    void swapArrangement (Arrangement& a)
+    {
+        std::swap (playlistTracks, a.playlistTracks);
+        std::swap (playlistItems, a.playlistItems);
+        std::swap (markers, a.markers);
+    }
+
+    /** Passa a tocar o arranjo `index`: o atual volta para o lugar dele na lista. false se não existe ou já é ele. */
+    bool selectArrangement (int index)
+    {
+        if (! juce::isPositiveAndBelow (index, (int) arrangements.size()) || index == activeArrangement)
+            return false;
+
+        swapArrangement (arrangements[(size_t) activeArrangement]);   // guarda o atual (o lugar estava vazio)
+        swapArrangement (arrangements[(size_t) index]);               // e pega o novo, que deixa o lugar dele vazio
+        activeArrangement = index;
+        return true;
+    }
 
     const Marker* findMarker (const juce::String& id) const   { return findIn (markers, id); }
     Marker* findMarker (const juce::String& id)               { return findIn (markers, id); }
@@ -553,21 +628,68 @@ struct Project
     const PlaylistItem* findItem (const juce::String& id) const       { return findIn (playlistItems, id); }
     const PlaylistTrack* findPlaylistTrack (const juce::String& id) const { return findIn (playlistTracks, id); }
 
-    /** A raia toca? A muda nunca; com alguma raia em solo, só as em solo (bloco 4, 23/10). Raia que não existe toca. */
-    bool laneSounds (const juce::String& trackId) const
+    /** As pastas que guardam a raia, da mais perto à mais longe (pastas, 04/12). Pasta que não existe encerra a
+        cadeia; um laço (arquivo estranho) também, sem travar. */
+    std::vector<const PlaylistTrack*> laneFolders (const juce::String& trackId) const
     {
-        bool anySolo = false;
-        const PlaylistTrack* lane = nullptr;
+        std::vector<const PlaylistTrack*> out;
+        auto* lane = findPlaylistTrack (trackId);
 
-        for (auto& t : playlistTracks)
+        while (lane != nullptr && out.size() < playlistTracks.size())
         {
-            anySolo = anySolo || t.solo;
+            lane = lane->folder.isNotEmpty() && lane->folder != lane->id ? findPlaylistTrack (lane->folder) : nullptr;
 
-            if (t.id == trackId)
-                lane = &t;
+            if (lane == nullptr || lane->id == trackId)
+                break;
+
+            out.push_back (lane);
         }
 
-        return lane == nullptr || (! lane->muted && (! anySolo || lane->solo));
+        return out;
+    }
+
+    /** A raia tem raias dentro (é uma pasta)? */
+    bool laneIsFolder (const juce::String& trackId) const
+    {
+        return std::any_of (playlistTracks.begin(), playlistTracks.end(),
+                            [&] (const PlaylistTrack& t) { return t.folder == trackId && t.id != trackId; });
+    }
+
+    /** A raia some da playlist porque alguma pasta acima dela está recolhida. */
+    bool laneHidden (const juce::String& trackId) const
+    {
+        for (auto* f : laneFolders (trackId))
+            if (f->collapsed)
+                return true;
+
+        return false;
+    }
+
+    /** A raia toca? A muda nunca; com alguma raia em solo, só as em solo (bloco 4, 23/10). Raia que não existe toca.
+        Pastas (04/12): a pasta muda cala quem está dentro, e a pasta em solo faz tocar quem está dentro. */
+    bool laneSounds (const juce::String& trackId) const
+    {
+        const auto* lane = findPlaylistTrack (trackId);
+
+        if (lane == nullptr)
+            return true;
+
+        const auto folders = laneFolders (trackId);
+        bool soloed = lane->solo;
+
+        if (lane->muted)
+            return false;
+
+        for (auto* f : folders)
+        {
+            if (f->muted)
+                return false;
+
+            soloed = soloed || f->solo;
+        }
+
+        const bool anySolo = std::any_of (playlistTracks.begin(), playlistTracks.end(), [] (const PlaylistTrack& t) { return t.solo; });
+        return ! anySolo || soloed;
     }
 
     /** O bloco toca: ele não está mudo e a raia dele toca. */
@@ -583,6 +705,43 @@ struct Project
     juce::String resolveOutput (const juce::String& output) const
     {
         return (output.isEmpty() || findMixer (output) == nullptr) ? masterTrackId : output;
+    }
+
+    /** Os grupos por onde a trilha de mixer sai até o master, do mais perto ao mais longe (grupos, 04/12). Um laço
+        (arquivo estranho) encerra a cadeia sem travar. O master não entra. */
+    std::vector<const MixerTrack*> mixerGroups (const juce::String& mixerId) const
+    {
+        std::vector<const MixerTrack*> out;
+        auto* m = findMixer (mixerId);
+
+        while (m != nullptr && ! m->isMaster() && out.size() < mixer.size())
+        {
+            m = findMixer (resolveOutput (m->output));
+
+            if (m == nullptr || m->isMaster() || m->id == mixerId)
+                break;
+
+            out.push_back (m);
+        }
+
+        return out;
+    }
+
+    /** Quantas trilhas de mixer saem direto por esta (as do grupo). */
+    int mixerGroupSize (const juce::String& mixerId) const
+    {
+        return (int) std::count_if (mixer.begin(), mixer.end(), [&] (const MixerTrack& m)
+                                    { return ! m.isMaster() && m.id != mixerId && m.output == mixerId; });
+    }
+
+    /** A trilha some do mixer porque algum grupo por onde ela sai está recolhido. */
+    bool mixerHidden (const juce::String& mixerId) const
+    {
+        for (auto* g : mixerGroups (mixerId))
+            if (g->collapsed)
+                return true;
+
+        return false;
     }
 
     /** Para onde o som de uma trilha de mixer vai: a saída, os envios e as trilhas

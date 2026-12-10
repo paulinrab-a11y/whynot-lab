@@ -16,6 +16,44 @@ if(MSVC)
     add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/d1trimfile:${whynot_source_native}>")
 endif()
 
+#==============================================================================
+# Opções do CI (.github/workflows, docs/como-rodar.md seção 13). Todas desligadas por padrão: sem elas na linha
+# de comando, o build é o mesmo de antes.
+option(WHYNOT_TESTS_ONLY "Configura só os testes sem JUCE (tests/); não precisa do submódulo do Tracktion" OFF)
+option(WHYNOT_WERROR "Aviso vira erro (/WX) nos fontes da WHYNOT e nos testes; o JUCE e o Tracktion ficam de fora" OFF)
+option(WHYNOT_ASAN "AddressSanitizer (/fsanitize=address) em tudo o que este build compila" OFF)
+option(WHYNOT_GUARD_CF "Control Flow Guard (/guard:cf) no compilador e no linker" OFF)
+
+if(WHYNOT_ASAN)
+    if(MSVC)
+        if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+            # o Debug do CMake liga o /RTC1, que o cl recusa junto com o /fsanitize=address
+            message(FATAL_ERROR "WHYNOT_ASAN: use -DCMAKE_BUILD_TYPE=Release ou RelWithDebInfo (o /RTC1 do Debug não combina com o ASan)")
+        endif()
+
+        # /Z7 e /DEBUG: o relatório do ASan sai com arquivo e linha. O runtime do ASan é uma DLL do MSVC
+        # (clang_rt.asan_dynamic-x86_64.dll): rode os testes num prompt com o vcvars64, que põe a pasta dela no PATH.
+        add_compile_options(/fsanitize=address /Z7)
+        add_link_options(/DEBUG /INCREMENTAL:NO)
+    else()
+        add_compile_options(-fsanitize=address -fno-omit-frame-pointer -g)
+        add_link_options(-fsanitize=address)
+    endif()
+endif()
+
+# Só o /guard:cf: o /DYNAMICBASE, o /NXCOMPAT e o /HIGHENTROPYVA o linker já liga sozinho em x64. O /Qspectre fica de
+# fora: precisa das bibliotecas "Spectre-mitigated" instaladas à parte e custa CPU justo nos laços do áudio.
+if(WHYNOT_GUARD_CF AND MSVC)
+    add_compile_options(/guard:cf)
+    add_link_options(/guard:cf)
+endif()
+
+if(WHYNOT_TESTS_ONLY)
+    enable_testing()
+    add_subdirectory(tests)
+    return()
+endif()
+
 # JUCE 8.0.13, na versão exata que o Tracktion Engine fixa como submódulo.
 add_subdirectory(external/tracktion_engine/modules/juce EXCLUDE_FROM_ALL)
 # Registra tracktion_core, tracktion_graph e tracktion_engine (aliases tracktion::).
@@ -82,12 +120,36 @@ else()
     message(STATUS "ASIO SDK não encontrado em ${WHYNOT_ASIO_SDK_DIR}: o app compila só com WASAPI")
 endif()
 
+# demucs.cpp (MIT, Demucs v4 em C++) com o Eigen (MPL-2.0, só cabeçalhos): a separação de stems por IA (06/12).
+# O modelo (84 MB) não entra no pacote: o app baixa na primeira vez (ver docs/licencas.md).
+set(WHYNOT_DEMUCS_DIR "${CMAKE_SOURCE_DIR}/external/demucs.cpp" CACHE PATH "Código-fonte do demucs.cpp")
+set(WHYNOT_EIGEN_DIR "${CMAKE_SOURCE_DIR}/external/eigen" CACHE PATH "Cabeçalhos do Eigen 3.4")
+set(WHYNOT_HAS_DEMUCS OFF)
+
+if(EXISTS "${WHYNOT_DEMUCS_DIR}/src/model.hpp" AND EXISTS "${WHYNOT_EIGEN_DIR}/Eigen/Dense")
+    set(DEMUCS_SRC "${WHYNOT_DEMUCS_DIR}/src")
+    add_library(whynot_demucs STATIC
+        ${DEMUCS_SRC}/crosstransformer.cpp ${DEMUCS_SRC}/dsp.cpp ${DEMUCS_SRC}/encdec.cpp ${DEMUCS_SRC}/layers.cpp
+        ${DEMUCS_SRC}/lstm.cpp ${DEMUCS_SRC}/model_apply.cpp ${DEMUCS_SRC}/model_inference.cpp ${DEMUCS_SRC}/model_load.cpp
+        src/engine/StemDemucs.cpp)
+    target_include_directories(whynot_demucs PRIVATE "${DEMUCS_SRC}" "${WHYNOT_EIGEN_DIR}")
+    target_compile_definitions(whynot_demucs PRIVATE EIGEN_MPL2_ONLY _USE_MATH_DEFINES)
+
+    if(MSVC)
+        target_compile_options(whynot_demucs PRIVATE /W0 /openmp /arch:AVX2 /bigobj /utf-8 /EHsc)
+    endif()
+
+    set(WHYNOT_HAS_DEMUCS ON)
+else()
+    message(STATUS "demucs.cpp ou Eigen não encontrados em external/: o app compila sem separar stems")
+endif()
+
 #==============================================================================
 # O app
 juce_add_gui_app(whynot_lab
     PRODUCT_NAME "WHYNOT LAB"
     COMPANY_NAME "WHYNOT"
-    VERSION 0.1.0
+    VERSION 0.2.0
     ICON_BIG assets/brand/whynot-icon.svg
     NEEDS_CURL FALSE
     NEEDS_WEB_BROWSER FALSE)
@@ -110,50 +172,80 @@ set(WHYNOT_SOURCES
     src/app/Main.cpp
     src/app/AppController.cpp
     src/app/AutomationRecording.cpp
+    src/app/CrashReport.cpp
     src/app/Favorites.cpp
     src/app/KeyMap.cpp
     src/app/Session.cpp
     src/app/SelfTest.cpp
+    src/app/Updater.cpp
     src/app/WindowsPower.cpp
+    src/app/selftest/Arpeggio.cpp
     src/app/selftest/Automation.cpp
     src/app/selftest/AutomationRecord.cpp
+    src/app/selftest/AutosaveGuard.cpp
+    src/app/selftest/AutomationShapes.cpp
     src/app/selftest/BeatKey.cpp
+    src/app/selftest/BpmLive.cpp
+    src/app/selftest/CommandParams.cpp
+    src/app/selftest/Cleanup.cpp
+    src/app/selftest/ChannelColour.cpp
     src/app/selftest/Community.cpp
     src/app/selftest/Composition.cpp
     src/app/selftest/Control.cpp
     src/app/selftest/Core.cpp
+    src/app/selftest/CrashNotice.cpp
     src/app/selftest/Design.cpp
     src/app/selftest/Favorites.cpp
     src/app/selftest/Finishing.cpp
     src/app/selftest/Fluidity.cpp
     src/app/selftest/GainReduction.cpp
     src/app/selftest/Groove.cpp
+    src/app/selftest/Groups.cpp
     src/app/selftest/HeavyProject.cpp
     src/app/selftest/Ideas.cpp
+    src/app/selftest/ItemChannel.cpp
+    src/app/selftest/Isolated.cpp
     src/app/selftest/Library.cpp
+    src/app/selftest/MidiChannel.cpp
     src/app/selftest/Mixing.cpp
+    src/app/selftest/NoteChop.cpp
+    src/app/selftest/NoteFlip.cpp
     src/app/selftest/NoteTune.cpp
+    src/app/selftest/Palette.cpp
     src/app/selftest/Performance.cpp
     src/app/selftest/Piano.cpp
+    src/app/selftest/Picote.cpp
     src/app/selftest/PitchBend.cpp
     src/app/selftest/PlaylistBlocks.cpp
+    src/app/selftest/PluginGlide.cpp
     src/app/selftest/Plugins.cpp
     src/app/selftest/Producer.cpp
     src/app/selftest/ProducerPiano.cpp
     src/app/selftest/Recording.cpp
     src/app/selftest/RenderPack.cpp
+    src/app/selftest/ProducerTag.cpp
     src/app/selftest/Robustness.cpp
     src/app/selftest/Sampler.cpp
     src/app/selftest/SamplerBend.cpp
+    src/app/selftest/ScaleSnap.cpp
+    src/app/selftest/ScreenNotices.cpp
+    src/app/selftest/SoundTags.cpp
+    src/app/selftest/Tempo.cpp
+    src/app/selftest/Templates.cpp
     src/app/selftest/SelfTestKit.cpp
+    src/app/selftest/SimilarSounds.cpp
+    src/app/selftest/Arrangements.cpp
     src/app/selftest/Slicing.cpp
+    src/app/selftest/Stems.cpp
     src/app/selftest/Stretch.cpp
     src/app/selftest/Synth.cpp
     src/app/selftest/Tune.cpp
+    src/app/selftest/Update.cpp
     src/app/selftest/UxReview.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoicePlaylist.cpp
     src/app/selftest/WarpCapture.cpp
+    src/app/selftest/WnlFuzz.cpp
     src/commands/AutomationCommands.cpp
     src/commands/BeatCommands.cpp
     src/commands/AudioMidiCommands.cpp
@@ -165,6 +257,7 @@ set(WHYNOT_SOURCES
     src/commands/ExportCommands.cpp
     src/commands/FavoritesCommands.cpp
     src/commands/GrooveCommands.cpp
+    src/commands/GroupCommands.cpp
     src/commands/PluginCommands.cpp
     src/commands/MixCommands.cpp
     src/commands/IdeasCommands.cpp
@@ -179,6 +272,9 @@ set(WHYNOT_SOURCES
     src/commands/PlaylistEditCommands.cpp
     src/commands/RecordCommands.cpp
     src/commands/SliceCommands.cpp
+    src/commands/StemCommands.cpp
+    src/commands/TemplateCommands.cpp
+    src/common/Log.cpp
     src/control/AudioPreview.cpp
     src/control/CommandGate.cpp
     src/control/CommandPolicy.cpp
@@ -201,6 +297,7 @@ set(WHYNOT_SOURCES
     src/dsp/LoudnessMeter.cpp
     src/dsp/Master.cpp
     src/dsp/Modulation.cpp
+    src/dsp/Rhythm.cpp
     src/dsp/Multiband.cpp
     src/dsp/NoteTune.cpp
     src/dsp/PitchDetect.cpp
@@ -222,7 +319,9 @@ set(WHYNOT_SOURCES
     src/library/ProjectIndex.cpp
     src/library/ProjectLibrary.cpp
     src/library/ProjectsView.cpp
+    src/library/SoundTags.cpp
     src/library/SystemMemory.cpp
+    src/library/Templates.cpp
     src/engine/AudioToMidi.cpp
     src/engine/BeatKey.cpp
     src/engine/Exporter.cpp
@@ -234,7 +333,9 @@ set(WHYNOT_SOURCES
     src/engine/PluginHost.cpp
     src/engine/Projector.cpp
     src/engine/SampleAnalysis.cpp
+    src/engine/SampleCache.cpp
     src/engine/SoundInfo.cpp
+    src/engine/StemSeparator.cpp
     src/engine/SynthFavorites.cpp
     src/engine/UserMix.cpp
     src/engine/WhynotFx.cpp
@@ -243,6 +344,7 @@ set(WHYNOT_SOURCES
     src/engine/WhynotSampler.cpp
     src/engine/WhynotSynth.cpp
     src/model/WnlFormat.cpp
+    src/plugins/IsolatedPlugin.cpp
     src/plugins/PluginCatalog.cpp
     src/synth/Presets3Osc.cpp
     src/synth/Presets808Bass.cpp
@@ -251,6 +353,7 @@ set(WHYNOT_SOURCES
     src/synth/PresetsKeys.cpp
     src/synth/PresetsLeads.cpp
     src/synth/PresetsMore.cpp
+    src/synth/PresetsNewGenres.cpp
     src/synth/PresetsPads.cpp
     src/synth/Synth.cpp
     src/synth/SynthMeasure.cpp
@@ -265,6 +368,7 @@ set(WHYNOT_SOURCES
     src/ui/BeatKeyNotice.cpp
     src/ui/BlockProperties.cpp
     src/ui/ChannelRack.cpp
+    src/ui/CommandPalette.cpp
     src/ui/ControlMenu.cpp
     src/ui/Controls.cpp
     src/ui/DeviceSettings.cpp
@@ -293,6 +397,7 @@ set(WHYNOT_SOURCES
     src/ui/ShortcutEditor.cpp
     src/ui/SplashWindow.cpp
     src/ui/StatusBar.cpp
+    src/ui/StemsUi.cpp
     src/ui/synth/SynthBrowser.cpp
     src/ui/synth/SynthEditor.cpp
     src/ui/synth/SynthVisuals.cpp
@@ -318,6 +423,14 @@ target_compile_definitions(whynot_lab PRIVATE
 # Esticar o áudio no tempo sem mudar o tom (pedidos de 21/10): o signalsmith-stretch (MIT) já vem no Tracktion.
 target_compile_definitions(whynot_lab PRIVATE TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH=1)
 
+# O commit no registro de queda (src/app/Main.cpp, item 7): lido no configure; sem git, "sem-commit".
+execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                OUTPUT_VARIABLE WHYNOT_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT WHYNOT_COMMIT)
+    set(WHYNOT_COMMIT "sem-commit")
+endif()
+target_compile_definitions(whynot_lab PRIVATE WHYNOT_COMMIT="${WHYNOT_COMMIT}")
+
 target_link_libraries(whynot_lab PRIVATE
     whynot_assets
     tracktion::tracktion_core
@@ -326,11 +439,17 @@ target_link_libraries(whynot_lab PRIVATE
     juce::juce_audio_devices
     juce::juce_audio_processors
     juce::juce_audio_utils
+    juce::juce_cryptography
     juce::juce_recommended_config_flags)
 
 if(WHYNOT_HAS_ASIO)
     target_compile_definitions(whynot_lab PRIVATE JUCE_ASIO=1)
     target_include_directories(whynot_lab PRIVATE "${WHYNOT_ASIO_SDK_DIR}/common")
+endif()
+
+if(WHYNOT_HAS_DEMUCS)
+    target_link_libraries(whynot_lab PRIVATE whynot_demucs)
+    target_compile_definitions(whynot_lab PRIVATE WHYNOT_HAS_DEMUCS=1)
 endif()
 
 if(WHYNOT_HAS_LAME)
@@ -342,4 +461,9 @@ if(MSVC)
     # Literais em UTF-8 (textos em português) e avisos no nível 4 só no nosso código.
     target_compile_options(whynot_lab PRIVATE /utf-8)
     set_source_files_properties(${WHYNOT_SOURCES} PROPERTIES COMPILE_OPTIONS "/W4")
+endif()
+
+# CI: aviso vira erro só nos nossos fontes (a propriedade é por arquivo, como o /W4 acima).
+if(WHYNOT_WERROR AND MSVC)
+    set_property(SOURCE ${WHYNOT_SOURCES} APPEND PROPERTY COMPILE_OPTIONS "/WX")
 endif()

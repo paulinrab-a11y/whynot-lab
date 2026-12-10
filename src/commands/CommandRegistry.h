@@ -1,10 +1,13 @@
 #pragma once
 
 #include "../model/ProjectModel.h"
+#include "ChangeScope.h"
+#include "Params.h"
 
 #include <functional>
 #include <map>
 #include <optional>
+#include <vector>
 
 namespace whynot
 {
@@ -13,6 +16,7 @@ class KeyMap;
 class RecordEngine;
 class BeatKeyAnalyzer;
 class SoundInfoCache;
+class StemSeparator;
 namespace library { class ProjectLibrary; }
 
 struct CommandResult
@@ -86,6 +90,8 @@ struct AppServices
     virtual void setPluginFolders (const juce::StringArray&)                {}
     virtual juce::var scanPlugins (bool /*wait*/, int /*timeoutSeconds*/)   { return {}; }   // relatório; "error" = falhou
     virtual bool unblockPlugin (const juce::String& /*file*/)               { return false; }
+    virtual bool isPluginIsolated (const juce::String& /*file*/) const      { return false; }
+    virtual void setPluginIsolated (const juce::String& /*file*/, bool)     {}
 
     /** Instância viva do instrumento de um canal, ou nullptr. */
     virtual juce::AudioPluginInstance* channelPlugin (const juce::String& /*channel*/)   { return nullptr; }
@@ -176,6 +182,10 @@ struct AppServices
     /** Toca ou solta uma nota ao vivo no canal (vazio = o canal ao vivo). false se o canal não toca. */
     virtual bool liveNote (const juce::String& /*channel*/, int /*key*/, int /*velocity*/, bool /*on*/)   { return false; }
 
+    /** Encaixar na escala ao tocar (08/12): as notas do teclado do computador e do live.note caem na escala do projeto. */
+    virtual void setLiveScaleSnap (bool) {}
+    virtual bool liveScaleSnap() const   { return false; }
+
     /** Capture MIDI (bloco 3, 23/10): a última frase tocada ao vivo (o teclado e o controlador), em notas do padrão;
         `inTime` = tocada com o padrão rodando (as notas ficam onde caíram). clearCapture esquece o que foi tocado. */
     virtual std::vector<Note> capturedPhrase (double /*bpm*/, bool& inTime) const   { inTime = false; return {}; }
@@ -229,6 +239,9 @@ struct AppServices
     virtual SoundInfoCache* soundInfo()                 { return nullptr; }
     virtual juce::Array<juce::File> soundFolders() const   { return {}; }
 
+    // Separação de stems por IA (06/12): a thread que separa e baixa o modelo. nullptr = os comandos audio.*Stems recusam.
+    virtual StemSeparator* stems()   { return nullptr; }
+
     // MIDI learn (bloco 4d, 23/10): o próximo CC do controlador liga ao alvo (o cc e o canal do link são ignorados).
     virtual void learnMidi (const MidiLink&) {}
     virtual void cancelMidiLearn() {}
@@ -261,6 +274,14 @@ struct CommandInfo
     Comandos que mudam o modelo viram um passo de desfazer: guardamos o projeto
     em JSON antes e depois. Entre beginGesture() e endGesture() (um arrasto de
     fader, por exemplo) tudo vira um passo só.
+
+    Os parâmetros são conferidos aqui contra o schema do próprio comando, antes de ele rodar (10/11): vale
+    para a interface, os atalhos, o autoteste e qualquer cliente da ponte, não só para o MCP.
+
+    Depois de um comando que mudou o modelo, o aviso (ProjectModel::changed) leva o que ele muda (16/11): a
+    máscara vem do id, pela tabela de ChangeScope.h, e quem escuta só refaz o que depende dela. Num gesto e num
+    lote cada comando avisa com a máscara dele (quem escuta soma). Desfazer, refazer e o comando que falha e
+    volta trocam o projeto inteiro (ProjectModel::replace): valem change::all.
 */
 class CommandRegistry
 {
@@ -270,10 +291,22 @@ public:
     void add (CommandInfo);
     const CommandInfo* find (const juce::String& id) const;
 
+    /** O que o comando muda no projeto (ChangeScope.h): a máscara que vai no aviso depois dele. Id desconhecido,
+        ou comando que ninguém conferiu, vale change::all. */
+    change::Mask changeMaskOf (const juce::String& id) const;
+
     /** Para a IA: [{ id, title, params }] em ordem alfabética. */
     juce::var describe() const;
 
     CommandResult run (const juce::String& id, const juce::var& params = {});
+
+    /** Confere os parâmetros contra o schema do comando, sem rodar nada: vazio = pode rodar; senão, o motivo da
+        recusa (o mesmo texto que o run() devolve). Recusa: params que não é objeto, campo obrigatório ausente,
+        lista ou objeto num campo simples (e o contrário), número que não é finito (em qualquer nível), e valor
+        fora do "enum", do "minimum" ou do "maximum" quando o schema declara. Valores simples trocam de tipo como
+        os leitores do namespace params leem (ver params::check em Params.h). Chaves fora do schema passam.
+        Não aloca quando está tudo certo: o schema é compilado uma vez, no add(). */
+    juce::String checkParams (const juce::String& id, const juce::var& params) const;
 
     /** Chamado antes de cada comando, gesto, lote, desfazer, refazer e limpar o histórico. O AppController fecha
         ali o gesto aberto pelos knobs do controlador MIDI (bloco 4d): nada de outra origem entra no passo dele. */
@@ -296,8 +329,17 @@ public:
         refazer. Chame fora de um gesto. Devolve { results: [value de cada passo] }. */
     CommandResult runBatch (const juce::Array<juce::var>& steps, const juce::String& title);
 
+    /** false = não havia passo, ou a foto do passo não abriu. Nesse segundo caso o projeto fica como estava, o
+        passo continua no histórico (no mesmo lugar) e o motivo sai no lastHistoryError(). */
     bool undo();
     bool redo();
+
+    /** O motivo da falha do último undo() ou redo(); vazio se deu certo ou se só não havia passo. */
+    juce::String lastHistoryError() const   { return historyError; }
+
+    /** Lê a foto de um passo de desfazer (padrão: wnl::fromJson). Existe para o autoteste simular uma foto
+        estragada; fora dele, não troque. */
+    std::function<juce::Result (const juce::String& json, Project& out)> readSnapshot;
     bool canUndo() const               { return undoManager.canUndo(); }
     bool canRedo() const               { return undoManager.canRedo(); }
     juce::String undoDescription() const   { return undoManager.getUndoDescription(); }
@@ -332,17 +374,41 @@ public:
 
 private:
     friend class SnapshotAction;
-    void applySnapshot (const juce::String& json);
+
+    /** Troca o projeto pelo da foto. Se a foto não abre, o projeto fica como está e devolve o motivo. */
+    juce::Result applySnapshot (const juce::String& json);
+    void applyHistoryStep (const juce::String& json);   // a foto de um passo, pedida pelo UndoManager
+    bool stepHistory (bool forward);
+
+    // Um campo do schema, já lido do juce::var: conferir um parâmetro não procura texto nem aloca.
+    struct Field
+    {
+        juce::Identifier name;
+        params::Rule rule;
+    };
+
+    struct Entry
+    {
+        CommandInfo info;
+        std::vector<Field> fields;
+        change::Mask scope = change::all;   // o que o comando muda (ChangeScope.h), lido uma vez no add()
+    };
+
+    static std::vector<Field> compileSchema (const juce::var& schema);
+    static juce::String problemIn (const Entry&, const juce::var& params);
+    const Entry* findEntry (const juce::String& id) const;
 
     ProjectModel& model;
     AppServices& app;
-    std::map<juce::String, CommandInfo> commands;
+    std::map<juce::String, Entry> commands;
     // Até 64 M caracteres de fotos (o getSizeInUnits é o tamanho do JSON), guardando no mínimo 30 passos.
     // Com 200 de mínimo, um projeto com 2 MB de estado de VST3 chegava a ~800 MB de RAM (revisão profissional, 22/10).
     juce::UndoManager undoManager { 64 * 1024 * 1024, 30 };
     int gestureDepth = 0;
     std::optional<Project> gestureStart;   // o projeto antes do primeiro comando do gesto
     int batchDepth = 0;   // > 0 dentro de um runBatch: o run() não empilha desfazer (o lote empilha um só)
+    juce::String historyError;         // a foto que não abriu no undo() ou redo() em andamento
+    bool replayingHistory = false;     // devolvendo um passo ao lugar depois da falha: as fotos não são aplicadas
 };
 
 /** Registra todos os comandos da entrega 3.1. */
@@ -402,8 +468,14 @@ void registerPitchBendCommands (CommandRegistry&);
 void registerPlaylistEditCommands (CommandRegistry&);
 /** Afinação nota a nota (27/10): audio.analyzeNotes, setNoteTune, editNotes, splitNote, mergeNotes, tuneToScale e clearNoteTune. */
 void registerNoteTuneCommands (CommandRegistry&);
+void registerTemplateCommands (CommandRegistry&);
 /** Swing e começo do play no PAT (29/10): project.setSwing, channel.setGroove e transport.setPatternStart. */
 void registerGrooveCommands (CommandRegistry&);
+/** Grupos e pastas (04/12): mixer.group, mixer.ungroup, mixer.setCollapsed, playlist.groupLanes, playlist.setLaneFolder,
+    playlist.ungroupLanes e playlist.setLaneCollapsed. */
+void registerGroupCommands (CommandRegistry&);
+/** Separação de stems por IA (06/12): audio.separateStems, stemsStatus, cancelStems e downloadStemsModel. */
+void registerStemCommands (CommandRegistry&);
 
 //==============================================================================
 // Ajudas para ler parâmetros com mensagens de erro claras.
@@ -413,7 +485,19 @@ namespace params
 
     bool has (const juce::var& p, const char* key);
     juce::String string (const juce::var& p, const char* key, const juce::String& fallback = {});
+
+    /** Sempre finito e dentro da faixa do int: `(int) params::number (...)` e `(float) params::number (...)` são
+        definidos para qualquer entrada (NaN, infinito e texto que não é número finito viram o fallback; 1e300
+        satura em 2147483647). A exceção é a chave "seed", que os comandos leem com mais de 32 bits: satura na
+        faixa do int64. Chave ausente devolve o fallback como veio. */
     double number (const juce::var& p, const char* key, double fallback);
+
+    /** O número truncado para int, saturado (params::toInt). Prefira a `(int) params::number (...)` em código novo. */
+    int integer (const juce::var& p, const char* key, int fallback);
+
+    /** O mesmo em 64 bits (sementes e contagens que passam de 2^31). */
+    juce::int64 integer64 (const juce::var& p, const char* key, juce::int64 fallback);
+
     bool boolean (const juce::var& p, const char* key, bool fallback);
 }
 

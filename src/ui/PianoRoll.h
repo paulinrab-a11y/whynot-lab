@@ -6,6 +6,7 @@
 #include "IdeasPanel.h"
 #include "MidiImportDialog.h"
 #include "TimeGrid.h"
+#include "TimelineFollow.h"
 #include "../engine/BeatKey.h"
 #include "../model/Project.h"
 
@@ -45,6 +46,12 @@ public:
     void setSlideMode (bool on)              { slideMode = on; }
     bool getSlideMode() const noexcept       { return slideMode; }
     void setPlayhead (double ticks);         // < 0 = parado
+
+    /** Seguir a reprodução: tocando, quando a agulha sai da vista a tela pula uma página (TimelineFollow.h).
+        Rolar ou dar zoom desliga sozinho até tocar de novo ou ligar aqui; a escolha do usuário fica gravada. */
+    bool isFollowing() const noexcept        { return follower.isOn(); }
+    void setFollowing (bool on);
+    std::function<void()> onFollowChanged;   // ligou ou desligou (pelo botão, pela tecla ou sozinho)
     /** O começo do play no PAT (29/10), em ticks: a marca na régua. -1 esconde (no SONG). */
     void setPatternStart (int ticks);
     /** O ponto da régua em cima de um tick (autoteste: o clique que marca o começo do play). */
@@ -67,7 +74,7 @@ public:
 
     /** As ferramentas do FL (bloco 1, 22/10), pelo comando pianoroll.transform: legato, glue, mute, unmute,
         humanize e toScale. Valem na seleção; sem seleção, em todas as notas. Um passo de desfazer. */
-    void runTransform (const juce::String& op, double amount = 0.5);
+    void runTransform (const juce::String& op, double amount = 0.5, const juce::var& extra = {});   // extra: mais parâmetros (arp, rate do chop)
     /** Carimbo de acorde (como o Stamp do FL): com um acorde escolhido, o clique do Desenhar põe o acorde
         inteiro, com o baixo na nota clicada. "" = desligado. Ids em notetools::chordShapes(). */
     void setChordStamp (const juce::String& id);
@@ -99,6 +106,9 @@ public:
     void mouseExit (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     bool keyPressed (const juce::KeyPress&) override;
+    /** Roda uma ação do KeyMap do contexto do piano roll ("pianoroll.tool.draw", "pianoroll.quantize"...). false se
+        ela não se aplica agora (a tecla segue para a janela). `key` é a tecla que a disparou. */
+    bool runShortcut (const juce::String& actionId, const juce::KeyPress& key);
     juce::String getTooltip() override;
 
 private:
@@ -109,6 +119,7 @@ private:
     void scrollBarMoved (juce::ScrollBar*, double) override;
     void updateScrollBars();
     void clampScroll();
+    void followPlayhead (bool started);
     void scrollToContent();
 
     juce::Rectangle<int> gridArea() const;
@@ -224,6 +235,7 @@ private:
 
     int centreKeyOnResize = -1;
     double playhead = -1.0;
+    follow::Follower follower;               // seguir a reprodução (ligado por padrão)
     int patternStart = -1;                   // o começo do play no PAT (29/10); -1 no SONG
     juce::ScrollBar hScroll { false }, vScroll { true };
     bool updatingScrollBars = false;
@@ -245,7 +257,6 @@ public:
 
     /** Painel do WHYNOT Ideias à direita da grade. */
     void setIdeasVisible (bool);
-    bool isIdeasVisible() const                       { return ideas.isVisible(); }
 
     /** Dicas do beat: liga e desliga (vale para a sessão). O botão só aparece com um beat analisado no projeto. */
     void setBeatHintsOn (bool);
@@ -266,6 +277,7 @@ public:
 
     /** O menu Editar e o submenu do carimbo de acorde (públicos para o autoteste abrir sem clicar). */
     juce::PopupMenu makeEditMenu();
+    juce::PopupMenu makeArpMenu();   // Editar > Arpejar os acordes (07/12)
     juce::PopupMenu makeChordMenu();
     /** O menu do botão Groove (29/10): o swing e o humanizar das notas do canal, só na hora de tocar. Os ids são
         100 + o índice de grooveSwings e 200 + o de grooveHumanize; público para o autoteste. */
@@ -305,6 +317,7 @@ private:
     juce::ComboBox channelBox;
     SegmentedControl toolSwitch;   // desenhar | pintar | selecionar
     juce::ComboBox snapBox;
+    IconButton followButton { "Seguir", Icon::chevronRight };   // a tela anda com a agulha; só o ícone, a barra é apertada
     IconButton slideButton { "Slide", Icon::slide, "Slide" };
     IconButton monoButton { "Mono", Icon::none, "Mono" };
     IconButton glideButton { "Glide", Icon::timer, "80 ms" };

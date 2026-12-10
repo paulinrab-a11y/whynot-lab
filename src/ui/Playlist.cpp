@@ -2,6 +2,7 @@
 #include "Icons.h"
 #include "NoteTuneEditor.h"
 #include "SampleBrowser.h"
+#include "StemsUi.h"
 #include "Theme.h"
 #include "../app/AppController.h"
 
@@ -102,6 +103,8 @@ juce::String PlaylistGrid::stretchLabel (double stretch)
 //==============================================================================
 PlaylistGrid::PlaylistGrid (AppController& a) : app (a), stretchCursor (makeStretchCursor())
 {
+    follower.setOn (timegrid::loadViewFlag ("playlistFollow", true));
+
     // pinta o fundo inteiro: opaco, a agulha repinta só a grade (sem a tela de trás), fluidez 21/10
     setOpaque (true);
     setWantsKeyboardFocus (true);
@@ -139,6 +142,22 @@ void PlaylistGrid::refresh (const Project& p)
     notifyGridChange();   // a fórmula de compasso muda o nome da grade automática
     tracks = p.playlistTracks;
 
+    // pastas (04/12): o que cada raia é na árvore, uma vez por mudança do projeto
+    laneHidden.assign (tracks.size(), 0);
+    laneIsFolder.assign (tracks.size(), 0);
+    laneDepth.assign (tracks.size(), 0);
+    juce::StringArray hiddenIds;
+
+    for (size_t i = 0; i < tracks.size(); ++i)
+    {
+        laneHidden[i] = p.laneHidden (tracks[i].id) ? 1 : 0;
+        laneIsFolder[i] = p.laneIsFolder (tracks[i].id) ? 1 : 0;
+        laneDepth[i] = (int) p.laneFolders (tracks[i].id).size();
+
+        if (laneHidden[i] != 0)
+            hiddenIds.add (tracks[i].id);
+    }
+
     // voz na playlist (27/10): o crossfade automático de cada áudio sobreposto, para desenhar como o motor toca
     // (todos de uma vez: um a um era O(n²) com a voz picotada, a cada passo de um arraste)
     crossfades.clear();
@@ -163,6 +182,7 @@ void PlaylistGrid::refresh (const Project& p)
         brushKind = "pattern";
         brushRef = currentPattern;
         brushFile = {};
+        brushChannel = {};
     }
 
     const bool brushOk = brushKind == "audio" ? (p.findChannel (brushRef) != nullptr && p.findChannel (brushRef)->isAudio())
@@ -172,12 +192,22 @@ void PlaylistGrid::refresh (const Project& p)
         brushKind = "pattern";
         brushRef = p.currentPattern;
         brushFile = {};
+        brushChannel = {};
+    }
+
+    // bloco por canal (16/11): o pincel de um bloco de um canal só carimba o mesmo canal, enquanto o canal existir
+    const auto* brushOnly = brushKind == "pattern" && brushChannel.isNotEmpty() ? p.findChannel (brushChannel) : nullptr;
+
+    if (brushOnly == nullptr || brushOnly->isAudio())
+    {
+        brushChannel = {};
+        brushOnly = nullptr;
     }
 
     if (brushKind == "audio")
         brushName = p.findChannel (brushRef)->name;
     else if (auto* pat = p.findPattern (brushRef))
-        brushName = pat->name;
+        brushName = brushOnly != nullptr ? brushOnly->name + " · "_t + pat->name : pat->name;
 
     previews.clear();
 
@@ -242,6 +272,9 @@ void PlaylistGrid::refresh (const Project& p)
 
     for (auto& item : p.playlistItems)
     {
+        if (hiddenIds.contains (item.track))   // dentro de uma pasta recolhida: toca, mas não aparece
+            continue;
+
         Block b;
         b.item = item;
         b.audio = item.kind == "audio";
@@ -255,6 +288,18 @@ void PlaylistGrid::refresh (const Project& p)
         else if (auto* pat = p.findPattern (item.ref))
         {
             b.name = pat->name;
+
+            // bloco por canal (16/11): "Canal · Padrão", a cor do canal e a miniatura só dele. O canal vem
+            // primeiro porque o nome corta no fim: num bloco curto, o que sobra é o canal, que é o que distingue
+            if (const auto* only = item.channel.isNotEmpty() ? p.findChannel (item.channel) : nullptr)
+            {
+                b.name = only->name + " · "_t + pat->name;
+                b.single = true;
+                b.stripe = theme::fromHex (only->colour);
+
+                if (const auto key = previewKeyOf (item); previews.count (key) == 0)
+                    previews[key] = buildPreview (p, *pat, item.channel);
+            }
         }
 
         // takes (gravar voz): no comp fica só o que toca; com o grupo aberto, cada take vai para a sub-raia dele
@@ -305,25 +350,17 @@ void PlaylistGrid::refresh (const Project& p)
     repaint();
 }
 
-PlaylistGrid::Preview PlaylistGrid::buildPreview (const Project& p, const Pattern& pat) const
+PlaylistGrid::Preview PlaylistGrid::buildPreview (const Project& p, const Pattern& pat, const juce::String& onlyChannel) const
 {
     Preview pv;
     pv.lengthTicks = pat.lengthTicks();
 
-    // uma faixa por canal com conteúdo no padrão
+    // uma faixa por canal com conteúdo no padrão; no bloco de um canal só (16/11), só a dele, na altura inteira
     std::vector<const Channel*> lanes;
 
     for (auto& c : p.channels)
-    {
-        bool has = pat.notesFor (c.id) != nullptr;
-
-        if (auto it = pat.steps.find (c.id); ! has && it != pat.steps.end())
-            for (auto& s : it->second)
-                has = has || s.on;
-
-        if (has)
+        if (pat.hasContent (c.id) && (onlyChannel.isEmpty() || c.id == onlyChannel))
             lanes.push_back (&c);
-    }
 
     if (lanes.empty())
         return pv;
@@ -379,30 +416,78 @@ void PlaylistGrid::setPlayhead (double ticks)
     if (std::abs (ticks - playhead) < 0.5)
         return;
 
-    // blocos tocando ganham a marca laranja: repinta tudo só quando essa lista muda
-    juce::StringArray live;
+    // Blocos tocando ganham a marca laranja. Isto roda a cada quadro (animateFrame): em vez de montar uma lista
+    // nova por quadro, compara bloco a bloco com a guardada; só os que entraram ou saíram são repintados (fluidez,
+    // 21/10) e a lista só é refeita nessa hora, no lugar, sem pedir memória.
+    auto isLive = [ticks] (const Block& b) { return ticks >= 0.0 && ticks >= b.item.start && ticks < b.item.end(); };
+    int liveCount = 0;
+    bool changed = false;
 
-    if (ticks >= 0.0)
+    for (auto& b : blocks)
+    {
+        const bool now = isLive (b);
+        liveCount += now ? 1 : 0;
+
+        if (now != liveItems.contains (b.item.id))
+        {
+            repaint (blockBounds (b).getSmallestIntegerContainer().expanded (1));
+            changed = true;
+        }
+    }
+
+    if (changed || liveCount != liveItems.size())   // a contagem pega o bloco que tocava e foi apagado
+    {
+        liveItems.clearQuick();
+
         for (auto& b : blocks)
-            if (ticks >= b.item.start && ticks < b.item.end())
-                live.add (b.item.id);
+            if (isLive (b))
+                liveItems.add (b.item.id);
+    }
 
     const int bottom = gridArea().getBottom();
     auto column = [this, bottom] (double t) { return juce::Rectangle<int> ((int) tickToX (t) - 2, 0, 5, bottom); };
 
-    if (live != liveItems)
-    {
-        // só os blocos que entraram ou saíram da lista ganham ou perdem a marca (fluidez, 21/10)
-        for (auto& b : blocks)
-            if (live.contains (b.item.id) != liveItems.contains (b.item.id))
-                repaint (blockBounds (b).getSmallestIntegerContainer().expanded (1));
-
-        liveItems = live;
-    }
+    const bool started = playhead < 0.0 && ticks >= 0.0;
 
     if (playhead >= 0.0) repaint (column (playhead));
     playhead = ticks;
     if (playhead >= 0.0) repaint (column (playhead));
+
+    followPlayhead (started);
+}
+
+void PlaylistGrid::followPlayhead (bool started)
+{
+    // roda a cada quadro (animateFrame): só contas, nada de alocação. O mouse apertado na grade é um gesto de edição.
+    const auto r = follower.step (playhead, started, isMouseButtonDown(), scrollTicks, (double) pxPerTick,
+                                  gridArea().getWidth() / (double) pxPerTick);
+
+    if (r.stateChanged && onFollowChanged)
+        onFollowChanged();
+
+    if (r.scroll == scrollTicks)
+        return;
+
+    const double before = scrollTicks;
+    scrollTicks = r.scroll;
+    clampScroll();
+
+    if (scrollTicks != before)
+    {
+        updateScrollBars();
+        repaint();
+    }
+
+    follower.settled (scrollTicks, (double) pxPerTick);
+}
+
+void PlaylistGrid::setFollowing (bool on)
+{
+    follower.setOn (on);
+    timegrid::saveViewFlag ("playlistFollow", on);
+
+    if (onFollowChanged)
+        onFollowChanged();
 }
 
 void PlaylistGrid::setNeedle (int ticks)
@@ -460,7 +545,7 @@ int PlaylistGrid::yToTrack (float y) const
         index = 0;
 
         for (size_t i = 0; i < laneTops.size(); ++i)
-            if (content >= laneTops[i])
+            if (content >= laneTops[i] && ! hiddenLane ((int) i))
                 index = (int) i;
     }
 
@@ -487,6 +572,9 @@ void PlaylistGrid::layoutRows()
 
 float PlaylistGrid::laneSpan (int index) const
 {
+    if (hiddenLane (index))
+        return 0.0f;
+
     const int subs = juce::isPositiveAndBelow (index, (int) laneSubRows.size()) ? laneSubRows[(size_t) index] : 0;
     return (float) (trackHeight + subs * subRowHeight());
 }
@@ -706,7 +794,8 @@ juce::Rectangle<float> PlaylistGrid::menuButtonBounds (const Block& b) const
     const auto r = blockBounds (b);
     const float headH = juce::jmin (17.0f, r.getHeight() * 0.4f);
 
-    if (! b.audio || b.takeRow || r.getWidth() < 44.0f || onlyPill (r, pillBounds (b)))
+    // (16/11) o bloco de padrão também tem menu: tocar só um canal e separar por canal
+    if (b.takeRow || r.getWidth() < 44.0f || onlyPill (r, pillBounds (b)))
         return {};
 
     return { r.getX() + 9.0f, r.getY(), 14.0f, headH };
@@ -715,6 +804,9 @@ juce::Rectangle<float> PlaylistGrid::menuButtonBounds (const Block& b) const
 void PlaylistGrid::showBlockMenu (const juce::String& id)
 {
     const auto* item = modelItem (id);
+
+    if (item != nullptr && item->kind == "pattern")
+        return showPatternMenu (id);
 
     if (item == nullptr || item->kind != "audio")
         return;
@@ -738,6 +830,7 @@ void PlaylistGrid::showBlockMenu (const juce::String& id)
         menu.addSectionHeader ("Virar MIDI (um padrão novo; o áudio fica)"_t);
         menu.addItem (5, "Bateria: o beatbox vira o kit (kick, caixa, chimbal)"_t);
         menu.addItem (6, "Melodia: a voz ou o instrumento vira notas"_t);
+        menu.addItem (7, "Separar stems (voz, bateria, baixo e o resto)"_t, ! item->reversed);   // 06/12, IA local
     }
 
     // edição do clipe (gravar voz): ids 20 a 39; o fatiar usa de 40 em diante, no fim do menu
@@ -803,6 +896,12 @@ void PlaylistGrid::showBlockMenu (const juce::String& id)
         if (choice == 28)
         {
             safe->showProperties (id);
+            return;
+        }
+
+        if (choice == 7)
+        {
+            stemsui::start (safe->app, args ({ { "item", id } }), safe->onStatus);
             return;
         }
 
@@ -902,6 +1001,164 @@ void PlaylistGrid::showBlockMenu (const juce::String& id)
 }
 
 //==============================================================================
+// Bloco por canal (16/11, pedido do usuário: "colocar cada channel rack separadamente na playlist"). O bloco de
+// padrão ganha a setinha de menu do bloco de áudio; nela, tocar só um canal do padrão e separar o bloco por canal.
+std::vector<PlaylistItem> PlaylistGrid::patternTargets (const juce::String& id) const
+{
+    std::vector<PlaylistItem> out;
+    const bool many = selection.count (id) != 0;
+
+    for (auto& i : app.getModel().get().playlistItems)
+        if (i.kind == "pattern" && (i.id == id || (many && selection.count (i.id) != 0)))
+            out.push_back (i);
+
+    return out;
+}
+
+juce::String PlaylistGrid::blockName (const juce::String& item) const
+{
+    const auto* b = findBlock (item);
+    return b != nullptr ? b->name : juce::String();
+}
+
+void PlaylistGrid::setBlockChannel (const juce::String& id, const juce::String& channel)
+{
+    auto targets = patternTargets (id);
+    const auto before = targets.size();
+    std::erase_if (targets, [] (const PlaylistItem& i) { return i.locked; });   // o travado fica (fatia 6)
+
+    if (targets.size() < before)
+        lockedNotice();
+
+    std::erase_if (targets, [&channel] (const PlaylistItem& i) { return i.channel == channel; });
+
+    if (targets.empty())
+        return;
+
+    app.getCommands().beginGesture (channel.isEmpty() ? "Tocar todos os canais" : "Tocar só um canal"_t);
+
+    for (auto& i : targets)
+        if (const auto result = app.run ("playlist.updateItem", args ({ { "item", i.id }, { "channel", channel } })); ! result.ok && onStatus)
+            onStatus (result.error, true);
+
+    app.getCommands().endGesture();
+    repaint();
+}
+
+void PlaylistGrid::splitByChannel (const juce::String& id)
+{
+    auto targets = id.isNotEmpty() ? patternTargets (id) : selectedItems();
+    std::erase_if (targets, [] (const PlaylistItem& i) { return i.kind != "pattern"; });
+    const auto before = targets.size();
+    std::erase_if (targets, [] (const PlaylistItem& i) { return i.locked; });   // o travado fica (fatia 6)
+
+    if (targets.size() < before)
+        lockedNotice();
+
+    const bool anyLocked = targets.size() < before;
+    std::erase_if (targets, [] (const PlaylistItem& i) { return i.channel.isNotEmpty(); });   // já é de um canal só
+
+    if (targets.empty())
+    {
+        if (onStatus && ! anyLocked)
+            onStatus (before == 0 ? "Separar por canal: selecione um bloco de padrão."_t
+                                  : "Separar por canal: os blocos selecionados já tocam um canal só."_t, false);
+
+        return;
+    }
+
+    // de cima para baixo: o bloco de cima escolhe as raias primeiro, e o de baixo desvia dos blocos dele
+    std::stable_sort (targets.begin(), targets.end(), [this] (const PlaylistItem& a, const PlaylistItem& b)
+                      { return trackIndexOf (a.track) < trackIndexOf (b.track); });
+
+    std::set<juce::String> made;
+    juce::String problem;
+    app.getCommands().beginGesture ("Separar por canal");
+
+    for (auto& i : targets)
+    {
+        const auto result = app.run ("playlist.splitByChannel", args ({ { "item", i.id } }));
+
+        if (! result.ok)
+            problem = result.error;
+        else if (auto* ids = result.value["items"].getArray())
+            for (auto& v : *ids)
+                made.insert (v.toString());
+    }
+
+    app.getCommands().endGesture();
+
+    if (! made.empty())
+    {
+        selection = made;
+        selectedItem = *made.begin();
+    }
+
+    if (onStatus)
+        onStatus (problem.isNotEmpty() ? problem
+                                       : juce::String ((int) made.size()) + (made.size() == 1 ? " bloco, de um canal só"_t : " blocos, um por canal"_t)
+                                             + ": apague, mova ou apare o de cada canal para montar o arranjo (Ctrl+Z desfaz)."_t,
+                  problem.isNotEmpty());
+
+    repaint();
+}
+
+void PlaylistGrid::showPatternMenu (const juce::String& id)
+{
+    const auto& p = app.getModel().get();
+    const auto* item = modelItem (id);
+    const auto* pat = item != nullptr && item->kind == "pattern" ? p.findPattern (item->ref) : nullptr;
+
+    if (pat == nullptr)
+        return;
+
+    // o botão direito na grade apaga (como no FL), então o menu abre pela setinha do cabeçalho, como no áudio
+    const auto targets = patternTargets (id);
+    const juce::Component::SafePointer<PlaylistGrid> safe (this);
+    juce::PopupMenu menu, only;
+    int nextId = 1;
+
+    auto addChannel = [&] (const juce::String& text, const juce::String& channel)
+    {
+        juce::PopupMenu::Item entry (text);
+        entry.itemID = nextId++;
+        entry.isTicked = item->channel == channel;
+        entry.action = [safe, id, channel]
+        {
+            if (safe != nullptr)
+                safe->setBlockChannel (id, channel);
+        };
+        only.addItem (std::move (entry));
+    };
+
+    addChannel ("Todos os canais", {});
+    only.addSeparator();
+
+    // os canais com notas ou passos no padrão (e o canal de agora, mesmo que o padrão já não tenha nada dele)
+    for (auto& ch : p.channels)
+        if (! ch.isAudio() && (pat->hasContent (ch.id) || ch.id == item->channel))
+            addChannel (ch.name, ch.id);
+
+    menu.addSectionHeader (targets.size() > 1 ? juce::String ((int) targets.size()) + " blocos de padrão selecionados"_t
+                                              : "Bloco de padrão: "_t + pat->name);
+    menu.addSubMenu ("Tocar só o canal"_t, only);
+
+    juce::PopupMenu::Item split (targets.size() > 1 ? "Separar por canal (os selecionados)" : "Separar por canal (um bloco para cada canal)");
+    split.itemID = nextId++;
+    split.isEnabled = std::any_of (targets.begin(), targets.end(), [] (const PlaylistItem& i) { return i.channel.isEmpty() && ! i.locked; });
+    split.action = [safe, id]
+    {
+        if (safe != nullptr)
+            safe->splitByChannel (id);
+    };
+    menu.addItem (std::move (split));
+
+    const auto* b = findBlock (id);
+    const auto area = b != nullptr ? localAreaToGlobal (menuButtonBounds (*b).toNearestInt()) : juce::Rectangle<int>();
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (area).withMinimumWidth (240));
+}
+
+//==============================================================================
 void PlaylistGrid::resized()
 {
     const auto g = gridArea();
@@ -927,6 +1184,19 @@ void PlaylistGrid::updateScrollBars()
     vScroll.setCurrentRange (scrollY, (double) g.getHeight(), juce::dontSendNotification);
     hScroll.setRangeLimits (0.0, (double) contentTicks(), juce::dontSendNotification);
     hScroll.setCurrentRange (scrollTicks, g.getWidth() / pxPerTick, juce::dontSendNotification);
+    notifyViewChanged();
+}
+
+void PlaylistGrid::notifyViewChanged()
+{
+    // Rolou ou mudou o zoom: a automação embaixo acompanha. Sai daqui, de onde a vista muda (toda mudança de
+    // scrollTicks e pxPerTick termina no updateScrollBars ou vem da barra de rolagem), e não mais do paint.
+    if (onViewChanged && (scrollTicks != notifiedScroll || pxPerTick != notifiedZoom))
+    {
+        notifiedScroll = scrollTicks;
+        notifiedZoom = pxPerTick;
+        onViewChanged();
+    }
 }
 
 void PlaylistGrid::scrollBarMoved (juce::ScrollBar* bar, double start)
@@ -937,6 +1207,7 @@ void PlaylistGrid::scrollBarMoved (juce::ScrollBar* bar, double start)
     if (bar == &vScroll) scrollY = start;
     else                 scrollTicks = start;
 
+    notifyViewChanged();
     repaint();
 }
 
@@ -945,14 +1216,6 @@ void PlaylistGrid::paint (juce::Graphics& g)
 {
     using namespace theme;
     g.fillAll (colour::background);
-
-    // toda rolagem e todo zoom repintam a grade: daqui a automação embaixo acompanha
-    if (scrollTicks != notifiedScroll || pxPerTick != notifiedZoom)
-    {
-        notifiedScroll = scrollTicks;
-        notifiedZoom = pxPerTick;
-        if (onViewChanged) onViewChanged();
-    }
 
     const bool showPunch = punchOn || punchDrag != PunchEdge::none;
     const int shownIn = punchDrag != PunchEdge::none ? dragIn : punchIn;
@@ -974,6 +1237,9 @@ void PlaylistGrid::paint (juce::Graphics& g)
 
         for (int i = firstRow; i <= lastRow && i < (int) tracks.size(); ++i)
         {
+            if (hiddenLane (i))
+                continue;
+
             const float y = trackToY (i);
             g.setColour (i % 2 == 0 ? colour::grid::laneEven : colour::grid::laneOdd);
             g.fillRect (juce::Rectangle<float> ((float) area.getX(), y, (float) area.getWidth(), (float) trackHeight));
@@ -1239,8 +1505,13 @@ void PlaylistGrid::paint (juce::Graphics& g)
 
         for (int i = firstRow; i <= lastRow && i < (int) tracks.size(); ++i)
         {
+            if (hiddenLane (i))
+                continue;
+
             const auto row = juce::Rectangle<float> (0.0f, trackToY (i), (float) headerWidth, (float) trackHeight);
             const auto& lane = tracks[(size_t) i];
+            const int depth = juce::isPositiveAndBelow (i, (int) laneDepth.size()) ? juce::jmin (4, laneDepth[(size_t) i]) : 0;
+            const bool folder = juce::isPositiveAndBelow (i, (int) laneIsFolder.size()) && laneIsFolder[(size_t) i] != 0;
 
             // a cor da raia (bloco 4): uma faixa na beira, como a etiqueta de cor do FL
             if (lane.colour.isNotEmpty())
@@ -1284,6 +1555,29 @@ void PlaylistGrid::paint (juce::Graphics& g)
             // com o ponto do armar em vermelho quando a trilha dela está armada
             const auto* recordTrack = app.getModel().get().findMixer (tracks[(size_t) i].recordTrack);
             auto nameRow = row.withTrimmedLeft (30.0f).withTrimmedRight (lane.solo ? 44.0f : 30.0f);   // o ponto (e o S) à direita
+
+            // pastas (04/12): as raias de dentro recuam 10 px por nível, com um fio por nível; a pasta mostra a
+            // seta (clique recolhe e expande) e o ícone de pasta
+            if (depth > 0)
+            {
+                g.setColour (colour::line);
+
+                for (int k = 0; k < depth; ++k)
+                    g.fillRect (row.getX() + 31.0f + 10.0f * (float) k, row.getY() + 3.0f, 1.0f, row.getHeight() - 6.0f);
+
+                nameRow.removeFromLeft (10.0f * (float) depth);
+                g.setColour (colour::text);
+            }
+
+            if (folder)
+            {
+                const auto fold = laneFold (i);
+                icons::draw (g, lane.collapsed ? Icon::chevronRight : Icon::chevronDown, fold.reduced (2.0f), colour::text);
+                icons::draw (g, Icon::folder, fold.withX (fold.getRight() + 1.0f), colour::textDim);
+                nameRow.removeFromLeft (31.0f);
+                g.setColour (colour::text);
+                g.setFont (font (14.0f, Weight::medium));
+            }
 
             if (recordTrack != nullptr)
             {
@@ -1372,6 +1666,15 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
         nameArea.setLeft (menuButton.getRight() + 2.0f);
     }
 
+    // bloco por canal (16/11): a pílula fina com a cor do canal antes do nome, como na placa do nome do rack
+    if (b.single && nameArea.getWidth() > 24.0f)
+    {
+        const juce::Rectangle<float> pillOfChannel (nameArea.getX(), head.getY() + 3.0f, 3.0f, juce::jmax (2.0f, headH - 6.0f));
+        g.setColour (b.stripe);
+        g.fillRoundedRectangle (pillOfChannel, 1.5f);
+        nameArea.setLeft (pillOfChannel.getRight() + 4.0f);
+    }
+
     // o esticar no fim do cabeçalho ("×1,50", e "fita" se o tom vai junto), e o ganho do bloco ("+3,0 dB")
     // voz na playlist (27/10): o tom do bloco ("+2 st") e o "inv" do invertido também
     const bool gained = b.audio && b.item.gainDb != 0.0f;
@@ -1441,7 +1744,7 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
 
         if (! b.audio)
         {
-            if (auto it = previews.find (b.item.ref); it != previews.end() && it->second.lengthTicks > 0)
+            if (auto it = previews.find (previewKeyOf (b.item)); it != previews.end() && it->second.lengthTicks > 0)
             {
                 const auto& pv = it->second;
                 g.setColour (colour::textDim.withAlpha (0.85f));
@@ -1698,7 +2001,8 @@ bool PlaylistGrid::placeBrush (juce::Point<float> pos)
     const int start = snapDown (xToTick (pos.x));
     const auto params = brushKind == "audio"
         ? args ({ { "kind", "audio" }, { "ref", brushRef }, { "track", track + 1 }, { "start", start }, { "file", brushFile } })
-        : args ({ { "kind", "pattern" }, { "ref", brushRef.isNotEmpty() ? brushRef : currentPattern }, { "track", track + 1 }, { "start", start } });
+        : args ({ { "kind", "pattern" }, { "ref", brushRef.isNotEmpty() ? brushRef : currentPattern }, { "track", track + 1 }, { "start", start },
+                  { "channel", brushChannel } });   // o carimbo de um bloco de um canal só leva o canal (16/11)
 
     const auto result = app.run ("playlist.addItem", params);
 
@@ -1787,6 +2091,7 @@ void PlaylistGrid::showLaneMenu (int index)
     menu.addItem (15, "Inserir raia acima"_t);
     menu.addItem (16, "Inserir raia abaixo"_t);
     menu.addItem (17, "Apagar raia (com os blocos dela)"_t, tracks.size() > 1);
+    showFolderMenu (menu, lane);
     menu.addSeparator();
     menu.addSectionHeader ("Gravar nesta raia (escolher a entrada já arma)"_t);
 
@@ -1813,9 +2118,21 @@ void PlaylistGrid::showLaneMenu (int index)
         if (safe == nullptr || choice == 0)
             return;
 
-        if (choice >= 10 && choice < 30)
+        if (choice >= 10 && choice < 40)
         {
             safe->laneMenuChoice (id, index, choice);
+            return;
+        }
+
+        if (choice >= 400)   // pastas (04/12): pôr na pasta escolhida
+        {
+            const auto result = juce::isPositiveAndBelow (choice - 400, (int) safe->tracks.size())
+                                    ? safe->app.run ("playlist.setLaneFolder", args ({ { "track", id }, { "folder", safe->tracks[(size_t) (choice - 400)].id } }))
+                                    : CommandResult::fail ("Pasta não encontrada."_t);
+
+            if (! result.ok && safe != nullptr && safe->onStatus)
+                safe->onStatus (result.error, true);
+
             return;
         }
 
@@ -1842,26 +2159,62 @@ juce::Rectangle<float> PlaylistGrid::laneLed (int index) const
     return { (float) headerWidth - 24.0f, trackToY (index) + (float) (trackHeight - 14) * 0.5f, 14.0f, 14.0f };
 }
 
+juce::Rectangle<float> PlaylistGrid::laneFold (int index) const
+{
+    const int depth = juce::isPositiveAndBelow (index, (int) laneDepth.size()) ? juce::jmin (4, laneDepth[(size_t) index]) : 0;
+    return { 30.0f + 10.0f * (float) depth, trackToY (index) + (float) (trackHeight - 14) * 0.5f, 14.0f, 14.0f };
+}
+
 juce::String PlaylistGrid::laneSilence (const juce::String& laneId) const
 {
-    bool anySolo = false;
-    const PlaylistTrack* lane = nullptr;
+    const auto& p = app.getModel().get();
+    const auto* lane = p.findPlaylistTrack (laneId);
 
-    for (auto& t : tracks)
-    {
-        anySolo = anySolo || t.solo;
-
-        if (t.id == laneId)
-            lane = &t;
-    }
-
-    if (lane == nullptr)
+    if (lane == nullptr || p.laneSounds (laneId))
         return {};
 
     if (lane->muted)
         return "raia muda"_t;
 
-    return anySolo && ! lane->solo ? juce::String ("fora do solo"_t) : juce::String();
+    for (auto* f : p.laneFolders (laneId))
+        if (f->muted)
+            return "pasta muda"_t;   // pastas (04/12): a pasta cala quem está dentro
+
+    return "fora do solo"_t;
+}
+
+void PlaylistGrid::showFolderMenu (juce::PopupMenu& menu, const PlaylistTrack& lane)
+{
+    // pastas (04/12): nova pasta, pôr numa pasta que existe, tirar, recolher e desfazer
+    const auto& p = app.getModel().get();
+    menu.addSeparator();
+    menu.addSectionHeader ("Pasta"_t);
+    menu.addItem (30, "Nova pasta com esta raia"_t);
+    juce::PopupMenu into;
+
+    for (int k = 0; k < (int) tracks.size(); ++k)
+    {
+        const auto& t = tracks[(size_t) k];
+
+        if (t.id == lane.id || ! p.laneIsFolder (t.id))
+            continue;
+
+        bool insideLane = false;
+
+        for (auto* f : p.laneFolders (t.id))
+            insideLane = insideLane || f->id == lane.id;
+
+        into.addItem (400 + k, t.name, ! insideLane, lane.folder == t.id);
+    }
+
+    menu.addSubMenu ("Pôr na pasta"_t, into, into.getNumItems() > 0);
+    menu.addItem (31, "Tirar da pasta"_t, lane.folder.isNotEmpty());
+
+    if (p.laneIsFolder (lane.id))
+    {
+        menu.addItem (32, lane.collapsed ? "Expandir a pasta (clique na seta)"_t : "Recolher a pasta (clique na seta)"_t);
+        menu.addItem (33, "Desfazer a pasta (as raias saem dela)"_t);
+    }
 }
 
 void PlaylistGrid::toggleLane (int index, bool solo)
@@ -1894,6 +2247,14 @@ void PlaylistGrid::laneMenuChoice (const juce::String& laneId, int index, int ch
         result = app.run ("playlist.removeTrack", args ({ { "track", laneId } }));
     else if (choice == 19)
         result = app.run ("playlist.setTrack", args ({ { "track", laneId }, { "color", "" } }));
+    else if (choice == 30)
+        result = app.run ("playlist.groupLanes", args ({ { "tracks", juce::Array<juce::var> { laneId } } }));
+    else if (choice == 31)
+        result = app.run ("playlist.setLaneFolder", args ({ { "track", laneId }, { "folder", "" } }));
+    else if (choice == 32)
+        result = app.run ("playlist.setLaneCollapsed", args ({ { "track", laneId } }));
+    else if (choice == 33)
+        result = app.run ("playlist.ungroupLanes", args ({ { "track", laneId } }));
     else if (juce::isPositiveAndBelow (choice - 20, (int) std::size (laneColours)))
         result = app.run ("playlist.setTrack", args ({ { "track", laneId }, { "color", laneColours[choice - 20].hex } }));
 
@@ -1977,7 +2338,8 @@ juce::String PlaylistGrid::addCopy (const PlaylistItem& i, int start, int trackI
                                                              { "start", juce::jmax (0, start) }, { "length", i.length },
                                                              { "offsetSeconds", i.offsetSeconds }, { "patternOffset", i.patternOffset },
                                                              { "muted", i.muted }, { "stretch", i.stretch }, { "tape", i.tape },
-                                                             { "file", i.file }, { "pan", i.pan } }));
+                                                             { "file", i.file }, { "pan", i.pan },
+                                                             { "channel", i.channel } }));   // bloco por canal (16/11)
     if (! result.ok && onStatus)
         onStatus (result.error, true);
 
@@ -2350,6 +2712,16 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
             toggleLane (lane, e.mods.isCommandDown());
             return;
         }
+
+        // pastas (04/12): a seta recolhe e expande
+        if (juce::isPositiveAndBelow (lane, (int) laneIsFolder.size()) && laneIsFolder[(size_t) lane] != 0
+            && laneFold (lane).expanded (3.0f).contains (pos))
+        {
+            if (const auto result = app.run ("playlist.setLaneCollapsed", args ({ { "track", tracks[(size_t) lane].id } })); ! result.ok && onStatus)
+                onStatus (result.error, true);
+
+            return;
+        }
     }
 
     // cabeçalho da raia: botão direito abre o menu dela (mudo, solo, cor, ordem e a entrada para gravar), como no FL
@@ -2423,7 +2795,11 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
         && part != Drag::fadeIn && part != Drag::fadeOut && menuButtonBounds (*hitPtr).contains (pos))
     {
         selectedItem = hitPtr->item.id;
-        selection = { selectedItem };
+
+        // (16/11) no bloco de padrão que já está na seleção, a seleção fica: o menu dele vale para todos os selecionados
+        if (hitPtr->audio || selection.count (selectedItem) == 0)
+            selection = { selectedItem };
+
         repaint();
         showBlockMenu (selectedItem);
         return;
@@ -2497,6 +2873,7 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
         brushKind = hit.item.kind;
         brushRef = hit.item.ref;
         brushFile = hit.item.file;   // o pincel de um consolidado pinta o WAV dele (fatia 6)
+        brushChannel = hit.item.channel;   // e o de um bloco de um canal só carimba o mesmo canal (16/11)
         brushName = hit.name;
         if (onBrushChanged) onBrushChanged();
 
@@ -2585,7 +2962,8 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
                                                                       { "track", hit.trackIndex + 1 }, { "start", hit.item.start },
                                                                       { "length", hit.item.length },
                                                                       { "stretch", hit.item.stretch }, { "tape", hit.item.tape },
-                                                                      { "file", hit.item.file }, { "pan", hit.item.pan } }));
+                                                                      { "file", hit.item.file }, { "pan", hit.item.pan },
+                                                                      { "channel", hit.item.channel } }));   // bloco por canal (16/11)
             if (result.ok)
             {
                 selectedItem = result.value["item"].toString();
@@ -2729,7 +3107,8 @@ void PlaylistGrid::mouseDrag (const juce::MouseEvent& e)
             while (paintNext <= at)
             {
                 const auto result = app.run ("playlist.addItem", args ({ { "kind", brushKind }, { "ref", brushRef.isNotEmpty() ? brushRef : currentPattern },
-                                                                          { "track", paintTrack + 1 }, { "start", paintNext } }));
+                                                                          { "track", paintTrack + 1 }, { "start", paintNext },
+                                                                          { "channel", brushKind == "pattern" ? brushChannel : juce::String() } }));
                 const auto* item = result.ok ? modelItem (result.value["item"].toString()) : nullptr;
 
                 if (item == nullptr)
@@ -3445,35 +3824,14 @@ void PlaylistGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseW
 
 bool PlaylistGrid::keyPressed (const juce::KeyPress& key)
 {
-    const int code = key.getKeyCode();
-    const auto mods = key.getModifiers();
-    const auto ctrl = juce::ModifierKeys::commandModifier;
-
-    // Voz na playlist (27/10): editar por trecho de tempo, como numa fita. Antes do Delete sozinho.
-    if (key == juce::KeyPress ('e', ctrl, 0))   { cutAtNeedle(); return true; }
-    if (key == juce::KeyPress (juce::KeyPress::deleteKey, ctrl, 0))   { removeTimeSelection(); return true; }
-    if (key == juce::KeyPress (juce::KeyPress::insertKey, ctrl, 0))   { insertTimeSelection(); return true; }
-
-    if ((code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey) && ! selection.empty())
-    {
-        deleteSelection();
+    // As ferramentas e a edição: a tecla de cada ação está no KeyMap (contexto da playlist), com as de sempre nos
+    // dois presets, e o usuário troca no editor de atalhos. Ação que não se aplica agora (Delete sem seleção)
+    // deixa a tecla seguir para a janela.
+    if (const auto id = app.getKeyMap().actionFor (key, KeyMap::playlistContext); id.isNotEmpty() && runShortcut (id, key))
         return true;
-    }
-
-    // playlist fatia 6: zoom na seleção (Shift+Z) e na música inteira (Alt+Z); pular de marcador (Alt+setas)
-    if (key == juce::KeyPress ('z', juce::ModifierKeys::shiftModifier, 0))   { zoomToSelection(); return true; }
-    if (key == juce::KeyPress ('z', juce::ModifierKeys::altModifier, 0))     { zoomToSong(); return true; }
-    if (key == juce::KeyPress (juce::KeyPress::rightKey, juce::ModifierKeys::altModifier, 0))   { gotoMarker (true); return true; }
-    if (key == juce::KeyPress (juce::KeyPress::leftKey, juce::ModifierKeys::altModifier, 0))    { gotoMarker (false); return true; }
-
-    if (key == juce::KeyPress ('a', ctrl, 0))   { selectAll(); return true; }
-    if (key == juce::KeyPress ('c', ctrl, 0))   { copySelection(); return true; }
-    if (key == juce::KeyPress ('x', ctrl, 0))   { copySelection(); deleteSelection(); return true; }
-    if (key == juce::KeyPress ('v', ctrl, 0))   { paste(); return true; }
-    if (key == juce::KeyPress ('b', ctrl, 0))   { duplicateSelection(); return true; }
 
     // Segurar A: a borda do áudio estica no tempo (como no FL 2026). Vale com o teclado-piano ligado,
-    // porque o A não é nota. Solta no keyStateChanged.
+    // porque o A não é nota. Solta no keyStateChanged. (Tecla de segurar: fica fora do KeyMap.)
     if (key == juce::KeyPress ('a'))
     {
         if (! stretchKey)
@@ -3485,39 +3843,93 @@ bool PlaylistGrid::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
-    if (code == juce::KeyPress::escapeKey && (! selection.empty() || ! timeSelection.isEmpty()))
+    if (key.getKeyCode() == juce::KeyPress::escapeKey && (! selection.empty() || ! timeSelection.isEmpty()))
     {
         selection.clear();
         setTimeSelection ({});
         return true;
     }
 
-    // Shift+setas: a seleção anda pela grade (para os lados) ou de raia (para cima e para baixo)
-    if (mods.isShiftDown() && ! mods.isCommandDown() && ! selection.empty())
-    {
-        const int step = juce::jmax (ticksPerStep, getSnapTicks());
+    return false;
+}
 
-        if (code == juce::KeyPress::leftKey)    { moveSelectionBy (-step, 0); return true; }
-        if (code == juce::KeyPress::rightKey)   { moveSelectionBy (step, 0); return true; }
-        if (code == juce::KeyPress::upKey)      { moveSelectionBy (0, -1); return true; }
-        if (code == juce::KeyPress::downKey)    { moveSelectionBy (0, 1); return true; }
+bool PlaylistGrid::runShortcut (const juce::String& id, const juce::KeyPress& key)
+{
+    // Voz na playlist (27/10): editar por trecho de tempo, como numa fita.
+    if (id == "playlist.cutAtNeedle")      { cutAtNeedle(); return true; }
+    if (id == "playlist.removeTime")       { removeTimeSelection(); return true; }
+    if (id == "playlist.insertTime")       { insertTimeSelection(); return true; }
+    if (id == "playlist.splitByChannel")   { splitByChannel ({}); return true; }   // bloco por canal (16/11)
+
+    if (id == "playlist.delete")
+    {
+        if (selection.empty())
+            return false;
+
+        deleteSelection();
+        return true;
     }
 
-    if (! singleKeyShortcuts)
-        return false;   // teclado-piano ligado: a letra vira nota (no MainComponent)
+    // playlist fatia 6: zoom na seleção e na música inteira; pular de marcador
+    if (id == "playlist.zoomSelection")    { zoomToSelection(); return true; }
+    if (id == "playlist.zoomSong")         { zoomToSong(); return true; }
+    if (id == "playlist.nextMarker")       { gotoMarker (true); return true; }
+    if (id == "playlist.previousMarker")   { gotoMarker (false); return true; }
 
-    const std::pair<juce::juce_wchar, Tool> keys[] = { { 'p', Tool::draw }, { 'b', Tool::paint }, { 'c', Tool::slice }, { 'd', Tool::erase },
-                                                       { 'e', Tool::select }, { 't', Tool::mute }, { 's', Tool::slip }, { 'y', Tool::play },
-                                                       { 'z', Tool::zoom } };
+    if (id == "playlist.selectAll")        { selectAll(); return true; }
+    if (id == "playlist.copy")             { copySelection(); return true; }
+    if (id == "playlist.cut")              { copySelection(); deleteSelection(); return true; }
+    if (id == "playlist.paste")            { paste(); return true; }
+    if (id == "playlist.duplicate")        { duplicateSelection(); return true; }
 
-    for (auto& [letter, t] : keys)
+    // a seleção anda pela grade (para os lados) ou de raia (para cima e para baixo)
+    if (id.startsWith ("playlist.move"))
     {
-        if (key == juce::KeyPress ((int) letter))
+        if (selection.empty())
+            return false;
+
+        const int step = juce::jmax (ticksPerStep, getSnapTicks());
+
+        if (id == "playlist.moveLeft")     { moveSelectionBy (-step, 0); return true; }
+        if (id == "playlist.moveRight")    { moveSelectionBy (step, 0); return true; }
+        if (id == "playlist.moveUp")       { moveSelectionBy (0, -1); return true; }
+        if (id == "playlist.moveDown")     { moveSelectionBy (0, 1); return true; }
+        return false;
+    }
+
+    // Daqui para baixo, as ações que nasceram numa letra só. Com o teclado-piano ligado a letra vira nota (no
+    // MainComponent); se o usuário pôs a ação numa tecla com Ctrl ou Alt, ou numa tecla que não é de texto, ela vale.
+    const auto mods = key.getModifiers();
+    const int code = key.getKeyCode();
+
+    if (! singleKeyShortcuts && ! mods.isCommandDown() && ! mods.isAltDown() && code > 32 && code < 127)
+        return false;
+
+    const std::pair<const char*, Tool> tools[] = { { "playlist.tool.draw", Tool::draw }, { "playlist.tool.paint", Tool::paint },
+                                                   { "playlist.tool.slice", Tool::slice }, { "playlist.tool.erase", Tool::erase },
+                                                   { "playlist.tool.select", Tool::select }, { "playlist.tool.mute", Tool::mute },
+                                                   { "playlist.tool.slip", Tool::slip }, { "playlist.tool.play", Tool::play },
+                                                   { "playlist.tool.zoom", Tool::zoom } };
+
+    for (auto& [name, t] : tools)
+    {
+        if (id == name)
         {
             setTool (t);
             if (onToolChanged) onToolChanged();
             return true;
         }
+    }
+
+    if (id == "playlist.follow")
+    {
+        setFollowing (! isFollowing());
+
+        if (onStatus)
+            onStatus (isFollowing() ? "Seguir a reprodução: ligado. A tela anda com a agulha, página por página."_t
+                                    : "Seguir a reprodução: desligado. A tela fica onde você deixar."_t, false);
+
+        return true;
     }
 
     return false;
@@ -3594,7 +4006,8 @@ juce::String PlaylistGrid::getTooltip()
                    + ": arraste as bordas para aparar; segure A para esticar no tempo. Shift+arraste copia, "
                      "botão direito apaga, a setinha abre o menu do bloco."_t;
 
-        return b->name + ": duplo clique abre o padrão. Borda direita muda a duração, Shift+arraste copia."_t;
+        return b->name + ": duplo clique abre o padrão. Borda direita muda a duração, Shift+arraste copia. "
+                         "A setinha: tocar só um canal do padrão, ou separar o bloco por canal."_t;
     }
 
     return "Clique coloca \""_t + brushName + "\". Ctrl+arrastar seleciona, botão direito apaga, Ctrl+roda faz zoom. "
@@ -3693,6 +4106,7 @@ void PlaylistGrid::filesDropped (const juce::StringArray& files, int x, int y)
         brushKind = "audio";
         brushRef = result.value["ref"].toString();
         brushFile = {};
+        brushChannel = {};
         track = juce::jmin (track + 1, juce::jmax (0, (int) tracks.size() - 1));
     }
 
@@ -3813,6 +4227,15 @@ Playlist::Playlist (AppController& a) : app (a), grid (a), lanes (a)
     };
     voiceButton.setWantsKeyboardFocus (false);
 
+    // Seguir a reprodução: aceso enquanto a tela acompanha a agulha; rolar ou dar zoom apaga até tocar de novo
+    followButton.setNeutralWhenOn (true);   // é da vista, não é som ligado: sem laranja
+    followButton.setTooltip ("Seguir a reprodução (F): tocando, a tela anda com a agulha, página por página. "
+                             "Rolar ou dar zoom desliga até você tocar de novo ou clicar aqui."_t);
+    followButton.setToggleState (grid.isFollowing(), juce::dontSendNotification);
+    followButton.onClick = [this] { grid.setFollowing (! grid.isFollowing()); };
+    followButton.setWantsKeyboardFocus (false);
+    grid.onFollowChanged = [this] { followButton.setToggleState (grid.isFollowing(), juce::dontSendNotification); };
+
     grid.onStatus = [this] (const juce::String& m, bool e) { if (onStatus) onStatus (m, e); };
     grid.onOpenPattern = [this] (const juce::String& id) { if (onOpenPattern) onOpenPattern (id); };
     grid.onBrushChanged = [this] { repaint (0, 0, getWidth(), toolbarHeight); };
@@ -3824,10 +4247,35 @@ Playlist::Playlist (AppController& a) : app (a), grid (a), lanes (a)
     lanes.onHeightChanged = [this] { resized(); };
     lanes.onStatus = [this] (const juce::String& m, bool e) { if (onStatus) onStatus (m, e); };
 
+    // arranjos alternativos (08/12): os itens 1..N trocam; os de 1000 em diante são ações
+    theme::styleComboBox (arrangementBox, Icon::pattern);
+    arrangementBox.setTooltip ("Arranjos: versões da música com os mesmos padrões e o mesmo mixer (a versão curta, a "
+                               "estendida, a do clipe). Cada um tem a própria playlist e os próprios marcadores."_t);
+    arrangementBox.setWantsKeyboardFocus (false);
+    arrangementBox.onChange = [this]
+    {
+        const int id = arrangementBox.getSelectedId();
+        const int active = app.getModel().get().activeArrangement;
+
+        if (id >= 1 && id < 1000 && id - 1 != active)
+            app.run ("arrangement.select", args ({ { "index", id - 1 } }));
+        else if (id == 1000 || id == 1001)
+            app.run ("arrangement.add", args ({ { "clone", id == 1001 } }));
+        else if (id == 1002)
+            askArrangementName();
+        else if (id == 1003)
+            app.run ("arrangement.delete");
+
+        arrangementsShown.clear();   // volta a mostrar o ativo (e a lista nova, se mudou)
+        fillArrangements (app.getModel().get());
+    };
+
     addAndMakeVisible (snapBox);
+    addAndMakeVisible (arrangementBox);
     addAndMakeVisible (toolSwitch);
     addChildComponent (songButton);
     addAndMakeVisible (voiceButton);
+    addAndMakeVisible (followButton);
     addAndMakeVisible (grid);
     addAndMakeVisible (lanes);
     updateSnapLabel();
@@ -3844,8 +4292,63 @@ void Playlist::updateSnapLabel()
         snapBox.setSelectedId (1, juce::dontSendNotification);   // o texto à vista só muda assim
 }
 
+void Playlist::fillArrangements (const Project& p)
+{
+    juce::StringArray names;
+
+    if (p.arrangements.empty())
+        names.add ("Arranjo 1"_t);
+
+    for (auto& a : p.arrangements)
+        names.add (a.name);
+
+    const auto shown = names.joinIntoString ("|") + "#" + juce::String (p.activeArrangement);
+
+    if (shown == arrangementsShown)
+        return;
+
+    arrangementsShown = shown;
+    arrangementBox.clear (juce::dontSendNotification);
+
+    for (int i = 0; i < names.size(); ++i)
+        arrangementBox.addItem (names[i], i + 1);
+
+    arrangementBox.addSeparator();
+    arrangementBox.addItem ("Novo arranjo (playlist vazia)"_t, 1000);
+    arrangementBox.addItem ("Duplicar este arranjo"_t, 1001);
+    arrangementBox.addItem ("Renomear este arranjo..."_t, 1002);
+    arrangementBox.addItem ("Apagar este arranjo"_t, 1003);
+    arrangementBox.setItemEnabled (1003, names.size() > 1);
+    arrangementBox.setSelectedId (p.activeArrangement + 1, juce::dontSendNotification);
+}
+
+void Playlist::askArrangementName()
+{
+    const auto& p = app.getModel().get();
+    const auto current = p.arrangements.empty() ? juce::String ("Arranjo 1"_t) : p.arrangements[(size_t) p.activeArrangement].name;
+    renameDialog = std::make_unique<juce::AlertWindow> ("Renomear o arranjo"_t, "O nome aparece no seletor da playlist."_t,
+                                                        juce::MessageBoxIconType::NoIcon, this);
+    renameDialog->addTextEditor ("name", current, "Nome"_t);
+    renameDialog->addButton ("Renomear", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    renameDialog->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<Playlist> safe (this);
+    renameDialog->enterModalState (true, juce::ModalCallbackFunction::create ([safe] (int choice)
+    {
+        if (safe == nullptr)
+            return;
+
+        const auto name = safe->renameDialog != nullptr ? safe->renameDialog->getTextEditorContents ("name").trim() : juce::String();
+        juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->renameDialog.reset(); });   // fora do aviso dele
+
+        if (choice == 1 && name.isNotEmpty())
+            safe->app.run ("arrangement.rename", args ({ { "to", name } }));
+    }), false);
+}
+
 void Playlist::refresh (const Project& p)
 {
+    fillArrangements (p);
     songMode = p.songMode;
     songButton.setVisible (! songMode);
     grid.refresh (p);
@@ -3863,7 +4366,7 @@ void Playlist::paint (juce::Graphics& g)
     g.fillRect (bar.removeFromBottom (1));
 
     bar.reduce (metric::pad, 0);
-    bar.removeFromLeft (toolSwitch.getRight() + metric::gap);
+    bar.removeFromLeft (arrangementBox.getRight() + metric::gap);
 
     // o que um clique na grade coloca: pílula com o ícone do padrão e o nome
     g.setColour (colour::textFaint);
@@ -3883,6 +4386,7 @@ void Playlist::paint (juce::Graphics& g)
 
     auto right = bar;
     right.removeFromRight (voiceButton.getWidth() + metric::gap);
+    right.removeFromRight (followButton.getWidth() + metric::gap);
 
     if (! songMode)
         right.removeFromRight (songButton.getWidth() + metric::gap);
@@ -3902,7 +4406,11 @@ void Playlist::resized()
     snapBox.setBounds (bar.removeFromLeft (156));
     bar.removeFromLeft (theme::metric::gap);
     toolSwitch.setBounds (bar.removeFromLeft (toolSwitch.getIdealWidth()));
+    bar.removeFromLeft (theme::metric::gap);
+    arrangementBox.setBounds (bar.removeFromLeft (170));
     voiceButton.setBounds (bar.removeFromRight (voiceButton.getIdealWidth (theme::metric::control)));
+    bar.removeFromRight (theme::metric::gap);
+    followButton.setBounds (bar.removeFromRight (followButton.getIdealWidth (theme::metric::control)));
     bar.removeFromRight (theme::metric::gap);
     songButton.setBounds (bar.removeFromRight (songButton.getIdealWidth (theme::metric::control)));
 }

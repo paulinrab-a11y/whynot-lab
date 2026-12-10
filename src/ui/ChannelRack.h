@@ -32,7 +32,14 @@ public:
     /** O ponto da faixa de cima dos passos que marca o começo do play no passo `step` (autoteste). */
     juce::Point<int> stepRulerPoint (int step) const;
     void setSelectedChannel (const juce::String&);
+    /** Bloco por canal (16/11): "Pôr na playlist (só este canal)", no menu do nome do canal. Cria um bloco do padrão
+        atual que toca só este canal (PlaylistItem::channel), na agulha (ou no começo do trecho selecionado), na
+        primeira raia livre naquele trecho. false (com o motivo no status) se o canal não tem nada no padrão. */
+    bool placeInPlaylist (const juce::String& channel);
     int getIdealHeight() const;
+    /** Exportar o MIDI só deste canal (07/12): o que o item do menu faz depois de escolher o arquivo (público para o autoteste).
+        O padrão atual no PAT, a música inteira no SONG. */
+    bool exportChannelMidi (const juce::String& channel, const juce::File& file);
 
     std::function<void (const juce::String& message, bool isError)> onStatus;
     std::function<void (const juce::String& channel)> onChannelSelected;
@@ -65,6 +72,11 @@ public:
         marcados com a estrela), sample, WHYNOT Synth e os instrumentos VST3 com estrela. Cada item escolhido roda
         actions[id - 1]. Público para o autoteste conferir a ordem. */
     juce::PopupMenu createAddMenu (std::vector<std::function<void()>>& actions);
+
+    /** Submenu "Cor" do canal (07/12): as 8 cores da paleta, cada uma na própria cor, com a atual marcada, e a
+        automática. Os ids vão de colourMenuBase; o último (base + colourMenuCount) é a automática. Público para o autoteste. */
+    static constexpr int colourMenuBase = 70, colourMenuCount = 8;
+    static juce::PopupMenu makeColourMenu (juce::Colour current);
 
 private:
     struct Hit
@@ -130,6 +142,7 @@ private:
     void addPluginChannel (const juce::String& pluginId);
     void addPiano();
     void chooseBeatToSlice();
+    void chooseChannelMidi (const juce::String& channel);
     void slice (const juce::String& channel, const juce::var& how);
     void renameChannel (int row);
 

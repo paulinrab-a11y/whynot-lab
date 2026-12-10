@@ -138,7 +138,7 @@ static void testGenreData()
             if (! validGrid (r.grid, "x-.", false, { 16, 32 }))  { gridsOk = false; bad = std::string (g.id) + " acordes " + r.grid; }
 
         for (auto& r : g.bassGrooves)
-            if (! validGrid (r.grid, "rfoa-.", false, { 16, 32 })) { gridsOk = false; bad = std::string (g.id) + " baixo " + r.grid; }
+            if (! validGrid (r.grid, "rfoat-.", false, { 16, 32 })) { gridsOk = false; bad = std::string (g.id) + " baixo " + r.grid; }
 
         for (auto& b : g.beats)
         {
@@ -341,9 +341,11 @@ static void testGenerator()
                         ++extOutside;
 
             rm.progression = "i9 iv9 VII7 IIImaj7";   // extensões escritas (de menor natural)
-            for (auto& n : generate (rm).notes)
+            const auto extended = generate (rm);   // guardado: iterar/apontar para dentro de um temporário era uso de memória liberada (ASan)
+
+            for (auto& n : extended.notes)
             {
-                const auto* ev = chordAtTime (generate (rm).chords, n.start);
+                const auto* ev = chordAtTime (extended.chords, n.start);
                 const int rel = ev != nullptr ? pitchClass (n.key - ev->chord.root) : 0;
 
                 if (! rm.scale.contains (n.key) && ! (rel == 0 || rel == 3 || rel == 4 || rel == 6 || rel == 7 || rel == 8))
@@ -576,6 +578,195 @@ static void testPrompt()
 }
 
 //==============================================================================
+// Tabela de frases → o que o leitor de pedidos tem que devolver. Campo vazio = tem que vir vazio.
+struct PromptCase
+{
+    const char* text;
+    const char* part;       // id da parte, ou nullptr
+    const char* genre;      // id do gênero, ou nullptr
+    const char* mood;       // id do clima, ou nullptr
+    int root;               // -1 = sem tom
+    const char* scale;      // ou nullptr
+    int bars;               // 0 = sem
+    int bpm;                // 0 = sem
+    double complexity;      // 0 = sem
+    double density;         // 0 = sem
+    const char* negated;    // "a,b" ("" = nada negado)
+    const char* ignored;    // "a,b" ("" = nada ficou de fora)
+};
+
+static std::string joined (const std::vector<std::string>& list)
+{
+    std::string s;
+
+    for (auto& item : list)
+        s += (s.empty() ? "" : ",") + item;
+
+    return s;
+}
+
+static void testPromptTable()
+{
+    std::printf ("Pedido em texto: tabela de frases\n");
+
+    static const PromptCase cases[] = {
+        // --- Os exemplos do docs/ideias.md e os casos que já existiam: têm que continuar iguais.
+        { "trap triste em Fá menor, 4 compassos",            nullptr,  "trap",  "sad",   5, "minor", 4, 0, 0, 0, "", "" },
+        { "melodia de trap triste em Fá menor, 4 compassos", "melody", "trap",  "sad",   5, "minor", 4, 0, 0, 0, "", "" },
+        { "808 de drill sombrio em F#m 142 bpm",             "808",    "drill", "dark",  6, "minor", 0, 142, 0, 0, "", "" },
+        { "acordes de R&B calmo, bem elaborado",             "chords", "rnb",   "chill", -1, nullptr, 0, 0, 0.85, 0, "", "" },
+        { "batida de funk mandelão",                         "drums",  "funk",  nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "boom bap jazzy, minimalista",                     nullptr,  "lofi",  nullptr, -1, nullptr, 0, 0, 0.85, 0.25, "", "" },
+        { "Faz uma melodia de drill sombria em F#m 140 bpm", "melody", "drill", "dark",  6, "minor", 0, 140, 0, 0, "", "" },
+        { "Em lá menor, um R&B calmo com acordes",           "chords", "rnb",   "chill", 9, "minor", 0, 0, 0, 0, "", "" },
+        { "batida de funk mandelão 150bpm",                  "drums",  "funk",  nullptr, -1, nullptr, 0, 150, 0, 0, "", "" },
+        { "boom bap jazzy, bem minimalista",                 nullptr,  "lofi",  nullptr, -1, nullptr, 0, 0, 0.85, 0.25, "", "" },
+        { "do zero, um trap pesado",                         nullptr,  "trap",  "dark",  -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "pop alegre em si bemol maior, 8 compassos",       nullptr,  "pop",   "happy", 10, "major", 8, 0, 0, 0, "", "" },
+        { "808 de phonk em Dó# frígio",                      "808",    "phonk", nullptr, 1, "phrygian", 0, 0, 0, 0, "", "" },
+        { "arpejo épico em Am",                              "arp",    nullptr, "epic",  9, "minor", 0, 0, 0, 0, "", "" },
+        { "Em 140 bpm, um trap sombrio",                     nullptr,  "trap",  "dark",  -1, nullptr, 0, 140, 0, 0, "", "" },
+        { "Em 4 compassos, melodia de drill",                "melody", "drill", nullptr, -1, nullptr, 4, 0, 0, 0, "", "" },
+        { "um trap no tom Em",                               nullptr,  "trap",  nullptr, 4, "minor", 0, 0, 0, 0, "", "" },
+        { "trap em Em, 4 compassos",                         nullptr,  "trap",  nullptr, 4, "minor", 4, 0, 0, 0, "", "" },
+        { "acordes em Fá# menor",                            "chords", nullptr, nullptr, 6, "minor", 0, 0, 0, 0, "", "" },
+        { "trap em Mi frígio",                               nullptr,  "trap",  nullptr, 4, "phrygian", 0, 0, 0, 0, "", "" },
+        { "A menor",                                         nullptr,  nullptr, nullptr, 9, "minor", 0, 0, 0, 0, "", "" },
+        { "em fa#",                                          nullptr,  nullptr, nullptr, 6, nullptr, 0, 0, 0, 0, "", "" },
+        { "em sib",                                          nullptr,  nullptr, nullptr, 10, nullptr, 0, 0, 0, 0, "", "" },
+        { "em do",                                           nullptr,  nullptr, nullptr, 0, nullptr, 0, 0, 0, 0, "", "" },
+
+        // --- Expressões de mais de uma palavra antes das simples.
+        { "linha de baixo de funk",          "bass",   "funk",   nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "linha de baixo",                  "bass",   nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "linha de 808 pesada",             "808",    nullptr,  "dark",  -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "baixo 808 de trap",               "808",    "trap",   nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "uma linha triste",                "melody", nullptr,  "sad",   -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "hi hat de trap",                  "drums",  "trap",   nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "hi-hat rápido",                   "drums",  nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0.8, "", "" },
+        { "hihat de drill",                  "drums",  "drill",  nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "chimbal de funk",                 "drums",  "funk",   nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "boom bap",                        nullptr,  "lofi",   nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "lo fi calmo",                     nullptr,  "lofi",   "chill", -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "lo-fi",                           nullptr,  "lofi",   nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "hip hop",                         nullptr,  "rap",    nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "hip-hop pesado",                  nullptr,  "rap",    "dark",  -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "pra cima",                        nullptr,  nullptr,  "happy", -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "melodia pra baixo",               "melody", nullptr,  "sad",   -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "jersey club animado",             nullptr,  "jersey", "happy", -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "brazilian phonk",                 nullptr,  "phonk",  nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "r and b",                         nullptr,  "rnb",    nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "r n b calmo",                     nullptr,  "rnb",    "chill", -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "R&B",                             nullptr,  "rnb",    nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "r & b",                           nullptr,  "rnb",    nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "poucas notas",                    nullptr,  nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0.25, "", "" },
+        { "trap com mais notas",             nullptr,  "trap",   nullptr, -1, nullptr, 0, 0, 0, 0.8, "", "" },
+
+        // --- Negação.
+        { "sem bateria",                     nullptr,  nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0, "bateria", "" },
+        { "trap sem bateria, só melodia",    "melody", "trap",   nullptr, -1, nullptr, 0, 0, 0, 0, "bateria", "" },
+        { "nada de 808, quero acordes",      "chords", nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0, "808", "" },
+        { "não quero bateria",               nullptr,  nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0, "bateria", "" },
+        { "não quero nenhuma bateria",       nullptr,  nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0, "bateria", "" },
+        { "tirar a bateria",                 nullptr,  nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0, "bateria", "" },
+        { "sem bateria nem baixo",           nullptr,  nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0, "bateria,baixo", "" },
+        { "sem bateria ou 808",              nullptr,  nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0, "bateria,808", "" },
+        { "sem hi hat",                      nullptr,  nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0, "hi hat", "" },
+        { "drill sem ser sombrio",           nullptr,  "drill",  nullptr, -1, nullptr, 0, 0, 0, 0, "sombrio", "" },
+        { "funk, nada de trap",              nullptr,  "funk",   nullptr, -1, nullptr, 0, 0, 0, 0, "trap", "" },
+        { "não é trap, é drill",             nullptr,  "drill",  nullptr, -1, nullptr, 0, 0, 0, 0, "trap", "" },
+        { "sem muitas notas",                nullptr,  nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0, "muitas notas", "" },
+        { "melodia de trap sem 808 em Lá menor", "melody", "trap", nullptr, 9, "minor", 0, 0, 0, 0, "808", "" },
+
+        // --- "beat" é a faixa, não a bateria; a parte é a primeira citada.
+        { "beat de trap",                    nullptr,  "trap",   nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "beat de trap com melodia triste", "melody", "trap",   "sad",   -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "melodia para um baixo pesado",    "melody", nullptr,  "dark",  -1, nullptr, 0, 0, 0, 0, "", "baixo" },
+        { "melodia e baixo de trap",         "melody", "trap",   nullptr, -1, nullptr, 0, 0, 0, 0, "", "baixo" },
+        { "trap triste e sombrio",           nullptr,  "trap",   "sad",   -1, nullptr, 0, 0, 0, 0, "", "sombrio" },
+
+        // --- Números.
+        { "quatro compassos",                nullptr,  nullptr,  nullptr, -1, nullptr, 4, 0, 0, 0, "", "" },
+        { "8 barras",                        nullptr,  nullptr,  nullptr, -1, nullptr, 8, 0, 0, 0, "", "" },
+        { "oito compassos",                  nullptr,  nullptr,  nullptr, -1, nullptr, 8, 0, 0, 0, "", "" },
+        { "dois compassos",                  nullptr,  nullptr,  nullptr, -1, nullptr, 2, 0, 0, 0, "", "" },
+        { "um compasso de bateria",          "drums",  nullptr,  nullptr, -1, nullptr, 1, 0, 0, 0, "", "" },
+        { "40 compassos",                    nullptr,  nullptr,  nullptr, -1, nullptr, 16, 0, 0, 0, "", "" },
+        { "trap 140bpm",                     nullptr,  "trap",   nullptr, -1, nullptr, 0, 140, 0, 0, "", "" },
+        { "trap a 140",                      nullptr,  "trap",   nullptr, -1, nullptr, 0, 140, 0, 0, "", "" },
+        { "trap 140 de bpm",                 nullptr,  "trap",   nullptr, -1, nullptr, 0, 140, 0, 0, "", "" },
+        { "bpm 140",                         nullptr,  nullptr,  nullptr, -1, nullptr, 0, 140, 0, 0, "", "" },
+        { "trap de 140",                     nullptr,  "trap",   nullptr, -1, nullptr, 0, 0, 0, 0, "", "140" },
+        { "300 bpm",                         nullptr,  nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0, "", "300" },
+
+        // --- Tom.
+        { "tom de lá menor",                 nullptr,  nullptr,  nullptr, 9, "minor", 0, 0, 0, 0, "", "" },
+        { "em dó sustenido menor",           nullptr,  nullptr,  nullptr, 1, "minor", 0, 0, 0, 0, "", "" },
+        { "si bemol",                        nullptr,  nullptr,  nullptr, 10, nullptr, 0, 0, 0, 0, "", "" },
+        { "F sharp minor",                   nullptr,  nullptr,  nullptr, 6, "minor", 0, 0, 0, 0, "", "" },
+        { "f sharp minor",                   nullptr,  nullptr,  nullptr, 6, "minor", 0, 0, 0, 0, "", "" },
+        { "Bb major",                        nullptr,  nullptr,  nullptr, 10, "major", 0, 0, 0, 0, "", "" },
+        { "lá menor harmônica",              nullptr,  nullptr,  nullptr, 9, "harmonicMinor", 0, 0, 0, 0, "", "" },
+        { "G harmonic minor",                nullptr,  nullptr,  nullptr, 7, "harmonicMinor", 0, 0, 0, 0, "", "" },
+        { "ré dórico",                       nullptr,  nullptr,  nullptr, 2, "dorian", 0, 0, 0, 0, "", "" },
+        { "key of A minor",                  nullptr,  nullptr,  nullptr, 9, "minor", 0, 0, 0, 0, "", "" },
+        { "na tonalidade de sol menor",      nullptr,  nullptr,  nullptr, 7, "minor", 0, 0, 0, 0, "", "" },
+        { "tom: Sib maior",                  nullptr,  nullptr,  nullptr, 10, "major", 0, 0, 0, 0, "", "" },
+
+        // --- Sub-estilos: por enquanto só o gênero-pai.
+        { "funk mandelão",                   nullptr,  "funk",   nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "automotivo",                      nullptr,  "funk",   nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "bruxaria pesada",                 nullptr,  "funk",   "dark",  -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "drift",                           nullptr,  "phonk",  nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "amapiano calmo",                  nullptr,  "afro",   "chill", -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "pluggnb",                         nullptr,  "plugg",  nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+
+        // --- Erros de digitação seguros e o que não foi entendido.
+        { "melodía triste",                  "melody", nullptr,  "sad",   -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "acordis de pop",                  "chords", "pop",    nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+        { "trep",                            nullptr,  nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0, "", "trep" },
+        { "trap com xilofone",               nullptr,  "trap",   nullptr, -1, nullptr, 0, 0, 0, 0, "", "xilofone" },
+        { "violão triste",                   nullptr,  nullptr,  "sad",   -1, nullptr, 0, 0, 0, 0, "", "violão" },
+        { "",                                nullptr,  nullptr,  nullptr, -1, nullptr, 0, 0, 0, 0, "", "" },
+    };
+
+    int count = 0;
+
+    for (auto& c : cases)
+    {
+        const auto p = parsePrompt (c.text);
+        const std::string part = p.part ? std::string (partId (*p.part)) : std::string();
+        const std::string mood = p.mood ? std::string (moodId (*p.mood)) : std::string();
+
+        const bool same = part == (c.part ? c.part : "")
+                          && p.genre.value_or ("") == (c.genre ? c.genre : "")
+                          && mood == (c.mood ? c.mood : "")
+                          && p.root.value_or (-1) == c.root
+                          && p.scale.value_or ("") == (c.scale ? c.scale : "")
+                          && p.bars.value_or (0) == c.bars
+                          && p.bpm.value_or (0) == c.bpm
+                          && p.complexity.value_or (0.0) == c.complexity
+                          && p.density.value_or (0.0) == c.density
+                          && joined (p.negated) == c.negated
+                          && joined (p.ignored) == c.ignored;
+
+        CHECK (same, "\"%s\" -> parte=%s gênero=%s clima=%s tom=%d %s compassos=%d bpm=%d sem=[%s] fora=[%s]", c.text,
+               part.c_str(), p.genre.value_or ("-").c_str(), mood.c_str(), p.root.value_or (-1), p.scale.value_or ("-").c_str(),
+               p.bars.value_or (0), p.bpm.value_or (0), joined (p.negated).c_str(), joined (p.ignored).c_str());
+        ++count;
+    }
+
+    CHECK (count >= 60, "%d frases na tabela", count);
+
+    // O que aparece na tela.
+    auto p = parsePrompt ("trap sem bateria nem baixo, só melodia");
+    CHECK (! p.understood.empty() && p.understood.back() == "sem: bateria, baixo", "\"sem: bateria, baixo\" entra no que foi entendido");
+
+    p = parsePrompt ("trap com xilofone");
+    CHECK (p.understood.size() == 1 && p.ignored.size() == 1, "o que ficou de fora não entra no \"Entendi\"");
+}
+
+//==============================================================================
 static void testReviewFixes()
 {
     std::printf ("Revisão cruzada (Synth)\n");
@@ -654,6 +845,201 @@ static void testReviewFixes()
     CHECK (v3.size() == 3 && hasSeventh && ! hasNinth, "Am9 em 3 vozes guarda a sétima e tira a quinta e a nona");
 }
 
+//==============================================================================
+// Variedade: mede quanto o gerador se repete, entre ideias (sementes) e dentro de uma ideia.
+// Ritmo de um compasso = os inícios (em semicolcheias) das notas; altura = intervalos entre notas seguidas.
+struct VarietyStats
+{
+    double distinctIdeas = 0;     // fração de sementes com resultado único
+    double barsPerIdea = 0;       // média, por ideia, da fração de compassos com ritmo diferente
+    int rhythmVocab = 0;          // ritmos de compasso diferentes no conjunto todo
+    int intervalVocab = 0;        // pares de intervalos seguidos diferentes (melodia, baixo, arpejo)
+};
+
+static std::string barRhythm (const std::vector<GenNote>& notes, int bar)
+{
+    std::string s (16, '.');
+
+    for (auto& n : notes)
+        if (n.start >= bar * ticksPerBar && n.start < (bar + 1) * ticksPerBar)
+            s[(size_t) ((n.start % ticksPerBar) / ticksPerStep)] = 'x';
+
+    return s;
+}
+
+static VarietyStats measureVariety (const char* genre, Part part, int seeds, int bars)
+{
+    const auto* g = findGenre (genre);
+    std::set<std::string> ideas, rhythms, intervals;
+    double barsSum = 0;
+
+    for (int s = 1; s <= seeds; ++s)
+    {
+        auto r = request (genre, part, (uint32_t) (s * 7919), g->preferMinor ? 9 : 0, g->preferMinor ? "minor" : "major");
+        r.bars = bars;
+        std::string whole;
+        std::set<std::string> local;
+
+        if (part == Part::drums)
+        {
+            const auto d = generateDrums (r);
+
+            for (int b = 0; b < bars; ++b)
+            {
+                std::string bar;
+
+                for (auto& [role, steps] : d.lanes)
+                    for (int k = 0; k < 16; ++k)
+                    {
+                        const auto& st = steps[(size_t) (b * 16 + k)];
+                        bar += st.on ? (char) ('0' + std::min (st.roll, 9)) : '.';
+                    }
+
+                rhythms.insert (bar);
+                local.insert (bar);
+                whole += bar;
+            }
+        }
+        else
+        {
+            const auto res = generate (r);
+            std::vector<int> line;
+
+            for (auto& n : res.notes)
+            {
+                whole += std::to_string (n.start) + ":" + std::to_string (n.key) + ":" + std::to_string (n.length) + " ";
+
+                if (line.empty() || n.start != res.notes[&n - res.notes.data() - 1].start)
+                    line.push_back (n.key);
+            }
+
+            for (int b = 0; b < bars; ++b)
+            {
+                const auto rh = barRhythm (res.notes, b);
+                rhythms.insert (rh);
+                local.insert (rh);
+            }
+
+            for (size_t i = 2; i < line.size(); ++i)
+                intervals.insert (std::to_string (line[i - 1] - line[i - 2]) + "," + std::to_string (line[i] - line[i - 1]));
+        }
+
+        ideas.insert (whole);
+        barsSum += (double) local.size() / bars;
+    }
+
+    return { (double) ideas.size() / seeds, barsSum / seeds, (int) rhythms.size(), (int) intervals.size() };
+}
+
+static void testVariety()
+{
+    std::printf ("Variedade (24 sementes, 8 compassos, tudo no meio)\n");
+
+    const Part parts[] = { Part::chords, Part::melody, Part::arp, Part::bass, Part::eightOhEight, Part::drums };
+    const int seeds = 24, bars = 8;
+
+    // Linha de base antes do vocabulário novo (08/12/2026), para comparar:
+    //   acordes 78% únicas, 12% compassos diferentes, 3,4 ritmos; baixo 50%, 12%, 2,4;
+    //   arpejo 91%, 12%, 1 ritmo; bateria 30,5 ritmos; 10,7 progressões por gênero.
+    // Os pisos abaixo ficam acima dela: se o gerador voltar a se repetir, o teste falha.
+    struct Floor { Part part; double worstDistinct, barsPerIdea, rhythms; };
+    const Floor floors[] = {
+        { Part::chords, 0.95, 0.18, 7.0 }, { Part::melody, 0.95, 0.35, 60.0 }, { Part::arp, 0.95, 0.18, 4.0 },
+        { Part::bass, 0.95, 0.18, 5.0 }, { Part::eightOhEight, 0.95, 0.25, 6.0 }, { Part::drums, 0.95, 0.5, 50.0 },
+    };
+
+    for (auto part : parts)
+    {
+        double distinct = 0, barsPer = 0, worstDistinct = 1;
+        int rhythm = 0, interval = 0, worstRhythm = 1000;
+        std::string worstGenre;
+
+        for (auto& g : allGenres())
+        {
+            const auto v = measureVariety (g.id, part, seeds, bars);
+            distinct += v.distinctIdeas;
+            barsPer += v.barsPerIdea;
+            rhythm += v.rhythmVocab;
+            interval += v.intervalVocab;
+            worstDistinct = std::min (worstDistinct, v.distinctIdeas);
+
+            if (v.rhythmVocab < worstRhythm)
+            {
+                worstRhythm = v.rhythmVocab;
+                worstGenre = g.id;
+            }
+        }
+
+        const double n = (double) allGenres().size();
+        std::printf ("  %-6s ideias únicas %.0f%% (pior %.0f%%)  compassos diferentes por ideia %.0f%%  ritmos %.1f (pior %d, %s)  intervalos %.1f\n",
+                     std::string (partId (part)).c_str(), 100 * distinct / n, 100 * worstDistinct, 100 * barsPer / n,
+                     rhythm / n, worstRhythm, worstGenre.c_str(), interval / n);
+
+        for (auto& f : floors)
+            if (f.part == part)
+                CHECK (worstDistinct >= f.worstDistinct && barsPer / n >= f.barsPerIdea && rhythm / n >= f.rhythms,
+                       "%s: piso de variedade (únicas >= %.0f%%, compassos diferentes >= %.0f%%, ritmos >= %.1f)",
+                       std::string (partId (part)).c_str(), 100 * f.worstDistinct, 100 * f.barsPerIdea, f.rhythms);
+    }
+
+    // Progressões diferentes por gênero (48 sementes, clima padrão)
+    double progs = 0;
+    int worstProgs = 1000;
+
+    for (auto& g : allGenres())
+    {
+        std::set<std::string> seen;
+
+        for (uint32_t s = 1; s <= 48; ++s)
+            seen.insert (generate (request (g.id, Part::chords, s * 31, 9, g.preferMinor ? "minor" : "major")).progression);
+
+        progs += (double) seen.size();
+        worstProgs = std::min (worstProgs, (int) seen.size());
+    }
+
+    std::printf ("  progressões diferentes em 48 ideias: %.1f por gênero (pior %d)\n", progs / (double) allGenres().size(), worstProgs);
+    CHECK (progs / (double) allGenres().size() >= 13.0 && worstProgs >= 8, "progressões: pelo menos 13 por gênero em média e 8 no pior");
+
+    // Aleatoriedade controlada: a variedade não pode quebrar o determinismo nem o "Variar".
+    auto r8 = request ("trap", Part::drums, 4242);
+    r8.bars = 8;
+    const auto d0 = generateDrums (r8), d1 = generateDrums (r8);
+    bool same = d0.lanes.size() == d1.lanes.size();
+
+    for (size_t l = 0; same && l < d0.lanes.size(); ++l)
+        for (size_t i = 0; i < d0.lanes[l].second.size(); ++i)
+            same = same && d0.lanes[l].second[i].on == d1.lanes[l].second[i].on && d0.lanes[l].second[i].roll == d1.lanes[l].second[i].roll;
+
+    auto rArp = request ("lofi", Part::arp, 99);
+    rArp.bars = 8;
+    CHECK (same && generate (rArp).notes == generate (rArp).notes, "8 compassos com variação: a mesma semente ainda dá o mesmo resultado");
+
+    // Virada da progressão: 8 compassos de uma progressão de 4 às vezes trocam o último acorde da 2ª volta.
+    int turned = 0;
+
+    for (uint32_t s = 1; s <= 40; ++s)
+    {
+        auto rt = request ("pop", Part::chords, s, 0, "major");
+        rt.bars = 8;
+        const auto res = generate (rt);
+        std::vector<std::string> t;
+
+        for (size_t p = 0; p < res.progression.size();)
+        {
+            const auto e = std::min (res.progression.find (' ', p), res.progression.size());
+            t.push_back (res.progression.substr (p, e - p));
+            p = e + 1;
+        }
+
+        const size_t h = t.size() / 2;
+        const bool repeatsButLast = t.size() >= 4 && t.size() % 2 == 0 && t[h - 1] != t.back()
+                                    && std::equal (t.begin(), t.begin() + (long) h - 1, t.begin() + (long) h);
+        turned += repeatsButLast && res.chords.size() == t.size() ? 1 : 0;
+    }
+
+    CHECK (turned >= 8 && turned <= 36, "virada na 2ª volta em parte das ideias de 8 compassos (%d de 40)", turned);
+}
+
 int main()
 {
     testTheory();
@@ -662,7 +1048,9 @@ int main()
     test808AndDrums();
     testAnalysis();
     testPrompt();
+    testPromptTable();
     testReviewFixes();
+    testVariety();
 
     std::printf ("\n%s: %d falha(s)\n", failures == 0 ? "OK" : "FALHOU", failures);
     return failures == 0 ? 0 : 1;

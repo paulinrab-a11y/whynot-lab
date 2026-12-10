@@ -14,6 +14,16 @@ namespace
         return r.wasOk() ? CommandResult::success (std::move (value)) : CommandResult::fail (r.getErrorMessage());
     }
 
+    juce::var producerTagResult (const ProducerTag& t)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("on", t.on);
+        o->setProperty ("path", t.path);
+        o->setProperty ("everyBars", t.everyBars);
+        o->setProperty ("gainDb", t.gainDb);
+        return juce::var (o);
+    }
+
     juce::var pathResult (const juce::File& f)
     {
         auto o = new juce::DynamicObject();
@@ -96,7 +106,8 @@ void registerExportCommands (CommandRegistry& r)
     r.add ({ "project.exportMidi", "Exportar MIDI",
              schema ({ { "path", "string", true, "Arquivo .mid de saída"_t },
                        { "what", "string", false, "pattern (padrão atual) ou song (playlist inteira); padrão = o modo PAT/SONG atual"_t },
-                       { "loops", "integer", false, "Padrão: quantas vezes repetir (padrão 1)"_t } }), false,
+                       { "loops", "integer", false, "Padrão: quantas vezes repetir (padrão 1)"_t },
+                       { "channels", "array", false, "Só estes canais (ids ou nomes); ausente = todos os canais com notas"_t } }), false,
              [] (CommandContext& c, const juce::var& a)
              {
                  const juce::File file (params::string (a, "path"));
@@ -104,9 +115,35 @@ void registerExportCommands (CommandRegistry& r)
                  if (file == juce::File())
                      return CommandResult::fail ("Escolha onde salvar o MIDI.");
 
+                 // só alguns canais (07/12, pesquisa da comunidade: exportar o MIDI de um clipe/canal só)
+                 juce::StringArray only;
+
+                 if (auto* list = a["channels"].getArray())
+                 {
+                     for (auto& v : *list)
+                     {
+                         const auto key = v.toString();
+                         const Channel* found = c.model.get().findChannel (key);
+
+                         for (auto& ch : c.model.get().channels)
+                             if (found == nullptr && ch.name == key)
+                                 found = &ch;
+
+                         if (found == nullptr)
+                             return CommandResult::fail ("Canal não encontrado: "_t + key);
+                         if (found->isAudio())
+                             return CommandResult::fail ("O canal \""_t + found->name + "\" é de áudio e não tem notas para o MIDI."_t);
+
+                         only.addIfNotAlreadyThere (found->id);
+                     }
+
+                     if (only.isEmpty())
+                         return CommandResult::fail ("Informe pelo menos um canal em \"channels\" (ou tire o campo para exportar todos)."_t);
+                 }
+
                  const auto out = file.withFileExtension ("mid");
                  const int loops = juce::jlimit (1, 64, (int) params::number (a, "loops", 1));
-                 return fromResult (writeMidiFile (c.model.get(), songFrom (c, a), loops, out), pathResult (out));
+                 return fromResult (writeMidiFile (c.model.get(), songFrom (c, a), loops, out, only), pathResult (out));
              } });
 
     r.add ({ "project.exportStems", "Exportar stems",
@@ -249,6 +286,44 @@ void registerExportCommands (CommandRegistry& r)
              [] (CommandContext& c, const juce::var&)
              {
                  return CommandResult::success (pathResult (c.app.producerTag()));
+             } });
+
+    // A tag de produtor do projeto (item 31, 07/12): guardada no .wnl, com desfazer, e somada a todo MP3 exportado
+    // dele (project.exportMp3), no começo e a cada N compassos. Diferente da export.setProducerTag (a do pacote).
+    r.add ({ "project.setProducerTag", "Tag de produtor do projeto"_t,
+             schema ({ { "on", "boolean", false, "Liga ou desliga a tag nos MP3 do projeto"_t },
+                       { "path", "string", false, "Arquivo da tag (WAV ou MP3, até 30 s), caminho completo; \"\" = tira o arquivo"_t },
+                       { "everyBars", "number", false, "A cada quantos compassos ela volta (1 a 64; a primeira entra no começo)"_t },
+                       { "gainDb", "number", false, "Volume da tag em dB (-24 a +6)"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto tag = c.model.get().producerTag;
+
+                 if (params::has (a, "path"))
+                 {
+                     const auto path = params::string (a, "path");
+
+                     if (path.isNotEmpty() && (! juce::File::isAbsolutePath (path) || path.startsWith ("\\\\") || ! juce::File (path).existsAsFile()))
+                         return CommandResult::fail ("Arquivo da tag não encontrado (use o caminho completo de um WAV ou MP3 no computador): "_t + path);
+
+                     tag.path = path;
+                 }
+
+                 tag.on = params::boolean (a, "on", params::has (a, "path") ? tag.path.isNotEmpty() : tag.on);   // escolher o arquivo já liga
+                 tag.everyBars = juce::jlimit (1, 64, (int) params::number (a, "everyBars", tag.everyBars));
+                 tag.gainDb = (float) juce::jlimit (-24.0, 6.0, params::number (a, "gainDb", tag.gainDb));
+
+                 if (tag.on && tag.path.isEmpty())
+                     return CommandResult::fail ("Escolha o arquivo da tag antes de ligar."_t);
+
+                 c.model.data().producerTag = tag;
+                 return CommandResult::success (producerTagResult (tag));
+             } });
+
+    r.add ({ "project.producerTag", "Ver a tag de produtor do projeto"_t, schema ({}), false,
+             [] (CommandContext& c, const juce::var&)
+             {
+                 return CommandResult::success (producerTagResult (c.model.get().producerTag));
              } });
 
     r.add ({ "export.status", "Andamento da exportação"_t, schema ({}), false,

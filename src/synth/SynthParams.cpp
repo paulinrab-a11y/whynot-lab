@@ -310,9 +310,6 @@ bool hasNumericChoices (int index) noexcept
     return index >= 0 && index < numParams && table().numeric[(size_t) index];
 }
 
-std::span<const char* const> sourceNames()   { return list (sources); }
-std::span<const char* const> destNames()     { return list (dests); }
-
 double lfoDivisionBeats (int division) noexcept
 {
     return lfoDivBeats[std::clamp (division, 0, (int) std::size (lfoDivBeats) - 1)];

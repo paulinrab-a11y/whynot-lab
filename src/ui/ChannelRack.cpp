@@ -6,6 +6,7 @@
 #include "Theme.h"
 #include "../app/AppController.h"
 #include "../audio/PianoPresets.h"
+#include "../model/LaneStack.h"
 #include "../record/RecordEngine.h"
 #include "../synth/SynthPresets.h"
 
@@ -961,6 +962,70 @@ void ChannelRack::showStepMenu (int row, int step)
                         });
 }
 
+bool ChannelRack::placeInPlaylist (const juce::String& channel)
+{
+    const auto& p = app.getModel().get();
+    const auto* pat = p.currentPatternPtr();
+    const auto* ch = p.findChannel (channel);
+
+    if (pat == nullptr || ch == nullptr || ch->isAudio() || ! pat->hasContent (channel))
+    {
+        if (onStatus)
+            onStatus ("O canal não tem notas nem passos neste padrão: não há o que pôr na playlist."_t, true);
+
+        return false;
+    }
+
+    // na agulha (o começo do play no SONG), ou no começo do trecho selecionado; na primeira raia livre ali
+    const auto selected = app.getTimeSelection();
+    const int start = juce::jlimit (0, maxTimelineTicks - pat->lengthTicks(), selected.isEmpty() ? app.playStart() : selected.getStart());
+    std::vector<lanestack::Busy> busy;
+
+    for (int t = 0; t < (int) p.playlistTracks.size(); ++t)
+        for (auto& i : p.playlistItems)
+            if (i.track == p.playlistTracks[(size_t) t].id)
+                busy.push_back ({ t, i.start, i.end() });
+
+    // o normalise deixa sempre uma raia vazia no fim; no teto de raias, vale a última
+    const int lanes = (int) p.playlistTracks.size();
+    const int freeLane = lanestack::firstFree (busy, 0, start, start + pat->lengthTicks(), lanes);
+    const int lane = freeLane >= 0 ? freeLane : juce::jmax (0, lanes - 1);
+    const auto patternName = pat->name, channelName = ch->name;
+    const auto laneName = juce::isPositiveAndBelow (lane, lanes) ? p.playlistTracks[(size_t) lane].name : juce::String();
+
+    const auto result = app.run ("playlist.addItem", args ({ { "kind", "pattern" }, { "ref", pat->id }, { "track", lane + 1 },
+                                                             { "start", start }, { "channel", channel } }));
+
+    if (onStatus)
+        onStatus (result.ok ? "\""_t + patternName + " · "_t + channelName + "\" na playlist, na raia \""_t + laneName
+                                  + "\": só este canal toca nesse bloco (F5 abre a playlist; Ctrl+Z desfaz)."_t
+                            : result.error,
+                  ! result.ok);
+
+    return result.ok;
+}
+
+juce::PopupMenu ChannelRack::makeColourMenu (juce::Colour current)
+{
+    // a paleta dos canais (laranja, branco e cinza da marca e tons deles); cada item na própria cor
+    static const char* names[] = { "Laranja", "Branco", "Cinza", "Laranja claro", "Cinza claro", "Laranja escuro", "Pêssego", "Cinza escuro" };
+    juce::PopupMenu menu;
+
+    for (int i = 0; i < colourMenuCount; ++i)
+    {
+        const auto hex = channelColourForIndex (i);
+        juce::PopupMenu::Item item (juce::String::fromUTF8 (names[i]));
+        item.itemID = colourMenuBase + i;
+        item.colour = theme::fromHex (hex);
+        item.isTicked = item.colour == current;
+        menu.addItem (item);
+    }
+
+    menu.addSeparator();
+    menu.addItem (colourMenuBase + colourMenuCount, "Automática (pela posição do canal)"_t);
+    return menu;
+}
+
 void ChannelRack::showTapeMenu (int row)
 {
     juce::PopupMenu menu;
@@ -996,6 +1061,7 @@ void ChannelRack::showTapeMenu (int row)
     }
 
     menu.addItem (1, "Renomear");
+    menu.addSubMenu ("Cor"_t, makeColourMenu (r.colour));
 
     if (! instrument)
         menu.addItem (2, r.isAudio ? "Trocar arquivo" : "Trocar sample");
@@ -1003,6 +1069,15 @@ void ChannelRack::showTapeMenu (int row)
     if (! r.isAudio)
     {
         menu.addItem (5, "Abrir no piano roll (F7)");
+
+        // bloco por canal (16/11): o canal sozinho na playlist, para montar o arranjo (a melodia entra antes do kick...)
+        {
+            const auto* pat = app.getModel().get().currentPatternPtr();
+            const bool has = pat != nullptr && pat->hasContent (r.id);
+            menu.addItem (13, has ? "Pôr na playlist (só este canal)"_t
+                                  : "Pôr na playlist (só este canal): sem notas nem passos neste padrão"_t, has);
+        }
+
         menu.addSeparator();
         if (! instrument)
             menu.addItem (4, "Cortar a si mesmo (nota nova corta a anterior)", true, r.cutItself);
@@ -1063,6 +1138,9 @@ void ChannelRack::showTapeMenu (int row)
     menu.addItem (11, "Renderizar no lugar: vira áudio na playlist, com os efeitos da trilha"_t);
     menu.addItem (12, "Renderizar seco: vira áudio, sem os efeitos (eles continuam ao vivo)"_t);
 
+    if (! r.isAudio)
+        menu.addItem (14, "Exportar o MIDI só deste canal..."_t);
+
     menu.addSeparator();
     menu.addItem (3, "Remover canal");
 
@@ -1100,6 +1178,17 @@ void ChannelRack::showTapeMenu (int row)
                                 }
                             }
 
+                            if (choice == 14) chooseChannelMidi (id);
+                            if (choice >= colourMenuBase && choice <= colourMenuBase + colourMenuCount)
+                            {
+                                const auto colour = choice == colourMenuBase + colourMenuCount ? juce::String ("auto")
+                                                                                              : channelColourForIndex (choice - colourMenuBase);
+                                const auto result = app.run ("channel.setColour", args ({ { "channel", id }, { "colour", colour } }));
+
+                                if (onStatus && ! result.ok)
+                                    onStatus (result.error, true);
+                            }
+
                             if (choice == 1) renameChannel (row);
                             if (choice == 2) chooseSamples (row);
                             if (choice == 3) app.run ("channel.remove", args ({ { "channel", id } }));
@@ -1109,6 +1198,7 @@ void ChannelRack::showTapeMenu (int row)
                             if (choice == 7) app.run ("channel.setOneShot", args ({ { "channel", id } }));
                             if (choice == 8) app.run ("plugin.openEditor", args ({ { "channel", id } }));
                             if (choice == 9) showSamplerPanel (row);
+                            if (choice == 13) placeInPlaylist (id);
 
                             if (choice >= 50 && choice <= 58)
                                 app.run ("channel.setChoke", args ({ { "channel", id }, { "group", choice - 50 } }));
@@ -1280,6 +1370,41 @@ void ChannelRack::showAddMenu()
                             if (safe != nullptr && choice > 0 && choice <= (int) actions->size())
                                 (*actions)[(size_t) choice - 1]();
                         });
+}
+
+void ChannelRack::chooseChannelMidi (const juce::String& channel)
+{
+    const auto& model = app.getModel();
+    const auto* c = model.get().findChannel (channel);
+
+    if (c == nullptr)
+        return;
+
+    const auto folder = model.file != juce::File() ? model.projectFolder() : app.getDefaultProjectsFolder();
+    chooser = std::make_unique<juce::FileChooser> ("Salvar o MIDI do canal "_t + c->name,
+                                                   folder.getChildFile (juce::File::createLegalFileName (c->name) + ".mid"), "*.mid");
+
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this, channel] (const juce::FileChooser& fc)
+                          {
+                              if (const auto file = fc.getResult(); file != juce::File())
+                                  exportChannelMidi (channel, file);
+                          });
+}
+
+bool ChannelRack::exportChannelMidi (const juce::String& channel, const juce::File& file)
+{
+    juce::Array<juce::var> only { channel };
+    const auto result = app.run ("project.exportMidi", args ({ { "path", file.getFullPathName() }, { "channels", only } }));
+
+    if (onStatus)
+        onStatus (result.ok ? "MIDI do canal exportado: "_t + file.withFileExtension ("mid").getFileName()
+                                  + (app.getModel().get().songMode ? " (a música inteira)"_t : " (o padrão atual)"_t)
+                            : result.error,
+                  ! result.ok);
+
+    return result.ok;
 }
 
 void ChannelRack::chooseBeatToSlice()

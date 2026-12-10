@@ -20,6 +20,10 @@ O app usa estes componentes de terceiros. Os avisos de cada um ficam valendo.
 - LAME 3.100 (exportar MP3): GNU LGPL-2.0 ou posterior, sem mudanças no código do LAME.
   Código: https://lame.sourceforge.io (lame-3.100.tar.gz). Ele entra estático; o código da WHYNOT LAB
   está aberto, então dá para compilar de novo com outro LAME.
+- demucs.cpp (separar stems): MIT, Copyright (c) 2023 Sevag H. https://github.com/sevagh/demucs.cpp
+  Com o Eigen 3.4 (MPL-2.0, sem mudanças): https://gitlab.com/libeigen/eigen
+  O modelo HTDemucs (Meta) não vem no pacote: o app baixa na primeira vez, se você aceitar. Os autores
+  do Demucs avisam que a licença dos pesos do modelo não está clara (parte do treino é só para pesquisa).
 - Montserrat (fonte da interface): SIL Open Font License 1.1. https://github.com/JulietaUla/Montserrat
 - WHYNOT Piano: Salamander Grand Piano V3, gravado por Alexander Holm, CC BY 3.0.
   Modificado para a WHYNOT LAB (8 das 16 camadas de força, sem o ruído do pedal).

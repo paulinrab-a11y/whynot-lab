@@ -34,6 +34,16 @@ namespace
         return to == from || p.reaches (to, from);
     }
 
+    juce::var object (std::initializer_list<std::pair<const char*, juce::var>> kv)
+    {
+        auto o = new juce::DynamicObject();
+
+        for (auto& [k, v] : kv)
+            o->setProperty (k, v);
+
+        return juce::var (o);
+    }
+
     juce::var idResult (const char* key, const juce::String& id)
     {
         auto o = new juce::DynamicObject();
@@ -196,6 +206,99 @@ void registerCoreCommands (CommandRegistry& r)
                  return CommandResult::success();
              } });
 
+    // Limpar o projeto (07/12, docs/pesquisa-comunidade-2026-12.md): tira o que não toca nem é usado.
+    // Canal sem passo ligado, sem nota, sem bloco na playlist e sem curva; padrão vazio fora da playlist
+    // (o atual fica); trilha de mixer sem nada entrando nela e sem efeito. Tudo num passo de desfazer.
+    r.add ({ "project.cleanup", "Limpar o projeto"_t,
+             schema ({ { "dryRun", "boolean", false, "Só listar o que sairia, sem tirar nada (padrão false)"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 const bool dryRun = params::boolean (a, "dryRun", false);
+                 Project p = c.model.get();   // trabalha numa cópia: a prévia não mexe no projeto
+                 juce::Array<juce::var> channels, patterns, tracks;
+                 juce::StringArray gone;
+                 auto entry = [] (const juce::String& id, const juce::String& name) { return object ({ { "id", id }, { "name", name } }); };
+                 auto anyOn = [] (const std::vector<Step>& v) { return std::any_of (v.begin(), v.end(), [] (const Step& s) { return s.on; }); };
+
+                 for (auto& ch : p.channels)
+                 {
+                     const auto& id = ch.id;
+                     const bool used = ch.armed
+                         || std::any_of (p.patterns.begin(), p.patterns.end(), [&] (const Pattern& pat)
+                            {
+                                const auto st = pat.steps.find (id);
+                                return pat.notesFor (id) != nullptr || (st != pat.steps.end() && anyOn (st->second));
+                            })
+                         || std::any_of (p.playlistItems.begin(), p.playlistItems.end(), [&id] (auto& i) { return i.kind == "audio" && i.ref == id; })
+                         || std::any_of (p.automation.begin(), p.automation.end(), [&id] (auto& l) { return l.target.channel == id; });
+
+                     if (! used)
+                     {
+                         channels.add (entry (id, ch.name));
+                         gone.add (id);
+                     }
+                 }
+
+                 std::erase_if (p.channels, [&gone] (const Channel& ch) { return gone.contains (ch.id); });
+
+                 for (auto& pat : p.patterns)
+                 {
+                     std::erase_if (pat.steps, [&gone] (auto& kv) { return gone.contains (kv.first); });
+                     std::erase_if (pat.notes, [&gone] (auto& kv) { return gone.contains (kv.first); });
+                 }
+
+                 gone.clear();
+
+                 for (auto& pat : p.patterns)
+                 {
+                     const bool empty = std::none_of (pat.notes.begin(), pat.notes.end(), [] (auto& kv) { return ! kv.second.empty(); })
+                                     && std::none_of (pat.steps.begin(), pat.steps.end(), [&anyOn] (auto& kv) { return anyOn (kv.second); });
+                     const bool placed = std::any_of (p.playlistItems.begin(), p.playlistItems.end(), [&pat] (auto& i) { return i.kind == "pattern" && i.ref == pat.id; });
+
+                     if (empty && ! placed && pat.id != p.currentPattern)
+                     {
+                         patterns.add (entry (pat.id, pat.name));
+                         gone.add (pat.id);
+                     }
+                 }
+
+                 std::erase_if (p.patterns, [&gone] (const Pattern& x) { return gone.contains (x.id); });
+
+                 // Trilhas: tirar uma pode deixar outra sem entrada (a que só recebia dela); repete até parar.
+                 auto trackUsed = [&p] (const MixerTrack& m)
+                 {
+                     if (m.isMaster() || m.armed || m.frozen || m.monitor == "on" || ! m.inserts.empty())
+                         return true;
+
+                     const auto& id = m.id;
+                     return std::any_of (p.channels.begin(), p.channels.end(), [&id] (auto& ch) { return ch.output == id; })
+                         || std::any_of (p.mixer.begin(), p.mixer.end(), [&id] (auto& o)
+                            {
+                                return o.output == id
+                                    || std::any_of (o.sends.begin(), o.sends.end(), [&id] (auto& s) { return s.to == id; })
+                                    || std::any_of (o.inserts.begin(), o.inserts.end(), [&id] (auto& i) { return i.sidechain == id; });
+                            })
+                         || std::any_of (p.playlistTracks.begin(), p.playlistTracks.end(), [&id] (auto& t) { return t.recordTrack == id; })
+                         || std::any_of (p.automation.begin(), p.automation.end(), [&id] (auto& l) { return l.target.track == id; })
+                         || std::any_of (p.midiMap.begin(), p.midiMap.end(), [&id] (auto& l) { return l.track == id; });
+                 };
+
+                 for (auto it = std::find_if_not (p.mixer.begin(), p.mixer.end(), trackUsed); it != p.mixer.end();
+                      it = std::find_if_not (p.mixer.begin(), p.mixer.end(), trackUsed))
+                 {
+                     tracks.add (entry (it->id, it->name));
+                     p.mixer.erase (it);
+                 }
+
+                 const int total = channels.size() + patterns.size() + tracks.size();
+
+                 if (! dryRun && total > 0)
+                     c.model.data() = std::move (p);
+
+                 return CommandResult::success (object ({ { "channels", channels }, { "patterns", patterns }, { "mixerTracks", tracks },
+                                                          { "total", total }, { "dryRun", dryRun } }));
+             } });
+
     //==========================================================================
     // Canais
     r.add ({ "channel.addSampler", "Adicionar canal",
@@ -319,6 +422,40 @@ void registerCoreCommands (CommandRegistry& r)
                  return CommandResult::success();
              } });
 
+    // Cor do canal (07/12, docs/pesquisa-comunidade-2026-12.md): a borda da placa, os blocos e a trilha automática dele.
+    r.add ({ "channel.setColour", "Cor do canal"_t,
+             schema ({ { "channel", "string", true, "Id do canal" },
+                       { "colour", "string", true, "\"#RRGGBB\", ou \"auto\" para a cor da paleta pela posição do canal"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 const auto id = params::string (a, "channel");
+                 auto* ch = p.findChannel (id);
+
+                 if (ch == nullptr)
+                     return CommandResult::fail ("Canal não encontrado: "_t + id);
+
+                 auto colour = params::string (a, "colour").trim();
+
+                 if (colour == "auto")
+                 {
+                     const auto at = std::find_if (p.channels.begin(), p.channels.end(), [&id] (const Channel& x) { return x.id == id; });
+                     colour = channelColourForIndex ((int) std::distance (p.channels.begin(), at));
+                 }
+
+                 if (! (colour.length() == 7 && colour.startsWithChar ('#') && colour.substring (1).containsOnly ("0123456789abcdefABCDEF")))
+                     return CommandResult::fail ("A cor vai como \"#RRGGBB\" (ou \"auto\")."_t);
+
+                 colour = colour.toUpperCase();
+
+                 // a trilha criada para o canal acompanha, se ainda estava com a cor dele (como o nome no channel.rename)
+                 if (auto* mx = p.findMixer (ch->output); mx != nullptr && mx->autoFor == ch->id && mx->colour.equalsIgnoreCase (ch->colour))
+                     mx->colour = colour;
+
+                 ch->colour = colour;
+                 return CommandResult::success (idResult ("colour", colour));
+             } });
+
     r.add ({ "channel.setSample", "Trocar sample",
              schema ({ { "channel", "string", true, "Id do canal" }, { "path", "string", true, "Arquivo de áudio"_t },
                        { "detectRoot", "boolean", false, "Achar a nota do sample novo sozinho (padrão true)"_t } }), true,
@@ -339,6 +476,8 @@ void registerCoreCommands (CommandRegistry& r)
                  ch->tunedNotes.clear();   // afinação nota a nota (27/10): as notas eram do áudio antigo
                  ch->tuneFormantFollows = false;
                  ch->instrumentPreset = {};
+                 ch->slices.clear();   // as fatias eram pontos do áudio antigo: no novo, as notas tocariam trechos errados
+                 ch->sliceBpm = 0.0f;
 
                  // O desvio em cents era do sample antigo. Sem nota no novo (bateria), a raiz fica.
                  ch->rootCents = 0.0f;
@@ -693,30 +832,38 @@ void registerCoreCommands (CommandRegistry& r)
 
     //==========================================================================
     // Edição e telas
+    // Desfazer ou refazer que falha: diz o motivo quando o passo existe mas a foto dele não abriu (o registro
+    // guarda em lastHistoryError); "Nada para ..." só quando não havia passo mesmo.
+    const auto historyFail = [] (const CommandRegistry& reg, const char* nothing)
+    {
+        const auto why = reg.lastHistoryError();
+        return CommandResult::fail (why.isNotEmpty() ? why : juce::String::fromUTF8 (nothing));
+    };
+
     r.add ({ "edit.undo", "Desfazer", schema ({}), false,
-             [&r] (CommandContext&, const juce::var&)
+             [&r, historyFail] (CommandContext&, const juce::var&)
              {
-                 return r.undo() ? CommandResult::success() : CommandResult::fail ("Nada para desfazer.");
+                 return r.undo() ? CommandResult::success() : historyFail (r, "Nada para desfazer.");
              } });
 
     r.add ({ "edit.redo", "Refazer", schema ({}), false,
-             [&r] (CommandContext&, const juce::var&)
+             [&r, historyFail] (CommandContext&, const juce::var&)
              {
-                 return r.redo() ? CommandResult::success() : CommandResult::fail ("Nada para refazer.");
+                 return r.redo() ? CommandResult::success() : historyFail (r, "Nada para refazer.");
              } });
 
     // Ctrl+Z do FL: desfaz a última edição; apertado de novo, refaz (alterna entre os dois estados).
     r.add ({ "edit.undoToggle", "Desfazer ou refazer a última edição"_t, schema ({}), false,
-             [&r, undid = std::make_shared<bool> (false)] (CommandContext&, const juce::var&)
+             [&r, historyFail, undid = std::make_shared<bool> (false)] (CommandContext&, const juce::var&)
              {
                  if (*undid && r.canRedo())
                  {
                      *undid = false;
-                     return r.redo() ? CommandResult::success() : CommandResult::fail ("Nada para refazer.");
+                     return r.redo() ? CommandResult::success() : historyFail (r, "Nada para refazer.");
                  }
 
                  *undid = r.undo();
-                 return *undid ? CommandResult::success() : CommandResult::fail ("Nada para desfazer.");
+                 return *undid ? CommandResult::success() : historyFail (r, "Nada para desfazer.");
              } });
 
     r.add ({ "view.toggle", "Mostrar ou esconder painel",

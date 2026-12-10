@@ -2,6 +2,9 @@
 
 #include <JuceHeader.h>
 
+#include <map>
+
+#include "AutosavePolicy.h"
 #include "KeyMap.h"
 #include "Session.h"
 #include "../commands/CommandRegistry.h"
@@ -9,6 +12,7 @@
 #include "../engine/PreviewPlayer.h"
 #include "../engine/Projector.h"
 #include "../engine/SampleCache.h"
+#include "../engine/StemSeparator.h"
 #include "../perf/PerformanceMonitor.h"
 #include "../plugins/PluginCatalog.h"
 #include "../record/Capture.h"
@@ -23,6 +27,7 @@ namespace te = tracktion;
 
 namespace piano { class Prefetch; }
 class AutomationRecording;
+class IsolatedPluginInstance;
 
 /** Dono de tudo que não é tela: motor, Edit ao vivo, modelo, comandos e arquivos.
     A interface e o modo headless conversam com o app só por aqui.
@@ -51,6 +56,8 @@ public:
 
     /** Posição do transporte em passos do padrão atual (para o playhead). */
     double positionInSteps() const;
+    /** Onde um tick cai, em segundos, pelo mapa de tempo do motor (com a curva de andamento, 08/12). */
+    double secondsAt (int ticks) const;
 
     juce::File getKitFolder() const;
     juce::File getDefaultProjectsFolder() const;
@@ -84,6 +91,8 @@ public:
     void setPluginFolders (const juce::StringArray&) override;
     juce::var scanPlugins (bool wait, int timeoutSeconds) override;
     bool unblockPlugin (const juce::String& file) override;
+    bool isPluginIsolated (const juce::String& file) const override;
+    void setPluginIsolated (const juce::String& file, bool) override;
     juce::AudioPluginInstance* channelPlugin (const juce::String& channel) override;
     juce::AudioPluginInstance* insertPluginInstance (const juce::String& track, const juce::String& insert) override;
     bool showChannelPluginEditor (const juce::String& channel) override;
@@ -108,6 +117,8 @@ public:
     void setLiveChannel (const juce::String&) override;
     juce::String liveChannel() const override   { return liveChannelId; }
     bool liveNote (const juce::String& channel, int key, int velocity, bool on) override;
+    void setLiveScaleSnap (bool on) override   { scaleSnap = on; }
+    bool liveScaleSnap() const override        { return scaleSnap; }
     std::vector<Note> capturedPhrase (double bpm, bool& inTime) const override;
     void clearCapture() override                { captured.clear(); }
     /** Capture MIDI: guarda uma nota tocada ao vivo (o teclado-piano, o live.note e o controlador). */
@@ -127,6 +138,43 @@ public:
     void cancelRecording() override;
     void refreshMonitoring() override   { syncMonitoring(); }
 
+    /** Takes que uma queda do app deixou sem fechar em gravacoes/, já consertados ao abrir o projeto (e, na
+        partida, os da pasta Gravacoes dos dados do app, onde grava o projeto que nunca foi salvo).
+        Quem oferece ao usuário (a tela) lê e esvazia. Abrir outro projeto soma, não apaga os que faltam oferecer. */
+    std::vector<record::InputRecorder::RecoveredTake> recoveredTakes;
+
+    using RecoveredTake = record::InputRecorder::RecoveredTake;
+
+    /** O texto da caixa que oferece o take recuperado ("Pôr na playlist" ou "Deixar na pasta"). */
+    juce::String recoveredTakeQuestion (const RecoveredTake&) const;
+
+    /** "Pôr na playlist": o take vira um canal de áudio e um bloco, pelo mesmo comando da gravação normal
+        (record.commitTake; um passo de desfazer, "Gravação"). Cai onde o marcador diz que o take começava a valer
+        (recordFromSeconds, sem a compensação de latência: a posição é aproximada) e sai pela trilha do mixer que
+        tem o nome do marcador, se ela ainda existe (senão, pelo master). */
+    CommandResult placeRecoveredTake (const RecoveredTake&);
+
+    /** O que a barra de status diz depois: o take foi para a playlist, ou ficou na pasta (e onde). */
+    juce::String recoveredTakePlacedText (const RecoveredTake&) const;
+    juce::String recoveredTakeLeftText (const RecoveredTake&) const;
+
+    //--------------------------------------------------------------------------
+    // Avisos do .wnl (avisos-tela, 16/11): o que o wnl::LoadReport e o wnl::SaveReport têm para contar.
+    struct ProjectNotice
+    {
+        juce::String text;
+        bool warning = false;   // true: pílula de aviso (fica até fechar); false: orientação neutra (também fica)
+    };
+
+    /** Os avisos do último abrir e do último salvar: projeto de uma versão mais nova, caminhos de sample
+        recusados, arquivos que não foram para samples/. A tela lê e esvazia (um por vez, no pé). */
+    std::vector<ProjectNotice> takeProjectNotices()   { return std::exchange (projectNotices, {}); }
+
+    /** O projeto aberto veio de uma versão mais nova e salvar em `target` (File() = o arquivo atual) grava por
+        cima dele: o texto da pergunta que a tela faz antes. Vazio = pode salvar sem perguntar. Depois do
+        primeiro salvar por cima o arquivo já é desta versão, e a pergunta não volta. */
+    juce::String newerAppSaveQuestion (const juce::File& target = {}) const;
+
     // AppServices: desempenho (3.5)
     juce::var performance() override;
     void resetXruns() override                  { performanceMonitor.resetXruns(); }
@@ -137,6 +185,16 @@ public:
     // AppServices: o BPM e o tom dos sons do navegador (bloco 4b, 23/10), com o cache em sons-analise.json
     SoundInfoCache* soundInfo() override        { return soundInfos.get(); }
     juce::Array<juce::File> soundFolders() const override;
+
+    // AppServices: separação de stems por IA (06/12). Quando acaba, os stems entram na playlist (placeStems).
+    StemSeparator* stems() override             { return stemSeparator.get(); }
+    /** Os 4 WAVs na playlist, em raias novas: embaixo do bloco que pediu (no mesmo lugar, e o bloco fica mudo), ou na
+        agulha, no fim da playlist. Um passo de desfazer. */
+    CommandResult placeStems (const StemSeparator::Status&);
+    /** Espera a separação (até timeoutMs) e entrega o resultado agora, sem a fila de mensagens: o autoteste usa. */
+    void finishStems (int timeoutMs);
+    /** Uma separação ou o download do modelo acabou (thread de mensagem), com o resultado de pôr na playlist. */
+    std::function<void (const StemSeparator::Status&, const CommandResult& placed)> onStems;
 
     // AppServices: MIDI learn (bloco 4d, 23/10). O próximo CC liga ao alvo; aprender de novo troca o alvo; 20 s sem
     // CC cancela. Os links ficam no projeto (Project::midiMap).
@@ -205,6 +263,16 @@ public:
 
     static constexpr int autosaveMinutes = 2;
     static constexpr int autosavesToKeep = 10;
+    static constexpr int autosaveRetrySeconds = 3;   // gesto, gravação ou export na hora do autosave: tenta de novo em 3 s
+    static constexpr int autosaveMaxDeferrals = 10;  // ...até 10 vezes; depois, salva assim que o gesto fechar
+
+    /** O autosave periódico, um passo a cada 100 ms (o Housekeeping chama; o autoteste chama direto).
+        Vencidos os 2 minutos, espera o gesto, a gravação e o export acabarem (autosave::Schedule) e lê só o
+        estado dos plugins que podem ter mudado. Devolve o arquivo gravado, ou File() se não gravou agora.
+        O project.autosave (autosaveNow) não passa por aqui: grava na hora e lê todos os plugins. */
+    juce::File serviceAutosave();
+    void makeAutosaveDue() noexcept             { autosaveSchedule.makeDue(); }
+    int autosaveDeferrals() const noexcept      { return autosaveSchedule.deferrals; }
 
     //--------------------------------------------------------------------------
     // Plugins, para a interface
@@ -216,7 +284,35 @@ public:
         Só marca o projeto como alterado se houve chance de edição (janela de plugin aberta desde o
         último salvar, ou parâmetro mudado por comando): alguns plugins devolvem bytes diferentes
         para o mesmo som, e comparar o estado sozinho acusaria alteração à toa. */
-    bool capturePluginStates();
+    bool capturePluginStates()   { return capturePluginStates (false); }
+
+    //--------------------------------------------------------------------------
+    // Suspeitos de uma queda fora do carregamento (o carregando-plugin.txt só cobre o createPluginInstance).
+    // A sessão anota em sessoes/suspeitos-<pid>.txt as janelas de plugin abertas agora e os últimos plugins
+    // adicionados; fechar direito apaga. Na abertura seguinte, a anotação de um processo que não é mais a
+    // WHYNOT vira aviso (takeStartupWarning) e a oferta de bloquear (takeCrashNotice). Nada é bloqueado sozinho.
+    struct CrashNotice
+    {
+        juce::String question;      // o texto da caixa que oferece bloquear
+        juce::String file, name;    // o suspeito (file vazio = ninguém a oferecer)
+    };
+
+    /** A queda da sessão anterior: a frase do registro e, se houver, o suspeito a bloquear. Lê e limpa. */
+    CrashNotice takeCrashNotice()               { return std::exchange (crashNotice, {}); }
+
+    /** O usuário aceitou bloquear o suspeito: vai para Bloqueados. Devolve o texto para a barra de status. */
+    juce::String blockSuspect (const CrashNotice&);
+
+    /** Liga a anotação dos suspeitos. Com janela já nasce ligada; sem janela (IA, autoteste) fica desligada,
+        porque um processo sem janela morto de propósito pareceria queda. O autoteste liga para verificar. */
+    void setCrashSuspectTracking (bool on);
+
+    /** Confere quais janelas de plugin continuam abertas e atualiza a anotação (o Housekeeping chama a cada 1 s). */
+    void refreshPluginWindowMarker();
+
+    /** As janelas de plugin anotadas como abertas agora (nomes), para o autoteste. */
+    juce::StringArray openPluginWindowNames() const;
+    juce::File crashSuspectsFile() const;
 
     /** Aviso para mostrar ao abrir (ex.: plugin que derrubou o app na última vez). Lê e limpa. */
     juce::String takeStartupWarning()   { return std::exchange (startupWarning, {}); }
@@ -225,6 +321,9 @@ public:
     void setPluginWindowFactory (std::function<std::unique_ptr<juce::Component> (te::Plugin&)>);
 
     std::function<void()> onPluginsChanged;                                     // scan terminou, bloqueou, desbloqueou
+
+    /** Um plugin isolado caiu ou travou (thread de mensagem): o texto e a ação "Recarregar". */
+    std::function<void (const juce::String& text, std::function<void()> reload)> onPluginFailure;
     std::function<void (const juce::String& text, double progress)> onScanProgress;   // progress < 0 = parado
 
     /** Toca uma nota no canal agora (prévia ao desenhar no piano roll). */
@@ -238,6 +337,7 @@ public:
     juce::Range<int> getTimeSelection() const noexcept override     { return timeSelection; }
 
 private:
+    void isolatedPluginFailed (IsolatedPluginInstance&);
     struct ScanThread;
     struct Housekeeping;
     class ExportRunner;
@@ -247,6 +347,17 @@ private:
     void syncProjector();
     void installPluginLoader();
     void recoverFromPluginCrash();
+    void collectCrashSuspects();
+    juce::String crashModuleFromReport() const;
+    void writeCrashSuspects();
+    void notePluginWindowOpening (te::Plugin&);
+    void noteInsertedPlugins();
+    bool capturePluginStates (bool onlyDirty);
+    juce::File writeAutosave (bool pluginsChanged);
+    bool autosaveFailWarned = false;
+    void offerRecoveredTakes (int howMany);
+    void collectOrphanTakes (const juce::File& folder);
+    void addProjectNotice (const juce::String& text, bool warning);
     void finishScan (const PluginCatalog::ScanReport&);
     juce::var describeReport (const PluginCatalog::ScanReport&) const;
     juce::File loadingMarker() const   { return dataFolder.getChildFile ("carregando-plugin.txt"); }
@@ -290,7 +401,20 @@ private:
     PreviewPlayer preview;
     std::unique_ptr<Housekeeping> housekeeping;     // prévia, entradas MIDI e autosave
     int editsSinceAutosave = 0;
+    autosave::Schedule autosaveSchedule { autosaveMinutes * 60 * 10, autosaveRetrySeconds * 10, autosaveMaxDeferrals };
+    autosave::DirtyPlugins dirtyPlugins;            // os VST3 cujo estado pode ter mudado desde a última leitura
+    autosave::SuspectLog suspects;                  // janelas de plugin abertas e últimos plugins adicionados (desta sessão)
+    juce::String openingWindowFile;                 // o plugin cuja janela está sendo criada agora (não sai da anotação)
+    juce::StringArray knownPluginFiles;             // os plugins que o projeto já tinha: o que aparecer a mais foi adicionado
+    bool pluginBaselinePending = true;              // projeto trocado: a próxima mudança só refaz a lista acima
+    bool trackSuspects = false, wroteSuspects = false;
+    CrashNotice crashNotice;
+    std::vector<ProjectNotice> projectNotices;      // (avisos-tela) do abrir e do salvar, até a tela ler
+    juce::StringArray newerAppFeatures;             // o projeto aberto declara recursos que este app não conhece...
+    juce::File newerAppFile;                        // ...e este é o arquivo dele, ainda não salvo por cima
     juce::String liveChannelId;
+    bool scaleSnap = false;              // encaixar na escala ao tocar (08/12)
+    std::map<int, int> snappedHeld;      // tecla apertada → nota que soou (a soltura vai para a mesma, mesmo se a escala mudar)
     te::EditItemID liveTrack;
     int liveInputCount = -1;
     const te::MPESourceID liveSource = te::createUniqueMPESourceID();
@@ -313,6 +437,8 @@ private:
     void requestBeatKeys();
     std::unique_ptr<BeatKeyAnalyzer> beatKeys;      // tom do beat (21/10, noite): a thread de análise
     std::unique_ptr<SoundInfoCache> soundInfos;     // BPM e tom do navegador de sons (bloco 4b, 23/10)
+    std::unique_ptr<StemSeparator> stemSeparator;   // separação de stems por IA (06/12): a thread e o modelo
+    void deliverStems (const StemSeparator::Status&);
 
     // MIDI learn (bloco 4d): o alvo armado e o gesto aberto pelos CCs (fechado no Housekeeping)
     void serviceMidiLearn();

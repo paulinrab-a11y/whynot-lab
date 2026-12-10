@@ -11,6 +11,10 @@
 namespace whynot
 {
 
+// Frente comandos (10/11): declarada aqui para não mexer no SelfTestKit.h, que tem outro dono.
+namespace selftest { void runCommandParamsSelfTest (SelfTestContext&); }   // parâmetros conferidos no registro e desfazer com foto que não abre
+namespace selftest { void runUpdateSelfTest (SelfTestContext&); }          // (05/12) atualização automática, com release falsa numa pasta
+
 int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
 {
     using namespace selftest;
@@ -63,6 +67,34 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runUxReviewSelfTest (ctx);
     runHeavyProjectSelfTest (ctx);
     runGrooveSelfTest (ctx);
+    runBpmLiveSelfTest (ctx);
+    runCommandParamsSelfTest (ctx);
+    runWnlFuzzSelfTest (ctx);
+    runAutosaveGuardSelfTest (ctx);
+    runPaletteSelfTest (ctx);
+    runItemChannelSelfTest (ctx);
+    runScreenNoticesSelfTest (ctx);
+    runTemplatesSelfTest (ctx);
+    runSoundTagsSelfTest (ctx);
+    runUpdateSelfTest (ctx);
+    runGroupsSelfTest (ctx);
+    runPluginGlideSelfTest (ctx);
+    runIsolatedSelfTest (ctx);
+    runStemsSelfTest (ctx);
+    runProducerTagSelfTest (ctx);
+    runArpeggioSelfTest (ctx);
+    runMidiChannelSelfTest (ctx);
+    runAutomationShapesSelfTest (ctx);
+    runCleanupSelfTest (ctx);
+    runChannelColourSelfTest (ctx);
+    runNoteChopSelfTest (ctx);
+    runPicoteSelfTest (ctx);
+    runScaleSnapSelfTest (ctx);
+    runTempoSelfTest (ctx);
+    runCrashNoticeSelfTest (ctx);
+    runNoteFlipSelfTest (ctx);
+    runSimilarSoundsSelfTest (ctx);
+    runArrangementsSelfTest (ctx);
     runGainReductionSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 

@@ -36,6 +36,9 @@ public:
     bool isBypassed() const noexcept           { return bypassed.load (std::memory_order_relaxed); }
 
     void prepare (double sampleRate, int maxBlockSize);
+
+    /** Thread de áudio, antes de process(): a posição da música para os efeitos presos à grade. */
+    void setTransport (double seconds, bool playing) noexcept   { proc->setTransport (seconds, playing); }
     bool isPrepared() const noexcept           { return prepared; }
 
     void process (float* left, float* right, int numSamples,

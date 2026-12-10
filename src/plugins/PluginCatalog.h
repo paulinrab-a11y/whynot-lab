@@ -54,6 +54,10 @@ public:
     void block (const juce::String& file, const juce::String& name, const juce::String& reason);
     bool unblock (const juce::String& file);
 
+    /** "Rodar isolado": o plugin abre num processo próprio (IsolatedPlugin). Por arquivo .vst3. */
+    bool isIsolated (const juce::String& file) const;
+    void setIsolated (const juce::String& file, bool);
+
     juce::StringArray getFolders() const;
     void setFolders (const juce::StringArray&);
     static juce::StringArray defaultFolders();
@@ -86,6 +90,7 @@ private:
     mutable juce::CriticalSection lock;
     std::vector<FileEntry> files;
     std::vector<Blocked> blocked;
+    juce::StringArray isolated;
     juce::StringArray folders;
     std::atomic<int> version { 0 };
 };

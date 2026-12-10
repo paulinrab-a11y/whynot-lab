@@ -149,7 +149,7 @@ erDiagram
 
 - **Canal**: toda fonte de som. Pode ser `sampler` (sampler nativo da WHYNOT), `plugin` (instrumento VST3) ou `audio` (dono dos clipes de áudio da playlist, como no FL).
 - **Padrão**: guarda, para cada canal usado, os **passos** do step sequencer e as **notas** do piano roll. Colocar o padrão várias vezes na playlist cria **referências**, então editar o padrão atualiza todas as cópias.
-- **Playlist**: as faixas são só raias visuais, como no FL. Cada item aponta para um padrão ou para um clipe de áudio de um canal.
+- **Playlist**: as faixas são só raias visuais, como no FL. Cada item aponta para um padrão ou para um clipe de áudio de um canal. Um item de padrão pode tocar **um canal só** do padrão (`PlaylistItem::channel`, o id do canal; vazio = todos, 16/11): continua uma referência ao padrão, e o projetor só gera o clipe MIDI daquele canal (`Projector::midiFor`; o export MIDI, os stems e o congelar saem do mesmo filtro). O `normalise` tira o item cujo canal não existe mais, como já tirava o clipe de áudio sem canal. A escolha da raia livre do "separar por canal" fica em `src/model/LaneStack.h`, sem JUCE.
 - **Mixer**: trilhas com volume, pan, mute/solo, 8 inserts, envios e uma saída.
 
 ### Regras de roteamento (resposta à confusão que a pesquisa encontrou)
@@ -281,11 +281,18 @@ Regras do formato:
 - **Chaves sempre na mesma ordem e indentação fixa**, para o diff entre versões mostrar só o que mudou. Campos opcionais (`slide`, `roll`, `offsetSeconds`, `preset`, `sidechain`, `autoFor`, `role`) só saem quando têm valor.
 - **Estado do plugin em base64**, no campo `plugin.state` do canal ou do insert `vst3`, e não em `plugins/` como no plano. O salvamento continua atômico, num arquivo só (seção 6, "Como ficou na 3.3").
 - **Caminho do sample relativo à pasta do projeto**, com o caminho original (`originalPath`) guardado para achar o arquivo se ele sumir. O hash do sample, que estava no plano, não foi feito.
+- **Caminhos que o arquivo traz** (10/11; `src/model/WnlPaths.h`, sem JUCE, testado em `tests/model/test_wnl_paths.cpp`). Um `.wnl` pode vir de outra pessoa, então o que ele diz sobre arquivos deste computador é conferido, só pelo texto, antes de qualquer acesso ao disco:
+  - *Ao abrir* (`wnl::fromJson` e `wnl::load`), no sample do canal, nas camadas e no arquivo do bloco: passa o caminho relativo que fica dentro da pasta do projeto e o absoluto com letra de unidade (`C:/...`, o caso do `originalPath` e do sample ainda não coletado). O caminho de rede ou de dispositivo (`\\host\...`, `//host/...`, `\\?\UNC\...`, `\\?\C:\...`, `\\.\...`), o relativo que sai da pasta com `..` e o inválido (`C:arquivo`, `\pasta`, nome de dispositivo, `arquivo:fluxo`, caractere proibido; as regras de nome são as do `control::normalisePath`) viram **só o nome do arquivo**: o app procura esse nome na pasta do projeto e, sem achar, mostra o sample como ausente. Nada toca a rede. O `originalPath` que não é usável é apagado, e o `plugin.file` de rede fica vazio (plugin ausente). O que foi recusado sai no `wnl::LoadReport` (`refusedPaths`) e no log.
+  - *Ao salvar com coleta* (`wnl::save`): só vai para `samples/` arquivo com extensão de áudio (`wav`, `aif`, `aiff`, `flac`, `ogg`, `mp3`, a lista de importação do app). O que está fora da pasta do projeto e não é áudio fica referenciado onde está, pelo caminho completo, e sai no `wnl::SaveReport` (`notCollected`): um projeto de terceiros que aponta o "sample" para um documento não leva o documento quando a pasta do projeto é devolvida. O que já está na pasta do projeto só vira caminho relativo, como antes.
+  - O desfazer relê o texto que o próprio app escreveu, por `wnl::fromSnapshot`, sem essas regras nem os tetos: o sample que o usuário arrastou de uma pasta de rede nesta sessão continua onde está até o salvar coletá-lo.
+  - Limite conhecido: um `.wnl` de terceiros ainda consegue fazer o salvar copiar um arquivo de **áudio** deste computador cujo caminho ele adivinhe (o modelo não guarda se a referência veio do arquivo ou de uma ação do usuário).
 - **`schemaVersion` + migradores**: o app lê os esquemas antigos e converte na memória. Ao salvar por cima de um arquivo de esquema antigo, guarda antes uma cópia do original em `history/<nome> (esquema N).wnl`, uma por esquema (`wnl::keepOlderSchema`). Arquivo de esquema mais novo que o app é recusado com uma mensagem. Nunca um formato de mão única.
   - Esquema 2: a mixagem nativa (inserts `whynot`, envios, sidechain, papéis).
   - Esquema 3: o corte do áudio em `offsetSeconds`.
   - Esquema 4: o canal `synth` do WHYNOT Synth, com o bloco opcional `"synth"` (preset e parâmetros). Um app antigo trocaria o tipo desconhecido por sampler e perderia o canal ao salvar, então o esquema sobe.
 - **Arquivo estragado não derruba o app**: o JSON é lido com teto de aninhamento (`src/common/SafeJson.h`, 256 níveis), e os números passam por limites no `normalise` (por exemplo, o início e a duração de blocos e notas têm teto de 10.000 compassos).
+- **Tetos de tamanho** (10/11; `wnl::limits` em `WnlFormat.h`), só no arquivo que vem de fora. Acima deles o arquivo é recusado com uma mensagem ("O projeto tem canais demais para abrir (1001; o limite é 1000)..."), em vez de consumir a memória ou travar a abertura: arquivo de 512 MB; 1.000 canais; 1.000 trilhas de mixer; 2.000 padrões; 250.000 raias (canais x padrões) e 8 milhões de passos; 1 milhão de notas; 50.000 blocos; 10.000 marcadores; 5.000 curvas de automação com 100.000 pontos cada; 20.000 notas afinadas por canal; 256 envios por trilha. Id com mais de 128 letras é tratado como id vazio (o item não entra) e nome com mais de 256 é cortado. O fuzz do autoteste (`src/app/selftest/WnlFuzz.cpp`) estraga um projeto válido de milhares de jeitos e confere que o `fromJson` sempre volta, e que o que abre passa nas invariantes e reabre.
+- **Campo opcional novo e app mais antigo** (10/11). Um campo opcional entra sem subir o esquema; um app do mesmo esquema que não conhece o campo abre o arquivo, descarta o campo e, ao salvar, grava sem ele. Para isso não acontecer em silêncio, **todo campo opcional novo ganha uma linha na tabela `featureTable()` do `WnlFormat.cpp`** (um nome curto e fixo, e como saber se o projeto usa o campo). O `toJson` grava em `app.features` os nomes que o projeto usa (`"app": { "name": ..., "version": ..., "features": ["nome"] }`; projeto que não usa nenhum sai sem a chave, igual a antes). Na leitura, os nomes que o app não conhece vão para `wnl::LoadReport::unknownFeatures`: a interface avisa que o projeto veio de uma versão mais nova e que salvar por cima perde o que esta não entende. E o `wnl::save`, antes de gravar por cima de um arquivo assim, guarda o original em `history/<nome> (app mais novo).wnl` (`wnl::keepOlderSchema`). A tabela nasceu vazia: os campos opcionais que já existiam em 10/11 (swing, bend, fades, stretch...) não entram, porque todo app que lê `features` já conhece todos. O primeiro recurso é `playlist.itemChannel` (16/11): o `"channel"` do item de padrão da playlist, que só sai no arquivo quando preenchido. Chaves desconhecidas não são preservadas ao regravar (os dois escritores, `toJson` e `toJsonReference`, escrevem campo a campo a partir do modelo).
 - **Autosave** (3.4): a cada 2 minutos, se houve mudança desde o último salvar, e pelo comando `project.autosave`. Grava na thread de mensagem, de forma atômica (arquivo temporário e depois renomear), em `autosave/` na pasta do projeto, e ficam os 10 mais novos. Projeto nunca salvo vai para `%APPDATA%\WHYNOT LAB\Autosave`. O autosave "antes de carregar plugin ou de render", que estava no plano, não foi feito: a recuperação de plugin usa o `carregando-plugin.txt` (seção 6).
 
 ---
@@ -334,6 +341,30 @@ sequenceDiagram
     Reg-->>Origem: ok (resultado em JSON)
 ```
 
+### Parâmetros conferidos no registro (10/11)
+
+O `CommandRegistry::run` e o `runBatch` conferem os parâmetros contra o schema do próprio comando antes de ele rodar. Até aqui só o MCP conferia (`mcp/src/validate.ts`): a interface, os atalhos, o autoteste e qualquer outro cliente da ponte entravam direto.
+
+- O schema é lido uma vez, no `add()`, para uma lista de campos (`juce::Identifier` + `params::Rule`). Conferir é comparar ponteiros e números: não aloca quando está certo e custa de 11 a 25 ns por parâmetro (medido duas vezes em `tests/commands/test_params.cpp`), contra os ~15 ms das duas fotos do desfazer. Cabe em cada passo de um arraste.
+- **Recusa:** `params` que não é objeto; campo de `required` ausente (ou `null`); lista ou objeto num campo simples, e valor simples num campo `array` ou `object`; número que não é finito, em qualquer nível (as notas de um `pianoroll.addNotes`) e em qualquer chave; valor fora do `enum`, do `minimum` ou do `maximum`, quando o schema declara (hoje nenhum comando declara; o registro já lê).
+- **Não recusa:** valor simples de outro tipo simples. A interface e o autoteste mandam a raia da playlist como número num campo `string` (~80 chamadas) e o `mixer.setInsertParam` aceita o rótulo de uma lista ("48 dB/oit") no campo `number`; os leitores (`params::number`, `string`, `boolean`) sempre converteram. O MCP continua mais estrito para a IA. Chave fora do schema passa (o MCP avisa).
+- No lote, todos os passos são conferidos antes de rodar o primeiro; a mensagem sai como `Passo N (id): ...`.
+- `params::number` devolve sempre um número finito e dentro da faixa do `int`: as dezenas de `(int) params::number (...)` dos comandos ficam definidas para NaN, infinito e 1e300 sem mexer neles. A exceção é a chave `seed` (faixa do `int64`): o `synth.vary` devolve e aceita sementes de 32 bits sem sinal. Código novo usa `params::integer` e `params::integer64`.
+- A conta (conversão saturada e `params::check`) fica em `src/commands/Params.h`, sem JUCE.
+
+### Desfazer (como é, e o que está planejado)
+
+Cada comando que muda o modelo guarda duas fotos do projeto inteiro em JSON (`wnl::toJson` antes e depois); num gesto, as fotos saem uma vez, no `endGesture`. O histórico tem teto de 64 M de caracteres e piso de 30 passos.
+
+- **Foto que não abre (10/11):** se o `wnl::fromJson` de uma foto falha no desfazer ou no refazer, o `undo()`/`redo()` devolve `false`, o projeto fica como estava, o passo continua no histórico no mesmo lugar e o motivo sai em `lastHistoryError()`. Antes devolvia `true` sem desfazer. As `SnapshotAction` devolvem sempre `true` ao `juce::UndoManager` (com `false` ele apaga o histórico inteiro); o registro anota a falha e devolve o passo ao lugar. Um comando (ou lote) que falha e não consegue voltar ao projeto de antes diz isso no erro.
+- **Planejado: tirar o estado dos plugins VST3 das fotos.** O estado de cada plugin (`PluginRef::state`, base64, em `Channel::plugin` e no insert `vst3`) vai inteiro dentro de cada foto. Contas, não medições: um passo guarda 2 fotos, e o piso de 30 passos vale mesmo acima do teto, então um projeto com 2 MB de estado ocupa até 30 × 2 × 2 MB = 120 MB de histórico, e um com 10 MB (plugin de samples), 600 MB; e cada comando fora de gesto serializa e compara esses megabytes duas vezes, mesmo sem tocar em plugin. O desenho mais contido, todo dentro do `CommandRegistry` e sem mexer no `WnlFormat`:
+  1. a foto passa a ser `{ json leve, blobs }`: numa cópia do projeto (o `juce::String` é contado por referência, a cópia não duplica o estado), cada `plugin.state` não vazio é trocado por uma marca `@wnl-blob:N` antes do `wnl::toJson`, e o `juce::String` original entra em `blobs[N]`. Projeto sem estado de plugin segue pelo caminho de hoje, sem a cópia;
+  2. "mudou?" passa a ser `json leve` diferente **ou** algum blob diferente (primeiro pelo ponteiro do texto, e só se o ponteiro diferir, pelo conteúdo). É equivalente à comparação de hoje: a marca não colide com base64 (`@` e `:` não são do alfabeto) e o `toJson` grava o campo do mesmo jeito para qualquer texto;
+  3. ao aplicar, `wnl::fromJson` do json leve e depois cada marca volta a ser o `blobs[N]` (marca fora da lista = foto que não abre, pelo caminho de erro acima);
+  4. não há tabela global nem coleta: os passos e o modelo dividem o mesmo texto por contagem de referência, e ele some quando o último passo que aponta para ele sai do histórico. O `getSizeInUnits` soma o json leve mais os blobs que entraram naquele passo (os do "depois" que não estão no "antes"), para o teto continuar valendo para quem mexe muito num plugin;
+  5. um campo de estado esquecido não quebra nada: só continua pesado como hoje.
+  Não entrou em 10/11 porque troca o caminho de todo desfazer e a frente não compila nem roda o autoteste; a prova que falta é o fuzz do `Robustness.cpp` (desfazer e refazer voltam ao mesmo JSON) num projeto com VST3. Nada precisa mudar no `WnlFormat`; se a frente do formato quiser cortar também a cópia do projeto, a assinatura seria `juce::String toJson (const Project&, const std::function<juce::String (const PluginRef&)>& stateText)`.
+
 - **Atalhos** (3.4): as teclas apontam para **ações** do `KeyMap` (`src/app/KeyMap.cpp`), como `view.files` ou `ui.zoomIn`, que o `MainComponent::buildActions` liga aos comandos e às telas. Os dois presets, "Estilo FL Studio" e "WHYNOT", ficam no código. Só as trocas do usuário vão para `%APPDATA%\WHYNOT LAB\atalhos.json`, e um arquivo estragado volta ao preset FL.
 - **Planejado (Fase 4):** a IA vai descobrir os comandos por `command.list` (ID, título e schema) e executar por `command.run` ou `command.batch`, como no EffectCraft. O registro já tem o ID, o título e o schema de cada comando; falta o servidor.
 - Macros (encadear comandos com um atalho) saem quase de graça daqui, numa fase seguinte.
@@ -375,6 +406,18 @@ sequenceDiagram
 - Um executável auxiliar `whynot-pluginhost` hospeda o plugin; o áudio vai e volta por memória compartilhada com um bloco a mais de latência, informada ao PDC.
 - Se ele cair, o slot fica em silêncio com o aviso "plugin travou — recarregar", e o resto do projeto continua tocando.
 - O custo é a janela do plugin passar a pertencer a outro processo (foco de teclado e redimensionamento dão trabalho), e mais memória por instância.
+
+#### Como ficou (primeira fatia, 06/12)
+
+- **Sem executável novo:** o próprio app vira o host do plugin quando aberto com `--wnl-isolado:<pipe>`, como no scan. `src/plugins/IsolatedPlugin` tem os dois lados.
+- **Procuradora no app:** `IsolatedPluginInstance` é um `AudioPluginInstance`. O `createPluginInstance` do app devolve ela quando o plugin está marcado como isolado. O Tracktion a trata como qualquer VST3, então estado no `.wnl`, inserts, instrumento no rack e PDC não mudaram.
+- **Opção por plugin:** guardada no `plugins.xml` (`<ISOLATED path=...>`), pelo menu do navegador de plugins ("Rodar isolado") ou pelo comando `plugins.setIsolated`. Vale para as instâncias criadas depois (adicionar de novo ou reabrir o projeto).
+- **Áudio e MIDI:** um bloco por vez em memória compartilhada (`CreateFileMapping`) com dois eventos nomeados. O app manda o bloco N e toca a resposta do N-1. O atraso fixo é um bloco do `prepareToPlay` e vai em `getLatencySamples()`, junto com a latência do próprio plugin. A janela do plugin isolado mostra esse número.
+- **Espera:** ao vivo, o app espera a resposta no máximo meio bloco. Se ela não chegar, aquele trecho toca em silêncio e o atraso continua igual. Depois de 2 s seguidos sem resposta, o plugin é dado como travado e o processo é morto. No export (`isNonRealtime`), a espera é de até 2 s por bloco.
+- **Controle:** pelo pipe do `ChildProcessCoordinator` do JUCE, em JSON (`load`, `prepare`, `getState`, `setState`, `showEditor`). A queda é percebida pelo pipe que fecha e pelo processo que some.
+- **Na queda:** a trilha fica muda, a barra de status mostra "<plugin> caiu no processo isolado" com o botão **Recarregar**, e `getStateInformation` devolve o último estado bom. Assim, o projeto continua salvável.
+- **Janela:** a do app mostra o aviso, a latência e os botões "Mostrar janela do plugin" e "Recarregar". A janela de verdade é do processo filho, sempre no topo.
+- **Ainda não tem:** parâmetros do plugin na automação e no MIDI learn (o plugin isolado não expõe parâmetros ao app), MIDI que sai do plugin, layouts de canal diferentes do padrão do scan, janela do filho presa à do app, um processo para vários plugins, Mac e Linux.
 
 ### Outros formatos
 
@@ -522,6 +565,10 @@ Consequência prática: compilar com **no máximo 3 jobs** e, de preferência, c
 - `SpscQueue.h`: fila de um produtor e um consumidor, capacidade fixa, sem trava.
 - `RtObjectSlot.h`: entrega objetos grandes (samples) à thread de áudio sem que ela aloque ou libere memória.
 - `SampleVoice.h`: voz do sampler com glide de tempo constante (o slide do 808), rampas sem estalo e parâmetros saneados.
+- `RtRetainedSlot.h` (10/11): como o `RtObjectSlot`, mas o objeto velho só vai para o descarte quando nenhuma voz aponta
+  mais para ele; é o que deixa a troca de sample não perder as notas que chegam durante ela.
+- `BlockSlices.h` (10/11): processa um bloco maior que o rascunho em pedaços, com os eventos de cada pedaço.
+- `StopMark.h` (10/11): o `stop()` da prévia marca até qual pedido vale, para um `play()` logo depois não nascer parado.
 
 Esses arquivos passaram por `audio-dsp-review` (nenhuma violação crítica; corrigidos: verificação de atomics lock-free, denormais no carregamento, documentação de `publish` com áudio parado) e por `audio-numerics-review` (corrigidos: glide sem acumular erro de float, NaN nos parâmetros, limite de durações). `tests/audio/test_audio_core.cpp` cobre tudo isso: 16 verificações, todas passando, incluindo 5.000 trocas entre duas threads reais sem vazamento e um glide de uma quinta medido em 65,40 Hz → 98,00 Hz.
 

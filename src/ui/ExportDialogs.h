@@ -51,6 +51,9 @@ private:
     int loops() const;
     void chooseTag();
     void updateTagButton();
+    void setProjectTag (juce::var changes);   // tag do projeto (item 31): roda o project.setProducerTag
+    void chooseProjectTag();
+    void updateProjectTag();
     double wavSampleRate() const;
     int wavBitDepth() const;
     void layoutChanged();
@@ -79,6 +82,11 @@ private:
     juce::ToggleButton packWav { "WAV limpo" }, packMp3 { "MP3 com a tag" }, packStems { "Stems" }, packZip { "Zip" };
     juce::File tagFile;
     std::unique_ptr<juce::FileChooser> tagChooser;
+
+    // MP3 (item 31, 07/12): a tag de produtor guardada no projeto, no começo e a cada N compassos
+    juce::ToggleButton projTagOn { "Tag"_t };
+    IconButton projTagButton { "Arquivo da tag", Icon::folder, "Escolher..." };
+    juce::ComboBox projTagBars, projTagGain;
     IconButton exportButton { "Exportar", Icon::save, "Exportar...", IconButton::Style::filled };
     IconButton cancelButton { "Cancelar", Icon::none, "Cancelar" };
     std::unique_ptr<juce::FileChooser> chooser;

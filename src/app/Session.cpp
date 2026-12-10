@@ -13,6 +13,11 @@ extern "C"
     __declspec (dllimport) unsigned long __stdcall GetCurrentProcessId();
     __declspec (dllimport) int __stdcall QueryFullProcessImageNameW (void* process, unsigned long flags, wchar_t* name, unsigned long* size);
 }
+#elif JUCE_MAC
+ #include <cerrno>
+ #include <libproc.h>
+ #include <signal.h>
+ #include <unistd.h>
 #endif
 
 namespace whynot
@@ -22,6 +27,8 @@ int Session::currentPid()
 {
    #if JUCE_WINDOWS
     return (int) GetCurrentProcessId();
+   #elif JUCE_MAC
+    return (int) getpid();
    #else
     return 0;
    #endif
@@ -45,6 +52,9 @@ bool Session::processAlive (int pid)
     const bool alive = GetExitCodeProcess (process, &code) != 0 && code == stillActive;
     CloseHandle (process);
     return alive;
+   #elif JUCE_MAC
+    // sinal 0 só pergunta se o processo existe; EPERM = existe, mas é de outro usuário
+    return pid > 0 && (kill ((pid_t) pid, 0) == 0 || errno == EPERM);
    #else
     juce::ignoreUnused (pid);
     return false;
@@ -77,6 +87,17 @@ bool Session::isWhynotProcess (int pid)
 
     const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFileName();
     return juce::File (juce::String (path, (size_t) size)).getFileName().equalsIgnoreCase (exe);
+   #elif JUCE_MAC
+    if (! processAlive (pid))
+        return false;
+
+    char path[PROC_PIDPATHINFO_MAXSIZE] = {};
+
+    if (proc_pidpath (pid, path, sizeof (path)) <= 0)
+        return false;
+
+    const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFileName();
+    return juce::File (juce::String::fromUTF8 (path)).getFileName() == exe;
    #else
     juce::ignoreUnused (pid);
     return false;

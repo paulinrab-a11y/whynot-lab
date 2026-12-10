@@ -155,6 +155,8 @@ juce_add_gui_app(whynot_lab
     BUNDLE_ID com.whynot.lab
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "A WHYNOT LAB usa a entrada de áudio para gravar voz e instrumentos."
+    # Mac: sem App Nap (o macOS freia app em segundo plano; o par do keepFullCpuSpeed do Windows)
+    PLIST_TO_MERGE "<plist><dict><key>NSAppSleepDisabled</key><true/></dict></plist>"
     NEEDS_CURL FALSE
     NEEDS_WEB_BROWSER FALSE)
 

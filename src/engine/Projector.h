@@ -104,6 +104,8 @@ public:
     /** Comparação A/B da mixagem, fora do modelo e do desfazer: todos os inserts em bypass e os envios
         desligados, e/ou um ganho no fim do master (depois do medidor). Vale a partir do próximo sync(). */
     void setAudition (bool bypassInserts, float trimDb) noexcept   { auditionBypass = bypassInserts; auditionTrimDb = trimDb; }
+    /** Solo de um insert (10/12): na trilha dada, os outros inserts ficam em bypass só no motor. Vazio = desliga. */
+    void setInsertSolo (const juce::String& mixerId, const juce::String& insertId)   { soloTrack = mixerId; soloInsert = insertId; }
 
     /** Inserts que não puderam ser criados (tipo desconhecido, plugin ausente), com o motivo. */
     const juce::StringPairArray& insertProblems() const noexcept   { return fxProblems; }
@@ -338,6 +340,7 @@ private:
     std::map<juce::String, int> busNumbers;   // trilha que recebe envios → número do bus aux
 
     bool auditionBypass = false;
+    juce::String soloTrack, soloInsert;   // solo de um insert: fora do modelo, como a comparação
     float auditionTrimDb = 0.0f;
     std::set<juce::String> lowLatencyOff;   // inserts fora da escuta enquanto grava com a monitoração
     te::Plugin::Ptr auditionTrim;   // efeito "stereo" nativo no fim do master, criado só quando a audição usa ganho

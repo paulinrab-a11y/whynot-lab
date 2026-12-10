@@ -209,6 +209,11 @@ struct AppServices
     virtual void setAudition (bool /*bypassInserts*/, float /*trimDb*/) {}
     virtual bool isAuditioning() const   { return false; }
 
+    /** Solo de um insert (10/12): ouvir só este efeito da trilha; os outros dela ficam em bypass só no motor.
+        insertId vazio desliga. Desliga sozinho quando o insert some. */
+    virtual void setInsertSolo (const juce::String& /*mixerId*/, const juce::String& /*insertId*/) {}
+    virtual juce::String soloedInsert() const   { return {}; }   // "" = nenhum
+
     /** LUFS integrado de um render do projeto (1 passada), com a audição dada; -100 = sem som ou erro. */
     virtual float renderLoudness (const Project&, bool /*song*/, bool /*bypassInserts*/, float /*trimDb*/)   { return -100.0f; }
 

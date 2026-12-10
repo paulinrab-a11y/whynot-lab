@@ -124,6 +124,9 @@ Ordem: primeiro os pedidos com mais voto medido, depois os que se repetem em vá
    **Backup que espera o play parar, feito em 09/12 (branch `extra-backup`):** o `autosave::Schedule` espera o play
    parar e grava no tick seguinte; tocando mais de 10 minutos sem parar, grava o projeto sem reler os plugins.
    Testes em `tests/app/test_autosave_policy.cpp` e `src/app/selftest/AutosavePlay.cpp`.
+   **Solo de um insert, feito em 10/12 (branch `extra-solo-insert`):** `mixer.soloInsert { track, insert, on }` e o
+   item "Solo" no botão direito do efeito; os outros efeitos da trilha ficam em bypass só no motor (o projeto não
+   muda, como a comparação A/B). Autoteste `src/app/selftest/InsertSolo.cpp`.
 6. **Limpar projeto (P).** Comando `project.cleanup` com prévia ("3 canais sem notas, 2 trilhas de mixer vazias, 1 raia
    vazia") e um único passo de desfazer. Reaproveita `channel.remove` (`src/commands/CoreCommands.cpp`),
    `mixer.removeTrack` (`src/commands/MixCommands.cpp`) e `playlist.removeTrack` (`src/commands/CompositionCommands.cpp`);

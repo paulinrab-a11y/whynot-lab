@@ -703,6 +703,22 @@ void registerMixCommands (CommandRegistry& r)
                  return CommandResult::success();
              } });
 
+    r.add ({ "mixer.soloInsert", "Solo de um efeito"_t,
+             schema ({ { "track", "string", true, "Id da trilha" }, { "insert", "string", true, "Id do efeito" },
+                       { "on", "boolean", false, "true = ouvir só este efeito da trilha; ausente = alterna"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 // Só no motor (como a comparação A/B): os outros efeitos da trilha ficam em bypass, o projeto não muda.
+                 auto t = findTarget (c.model.data(), a);
+
+                 if (t.insert == nullptr)
+                     return CommandResult::fail (t.error);
+
+                 const bool on = params::boolean (a, "on", c.app.soloedInsert() != t.insert->id);
+                 c.app.setInsertSolo (params::string (a, "track"), on ? t.insert->id : juce::String());
+                 return CommandResult::success (object ({ { "insert", t.insert->id }, { "on", on } }));
+             } });
+
     r.add ({ "mixer.loadInsertPreset", "Carregar preset",
              schema ({ { "track", "string", true, "Id da trilha" }, { "insert", "string", true, "Id do efeito" },
                        { "preset", "string", true, "Id do preset (vazio = valores padrão)"_t } }), true,

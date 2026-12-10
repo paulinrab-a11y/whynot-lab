@@ -132,6 +132,8 @@ public:
 
     // AppServices: comparação A/B da mixagem
     void setAudition (bool bypassInserts, float trimDb) override;
+    void setInsertSolo (const juce::String& mixerId, const juce::String& insertId) override;
+    juce::String soloedInsert() const override   { return soloInsertId; }
     bool isAuditioning() const override         { return auditionOn; }
     float renderLoudness (const Project&, bool song, bool bypassInserts, float trimDb) override;
 
@@ -421,7 +423,8 @@ private:
     bool scaleSnap = false;              // encaixar na escala ao tocar (08/12)
     std::map<int, int> snappedHeld;      // tecla apertada → nota que soou (a soltura vai para a mesma, mesmo se a escala mudar)
     StepRecord stepRec;
-    std::set<int> stepHeld;   // teclas apertadas agora (passo a passo): enquanto houver uma, a próxima entra no mesmo passo (acorde)
+    std::set<int> stepHeld;
+    juce::String soloInsertTrack, soloInsertId;   // solo de um insert (10/12), fora do modelo   // teclas apertadas agora (passo a passo): enquanto houver uma, a próxima entra no mesmo passo (acorde)
     int stepChordAt = 0;
     te::EditItemID liveTrack;
     int liveInputCount = -1;

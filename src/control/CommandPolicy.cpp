@@ -265,6 +265,7 @@ namespace
         Entry { "mixer.setSolo",              ok() },
         Entry { "mixer.setVolume",            ok() },
         Entry { "mixer.showInsert",           ok() },
+        Entry { "mixer.soloInsert",           ok() },   // solo de um insert (10/12): só no motor
         Entry { "mixer.ungroup",              ok() },
         Entry { "mixer.unmapMacro",           ok() },
         Entry { "pattern.add",                ok() },

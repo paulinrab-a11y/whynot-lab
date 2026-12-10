@@ -143,9 +143,11 @@ public:
             g.drawRoundedRectangle (r.reduced (0.5f), metric::radiusSmall, 1.0f);
         }
 
-        // LED: laranja = efeito ligado; anel cinza = em bypass.
+        // LED: laranja = efeito ligado; anel cinza = em bypass (ou calado pelo solo de outro efeito).
         const auto led = ledArea().toFloat();
-        if (bypass)
+        const bool silent = bypass || solo < 0;
+
+        if (silent)
         {
             g.setColour (colour::textFaint);
             g.drawEllipse (led.reduced (1.0f), 1.5f);
@@ -159,7 +161,17 @@ public:
         r.removeFromLeft (24.0f);
         auto right = r.removeFromRight (sidechain.isNotEmpty() ? 64.0f : 4.0f);
 
-        g.setColour (bypass ? colour::textDim : colour::text);
+        if (solo > 0)   // a etiqueta do solo, no canto direito
+        {
+            const auto badge = r.removeFromRight (22.0f).withSizeKeepingCentre (18.0f, 16.0f);
+            g.setColour (colour::signal);
+            g.fillRoundedRectangle (badge, 3.0f);
+            g.setColour (colour::background);
+            g.setFont (font (type::small, Weight::semibold));
+            g.drawText ("S", badge, juce::Justification::centred);
+        }
+
+        g.setColour (silent ? colour::textDim : colour::text);
         g.setFont (font (type::body, Weight::medium));
         const float titleWidth = juce::jmin (r.getWidth() * 0.62f,
                                              juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), title) + 8.0f);
@@ -174,6 +186,12 @@ public:
             g.setColour (colour::textFaint);
             g.drawFittedText (leftArrow + sidechain, right.reduced (4.0f, 0.0f).toNearestInt(), juce::Justification::centredRight, 1, 0.7f);
         }
+    }
+
+    /** Solo de um insert (10/12): 1 = este é o solo, -1 = calado pelo solo de outro, 0 = sem solo na trilha. */
+    void setSolo (int s)
+    {
+        if (s != solo) { solo = s; repaint(); }
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -219,6 +237,7 @@ private:
     const int index;
     juce::String insertId, title, subtitle, sidechain;
     bool bypass = false, showAddHint = false, hasProblem = false, dragged = false;
+    int solo = 0;
 };
 
 //==============================================================================
@@ -461,6 +480,8 @@ void InsertPanel::refresh (const Project& p)
         const bool firstEmpty = ins == nullptr && ! firstEmptySeen;
         firstEmptySeen |= ins == nullptr;
         slots[i]->set (ins, p, firstEmpty, ins != nullptr ? problems[ins->id] : juce::String());
+        slots[i]->setSolo (ins != nullptr && app.soloedInsert().isNotEmpty() && m->findInsert (app.soloedInsert()) != nullptr
+                               ? (ins->id == app.soloedInsert() ? 1 : -1) : 0);
     }
 
     // O rack (bloco 4c): abre sozinho ao chegar numa trilha com macros ligados, ou quando o primeiro link entra.
@@ -911,6 +932,10 @@ void InsertPanel::showSlotMenu (int slot, juce::Component* target)
 
     menu.addItem (add ([this, insertId] { run ("mixer.setInsertBypass", args ({ { "track", trackId }, { "insert", insertId } })); }),
                   ins.bypass ? "Ligar" : "Desligar (bypass)");
+    const bool soloed = app.soloedInsert() == insertId;
+    menu.addItem (add ([this, insertId] { run ("mixer.soloInsert", args ({ { "track", trackId }, { "insert", insertId } }));
+                                          refresh (app.getModel().get()); }),   // o solo não muda o projeto: redesenha aqui
+                  soloed ? "Tirar o solo"_t : "Solo (ouvir só este efeito da trilha)"_t, true, soloed);
     menu.addSeparator();
     menu.addItem (add ([this, insertId, slot] { run ("mixer.moveInsert", args ({ { "track", trackId }, { "insert", insertId }, { "slot", slot - 1 } })); }),
                   "Mover para cima", slot > 0);

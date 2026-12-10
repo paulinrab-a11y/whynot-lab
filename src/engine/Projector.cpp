@@ -2538,6 +2538,7 @@ void Projector::syncInsertList (MixerBinding& b, te::PluginList& list, const Mix
         // dura) e o atraso dele some da escuta; o take é seco de qualquer jeito
         // (congelada, o motor desliga os efeitos antes do fader: não religa por cima, 3.5)
         const bool lowLatencyCut = lowLatencyOff.count (ib.id) > 0;
+        const bool soloCut = soloInsert.isNotEmpty() && m.id == soloTrack && ins->id != soloInsert;   // solo de outro insert
         const bool frozen = b.track != nullptr && b.track->isFrozen (te::Track::individualFreeze);
 
         if (auto* fx = dynamic_cast<WhynotFxPlugin*> (ib.plugin.get()))
@@ -2547,7 +2548,7 @@ void Projector::syncInsertList (MixerBinding& b, te::PluginList& list, const Mix
             if (! frozen && fx->isEnabled() == lowLatencyCut)
                 fx->setEnabled (! lowLatencyCut);
 
-            if (auditionBypass)
+            if (auditionBypass || soloCut)
             {
                 auto heard = *ins;   // a comparação não toca no modelo: bypass só no motor
                 heard.bypass = true;
@@ -2560,7 +2561,7 @@ void Projector::syncInsertList (MixerBinding& b, te::PluginList& list, const Mix
         }
         else if (ins->kind == "vst3")
         {
-            const bool off = ins->bypass || auditionBypass || lowLatencyCut;
+            const bool off = ins->bypass || auditionBypass || lowLatencyCut || soloCut;
 
             if (! frozen && ib.plugin->isEnabled() == off)
                 ib.plugin->setEnabled (! off);

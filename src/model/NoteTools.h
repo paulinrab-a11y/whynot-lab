@@ -314,6 +314,37 @@ inline int chop (std::vector<Note>& notes, const std::set<int>& ids, int rateTic
     return (int) extra.size();
 }
 
+/** Quantizar com força (10/12; docs/fl-x-whynot-2026-12.md 2.2): o início de cada nota anda `strength` (0 a 1) do
+    caminho até a linha da grade mais perto; com `ends`, o fim também (a nota nunca fica menor que 1/4 da grade).
+    strength 1 = encaixa de vez, 0,5 = metade do caminho (aperta sem perder o balanço). Devolve quantas notas mudaram. */
+inline int quantize (std::vector<Note>& notes, const std::set<int>& ids, int gridTicks, float strength, bool ends)
+{
+    if (gridTicks < 1)
+        return 0;
+
+    const float k = juce::jlimit (0.0f, 1.0f, strength);
+    const auto toward = [gridTicks, k] (int t) { return t + juce::roundToInt ((float) (juce::roundToInt ((double) t / gridTicks) * gridTicks - t) * k); };
+    int changed = 0;
+
+    for (auto& n : notes)
+    {
+        if (! picked (ids, n))
+            continue;
+
+        const int start = juce::jmax (0, toward (n.start));
+        const int length = ends ? juce::jmax (juce::jmax (1, gridTicks / 4), toward (n.end()) - start) : n.length;
+
+        if (start != n.start || length != n.length)
+        {
+            n.start = start;
+            n.length = length;
+            ++changed;
+        }
+    }
+
+    return changed;
+}
+
 /** Flam (07/12): uma nota mais fraca da mesma tecla `gapTicks` antes de cada nota, com a força vezes `level` (0,1 a 1).
     Nota no começo do padrão não tem onde pôr o flam: ela anda `gapTicks` para frente. Devolve quantas notas entraram. */
 inline int flam (std::vector<Note>& notes, const std::set<int>& ids, int gapTicks, float level)

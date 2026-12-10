@@ -360,19 +360,22 @@ void registerCompositionCommands (CommandRegistry& r)
                                                 "mute, unmute, humanize (tempo e força ao acaso), toScale (leva para a escala do projeto) "
                                                 "strum (dedilha os acordes, da grave para a aguda), arp (arpeja os acordes), chop (picota cada nota "
                                                 "em repetições no rate), flam (uma nota mais fraca logo antes de cada nota), flip (espelha: axis keys = a grave vira a aguda, "
-                                                "time = de trás para frente), limit (dobra as notas de oitava em oitava para dentro de low..high) ou velocity (forma da força: shape)"_t },
+                                                "time = de trás para frente), limit (dobra as notas de oitava em oitava para dentro de low..high), velocity (forma da força: shape) "
+                                                "ou quantize (puxa as notas para a grade do rate, com força amount e o fim junto com ends)"_t },
                        { "ids", "array", false, "Ids das notas; ausente = todas as notas do canal no padrão"_t },
                        { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas); "
                                                     "chop: quanto a força cai até a última repetição, de 0 (padrão, igual) a 1; flam: de 0 a 1 (0,5 = 40 ticks antes); "
-                                                    "velocity: quanto a força cai abaixo da nota mais forte, de 0 a 1 (padrão 0,6)"_t },
+                                                    "velocity: quanto a força cai abaixo da nota mais forte, de 0 a 1 (padrão 0,6); "
+                                                    "quantize: a força, de 0 a 1 (padrão 1 = encaixa de vez; 0,5 = metade do caminho)"_t },
                        { "shape", "string", false, "velocity: up (crescendo), down, wave (onda no período do rate) ou random"_t },
                        { "seed", "integer", false, "humanize, arp random e velocity random: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
                        { "mode", "string", false, "arp: up (padrão), down, upDown ou random"_t },
                        { "rate", "string", false, "arp: 1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t ou 1/32; chop: o tamanho de cada repetição: "
-                                                  "1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t, 1/32 ou 1/32t; velocity wave: o período, 1/8, 1/4 (padrão), 1/2 ou 1 (compasso)"_t },
+                                                  "1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t, 1/32 ou 1/32t; quantize: a grade, com as mesmas opções do chop; velocity wave: o período, 1/8, 1/4 (padrão), 1/2 ou 1 (compasso)"_t },
                        { "octaves", "integer", false, "arp: 1 a 4 oitavas (padrão 1)"_t },
                        { "gate", "number", false, "arp: quanto do passo cada nota soa, de 0,1 a 1 (padrão 0,8)"_t },
                        { "axis", "string", false, "flip: keys (padrão) ou time"_t },
+                       { "ends", "boolean", false, "quantize: o fim das notas vai para a grade também (padrão false: a duração fica)"_t },
                        { "low", "integer", false, "limit: a tecla mais grave da faixa (padrão 48, Dó3)"_t },
                        { "high", "integer", false, "limit: a tecla mais aguda (padrão 71, Si4); a faixa precisa de pelo menos uma oitava"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
@@ -457,6 +460,19 @@ void registerCompositionCommands (CommandRegistry& r)
 
                      changed = notetools::limitRange (notes, ids, low, high);
                  }
+                 else if (op == "quantize")
+                 {
+                     // quantizar com força (10/12): a mesma tabela de grades do chop
+                     static const std::map<juce::String, int> grids { { "1/4", 960 }, { "1/8", 480 }, { "1/8t", 320 }, { "1/16", 240 },
+                                                                      { "1/16t", 160 }, { "1/32", 120 }, { "1/32t", 80 } };
+                     const auto rate = params::string (a, "rate", "1/16");
+
+                     if (grids.count (rate) == 0)
+                         return CommandResult::fail ("Grade desconhecida: "_t + rate + ". Use 1/4, 1/8, 1/8t, 1/16, 1/16t, 1/32 ou 1/32t."_t);
+
+                     changed = notetools::quantize (notes, ids, grids.at (rate), (float) params::number (a, "amount", 1.0),
+                                                    params::boolean (a, "ends", false));
+                 }
                  else if (op == "humanize")
                  {
                      const double amount = juce::jlimit (0.0, 1.0, params::number (a, "amount", 0.5));
@@ -486,7 +502,7 @@ void registerCompositionCommands (CommandRegistry& r)
                  }
                  else
                  {
-                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, arp, chop, flam, flip, limit ou velocity."_t);
+                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, arp, chop, flam, flip, limit, velocity ou quantize."_t);
                  }
 
                  std::stable_sort (notes.begin(), notes.end(), [] (const Note& x, const Note& y) { return x.start < y.start; });

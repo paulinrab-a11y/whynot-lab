@@ -71,6 +71,32 @@ struct CurvePoint
     bool operator== (const CurvePoint&) const = default;
 };
 
+/** Curva de ganho no bloco de áudio (10/12): até 64 pontos, t de 0 ao fim do bloco (ms), v de -60 a +6 dB numa casa;
+    em ordem de t, um ponto por t (vale o último). Curva toda em 0 dB não muda nada: some. */
+constexpr int maxGainCurvePoints = 64;
+constexpr float minGainCurveDb = -60.0f, maxGainCurveDb = 6.0f;   // +6: o teto do fader do motor
+inline std::vector<CurvePoint> tidyGainCurve (std::vector<CurvePoint> pts, int blockMs)
+{
+    std::stable_sort (pts.begin(), pts.end(), [] (const CurvePoint& a, const CurvePoint& b) { return a.t < b.t; });
+    std::vector<CurvePoint> out;
+
+    for (auto pt : pts)
+    {
+        pt.t = juce::jlimit (0, juce::jmax (0, blockMs), pt.t);
+        pt.v = std::isfinite (pt.v) ? std::round (juce::jlimit (minGainCurveDb, maxGainCurveDb, pt.v) * 10.0f) / 10.0f : 0.0f;
+
+        if (! out.empty() && out.back().t == pt.t)
+            out.back() = pt;
+        else if ((int) out.size() < maxGainCurvePoints)
+            out.push_back (pt);
+    }
+
+    if (std::all_of (out.begin(), out.end(), [] (const CurvePoint& pt) { return pt.v == 0.0f; }))
+        out.clear();
+
+    return out;
+}
+
 /** Uma nota do piano roll. slide = desliza da nota anterior até esta (808). */
 struct Note
 {
@@ -465,6 +491,10 @@ struct PlaylistItem
     juce::String channel;              // o bloco toca só este canal do padrão (id do canal); "" = todos, como sempre.
                                        // Continua uma referência ao padrão: editar o padrão muda o bloco. No .wnl é o
                                        // recurso "playlist.itemChannel" de app.features (WnlFormat.cpp)
+    // curva de ganho no bloco (10/12), opcional e só no áudio:
+    std::vector<CurvePoint> gainCurve; // t = milissegundos desde o começo do bloco, v = dB (-60 a +6), em ordem de t.
+                                       // Soma ao gainDb; entre os pontos, reta; antes do primeiro e depois do último, o valor
+                                       // dele. No .wnl é o recurso "playlist.gainCurve" de app.features
 
     int end() const noexcept   { return start + length; }
 

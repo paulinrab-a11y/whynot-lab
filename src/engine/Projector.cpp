@@ -868,6 +868,7 @@ void Projector::syncChannels (const Project& p, const juce::File& projectFolder)
                         spec.autoFadeOut = cross.out;
                         spec.pitch = item.pitch;
                         spec.pan = item.pan;
+                        spec.gainCurve = item.gainCurve;
 
                         if (item.pan != 0.0f)   // o Tracktion ignora o pan de um clipe mono: toca a cópia em dois canais
                             spec.file = remembered (stereoSeen, spec.file, [&] { return blockfile::stereoOf (juce::File (spec.file)).getFullPathName(); });
@@ -1370,6 +1371,40 @@ void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::
 
         if (spec.pan != 0.0f)
             clip->setPan (law.enginePan);
+
+        // curva de ganho no bloco (10/12): um volume dentro do clipe, com a curva no fader. O fader anda reto na posição,
+        // não em dB: cada trecho vai em 8 pedaços, retos em dB. Tempo da curva = o da edição (o clipe refeito a cada mudança).
+        if (! spec.gainCurve.empty())
+        {
+            if (auto plugin = clip->edit.getPluginCache().createNewPlugin (te::VolumeAndPanPlugin::xmlTypeName, {}))
+            {
+                clip->getPluginList()->insertPlugin (plugin, 0, nullptr);
+
+                if (auto* vol = dynamic_cast<te::VolumeAndPanPlugin*> (plugin.get()))
+                {
+                    const double blockStart = toTime (spec.start).inSeconds();
+                    // Com plugin no clipe, o arquivo mono vira estéreo dentro do clipe (os dois lados inteiros); sem plugin,
+                    // a trilha abre o mono 6 dB abaixo. Medido no autoteste GainCurve (mono e estéreo).
+                    const float monoOffset = clip->getAudioFile().getNumChannels() == 1 ? -6.0206f : 0.0f;
+                    auto& c = vol->volParam->getCurve();
+                    c.clear (nullptr);
+                    auto add = [&] (double ms, float db) { c.addPoint (te::TimePosition::fromSeconds (blockStart + ms / 1000.0),
+                                                                      te::decibelsToVolumeFaderPosition (db + monoOffset), 0.0f, nullptr); };
+                    const auto& g = spec.gainCurve;
+
+                    for (size_t k = 0; k < g.size(); ++k)
+                    {
+                        add (g[k].t, g[k].v);
+
+                        if (k + 1 < g.size())
+                            for (int s = 1; s < 8; ++s)
+                                add (g[k].t + (g[k + 1].t - g[k].t) * s / 8.0, g[k].v + (g[k + 1].v - g[k].v) * (float) s / 8.0f);
+                    }
+
+                    vol->volParam->updateStream();
+                }
+            }
+        }
 
         if (spec.stretch != 1.0 || spec.pitch != 0.0f)
         {

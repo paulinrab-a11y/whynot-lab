@@ -130,6 +130,10 @@ Ordem: primeiro os pedidos com mais voto medido, depois os que se repetem em vá
    **Solo de um insert, feito em 10/12 (branch `extra-solo-insert`):** `mixer.soloInsert { track, insert, on }` e o
    item "Solo" no botão direito do efeito; os outros efeitos da trilha ficam em bypass só no motor (o projeto não
    muda, como a comparação A/B). Autoteste `src/app/selftest/InsertSolo.cpp`.
+   **Curva de ganho no bloco, feita em 10/12 (branch `extra-curva-ganho`):** `PlaylistItem::gainCurve` (ms, dB) e
+   `audio.setGainCurve { item, points: [{ ms, db }] }`; o motor põe um volume dentro do clipe com a curva no fader (o
+   export segue); a playlist desenha a linha e o menu do bloco tira a curva. O .wnl marca "playlist.gainCurve" em
+   app.features. Desenhar os pontos com o mouse fica para depois. Autoteste `src/app/selftest/GainCurve.cpp`.
 6. **Limpar projeto (P).** Comando `project.cleanup` com prévia ("3 canais sem notas, 2 trilhas de mixer vazias, 1 raia
    vazia") e um único passo de desfazer. Reaproveita `channel.remove` (`src/commands/CoreCommands.cpp`),
    `mixer.removeTrack` (`src/commands/MixCommands.cpp`) e `playlist.removeTrack` (`src/commands/CompositionCommands.cpp`);

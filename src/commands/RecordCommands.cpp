@@ -610,6 +610,52 @@ void registerRecordCommands (CommandRegistry& r)
                  return CommandResult::success (juce::var (o));
              } });
 
+    // Curva de ganho no bloco (10/12, pesquisa da comunidade): pontos em ms desde o começo do bloco, somados ao ganho
+    // do bloco. Sem pontos (ou todos em 0 dB) tira a curva. Para vocal de rap e sample sem abrir a automação.
+    r.add ({ "audio.setGainCurve", "Curva de ganho do bloco"_t,
+             schema ({ { "item", "string", true, "Id do bloco de áudio"_t },
+                       { "points", "array", false, "[{ ms, db }]: ms desde o começo do bloco, db de -60 a +6. Vazio = sem curva"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* item = p.findItem (params::string (a, "item"));
+
+                 if (item == nullptr || item->kind != "audio")
+                     return CommandResult::fail ("Bloco de áudio não encontrado."_t);
+
+                 std::vector<CurvePoint> pts;
+
+                 if (auto* list = a["points"].getArray())
+                 {
+                     if (list->size() > maxGainCurvePoints)
+                         return CommandResult::fail ("No máximo 64 pontos na curva."_t);
+
+                     for (auto& pt : *list)
+                     {
+                         if (! pt.isObject() || ! pt.hasProperty ("ms") || ! pt.hasProperty ("db"))
+                             return CommandResult::fail ("Cada ponto precisa de ms e db."_t);
+
+                         pts.push_back ({ (int) std::lround ((double) pt["ms"]), (float) (double) pt["db"] });
+                     }
+                 }
+
+                 item->gainCurve = tidyGainCurve (pts, juce::roundToInt (ticksToSeconds (item->length, p.bpm) * 1000.0));
+
+                 juce::Array<juce::var> out;
+
+                 for (auto& pt : item->gainCurve)
+                 {
+                     auto po = new juce::DynamicObject();
+                     po->setProperty ("ms", pt.t);
+                     po->setProperty ("db", pt.v);
+                     out.add (juce::var (po));
+                 }
+
+                 auto o = new juce::DynamicObject();
+                 o->setProperty ("points", out);
+                 return CommandResult::success (juce::var (o));
+             } });
+
     r.add ({ "audio.setFades", "Fades do bloco"_t,
              schema ({ { "item", "string", true, "Id do bloco de áudio"_t },
                        { "in", "number", false, "Fade de entrada, em segundos (0 = nenhum)"_t },

@@ -227,6 +227,7 @@ private:
         double autoFadeIn = 0.0, autoFadeOut = 0.0;
         float pitch = 0.0f;
         float pan = 0.0f;            // playlist fatia 6 (27/10, noite): o pan do bloco (PlaylistItem::pan)
+        std::vector<CurvePoint> gainCurve;   // curva de ganho no bloco (10/12): ms desde o começo do bloco, dB
         bool operator== (const AudioSpec&) const = default;
     };
 

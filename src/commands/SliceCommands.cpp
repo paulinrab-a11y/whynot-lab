@@ -555,16 +555,16 @@ void registerSliceCommands (CommandRegistry& r)
                      auto* cur = p.findItem (pieces[k]);
                      auto* before = p.findItem (pieces[k - 1]);
                      const int target = juce::roundToInt (cur->start / (double) grid) * grid;
-                     int to = cur->start + juce::roundToInt ((target - cur->start) * strength);
+                     int dest = cur->start + juce::roundToInt ((target - cur->start) * strength);
                      const int next = k + 1 < pieces.size() ? p.findItem (pieces[k + 1])->start : end;
-                     to = juce::jlimit (before->start + ticksPerStep / 2, next - ticksPerStep / 2, to);
+                     dest = juce::jlimit (before->start + ticksPerStep / 2, next - ticksPerStep / 2, dest);
 
-                     if (to != cur->start)
+                     if (dest != cur->start)
                          ++moved;
 
-                     cur->length = juce::jmin (fullLength[k], (k + 1 < pieces.size() ? next : end) - to);
-                     cur->start = to;
-                     before->length = juce::jmin (fullLength[k - 1], to - before->start);
+                     cur->length = juce::jmin (fullLength[k], (k + 1 < pieces.size() ? next : end) - dest);
+                     cur->start = dest;
+                     before->length = juce::jmin (fullLength[k - 1], dest - before->start);
                      before->fadeOut = 0.004;   // sem clique no corte (4 ms antes do ataque seguinte)
                  }
 

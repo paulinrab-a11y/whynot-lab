@@ -253,6 +253,7 @@ struct RecordedNote
     int length = 0;
     int key = 60;
     int velocity = 100;
+    int pass = 0;   // gravando em loop: em qual volta a nota foi tocada (0 = a primeira); cada volta é um take (10/12)
 
     bool operator== (const RecordedNote&) const = default;
 };
@@ -316,8 +317,13 @@ inline std::vector<RecordedNote> notesForPattern (const std::vector<NoteEvent>& 
         if (startTick < 0)
             continue;
 
+        int pass = 0;
+
         if (target.loopTicks > 0)
+        {
+            pass = (int) (startTick / target.loopTicks);
             startTick %= target.loopTicks;
+        }
 
         int64_t anchor = 0;
 
@@ -330,6 +336,7 @@ inline std::vector<RecordedNote> notesForPattern (const std::vector<NoteEvent>& 
         n.length = (int) std::min<int64_t> (lengthTicks, pattern - n.start);
         n.key = std::clamp (s.key, 0, 127);
         n.velocity = std::clamp (s.velocity, 1, 127);
+        n.pass = pass;
         out.push_back (n);
     }
 

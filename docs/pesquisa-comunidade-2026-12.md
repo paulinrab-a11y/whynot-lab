@@ -134,6 +134,11 @@ Ordem: primeiro os pedidos com mais voto medido, depois os que se repetem em vá
    `audio.setGainCurve { item, points: [{ ms, db }] }`; o motor põe um volume dentro do clipe com a curva no fader (o
    export segue); a playlist desenha a linha e o menu do bloco tira a curva. O .wnl marca "playlist.gainCurve" em
    app.features. Desenhar os pontos com o mouse fica para depois. Autoteste `src/app/selftest/GainCurve.cpp`.
+   **Comping de MIDI, feito em 10/12 (branch `extra-comping-midi`):** gravando MIDI em loop, cada volta vira um take do
+   canal no padrão (`Pattern::midiTakes`, até 16, no .wnl como "takes" da raia, recurso `pattern.midiTakes`); o padrão
+   soma todas, como antes. `pianoroll.loopTakes` lista as voltas e `pianoroll.compTake { take, fromBar?, toBar? }` troca o padrão inteiro
+   ou um trecho pela volta escolhida. Piano roll: Editar > "Voltas gravadas em loop (comping)". Autoteste
+   `src/app/selftest/MidiComping.cpp`.
 6. **Limpar projeto (P).** Comando `project.cleanup` com prévia ("3 canais sem notas, 2 trilhas de mixer vazias, 1 raia
    vazia") e um único passo de desfazer. Reaproveita `channel.remove` (`src/commands/CoreCommands.cpp`),
    `mixer.removeTrack` (`src/commands/MixCommands.cpp`) e `playlist.removeTrack` (`src/commands/CompositionCommands.cpp`);

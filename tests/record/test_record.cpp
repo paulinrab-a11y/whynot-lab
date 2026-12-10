@@ -157,6 +157,7 @@ int main()
             const RecordedNote c0 { 0, 480, 60, 100 }, ds { 960, 240, 63, 90 };
             CHECK (notes[0] == c0, "Dó no tick 0, 480 de duração");
             CHECK (notes[1] == ds, "Ré# no tick 960, 240 de duração");
+            CHECK (notes[0].pass == 0 && notes[2].pass == 1, "comping de MIDI (10/12): a nota da segunda volta marca a volta 1");
             CHECK (notes[2].start == 1920 && notes[2].length == 480 && notes[2].key == 67,
                    "na volta do loop cai no tick 1920; sem desligar, vai até o fim da gravação");
         }

@@ -185,6 +185,15 @@ namespace
 
             // curva de ganho no bloco (10/12): PlaylistItem::gainCurve. Um app que não conhece o campo tocaria o bloco
             // sem a curva e a apagaria ao salvar
+            // comping de MIDI (10/12): Pattern::midiTakes. Um app que não conhece o campo apagaria as voltas ao salvar
+            { "pattern.midiTakes", [] (const Project& p)
+              {
+                  return std::any_of (p.patterns.begin(), p.patterns.end(), [] (const Pattern& pat)
+                  {
+                      return std::any_of (pat.midiTakes.begin(), pat.midiTakes.end(), [] (const auto& t) { return ! t.second.empty(); });
+                  });
+              } },
+
             { "playlist.gainCurve", [] (const Project& p)
               {
                   auto has = [] (const std::vector<PlaylistItem>& items)
@@ -460,6 +469,33 @@ static void normaliseActive (Project& p)
 
         for (auto& c : p.channels)
             pat.steps[c.id].resize ((size_t) pat.stepCountFor (c.id));
+
+        // comping de MIDI (10/12): voltas só de canais de notas que existem, até 16, notas dentro do padrão
+        for (auto it = pat.midiTakes.begin(); it != pat.midiTakes.end();)
+        {
+            const auto* ch = p.findChannel (it->first);
+
+            if (ch == nullptr || ch->isAudio() || it->second.empty())
+            {
+                it = pat.midiTakes.erase (it);
+                continue;
+            }
+
+            if ((int) it->second.size() > Pattern::maxMidiTakes)
+                it->second.resize ((size_t) Pattern::maxMidiTakes);
+
+            for (auto& take : it->second)
+                for (auto& n : take)
+                {
+                    n.id = 0;
+                    n.start = juce::jlimit (0, pat.lengthTicks() - 1, n.start);
+                    n.length = juce::jlimit (1, pat.lengthTicks(), n.length);
+                    n.key = juce::jlimit (0, 127, n.key);
+                    n.velocity = juce::jlimit (1, 127, n.velocity);
+                }
+
+            ++it;
+        }
 
         // notas: só de canais que existem, valores válidos, ordenadas, ids únicos na raia
         for (auto it = pat.notes.begin(); it != pat.notes.end();)
@@ -1374,7 +1410,10 @@ juce::String toJsonReference (const Project& p)
 
             const int grid = pat.stepTicksFor (c.id);   // tercina (07/12): opcional, só fora do 1/16
 
-            if (on.isEmpty() && notes.isEmpty() && grid == ticksPerStep)
+            const auto takesIt = pat.midiTakes.find (c.id);   // comping de MIDI (10/12): opcional
+            const bool hasTakes = takesIt != pat.midiTakes.end() && ! takesIt->second.empty();
+
+            if (on.isEmpty() && notes.isEmpty() && grid == ticksPerStep && ! hasTakes)
                 continue;
 
             auto lane = obj();
@@ -1382,6 +1421,30 @@ juce::String toJsonReference (const Project& p)
             if (grid != ticksPerStep) set (lane, "grid", grid);
             if (! on.isEmpty())    set (lane, "steps", on);
             if (! notes.isEmpty()) set (lane, "notes", notes);
+
+            if (hasTakes)
+            {
+                juce::Array<juce::var> takeList;
+
+                for (auto& take : takesIt->second)
+                {
+                    juce::Array<juce::var> takeNotes;
+
+                    for (auto& n : take)
+                    {
+                        auto no = obj();
+                        set (no, "t", n.start);
+                        set (no, "len", n.length);
+                        set (no, "key", n.key);
+                        set (no, "vel", n.velocity);
+                        takeNotes.add (no);
+                    }
+
+                    takeList.add (takeNotes);
+                }
+
+                set (lane, "takes", takeList);
+            }
 
             set (lanes, juce::Identifier (c.id), lane);
         }
@@ -2169,7 +2232,10 @@ juce::String toJson (const Project& p)
 
             const int grid = pat.stepTicksFor (c.id);   // tercina (07/12): opcional, só fora do 1/16, igual ao toJsonReference
 
-            if (! anyStep && noteList == nullptr && grid == ticksPerStep)
+            const auto takesIt = pat.midiTakes.find (c.id);   // comping de MIDI (10/12), igual ao toJsonReference
+            const bool hasTakes = takesIt != pat.midiTakes.end() && ! takesIt->second.empty();
+
+            if (! anyStep && noteList == nullptr && grid == ticksPerStep && ! hasTakes)
                 continue;
 
             // dois canais com o mesmo id davam a mesma raia, e o objeto do JUCE guardava uma só, no primeiro lugar
@@ -2256,6 +2322,30 @@ juce::String toJson (const Project& p)
                     }
 
                     w.endObject();
+                }
+
+                w.endArray();
+            }
+
+            if (hasTakes)
+            {
+                w.key ("takes").beginArray();
+
+                for (auto& take : takesIt->second)
+                {
+                    w.item().beginArray();
+
+                    for (auto& n : take)
+                    {
+                        w.item().beginObject();
+                        w.member ("t", n.start);
+                        w.member ("len", n.length);
+                        w.member ("key", n.key);
+                        w.member ("vel", n.velocity);
+                        w.endObject();
+                    }
+
+                    w.endArray();
                 }
 
                 w.endArray();
@@ -2915,6 +3005,35 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                                         if (pt.isObject() && curves::of (n, kind).size() < (size_t) curves::maxPoints * 4)
                                             curves::of (n, kind).push_back ({ getInt (pt, "t", 0), (float) getDouble (pt, "v", 0.0) });
                             notes.push_back (n);
+                        }
+                    }
+
+                    // comping de MIDI (10/12): as voltas do loop, opcionais; até 16, dentro do padrão
+                    if (auto* takeList = lane.value["takes"].getArray())
+                    {
+                        auto& takes = pat.midiTakes[channelId];
+
+                        for (auto& take : *takeList)
+                        {
+                            if ((int) takes.size() >= Pattern::maxMidiTakes || ! take.isArray())
+                                break;
+
+                            noteCount += take.getArray()->size();
+
+                            if (external && noteCount > limits::notes)
+                                return tooMany ("notas", (int) noteCount, limits::notes);
+
+                            auto& notes = takes.emplace_back();
+
+                            for (auto& no : *take.getArray())
+                            {
+                                Note n;
+                                n.start = juce::jlimit (0, pat.lengthTicks() - 1, getInt (no, "t", 0));
+                                n.length = juce::jlimit (1, pat.lengthTicks(), getInt (no, "len", ticksPerStep));
+                                n.key = juce::jlimit (0, 127, getInt (no, "key", 60));
+                                n.velocity = juce::jlimit (1, 127, getInt (no, "vel", 100));
+                                notes.push_back (n);
+                            }
                         }
                     }
                 }

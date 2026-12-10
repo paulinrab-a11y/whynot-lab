@@ -279,8 +279,10 @@ namespace
         Entry { "piano.status",               ok() },
         Entry { "pianoroll.addNotes",         ok() },
         Entry { "pianoroll.clear",            ok() },
+        Entry { "pianoroll.compTake",         ok() },   // comping de MIDI (10/12)
         Entry { "pianoroll.importMidi",       reading ("path") },
         Entry { "pianoroll.inspectMidi",      reading ("path") },
+        Entry { "pianoroll.loopTakes",        ok() },   // comping de MIDI (10/12)
         Entry { "pianoroll.removeNotes",      ok() },
         Entry { "pianoroll.setNoteCurve",     ok() },
         Entry { "pianoroll.stepRecord",       ok() },   // gravação passo a passo (07/12): só o estado, as notas vão pelo addNotes

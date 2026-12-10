@@ -272,6 +272,7 @@ Como usar:
 - **Nome do acorde ao vivo** (10/12): segurando três notas ou mais (no teclado do computador ou no controlador MIDI), o visor do transporte mostra o nome do acorde ("Am7", "C/E") no lugar da POSIÇÃO. Soltou, a posição volta.
 - **Solo de um efeito** (10/12): botão direito num efeito do mixer → "Solo (ouvir só este efeito da trilha)". Os outros efeitos daquela trilha calam (aparecem apagados) e o do solo ganha um "S". De novo no mesmo item tira o solo. Não muda o projeto nem o export. Pela IA: `mixer.soloInsert { track, insert, on }`.
 - **Curva de ganho no bloco de áudio** (10/12): pontos de volume dentro de um bloco de áudio (abaixar uma respiração, subir uma palavra), sem abrir a automação. Por enquanto pela IA: `audio.setGainCurve { item, points: [{ ms, db }] }`, com ms desde o começo do bloco e dB de -60 a +6. A linha aparece laranja sobre a onda; botão direito no bloco → "Tirar a curva de ganho".
+- **Comping de MIDI** (10/12): grave notas com o loop ligado; cada volta vira um take (o padrão soma todas, como antes). No piano roll, Editar → "Voltas gravadas em loop (comping)" troca o padrão por outra volta. Por compasso, pela IA: `pianoroll.compTake { take: 2, fromBar: 3, toBar: 4 }`; `pianoroll.loopTakes` lista as voltas.
 
 ## 7d2. Projetos (F11): ouvir sem abrir
 

@@ -118,6 +118,7 @@ void runUxReviewSelfTest (SelfTestContext& ctx)
         OffscreenPanel view (app, clip);
         auto& gain = view.panel.gainSlider();
         const auto undoBefore = registry.undoDescription();
+        const auto openBefore = juce::String (registry.gestureLevels()) + " \"" + registry.gestureName() + "\"";
 
         for (int n = 0; n < 5; ++n)
             wheelUp (gain, n);
@@ -129,7 +130,8 @@ void runUxReviewSelfTest (SelfTestContext& ctx)
         app.run ("edit.undo");
         view.panel.refresh (model.get());
         rep.check (find (clip)->gainDb == 0.0f && gain.getValue() == 0.0,
-                   "e um Ctrl+Z volta os 5 cliques de uma vez (antes, um passo por clique)"_t);
+                   "e um Ctrl+Z volta os 5 cliques de uma vez (antes, um passo por clique)"_t
+                       + " (ficou " + juce::String (find (clip)->gainDb) + " dB; gestos abertos antes: " + openBefore + ")");
 
         // a rodinha num controle e depois em outro: dois passos
         wheelUp (gain, 10);

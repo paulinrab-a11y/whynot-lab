@@ -31,6 +31,14 @@ jobs:
       - name: Ninja
         run: brew install ninja
 
+      # o mesmo LAME 3.100 do Windows, com o sha256 conferido antes de extrair (tools/ci/terceiros.ps1, docs/licencas.md)
+      - name: LAME (baixar, conferir o sha256, extrair)
+        run: |
+          curl --location --fail --silent --show-error --retry 3 --output "$RUNNER_TEMP/lame.tar.gz" \
+            https://sourceforge.net/projects/lame/files/lame/3.100/lame-3.100.tar.gz/download
+          echo "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e  $RUNNER_TEMP/lame.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/lame.tar.gz" -C external
+
       - name: Configurar
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 

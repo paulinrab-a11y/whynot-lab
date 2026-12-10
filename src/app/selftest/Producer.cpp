@@ -596,6 +596,9 @@ void runProducerSelfTest (SelfTestContext& ctx)
         exportTo (fresh);
         const auto expected = readWav (fresh);
 
+       #if JUCE_WINDOWS
+        // Só no Windows: um programa trava o arquivo aberto (compartilhamento). No Mac nenhum player trava,
+        // e gravar por cima funciona com o arquivo aberto, então não há o que avisar.
         // um player com o arquivo aberto, sem deixar nada
         {
             const auto locked = folder.getChildFile ("aberto_no_player.wav");
@@ -627,6 +630,7 @@ void runProducerSelfTest (SelfTestContext& ctx)
                            + juce::String (expected.buffer.getNumSamples() / juce::jmax (1.0, expected.sampleRate), 3) + " s)"
                            + (r.ok ? juce::String() : ": " + r.error));
         }
+       #endif
 
         // caminho com mais de 259 caracteres
         {
@@ -667,7 +671,7 @@ void runProducerSelfTest (SelfTestContext& ctx)
             rep.check (! r.ok && r.error.contains ("criar a pasta"_t), "pasta que não pode ser criada: avisa ("_t + r.error.substring (0, 80) + "...)");
         }
 
-       #if WHYNOT_HAS_LAME
+       #if WHYNOT_HAS_LAME && JUCE_WINDOWS
         // MP3 para um arquivo aberto: avisa antes do render, e não depois de esperar a música toda
         {
             const auto locked = folder.getChildFile ("aberto_no_player.mp3");
@@ -681,7 +685,8 @@ void runProducerSelfTest (SelfTestContext& ctx)
         }
        #endif
 
-        // em segundo plano, o mesmo aviso chega pelo export.status
+       #if JUCE_WINDOWS
+        // em segundo plano, o mesmo aviso chega pelo export.status (a trava de arquivo, só no Windows)
         {
             const auto locked = folder.getChildFile ("aberto_fundo.wav");
             locked.replaceWithText ("wav velho");
@@ -693,6 +698,7 @@ void runProducerSelfTest (SelfTestContext& ctx)
                                                   : started.error.contains ("aberto")),
                        "em segundo plano: o status diz o porquê ("_t + (started.ok ? st["message"].toString() : started.error) + ")");
         }
+       #endif
     }
 
     //==========================================================================

@@ -195,6 +195,7 @@ void runPlaylistBlocksSelfTest (SelfTestContext& ctx)
         host.addAndMakeVisible (panel);
 
         auto& gain = panel.gainSlider();
+        const auto openBefore = juce::String (app.getCommands().gestureLevels()) + " \"" + app.getCommands().gestureName() + "\"";
         gain.onDragStart();
         for (double v : { -1.0, -2.5, -4.0, -6.0 })
             gain.setValue (v, juce::sendNotificationSync);
@@ -203,7 +204,9 @@ void runPlaylistBlocksSelfTest (SelfTestContext& ctx)
         app.run ("edit.undo");
         panel.refresh (model.get());
         rep.check (find (clip)->gainDb == 0.0f && gain.getValue() == 0.0,
-                   "um Ctrl+Z desfaz o arrasto inteiro (4 valores no caminho), e o painel aberto volta a mostrar 0 dB"_t);
+                   "um Ctrl+Z desfaz o arrasto inteiro (4 valores no caminho), e o painel aberto volta a mostrar 0 dB"_t
+                       + " (ficou " + juce::String (find (clip)->gainDb) + " dB, painel " + juce::String (gain.getValue())
+                       + "; gestos abertos antes: " + openBefore + ")");
 
         panel.panSlider().setValue (100.0, juce::sendNotificationSync);
         panel.semitoneSlider().setValue (-5.0, juce::sendNotificationSync);

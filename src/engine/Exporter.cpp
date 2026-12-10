@@ -104,6 +104,11 @@ juce::Result checkWritableTarget (const juce::File& file, bool keepExisting)
 
     if (file.existsAsFile())
     {
+        // antes de apagar: no Mac apagar só pede a pasta, e o arquivo marcado só de leitura sumia calado
+        if (! file.hasWriteAccess())
+            return juce::Result::fail ("O arquivo "_t + path + " está marcado como só leitura (ou sem permissão)."_t
+                                       + noPermissionHint (folder));
+
         if (keepExisting)
         {
             juce::FileOutputStream probe (file);   // abre para escrever sem mudar nada (o JUCE vai para o fim)
@@ -124,10 +129,6 @@ juce::Result checkWritableTarget (const juce::File& file, bool keepExisting)
             if (out.openedOk() && out.setPosition (0) && out.truncate().wasOk())
                 return juce::Result::ok();
         }
-
-        if (! file.hasWriteAccess())
-            return juce::Result::fail ("O arquivo "_t + path + " está marcado como só leitura (ou sem permissão)."_t
-                                       + noPermissionHint (folder));
 
         return juce::Result::fail ("O arquivo "_t + file.getFileName() + " está aberto em outro programa (um player, por exemplo)."_t
                                    + " Feche o arquivo lá ou escolha outro nome. Pasta: "_t + folder.getFullPathName());

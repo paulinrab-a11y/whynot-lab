@@ -2724,7 +2724,7 @@ void PianoRoll::refresh (const Project& p)
     const auto* ch = p.findChannel (channel);
     const bool editable = ch != nullptr && ! ch->isAudio();
     monoButton.setToggleState (editable && ch->mono, juce::dontSendNotification);
-    glideButton.setLabel (juce::String (editable ? juce::roundToInt (ch->glideMs) : 0) + " ms");
+    glideButton.setLabel (juce::String (editable ? juce::roundToInt (ch->glideMs) : 0) + " ms" + (editable && ch->porta ? " porta" : ""));
 
     // o groove aceso quando o canal tem swing ou humanizar; com swing, o valor no botão
     const float noteSwing = editable ? ch->noteSwing : 0.0f, humanize = editable ? ch->humanize : 0.0f;
@@ -3254,9 +3254,14 @@ void PianoRoll::showGlideMenu()
     for (int ms : { 0, 30, 60, 80, 120, 180, 250, 400, 600 })
         menu.addItem (ms + 1, juce::String (ms) + " ms", true, ms == current);
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&glideButton), [this, id = channel] (int choice)
+    menu.addSeparator();
+    menu.addItem (portaMenuId, "Glide em toda nota ligada (porta)"_t, true, ch->porta);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&glideButton), [this, id = channel, porta = ch->porta] (int choice)
     {
-        if (choice > 0)
+        if (choice == portaMenuId)
+            app.run ("channel.setGlide", args ({ { "channel", id }, { "porta", ! porta } }));
+        else if (choice > 0)
             app.run ("channel.setGlide", args ({ { "channel", id }, { "ms", choice - 1 } }));
     });
 }

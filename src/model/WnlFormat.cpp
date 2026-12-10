@@ -1197,6 +1197,9 @@ juce::String toJsonReference (const Project& p)
 
         if (c.glideMode != Channel {}.glideMode)   // glide em VST3 (item 5): opcional
             set (sampler, "glideMode", c.glideMode);
+
+        if (c.porta)   // porta (10/12): opcional
+            set (sampler, "porta", true);
         set (sampler, "decayMs", roundTo (c.decayMs, 1));
         set (sampler, "sustain", roundTo (c.sustain, 3));
         set (sampler, "pitchDrop", roundTo (c.pitchDrop, 2));
@@ -2091,6 +2094,9 @@ juce::String toJson (const Project& p)
         if (c.glideMode != Channel {}.glideMode)   // glide em VST3 (item 5): opcional, igual ao toJsonReference
             w.member ("glideMode", c.glideMode);
 
+        if (c.porta)   // porta (10/12): opcional, igual ao toJsonReference
+            w.member ("porta", true);
+
         w.member ("decayMs", rounded (c.decayMs, 1));
         w.member ("sustain", rounded (c.sustain, 3));
         w.member ("pitchDrop", rounded (c.pitchDrop, 2));
@@ -2762,6 +2768,7 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
             c.releaseMs = (float) getDouble (co["sampler"], "releaseMs", c.releaseMs);
             c.bendRange = getInt (co["sampler"], "bendRange", c.bendRange);   // pitch bend (26/10): opcional
             c.glideMode = getString (co["sampler"], "glideMode", c.glideMode);   // glide em VST3 (item 5): opcional
+            c.porta = getBool (co["sampler"], "porta", c.porta);   // porta (10/12): opcional
             c.decayMs = (float) getDouble (co["sampler"], "decayMs", c.decayMs);
             c.sustain = (float) getDouble (co["sampler"], "sustain", c.sustain);
             c.pitchDrop = (float) getDouble (co["sampler"], "pitchDrop", c.pitchDrop);

@@ -306,6 +306,7 @@ private:
     void syncModeButtons();
     void setSlideMode (bool);
     void showGlideMenu();
+    static constexpr int portaMenuId = 1000;   // item "Glide em toda nota ligada" do menu do glide
     void updateSnapLabel();
     void updateBeatHints (const Project&);
     void closeMidiImport();

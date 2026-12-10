@@ -150,6 +150,7 @@ void runMidiCompingSelfTest (SelfTestContext&);     // comping de MIDI (10/12)
 void runStepFillSelfTest (SelfTestContext&);        // preencher e girar passos (10/12)
 void runNoteQuantizeSelfTest (SelfTestContext&);    // quantizar com força (10/12)
 void runSamplerFilterSelfTest (SelfTestContext&);   // filtro do sampler (10/12)
+void runPortaGlideSelfTest (SelfTestContext&);      // porta: glide em toda nota ligada (10/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

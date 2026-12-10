@@ -733,7 +733,9 @@ void registerCompositionCommands (CommandRegistry& r)
     r.add ({ "channel.setGlide", "Tempo do glide",
              schema ({ { "channel", "string", true, "Id do canal" }, { "ms", "number", false, "Duração do slide em milissegundos (0 a 2000)"_t },
                        { "mode", "string", false, "Só em canal de VST3: bend (o slide vira pitch bend, até o alcance do canal; padrão) "
-                                                  "ou cc (notas em legato com portamento por CC 5, 65 e 84, para o plugin deslizar sozinho)"_t } }), true,
+                                                  "ou cc (notas em legato com portamento por CC 5, 65 e 84, para o plugin deslizar sozinho)"_t },
+                       { "porta", "boolean", false, "true = toda nota que encosta na anterior desliza (sem marcar slide nota a nota); "
+                                                    "liga o mono junto. false = só as notas com slide"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  auto* ch = c.model.data().findChannel (params::string (a, "channel"));
@@ -755,8 +757,16 @@ void registerCompositionCommands (CommandRegistry& r)
                      ch->glideMode = mode;
                  }
 
+                 if (a.hasProperty ("porta"))
+                 {
+                     ch->porta = params::boolean (a, "porta", false);
+
+                     if (ch->porta)
+                         ch->mono = true;   // a porta só faz sentido com uma nota por vez
+                 }
+
                  ch->glideMs = (float) juce::jlimit (0.0, 2000.0, params::number (a, "ms", ch->glideMs));
-                 return CommandResult::success();
+                 return CommandResult::success (object ({ { "mono", ch->mono }, { "porta", ch->porta }, { "ms", ch->glideMs } }));
              } });
 
     r.add ({ "channel.setSampler", "Forma da nota do sampler",

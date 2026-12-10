@@ -446,7 +446,11 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
         for (size_t i = 1; i < out.size(); ++i)
         {
             auto& prev = out[i - 1];
-            const auto& cur = out[i];
+            auto& cur = out[i];
+
+            // porta (10/12): a nota que encosta (ou entra por cima) na anterior desliza; depois de uma pausa, não
+            if (channel.porta && prev.end() >= cur.start && prev.start < cur.start)
+                cur.slide = true;
 
             if (cur.slide)
                 prev.length = juce::jmax (1, cur.start - prev.start + 1);

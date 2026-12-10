@@ -162,6 +162,7 @@ struct Channel
     float swing = 0.0f;           // 0 a 100 %: atrasa os passos ímpares do step sequencer (100 % = sensação de tercina)
     bool mono = false;            // uma nota por vez; notas com slide deslizam (glide do 808)
     float glideMs = 80.0f;        // tempo do slide
+    bool porta = false;           // porta (10/12): no mono, toda nota que encosta na anterior desliza, sem marcar slide
     int bendRange = 2;            // pitch bend (26/10): quantos semitons o pitch wheel inteiro dobra no instrumento VST3
                                   // (tem que ser o mesmo do plugin); o WHYNOT Synth usa o parâmetro "bend" dele.
                                   // De 1 a 24; campo opcional, 2 = o padrão do MIDI

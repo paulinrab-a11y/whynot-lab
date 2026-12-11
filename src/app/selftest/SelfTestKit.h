@@ -154,6 +154,7 @@ void runPortaGlideSelfTest (SelfTestContext&);      // porta: glide em toda nota
 void runFlacExportSelfTest (SelfTestContext&);      // exportar em FLAC (10/12)
 void runSamplerLfoSelfTest (SelfTestContext&);      // LFO do sampler (10/12)
 void runStepShiftSelfTest (SelfTestContext&);       // atraso por passo (10/12)
+void runSamplerLfoSyncSelfTest (SelfTestContext&);  // LFO do sampler no tempo (10/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

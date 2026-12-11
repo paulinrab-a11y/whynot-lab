@@ -15,6 +15,7 @@ namespace
     }
 
     constexpr const char* lfoTargets[] { "Desligado", "Tom", "Volume", "Corte" };   // alvo do LFO (10/12)
+    constexpr const char* lfoSyncs[] { "Livre (Hz)", "1/16", "1/8", "1/4", "1/2", "1 compasso", "2 compassos", "4 compassos" };   // LFO no tempo
 
     // Os controles mostram as unidades de quem usa: sustain, início e as pontas do laço em %,
     // o resto como no modelo. A ordem é a dos campos em channel.setSampler.
@@ -53,6 +54,8 @@ namespace
           "Quantas vezes por segundo o LFO vai e volta. Ele recomeça a cada nota (o slide continua)" },
         { "lfoAmount",   "Quantidade",      0.0f,  100.0f,  0.0f,   "%",  dsp::ParamKind::continuous, false, {},
           "Quanto o LFO mexe: até ±2 semitons no tom, até o silêncio no volume, até ±3 oitavas no corte" },
+        { "lfoSync",     "LFO no tempo",    0.0f,  7.0f,    0.0f,   "",   dsp::ParamKind::choice,     false, lfoSyncs,
+          "Prende o LFO ao andamento: uma volta a cada 1/16, 1/8, 1/4... Em Livre, vale a velocidade em Hz" },
     };
 
     constexpr int numParams = (int) std::size (samplerParams);
@@ -78,6 +81,7 @@ namespace
             case 14: return (float) c.lfoTarget;
             case 15: return c.lfoHz;
             case 16: return c.lfoAmount * 100.0f;
+            case 17: return (float) c.lfoSync;
             default: return 0.0f;
         }
     }
@@ -146,7 +150,7 @@ SamplerPanel::SamplerPanel (AppController& a, const juce::String& id) : app (a),
                { "SAMPLE",           { controls[7] } },
                { "LAÇO"_t,           { controls[8], controls[9], controls[10], controls[11] } },
                { "FILTRO",           { controls[12], controls[13] } },
-               { "LFO",              { controls[14], controls[15], controls[16] } } };
+               { "LFO",              { controls[14], controls[17], controls[15], controls[16] } } };
     controls[6]->setCaption ("TEMPO");
     controls[8]->setCaption ("LIGADO");
     controls[9]->setCaption ("COMEÇO"_t);
@@ -155,6 +159,7 @@ SamplerPanel::SamplerPanel (AppController& a, const juce::String& id) : app (a),
     controls[14]->setCaption ("ALVO");
     controls[15]->setCaption ("VELOC.");
     controls[16]->setCaption ("QUANT.");
+    controls[17]->setCaption ("TEMPO");
 
     int cells = 0;
     for (auto& g : groups) cells += (int) g.controls.size();

@@ -191,6 +191,14 @@ struct Channel
     int lfoTarget = 0;
     float lfoHz = 5.0f;           // 0,05 a 20 Hz
     float lfoAmount = 0.0f;       // 0 a 1
+    int lfoSync = 0;              // LFO no tempo (10/12): 0 = livre (lfoHz); 1..7 = 1/16, 1/8, 1/4, 1/2, 1, 2 e 4 compassos por volta
+
+    // Hz do LFO: o lfoHz livre, ou a divisão no andamento (bpm) quando preso ao tempo
+    double lfoRateHz (double bpm) const
+    {
+        static constexpr double beats[] { 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0 };
+        return lfoSync >= 1 && lfoSync <= 7 ? bpm / 60.0 / beats[lfoSync - 1] : (double) lfoHz;
+    }
 
     // Sampler: laço (os pontos de loop). Enquanto a nota soa, a leitura volta do fim para o começo
     // do laço, com crossfade: a nota mais longa que o sample continua soando (o 808 esticado).

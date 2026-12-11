@@ -549,6 +549,13 @@ void ChannelRack::paint (juce::Graphics& g)
                     const float half = b.getWidth() * 0.5f - 3.0f, len = half * std::abs (step.pan) / 100.0f;
                     g.fillRect (step.pan > 0 ? b.getCentreX() : b.getCentreX() - len, b.getBottom() - 3.0f, juce::jmax (1.0f, len), 2.0f);
                 }
+
+                // atraso do passo (10/12): um traço na borda para onde ele anda (direita = atrasado), do tamanho do atraso
+                if (step.shift != 0)
+                {
+                    const float len = (b.getHeight() - 6.0f) * std::abs (step.shift) / 50.0f;
+                    g.fillRect (step.shift > 0 ? b.getRight() - 3.0f : b.getX() + 1.0f, b.getCentreY() - len * 0.5f, 2.0f, juce::jmax (2.0f, len));
+                }
             }
             else
             {
@@ -946,6 +953,7 @@ juce::String ChannelRack::getTooltip()
                    + (s.pitch != 0 ? ", tom "_t + (s.pitch > 0 ? "+" : "") + juce::String (s.pitch) : juce::String())
                    + (s.chance < 100 ? ", chance de "_t + juce::String (s.chance) + "%" : juce::String())
                    + (s.pan != 0 ? ", pan "_t + juce::String (std::abs (s.pan)) + (s.pan < 0 ? " E" : " D") : juce::String())
+                   + (s.shift != 0 ? ", "_t + (s.shift > 0 ? "atrasado "_t : "adiantado "_t) + juce::String (std::abs (s.shift)) + "%" : juce::String())
                    + ". Rodinha: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: chance, tom e pan."_t;
     }
 
@@ -965,7 +973,7 @@ void ChannelRack::showStepMenu (int row, int step)
         return;
 
     const auto& s = rows[(size_t) row].steps[(size_t) step];
-    juce::PopupMenu menu, chance, pitch, pan;
+    juce::PopupMenu menu, chance, pitch, pan, shift;
     menu.addSectionHeader ("Passo "_t + juce::String (step + 1));
 
     // ids: 1000 + chance, 2024 + tom, 3100 + pan, 4000 voltar ao padrão
@@ -981,11 +989,16 @@ void ChannelRack::showStepMenu (int row, int step)
     for (auto& [v, label] : pans)
         pan.addItem (3100 + v, juce::String::fromUTF8 (label), true, s.pan == v);
 
+    // ids: 5050 + atraso (10/12): o micro-timing do passo, em % do passo
+    for (int v : { 25, 15, 10, 5, 0, -5, -10, -15, -25 })
+        shift.addItem (5050 + v, v == 0 ? "Na grade"_t : (v > 0 ? "Atrasado "_t : "Adiantado "_t) + juce::String (std::abs (v)) + "%", true, s.shift == v);
+
     menu.addSubMenu ("Chance de tocar"_t, chance);
     menu.addSubMenu ("Tom"_t, pitch);
     menu.addSubMenu (stepPanWorks (row) ? juce::String ("Pan") : juce::String ("Pan (só em canal de sample)"_t), pan, stepPanWorks (row));
+    menu.addSubMenu ("Atraso (fora da grade)"_t, shift);
     menu.addSeparator();
-    menu.addItem (4000, "Voltar ao padrão (chance, tom e pan)"_t, s.chance != 100 || s.pitch != 0 || s.pan != 0);
+    menu.addItem (4000, "Voltar ao padrão (chance, tom, pan e atraso)"_t, s.chance != 100 || s.pitch != 0 || s.pan != 0 || s.shift != 0);
 
     const auto id = rows[(size_t) row].id;
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (stepBounds (row, step))),
@@ -1002,7 +1015,9 @@ void ChannelRack::showStepMenu (int row, int step)
                                 o->setProperty ("chance", 100);
                                 o->setProperty ("pitch", 0);
                                 o->setProperty ("pan", 0);
+                                o->setProperty ("shift", 0);
                             }
+                            else if (choice >= 5000)  o->setProperty ("shift", choice - 5050);
                             else if (choice >= 3000)  o->setProperty ("pan", choice - 3100);
                             else if (choice >= 2000)  o->setProperty ("pitch", choice - 2024);
                             else                      o->setProperty ("chance", choice - 1000);

@@ -98,6 +98,9 @@ Em cima ficam as abas **Playlist (F5)**, **Channel rack (F6)** e **Piano roll (F
    **Passos mais ricos (26/10):** **Ctrl+Shift + roda** muda o tom do passo (semitons sobre a nota do canal). **Shift + botão direito**
    num passo abre o menu dele: **chance de tocar** (100% a 10%), **tom** e **pan** (só nos canais de sample). O passo mostra o tom
    em cima à esquerda, a chance em cima à direita e o pan num traço embaixo. Pela IA: `steps.set` com `chance`, `pitch` e `pan`.
+   - **Atraso (10/12):** no mesmo menu, **Atraso (fora da grade)** tira o passo do tempo exato: **atrasado** (o hat ou o snare
+     "atrás do tempo") ou **adiantado**, de 5% a 25% do passo (pela IA, de -50 a 50 com `steps.set shift`). O roll anda junto, e o
+     passo mostra um traço na borda para onde andou. O passo 1 adiantado começa no começo do padrão. "Voltar ao padrão" zera o atraso.
    - **Chance:** cada volta do padrão sorteia o passo inteiro (o roll junto). O sorteio é fixo: o play, o WAV e o MIDI exportado
      saem iguais, e cada bloco da playlist sorteia do seu jeito (as duas metades de um bloco cortado, como o bloco inteiro). No PAT
      com o loop ligado, um padrão com chance toca 8 voltas antes de repetir o sorteio (o relógio conta até lá). No 808, o passo que

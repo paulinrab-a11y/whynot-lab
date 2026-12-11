@@ -57,6 +57,7 @@ struct Step
     int chance = 100;     // 1..100: a chance de o passo tocar em cada volta (sorteio fixo: o export sai sempre igual)
     int pitch = 0;        // -24..24 semitons acima ou abaixo da nota do canal
     int pan = 0;          // -100 (esquerda) .. 100 (direita): só nos canais de sample
+    int shift = 0;        // atraso do passo (10/12): -50..50 % do passo, antes (-) ou depois (+) da grade; o roll vai junto
 
     bool operator== (const Step&) const = default;
 };

@@ -1383,6 +1383,9 @@ juce::String toJsonReference (const Project& p)
                     if (s.pan != 0)
                         set (so, "pan", s.pan);
 
+                    if (s.shift != 0)   // atraso do passo (10/12): opcional
+                        set (so, "shift", s.shift);
+
                     on.add (so);
                 }
             }
@@ -2312,6 +2315,9 @@ juce::String toJson (const Project& p)
                     if (s.pan != 0)
                         w.member ("pan", s.pan);
 
+                    if (s.shift != 0)   // atraso do passo (10/12): opcional, igual ao toJsonReference
+                        w.member ("shift", s.shift);
+
                     w.endObject();
                 }
 
@@ -3018,6 +3024,7 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                             s.chance = juce::jlimit (1, 100, getInt (so, "chance", 100));
                             s.pitch = juce::jlimit (-24, 24, getInt (so, "pitch", 0));
                             s.pan = juce::jlimit (-100, 100, getInt (so, "pan", 0));
+                            s.shift = juce::jlimit (-50, 50, getInt (so, "shift", 0));   // atraso do passo (10/12)
                         }
                     }
 

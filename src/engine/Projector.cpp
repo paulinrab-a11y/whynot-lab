@@ -981,7 +981,9 @@ void Projector::syncChannels (const Project& p, const juce::File& projectFolder)
             shape.filterHz = c.filterHz;
             shape.filterReso = c.filterReso;
             shape.lfoTarget = c.lfoTarget;
-            shape.lfoHz = c.lfoHz;
+            // preso ao tempo (10/12): a divisão vira Hz no andamento do projeto; a voz limita a 0,05..20 Hz.
+            // shortcut: usa o bpm base, não segue a mudança de andamento no meio da música; ler o mapa de tempo se pedirem.
+            shape.lfoHz = (float) c.lfoRateHz (p.bpm);
             shape.lfoAmount = c.lfoAmount;
             shape.bendRange = curves::bendRangeFor (c);   // o mesmo alcance com que as curvas viram pitch wheel (27/10)
             b.sampler->setShape (shape);

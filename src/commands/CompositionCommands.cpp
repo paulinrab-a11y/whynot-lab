@@ -787,6 +787,8 @@ void registerCompositionCommands (CommandRegistry& r)
                                                         "também aceita 0 a 3"_t },
                        { "lfoHz", "number", false, "Velocidade do LFO em Hz (0,05 a 20; padrão 5)"_t },
                        { "lfoAmount", "number", false, "Quantidade do LFO, de 0 (nada) a 1"_t },
+                       { "lfoSync", "string", false, "LFO preso ao andamento: off (livre, em lfoHz), 1/16, 1/8, 1/4, 1/2, 1bar, 2bar ou 4bar "
+                                                     "por volta; ou 0 a 7"_t },
                        { "loop", "boolean", false, "Laço: enquanto a nota soa, volta do fim do laço para o começo dele (a nota mais longa que o sample continua)"_t },
                        { "loopStart", "number", false, "Começo do laço, em fração do sample (0 a 1)"_t },
                        { "loopEnd", "number", false, "Fim do laço, em fração do sample (0 a 1, depois do começo)"_t },
@@ -838,6 +840,20 @@ void registerCompositionCommands (CommandRegistry& r)
                          return CommandResult::fail ("Alvo do LFO desconhecido: "_t + t.toString() + ". Use off, pitch, volume ou cutoff."_t);
 
                      ch->lfoTarget = index;
+                 }
+
+                 if (a.hasProperty ("lfoSync"))
+                 {
+                     static const juce::StringArray syncs { "off", "1/16", "1/8", "1/4", "1/2", "1bar", "2bar", "4bar" };
+                     const auto t = a["lfoSync"];
+                     const int index = t.isString() ? syncs.indexOf (t.toString().removeCharacters (" ").toLowerCase())
+                                     : (t.isInt() || t.isInt64() || t.isDouble()) && std::isfinite ((double) t) ? juce::roundToInt (juce::jlimit (-1.0, 8.0, (double) t))
+                                     : -1;
+
+                     if (index < 0 || index > 7)
+                         return CommandResult::fail ("Divisão do LFO desconhecida: "_t + t.toString() + ". Use off, 1/16, 1/8, 1/4, 1/2, 1bar, 2bar ou 4bar."_t);
+
+                     ch->lfoSync = index;
                  }
 
                  ch->lfoHz       = (float) std::round (value ("lfoHz", ch->lfoHz, 0.05f, 20.0f) * 100.0f) / 100.0f;   // as casas do .wnl

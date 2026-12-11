@@ -635,6 +635,7 @@ static void normaliseActive (Project& p)
         fix (c.lfoHz,       defaults.lfoHz,       0.05f, 20.0f);
         fix (c.lfoAmount,   defaults.lfoAmount,   0.0f, 1.0f);
         c.lfoTarget = juce::jlimit (0, 3, c.lfoTarget);
+        c.lfoSync = juce::jlimit (0, 7, c.lfoSync);
         fix (c.loopStart,   defaults.loopStart,   0.0f, 1.0f);
         fix (c.loopEnd,     defaults.loopEnd,     0.0f, 1.0f);
         fix (c.loopXfadeMs, defaults.loopXfadeMs, 0.0f, 500.0f);
@@ -1221,6 +1222,9 @@ juce::String toJsonReference (const Project& p)
             set (sampler, "lfoHz", roundTo (c.lfoHz, 2));
             set (sampler, "lfoAmount", roundTo (c.lfoAmount, 3));
         }
+
+        if (c.lfoSync != 0)   // LFO no tempo (10/12): opcional
+            set (sampler, "lfoSync", c.lfoSync);
 
         // Laço: só grava se foi mexido, para um canal sem laço sair igual ao de antes. As pontas vão em
         // milionésimos inteiros: o JSON do .wnl guarda só 4 casas, e 0,0001 de um 808 de 2 s já são 10
@@ -2126,6 +2130,9 @@ juce::String toJson (const Project& p)
             w.member ("lfoAmount", rounded (c.lfoAmount, 3));
         }
 
+        if (c.lfoSync != 0)   // LFO no tempo (10/12): opcional, igual ao toJsonReference
+            w.member ("lfoSync", c.lfoSync);
+
         // laço (Fatiar e 808): só quando foi mexido; as pontas em milionésimos inteiros
         if (const Channel plain; c.loop || c.loopStart != plain.loopStart || c.loopEnd != plain.loopEnd || c.loopXfadeMs != plain.loopXfadeMs)
         {
@@ -2796,6 +2803,7 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
             c.lfoTarget = getInt (co["sampler"], "lfoTarget", c.lfoTarget);                // LFO (10/12): opcional
             c.lfoHz = (float) getDouble (co["sampler"], "lfoHz", c.lfoHz);
             c.lfoAmount = (float) getDouble (co["sampler"], "lfoAmount", c.lfoAmount);
+            c.lfoSync = getInt (co["sampler"], "lfoSync", c.lfoSync);                      // LFO no tempo (10/12): opcional
             c.loop = getBool (co["sampler"], "loop", c.loop);                          // laço: campos opcionais
             c.loopStart = (float) (getDouble (co["sampler"], "loopStartPpm", (double) c.loopStart * 1.0e6) / 1.0e6);
             c.loopEnd = (float) (getDouble (co["sampler"], "loopEndPpm", (double) c.loopEnd * 1.0e6) / 1.0e6);

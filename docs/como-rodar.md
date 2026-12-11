@@ -128,8 +128,9 @@ Duplo clique no nome de um canal do sampler (ou botão direito, "Ajustes do samp
 | **Início** | Onde a leitura do sample começa: pula silêncio ou o ataque |
 | **Corte** e **Resson.** (grupo FILTRO) | Filtro passa-baixa por nota, antes do mixer: abaixe o corte para escurecer o sample (um hat mais abafado, um 808 sem o estalo) e suba a ressonância para um pico no corte. Com 20 kHz e 0% o filtro sai do caminho e o som é bit a bit o de antes |
 | **Alvo**, **Veloc.** e **Quant.** (grupo LFO) | Um movimento que vai e volta, recomeçando a cada nota (o slide continua): no **Tom** é o vibrato (até ±2 semitons), no **Volume** o tremolo, no **Corte** o "wobble" do filtro (até ±3 oitavas em volta do corte). De 0,05 a 20 Hz. Com quantidade 0 o som é bit a bit o de antes |
+| **Tempo** (grupo LFO) | Prende o LFO ao andamento da música: uma volta a cada 1/16, 1/8, 1/4, 1/2, 1, 2 ou 4 compassos, e mudar o BPM leva o LFO junto (o wobble do dubstep em 1/8). Em **Livre (Hz)** vale a velocidade em Hz. Por enquanto segue o BPM do projeto, não as mudanças de andamento no meio da música |
 
-Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?, decayMs?, sustain?, pitchDrop?, pitchDropMs?, start?, filterHz?, filterReso?, lfoTarget?, lfoHz?, lfoAmount?}` (`filterHz` de 20 a 20000 Hz, `filterReso` de 0 a 1; `lfoTarget` off, pitch, volume ou cutoff) e `channel.detectRoot {channel, apply?}`. `channel.addSampler` e `channel.setSample` acham a nota sozinhos (`detectRoot: false` desliga; um `rootKey` dado vence).
+Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?, decayMs?, sustain?, pitchDrop?, pitchDropMs?, start?, filterHz?, filterReso?, lfoTarget?, lfoHz?, lfoAmount?}` (`filterHz` de 20 a 20000 Hz, `filterReso` de 0 a 1; `lfoTarget` off, pitch, volume ou cutoff; `lfoSync` off, 1/16, 1/8, 1/4, 1/2, 1bar, 2bar ou 4bar) e `channel.detectRoot {channel, apply?}`. `channel.addSampler` e `channel.setSample` acham a nota sozinhos (`detectRoot: false` desliga; um `rootKey` dado vence).
 
 ## 6. Melodia e 808 com glide (piano roll)
 

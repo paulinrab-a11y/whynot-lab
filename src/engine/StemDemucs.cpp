@@ -9,7 +9,9 @@
 #include <cmath>
 #include <memory>
 #include <mutex>
-#include <omp.h>
+#ifdef _OPENMP
+ #include <omp.h>   // no Mac o compilador da Apple não traz o OpenMP: o Eigen roda numa thread por bloco
+#endif
 #include <thread>
 
 namespace whynot::stems
@@ -85,7 +87,9 @@ std::string demucsSeparate (const std::string& modelFile, const std::vector<floa
 
     auto work = [&]
     {
+       #ifdef _OPENMP
         omp_set_num_threads (std::max (1, hw / workers));
+       #endif
 
         for (int c = next++; c < chunks && ! stop; c = next++)
         {

@@ -33,6 +33,16 @@ namespace
    #endif
     void findTypes (const juce::String& file, juce::OwnedArray<juce::PluginDescription>& found)
     {
+       #if JUCE_PLUGINHOST_AU && JUCE_MAC
+        // AU não é arquivo: o identificador é "AudioUnit:<tipo>/<códigos>", e o sistema acha o componente
+        if (! juce::File::isAbsolutePath (file))
+        {
+            juce::AudioUnitPluginFormat format;
+            format.findAllTypesForFile (found, file);
+            return;
+        }
+       #endif
+
        #if JUCE_PLUGINHOST_VST3
         juce::VST3PluginFormat format;
         format.findAllTypesForFile (found, file);
@@ -80,6 +90,12 @@ int runPluginScanChild (const juce::String& pluginFile, const juce::File& output
     return root.writeTo (output) ? 0 : 4;
 }
 
+/** O nome curto para a tela: o arquivo sem extensão, ou o fim do identificador de um AU. */
+static juce::String shortNameOf (const juce::String& file)
+{
+    return juce::File::isAbsolutePath (file) ? juce::File (file).getFileNameWithoutExtension() : file.fromLastOccurrenceOf ("/", false, false);
+}
+
 //==============================================================================
 PluginCatalog::PluginCatalog (const juce::File& file) : cacheFile (file)
 {
@@ -92,7 +108,9 @@ juce::StringArray PluginCatalog::defaultFolders()
     return { juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory)
                  .getChildFile ("Common Files").getChildFile ("VST3").getFullPathName() };
    #elif JUCE_MAC
-    return { "~/Library/Audio/Plug-Ins/VST3", "/Library/Audio/Plug-Ins/VST3" };
+    // Components é a pasta dos AU: com ela na lista, o scan pede os AU ao sistema
+    return { "~/Library/Audio/Plug-Ins/VST3", "/Library/Audio/Plug-Ins/VST3",
+             "~/Library/Audio/Plug-Ins/Components", "/Library/Audio/Plug-Ins/Components" };
    #else
     return { "~/.vst3", "/usr/lib/vst3", "/usr/local/lib/vst3" };
    #endif
@@ -394,7 +412,22 @@ PluginCatalog::ScanReport PluginCatalog::scan (int timeoutMs, const Progress& pr
     for (auto& f : getFolders())
         path.add (juce::File (f));
 
-    const auto candidates = format.searchPathsForPlugins (path, true, false);
+    auto candidates = format.searchPathsForPlugins (path, true, false);
+
+   #if JUCE_PLUGINHOST_AU && JUCE_MAC
+    // os AU ficam registrados no sistema, não nas pastas: a lista vem dele, se uma pasta Components estiver
+    // entre as pastas (o usuário desliga os AU tirando ela; o autoteste usa só a pasta dele)
+    for (auto& f : getFolders())
+    {
+        if (juce::File (f).getFileName() == "Components")
+        {
+            juce::AudioUnitPluginFormat au;
+            candidates.addArray (au.searchPathsForPlugins ({}, true, false));
+            break;
+        }
+    }
+   #endif
+
     report.candidates = candidates.size();
 
     std::vector<FileEntry> next;
@@ -410,12 +443,13 @@ PluginCatalog::ScanReport PluginCatalog::scan (int timeoutMs, const Progress& pr
         }
 
         if (progress)
-            progress (i, candidates.size(), juce::File (file).getFileNameWithoutExtension());
+            progress (i, candidates.size(), shortNameOf (file));
 
         if (isBlocked (file))
             continue;
 
-        const auto stamp = stampOf (juce::File (file));
+        // shortcut: um AU atualizado não é aberto de novo (carimbo fixo); se precisar, ler a versão do AudioComponent
+        const auto stamp = juce::File::isAbsolutePath (file) ? stampOf (juce::File (file)) : 0;
         bool reused = false;
 
         {
@@ -444,14 +478,14 @@ PluginCatalog::ScanReport PluginCatalog::scan (int timeoutMs, const Progress& pr
 
         if (problem.startsWithChar ('!'))
         {
-            report.newlyBlocked.add (juce::File (file).getFileName() + ": " + problem.substring (1));
+            report.newlyBlocked.add (shortNameOf (file) + ": " + problem.substring (1));
             continue;   // falha nossa: não culpa o plugin
         }
 
         if (problem.isNotEmpty())
         {
-            block (file, juce::File (file).getFileNameWithoutExtension(), problem);
-            report.newlyBlocked.add (juce::File (file).getFileName() + ": " + problem);
+            block (file, shortNameOf (file), problem);
+            report.newlyBlocked.add (shortNameOf (file) + ": " + problem);
             continue;
         }
 

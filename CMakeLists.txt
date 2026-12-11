@@ -148,6 +148,9 @@ if(EXISTS "${WHYNOT_DEMUCS_DIR}/src/model.hpp" AND EXISTS "${WHYNOT_EIGEN_DIR}/E
 
     if(MSVC)
         target_compile_options(whynot_demucs PRIVATE /W0 /openmp /arch:AVX2 /bigobj /utf-8 /EHsc)
+    else()
+        # Mac: sem OpenMP (o clang da Apple não traz); o paralelismo vem das threads por bloco do StemDemucs
+        target_compile_options(whynot_demucs PRIVATE -w)
     endif()
 
     set(WHYNOT_HAS_DEMUCS ON)
@@ -465,6 +468,11 @@ target_compile_definitions(whynot_lab PRIVATE
     JUCE_PLUGINHOST_VST3=1
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:whynot_lab,JUCE_PRODUCT_NAME>"
     JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:whynot_lab,JUCE_VERSION>")
+
+# Mac: além do VST3, os plugins AU (muitos plugins do Mac só vêm assim). O scan pede a lista ao sistema.
+if(APPLE)
+    target_compile_definitions(whynot_lab PRIVATE JUCE_PLUGINHOST_AU=1)
+endif()
 
 # Esticar o áudio no tempo sem mudar o tom (pedidos de 21/10): o signalsmith-stretch (MIT) já vem no Tracktion.
 target_compile_definitions(whynot_lab PRIVATE TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH=1)

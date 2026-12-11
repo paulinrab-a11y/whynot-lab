@@ -281,6 +281,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/StepFill.cpp
     src/app/selftest/StepFine.cpp
     src/app/selftest/StepGate.cpp
+    src/app/selftest/StepHumanize.cpp
     src/app/selftest/StepMod.cpp
     src/app/selftest/StepRamp.cpp
     src/app/selftest/StepRecord.cpp

@@ -775,8 +775,9 @@ void ChannelRack::transformSteps (const juce::String& channel, const juce::Strin
     const auto result = app.run ("steps.transform", args ({ { "channel", channel }, { "mode", mode } }));
 
     if (onStatus)
-        onStatus (result.ok ? (mode == "reverse" ? "Passos espelhados. Ctrl+Z volta."_t
-                                                 : "Passos invertidos: "_t + juce::String ((int) result.value["on"]) + " ligados. Ctrl+Z volta."_t)
+        onStatus (result.ok ? (mode == "reverse"  ? "Passos espelhados. Ctrl+Z volta."_t
+                               : mode == "humanize" ? "Força humanizada (até 20 para cima ou para baixo). Ctrl+Z volta."_t
+                                                    : "Passos invertidos: "_t + juce::String ((int) result.value["on"]) + " ligados. Ctrl+Z volta."_t)
                             : result.error,
                   ! result.ok);
 }
@@ -1321,6 +1322,7 @@ void ChannelRack::showTapeMenu (int row)
         fillMenu.addSeparator();   // espelhar e inverter (11/12)
         fillMenu.addItem (88, "Espelhar (de trás para frente)"_t);
         fillMenu.addItem (89, "Inverter (ligados viram desligados)"_t);
+        fillMenu.addItem (90, "Humanizar a força (varia um pouco ao acaso)"_t);   // 12/12
         menu.addSubMenu ("Preencher e girar passos"_t, fillMenu);
     }
 
@@ -1406,6 +1408,7 @@ void ChannelRack::showTapeMenu (int row)
                             if (choice >= 80 && choice <= 83) fillSteps (id, fillChoices[choice - 80]);
                             if (choice == 84 || choice == 85) shiftSteps (id, choice == 84 ? 1 : -1);
                             if (choice == 88 || choice == 89) transformSteps (id, choice == 88 ? "reverse" : "invert");
+                            if (choice == 90) transformSteps (id, "humanize");
                             if (choice == 86 || choice == 87) rampSteps (id, choice == 86 ? 40 : 127, choice == 86 ? 127 : 40);
 
                             if (choice >= 70 && choice <= 72)

@@ -940,7 +940,10 @@ void registerCoreCommands (CommandRegistry& r)
     // espelhar e inverter (11/12): a linha de trás para frente, ou os ligados viram desligados
     r.add ({ "steps.transform", "Espelhar ou inverter passos"_t,
              schema ({ { "channel", "string", true, "Id do canal" },
-                       { "mode", "string", true, "reverse (de trás para frente) ou invert (ligados desligam, desligados ligam)"_t },
+                       { "mode", "string", true, "reverse (de trás para frente), invert (ligados desligam, desligados ligam) ou humanize "
+                                                 "(a força de cada passo ligado varia um pouco ao acaso)"_t },
+                       { "amount", "integer", false, "Só no humanize: quanto a força pode variar para cima ou para baixo, 1 a 60 (padrão 20)"_t },
+                       { "seed", "integer", false, "Só no humanize: semente do acaso; a mesma semente dá o mesmo resultado (padrão: nova a cada vez)"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
@@ -955,13 +958,26 @@ void registerCoreCommands (CommandRegistry& r)
                  if (p.findChannel (channel) == nullptr)
                      return CommandResult::fail ("Canal não encontrado: "_t + channel);
 
-                 if (mode != "reverse" && mode != "invert")
-                     return CommandResult::fail ("Use mode reverse ou invert."_t);
+                 if (mode != "reverse" && mode != "invert" && mode != "humanize")
+                     return CommandResult::fail ("Use mode reverse, invert ou humanize."_t);
+
+                 const int amount = (int) params::number (a, "amount", 20);
+
+                 if (mode == "humanize" && (amount < 1 || amount > 60))
+                     return CommandResult::fail ("amount vai de 1 a 60."_t);
 
                  auto& steps = pat->steps[channel];
                  steps.resize ((size_t) pat->stepCountFor (channel));
 
-                 if (mode == "reverse")
+                 if (mode == "humanize")
+                 {
+                     const auto seed = params::has (a, "seed") ? (juce::int64) params::number (a, "seed", 0)
+                                                               : juce::Random::getSystemRandom().nextInt64();
+
+                     if (steptools::humanizeVelocity (steps, amount, seed) == 0)
+                         return CommandResult::fail ("Nenhum passo ligado neste canal para humanizar."_t);
+                 }
+                 else if (mode == "reverse")
                      steptools::reverse (steps);
                  else
                      steptools::invert (steps);

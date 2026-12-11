@@ -54,6 +54,43 @@ ChannelRack::ChannelRack (AppController& a) : app (a)
         app.run ("project.setSwing", args ({ { "amount", swingKnob.getValue() } }));
     };
     addAndMakeVisible (swingKnob);
+
+    // Filtro de canais (11/12): no projeto com 30 canais, achar o hat sem rolar o rack
+    filterBox.setTextToShowWhenEmpty ("Filtrar canais"_t, theme::colour::textFaint);
+    filterBox.setFont (theme::font (theme::type::body));
+    filterBox.setIndents (30, 8);
+    filterBox.setTooltip ("Mostra só os canais com este texto no nome. Esc limpa. Só a tela: o projeto não muda."_t);
+    filterBox.setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
+    filterBox.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
+    filterBox.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
+    filterBox.onTextChange = [this] { setChannelFilter (filterBox.getText()); };
+    filterBox.onEscapeKey = [this] { filterBox.clear(); setChannelFilter ({}); };
+    addAndMakeVisible (filterBox);
+}
+
+void ChannelRack::setChannelFilter (const juce::String& text)
+{
+    const auto clean = text.trim();
+
+    if (filterBox.getText() != text)
+        filterBox.setText (text, juce::dontSendNotification);
+
+    if (clean == channelFilter)
+        return;
+
+    channelFilter = clean;
+    refresh (app.getModel().get());
+    repaint();   // o rodapé diz quantos aparecem
+}
+
+juce::StringArray ChannelRack::visibleChannels() const
+{
+    juce::StringArray ids;
+
+    for (auto& r : rows)
+        ids.add (r.id);
+
+    return ids;
 }
 
 int ChannelRack::getIdealHeight() const
@@ -82,9 +119,13 @@ void ChannelRack::refresh (const Project& p)
     const auto previousRows = std::move (rows);
     const int previousSteps = numSteps, previousSelected = selectedRow, previousWidth = stepsLeft + stepSize;
     rows.clear();
+    totalChannels = (int) p.channels.size();
 
     for (auto& c : p.channels)
     {
+        if (channelFilter.isNotEmpty() && ! c.name.containsIgnoreCase (channelFilter))
+            continue;   // filtro de canais (11/12): a linha some só da tela
+
         Row r;
         r.id = c.id;
         r.name = c.name;
@@ -214,6 +255,12 @@ void ChannelRack::resized()
     layoutRows();
     const auto s = swingBounds();
     swingKnob.setBounds (s.getX(), s.getCentreY() - 14, 28, 28);
+    filterBox.setBounds (filterBounds());
+}
+
+juce::Rectangle<int> ChannelRack::filterBounds() const
+{
+    return { addButtonBounds().getRight() + 10, getHeight() - footerHeight + 4, 180, 32 };
 }
 
 void ChannelRack::layoutRows()
@@ -577,7 +624,7 @@ void ChannelRack::paint (juce::Graphics& g)
     {
         g.setColour (colour::textDim);
         g.setFont (font (type::title));
-        g.drawText ("Arraste samples do Explorer para cá, ou use Adicionar canal."_t,
+        g.drawText (channelFilter.isNotEmpty() ? "Nenhum canal com \""_t + channelFilter + "\" no nome." : "Arraste samples do Explorer para cá, ou use Adicionar canal."_t,
                     getLocalBounds().withTrimmedTop (headerHeight).withTrimmedBottom (footerHeight), juce::Justification::centred);
     }
 
@@ -593,10 +640,18 @@ void ChannelRack::paint (juce::Graphics& g)
         g.drawText ("Adicionar canal", b.withTrimmedLeft (33.0f), juce::Justification::centredLeft);
         icons::draw (g, Icon::chevronDown, { b.getRight() - 24.0f, b.getCentreY() - 7.0f, 14.0f, 14.0f }, colour::textDim);   // abre menu
 
-        g.setColour (colour::textFaint);
+        // o filtro de canais (11/12): fundo de controle com a lupa (o TextEditor fica transparente por cima)
+        const auto fb = filterBounds().toFloat();
+        g.setColour (colour::raised);
+        g.fillRoundedRectangle (fb, metric::radius);
+        icons::draw (g, Icon::search, fb.withWidth (30.0f).withSizeKeepingCentre (15.0f, 15.0f), colour::textDim);
+
+        g.setColour (channelFilter.isNotEmpty() ? colour::textDim : colour::textFaint);
         g.setFont (font (type::body));   // dica: 13 px, a revisão de iniciante pediu
-        g.drawText ("Clique liga o passo, arraste pinta, botão direito apaga. Roda: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: chance, tom, pan, atraso e ajuste fino."_t,
-                    addButtonBounds().getRight() + 16, getHeight() - footerHeight, getWidth() - addButtonBounds().getRight() - 32, footerHeight - 4,
+        const auto hint = channelFilter.isNotEmpty()
+            ? juce::String ((int) rows.size()) + " de " + juce::String (totalChannels) + " canais com \"" + channelFilter + "\" no nome. Esc limpa o filtro."_t
+            : "Clique liga o passo, arraste pinta, botão direito apaga. Roda: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: chance, tom, pan, atraso e ajuste fino."_t;
+        g.drawText (hint, filterBounds().getRight() + 16, getHeight() - footerHeight, getWidth() - filterBounds().getRight() - 32, footerHeight - 4,
                     juce::Justification::centredLeft);
     }
 

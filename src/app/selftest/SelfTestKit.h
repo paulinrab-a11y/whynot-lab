@@ -157,6 +157,7 @@ void runStepShiftSelfTest (SelfTestContext&);       // atraso por passo (10/12)
 void runSamplerLfoSyncSelfTest (SelfTestContext&);  // LFO do sampler no tempo (10/12)
 void runOggExportSelfTest (SelfTestContext&);       // exportar em OGG Vorbis (10/12)
 void runStepFineSelfTest (SelfTestContext&);        // ajuste fino do tom por passo (11/12)
+void runRackFilterSelfTest (SelfTestContext&);      // filtro de canais no rack (11/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

@@ -119,6 +119,8 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    para a esquerda (o que sai de um lado volta do outro, com força, roll, chance, tom e pan junto). Ctrl+Z volta. Vale na grade
    de tercina também. Pela IA: `steps.fill {channel, every, offset?, velocity?}` e `steps.shift {channel, by}` (by negativo = esquerda).
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
+   **Filtrar canais (11/12):** a caixa com a lupa no rodapé, ao lado de "Adicionar canal", mostra só os canais com o texto
+   no nome ("hat" acha Hat e Open hat). É só a tela: o projeto não muda, e Esc limpa. O rodapé diz quantos aparecem.
    **Passos mais ricos (26/10):** **Ctrl+Shift + roda** muda o tom do passo (semitons sobre a nota do canal). **Shift + botão direito**
    num passo abre o menu dele: **chance de tocar** (100% a 10%), **tom** e **pan** (só nos canais de sample). O passo mostra o tom
    em cima à esquerda, a chance em cima à direita e o pan num traço embaixo. Pela IA: `steps.set` com `chance`, `pitch` e `pan`.

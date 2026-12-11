@@ -243,6 +243,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/PortaGlide.cpp
     src/app/selftest/Producer.cpp
     src/app/selftest/ProducerPiano.cpp
+    src/app/selftest/RackFilter.cpp
     src/app/selftest/Recording.cpp
     src/app/selftest/RenderPack.cpp
     src/app/selftest/ProducerTag.cpp

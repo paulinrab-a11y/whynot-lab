@@ -40,6 +40,15 @@ jobs:
           echo "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e  $RUNNER_TEMP/lame.tar.gz" | shasum -a 256 -c -
           tar -xzf "$RUNNER_TEMP/lame.tar.gz" -C external
 
+      # o motor de separar stems: demucs.cpp (MIT) e Eigen (MPL-2.0) nos commits de docs/licencas.md.
+      # O modelo (84 MB) não entra no pacote: o app baixa na primeira separação, depois de perguntar.
+      - name: demucs.cpp e Eigen (nos commits fixados)
+        run: |
+          git clone --quiet --filter=blob:none --no-checkout https://github.com/sevagh/demucs.cpp.git external/demucs.cpp
+          git -C external/demucs.cpp checkout --quiet 4edae497a114de1ccb17ac9b4a2b8fc0144714d7
+          git clone --quiet --filter=blob:none --no-checkout https://gitlab.com/libeigen/eigen.git external/eigen
+          git -C external/eigen checkout --quiet dd8c71e62852b2fe429edb6682ac91fd1c578a26
+
       - name: Configurar
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 

@@ -116,6 +116,12 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runStepShiftSelfTest (ctx);
     runSamplerLfoSyncSelfTest (ctx);
     runOggExportSelfTest (ctx);
+    runStepFineSelfTest (ctx);
+    runRackFilterSelfTest (ctx);
+    runStepModSelfTest (ctx);
+    runStepRampSelfTest (ctx);
+    runStepGateSelfTest (ctx);
+    runStepTransformSelfTest (ctx);
     runProSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 

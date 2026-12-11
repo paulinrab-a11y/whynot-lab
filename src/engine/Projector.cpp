@@ -353,6 +353,12 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
                 Note n;
                 // shortcut: o passo 1 adiantado começa no 0 (não volta para o fim do padrão)
                 n.start = juce::jmax (0, (int) i * stepLen + k * sub + (i % 2 == 1 ? swing : 0) + shift);
+
+                if (s.fine != 0)   // ajuste fino (11/12): uma curva de pitch parada, no valor do passo
+                    n.pitch = { { 0, (float) s.fine / 100.0f } };
+
+                if (s.mod != 0)    // mod do passo (11/12): uma curva de mod parada (CC1), no valor do passo
+                    n.mod = { { 0, (float) s.mod / 100.0f } };
                 n.key = juce::jlimit (0, 127, channel.rootKey + s.pitch);   // o tom do passo (26/10)
                 n.velocity = s.velocity;
                 n.pan = channel.kind == "sampler" ? s.pan : 0;   // o pan do passo só existe no sampler
@@ -370,6 +376,11 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
                 base[i].length = juce::jmax (1, next - base[i].start);
             }
         }
+
+        // duração do passo (11/12): o gate em % do passo (ou do golpe do roll) vale por cima da automática
+        for (size_t i = 0; i < base.size(); ++i)
+            if (const auto& s = steps[(size_t) origin[i].step]; s.gate > 0)
+                base[i].length = juce::jmax (1, stepLen / s.roll * s.gate / 100);
     }
 
     const size_t stepNotes = base.size();

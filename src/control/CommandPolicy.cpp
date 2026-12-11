@@ -371,10 +371,12 @@ namespace
         Entry { "shortcuts.setPreset",        blocked (pcSetting) },
         Entry { "steps.clear",                ok() },
         Entry { "steps.fill",                 ok() },   // preencher a cada N passos (10/12)
+        Entry { "steps.ramp",                 ok() },   // rampa de força nos passos (11/12)
         Entry { "steps.set",                  ok() },
         Entry { "steps.setGrid",              ok() },
         Entry { "steps.setResolution",        ok() },   // passos em tercina (07/12)
         Entry { "steps.shift",                ok() },   // girar os passos (10/12)
+        Entry { "steps.transform",            ok() },   // espelhar e inverter os passos (11/12)
         Entry { "synth.listPresets",          ok() },
         Entry { "synth.loadPreset",           ok() },
         Entry { "synth.params",               ok() },

@@ -37,6 +37,10 @@ public:
         primeira raia livre naquele trecho. false (com o motivo no status) se o canal não tem nada no padrão. */
     bool placeInPlaylist (const juce::String& channel);
     int getIdealHeight() const;
+    /** Filtro de canais (11/12): só as linhas cujo nome contém o texto (sem diferença de maiúscula). Só a tela: o projeto
+        não muda e o filtro não vai para o .wnl. Vazio = todos. A caixa "Filtrar canais" no rodapé chama isto. */
+    void setChannelFilter (const juce::String&);
+    juce::StringArray visibleChannels() const;   // os ids das linhas mostradas, em ordem (autoteste)
     /** Exportar o MIDI só deste canal (07/12): o que o item do menu faz depois de escolher o arquivo (público para o autoteste).
         O padrão atual no PAT, a música inteira no SONG. */
     bool exportChannelMidi (const juce::String& channel, const juce::File& file);
@@ -141,6 +145,8 @@ public:
     /** Preencher e girar passos (10/12): os itens do menu do canal. every = 2, 3, 4 ou 8; by = 1 (direita) ou -1. */
     void fillSteps (const juce::String& channel, int every);
     void shiftSteps (const juce::String& channel, int by);
+    void rampSteps (const juce::String& channel, int from, int to);   // rampa de força (11/12): o item do menu do canal
+    void transformSteps (const juce::String& channel, const juce::String& mode);   // espelhar ou inverter (11/12)
     static constexpr int fillChoices[] = { 2, 3, 4, 8 };
 private:
     bool stepPanWorks (int row) const;        // o pan do passo só vale no sampler
@@ -165,6 +171,10 @@ private:
     int startTicks = -1;          // o começo do play no PAT (-1 = SONG)
     float swing = 0.0f;           // o swing global, para o texto ao lado do knob
     juce::Slider swingKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
+    juce::TextEditor filterBox;     // filtro de canais (11/12), no rodapé ao lado de "Adicionar canal"
+    juce::String channelFilter;
+    int totalChannels = 0;          // quantos canais o projeto tem (o rodapé diz "N de M" com o filtro)
+    juce::Rectangle<int> filterBounds() const;
     bool swingDragging = false;
     int stepsLeft = 0, stepSize = 30;
     Hit hover;

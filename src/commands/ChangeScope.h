@@ -112,7 +112,7 @@ namespace whynot::changescope
         "pianoroll.addNotes", "pianoroll.updateNotes", "pianoroll.removeNotes", "pianoroll.clear",
         "pianoroll.stepsToNotes", "pianoroll.transform", "pianoroll.importMidi", "pianoroll.setNoteCurve",
         "pianoroll.compTake",   // comping de MIDI (10/12): troca as notas do padrão pelas de uma volta
-        "steps.set", "steps.setGrid", "steps.setResolution", "steps.clear", "steps.fill", "steps.shift", "pattern.rename", "pattern.setLength", "playlist.updateItem",
+        "steps.set", "steps.setGrid", "steps.setResolution", "steps.clear", "steps.fill", "steps.ramp", "steps.shift", "steps.transform", "pattern.rename", "pattern.setLength", "playlist.updateItem",
         "playlist.splitByChannel", "playlist.stretchItem", "playlist.splitItem", "playlist.removeItem",
         "playlist.clear", "playlist.renameTrack", "playlist.setTrack", "playlist.moveTrack", "playlist.addTrack",
         "playlist.removeTrack", "playlist.addMarker", "playlist.updateMarker", "playlist.removeMarker",

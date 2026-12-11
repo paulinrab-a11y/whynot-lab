@@ -55,6 +55,43 @@ ChannelRack::ChannelRack (AppController& a) : app (a)
         app.run ("project.setSwing", args ({ { "amount", swingKnob.getValue() } }));
     };
     addAndMakeVisible (swingKnob);
+
+    // Filtro de canais (11/12): no projeto com 30 canais, achar o hat sem rolar o rack
+    filterBox.setTextToShowWhenEmpty ("Filtrar canais"_t, theme::colour::textFaint);
+    filterBox.setFont (theme::font (theme::type::body));
+    filterBox.setIndents (30, 8);
+    filterBox.setTooltip ("Mostra só os canais com este texto no nome. Esc limpa. Só a tela: o projeto não muda."_t);
+    filterBox.setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
+    filterBox.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
+    filterBox.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
+    filterBox.onTextChange = [this] { setChannelFilter (filterBox.getText()); };
+    filterBox.onEscapeKey = [this] { filterBox.clear(); setChannelFilter ({}); };
+    addAndMakeVisible (filterBox);
+}
+
+void ChannelRack::setChannelFilter (const juce::String& text)
+{
+    const auto clean = text.trim();
+
+    if (filterBox.getText() != text)
+        filterBox.setText (text, juce::dontSendNotification);
+
+    if (clean == channelFilter)
+        return;
+
+    channelFilter = clean;
+    refresh (app.getModel().get());
+    repaint();   // o rodapé diz quantos aparecem
+}
+
+juce::StringArray ChannelRack::visibleChannels() const
+{
+    juce::StringArray ids;
+
+    for (auto& r : rows)
+        ids.add (r.id);
+
+    return ids;
 }
 
 int ChannelRack::getIdealHeight() const
@@ -83,9 +120,13 @@ void ChannelRack::refresh (const Project& p)
     const auto previousRows = std::move (rows);
     const int previousSteps = numSteps, previousSelected = selectedRow, previousWidth = stepsLeft + stepSize;
     rows.clear();
+    totalChannels = (int) p.channels.size();
 
     for (auto& c : p.channels)
     {
+        if (channelFilter.isNotEmpty() && ! c.name.containsIgnoreCase (channelFilter))
+            continue;   // filtro de canais (11/12): a linha some só da tela
+
         Row r;
         r.id = c.id;
         r.name = c.name;
@@ -215,6 +256,12 @@ void ChannelRack::resized()
     layoutRows();
     const auto s = swingBounds();
     swingKnob.setBounds (s.getX(), s.getCentreY() - 14, 28, 28);
+    filterBox.setBounds (filterBounds());
+}
+
+juce::Rectangle<int> ChannelRack::filterBounds() const
+{
+    return { addButtonBounds().getRight() + 10, getHeight() - footerHeight + 4, 180, 32 };
 }
 
 void ChannelRack::layoutRows()
@@ -578,7 +625,7 @@ void ChannelRack::paint (juce::Graphics& g)
     {
         g.setColour (colour::textDim);
         g.setFont (font (type::title));
-        g.drawText ("Arraste samples do Explorer para cá, ou use Adicionar canal."_t,
+        g.drawText (channelFilter.isNotEmpty() ? "Nenhum canal com \""_t + channelFilter + "\" no nome." : "Arraste samples do Explorer para cá, ou use Adicionar canal."_t,
                     getLocalBounds().withTrimmedTop (headerHeight).withTrimmedBottom (footerHeight), juce::Justification::centred);
     }
 
@@ -594,10 +641,18 @@ void ChannelRack::paint (juce::Graphics& g)
         g.drawText ("Adicionar canal", b.withTrimmedLeft (33.0f), juce::Justification::centredLeft);
         icons::draw (g, Icon::chevronDown, { b.getRight() - 24.0f, b.getCentreY() - 7.0f, 14.0f, 14.0f }, colour::textDim);   // abre menu
 
-        g.setColour (colour::textFaint);
+        // o filtro de canais (11/12): fundo de controle com a lupa (o TextEditor fica transparente por cima)
+        const auto fb = filterBounds().toFloat();
+        g.setColour (colour::raised);
+        g.fillRoundedRectangle (fb, metric::radius);
+        icons::draw (g, Icon::search, fb.withWidth (30.0f).withSizeKeepingCentre (15.0f, 15.0f), colour::textDim);
+
+        g.setColour (channelFilter.isNotEmpty() ? colour::textDim : colour::textFaint);
         g.setFont (font (type::body));   // dica: 13 px, a revisão de iniciante pediu
-        g.drawText ("Clique liga o passo, arraste pinta, botão direito apaga. Roda: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: chance, tom e pan."_t,
-                    addButtonBounds().getRight() + 16, getHeight() - footerHeight, getWidth() - addButtonBounds().getRight() - 32, footerHeight - 4,
+        const auto hint = channelFilter.isNotEmpty()
+            ? juce::String ((int) rows.size()) + " de " + juce::String (totalChannels) + " canais com \"" + channelFilter + "\" no nome. Esc limpa o filtro."_t
+            : "Clique liga o passo, arraste pinta, botão direito apaga. Roda: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: o menu do passo (chance, tom, pan, atraso, ajuste fino, mod e duração)."_t;
+        g.drawText (hint, filterBounds().getRight() + 16, getHeight() - footerHeight, getWidth() - filterBounds().getRight() - 32, footerHeight - 4,
                     juce::Justification::centredLeft);
     }
 
@@ -703,6 +758,28 @@ void ChannelRack::shiftSteps (const juce::String& channel, int by)
 
     if (onStatus && ! result.ok)
         onStatus (result.error, true);
+}
+
+void ChannelRack::rampSteps (const juce::String& channel, int from, int to)
+{
+    const auto result = app.run ("steps.ramp", args ({ { "channel", channel }, { "from", from }, { "to", to } }));
+
+    if (onStatus)
+        onStatus (result.ok ? "Força de "_t + juce::String (from) + " a " + juce::String (to) + " em " + juce::String ((int) result.value["on"])
+                                  + " passos. Ctrl+Z volta."_t
+                            : result.error,
+                  ! result.ok);
+}
+
+void ChannelRack::transformSteps (const juce::String& channel, const juce::String& mode)
+{
+    const auto result = app.run ("steps.transform", args ({ { "channel", channel }, { "mode", mode } }));
+
+    if (onStatus)
+        onStatus (result.ok ? (mode == "reverse" ? "Passos espelhados. Ctrl+Z volta."_t
+                                                 : "Passos invertidos: "_t + juce::String ((int) result.value["on"]) + " ligados. Ctrl+Z volta."_t)
+                            : result.error,
+                  ! result.ok);
 }
 
 void ChannelRack::setStep (int row, int step, bool on)
@@ -955,7 +1032,10 @@ juce::String ChannelRack::getTooltip()
                    + (s.chance < 100 ? ", chance de "_t + juce::String (s.chance) + "%" : juce::String())
                    + (s.pan != 0 ? ", pan "_t + juce::String (std::abs (s.pan)) + (s.pan < 0 ? " E" : " D") : juce::String())
                    + (s.shift != 0 ? ", "_t + (s.shift > 0 ? "atrasado "_t : "adiantado "_t) + juce::String (std::abs (s.shift)) + "%" : juce::String())
-                   + ". Rodinha: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: chance, tom e pan."_t;
+                   + (s.fine != 0 ? ", ajuste fino "_t + (s.fine > 0 ? "+" : "") + juce::String (s.fine) + " cents" : juce::String())
+                   + (s.mod != 0 ? ", mod "_t + juce::String (s.mod) + "%" : juce::String())
+                   + (s.gate != 0 ? ", duração "_t + juce::String (s.gate) + "% do passo" : juce::String())
+                   + ". Rodinha: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: o menu do passo (chance, tom, pan, atraso, ajuste fino, mod e duração)."_t;
     }
 
     return {};
@@ -974,7 +1054,7 @@ void ChannelRack::showStepMenu (int row, int step)
         return;
 
     const auto& s = rows[(size_t) row].steps[(size_t) step];
-    juce::PopupMenu menu, chance, pitch, pan, shift;
+    juce::PopupMenu menu, chance, pitch, pan, shift, fine, mod, gate;
     menu.addSectionHeader ("Passo "_t + juce::String (step + 1));
 
     // ids: 1000 + chance, 2024 + tom, 3100 + pan, 4000 voltar ao padrão
@@ -998,8 +1078,27 @@ void ChannelRack::showStepMenu (int row, int step)
     menu.addSubMenu ("Tom"_t, pitch);
     menu.addSubMenu (stepPanWorks (row) ? juce::String ("Pan") : juce::String ("Pan (só em canal de sample)"_t), pan, stepPanWorks (row));
     menu.addSubMenu ("Atraso (fora da grade)"_t, shift);
+
+    // ids: 6100 + cents (11/12): o ajuste fino do tom do passo
+    for (int v : { 50, 25, 10, 5, 0, -5, -10, -25, -50 })
+        fine.addItem (6100 + v, v == 0 ? "Sem ajuste"_t : (v > 0 ? "+" : "") + juce::String (v) + " cents", true, s.fine == v);
+
+    menu.addSubMenu ("Ajuste fino do tom"_t, fine);
+
+    // ids: 7000 + % (11/12): a roda de mod (CC1) do passo
+    for (int v : { 100, 75, 50, 25, 0 })
+        mod.addItem (7000 + v, v == 0 ? "Sem mod"_t : juce::String (v) + "%", true, s.mod == v);
+
+    menu.addSubMenu ("Mod (roda de mod, CC1)"_t, mod);
+
+    // ids: 8000 + % (11/12): a duração do passo; 0 = automática
+    for (int v : { 100, 75, 50, 25, 10, 0 })
+        gate.addItem (8000 + v, v == 0 ? "Automática"_t : juce::String (v) + "% do passo"_t, true, s.gate == v);
+
+    menu.addSubMenu ("Duração (gate)"_t, gate);
     menu.addSeparator();
-    menu.addItem (4000, "Voltar ao padrão (chance, tom, pan e atraso)"_t, s.chance != 100 || s.pitch != 0 || s.pan != 0 || s.shift != 0);
+    menu.addItem (4000, "Voltar ao padrão (chance, tom, pan, atraso, ajuste fino, mod e duração)"_t,
+                  s.chance != 100 || s.pitch != 0 || s.pan != 0 || s.shift != 0 || s.fine != 0 || s.mod != 0 || s.gate != 0);
 
     const auto id = rows[(size_t) row].id;
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (stepBounds (row, step))),
@@ -1017,7 +1116,13 @@ void ChannelRack::showStepMenu (int row, int step)
                                 o->setProperty ("pitch", 0);
                                 o->setProperty ("pan", 0);
                                 o->setProperty ("shift", 0);
+                                o->setProperty ("fine", 0);
+                                o->setProperty ("mod", 0);
+                                o->setProperty ("gate", 0);
                             }
+                            else if (choice >= 8000)  o->setProperty ("gate", choice - 8000);
+                            else if (choice >= 7000)  o->setProperty ("mod", choice - 7000);
+                            else if (choice >= 6000)  o->setProperty ("fine", choice - 6100);
                             else if (choice >= 5000)  o->setProperty ("shift", choice - 5050);
                             else if (choice >= 3000)  o->setProperty ("pan", choice - 3100);
                             else if (choice >= 2000)  o->setProperty ("pitch", choice - 2024);
@@ -1211,6 +1316,12 @@ void ChannelRack::showTapeMenu (int row)
         fillMenu.addSeparator();
         fillMenu.addItem (84, "Girar um passo para a direita"_t);
         fillMenu.addItem (85, "Girar um passo para a esquerda"_t);
+        fillMenu.addSeparator();   // rampa de força (11/12): o hat que cresce ou some
+        fillMenu.addItem (86, "Crescendo na força (40 a 127)"_t);
+        fillMenu.addItem (87, "Decrescendo na força (127 a 40)"_t);
+        fillMenu.addSeparator();   // espelhar e inverter (11/12)
+        fillMenu.addItem (88, "Espelhar (de trás para frente)"_t);
+        fillMenu.addItem (89, "Inverter (ligados viram desligados)"_t);
         menu.addSubMenu ("Preencher e girar passos"_t, fillMenu);
     }
 
@@ -1293,6 +1404,8 @@ void ChannelRack::showTapeMenu (int row)
 
                             if (choice >= 80 && choice <= 83) fillSteps (id, fillChoices[choice - 80]);
                             if (choice == 84 || choice == 85) shiftSteps (id, choice == 84 ? 1 : -1);
+                            if (choice == 88 || choice == 89) transformSteps (id, choice == 88 ? "reverse" : "invert");
+                            if (choice == 86 || choice == 87) rampSteps (id, choice == 86 ? 40 : 127, choice == 86 ? 127 : 40);
 
                             if (choice >= 70 && choice <= 72)
                                 setStepGrid (id, choice == 70 ? "1/16" : choice == 71 ? "1/16t" : "1/8t");

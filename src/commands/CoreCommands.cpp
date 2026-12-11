@@ -644,6 +644,12 @@ void registerCoreCommands (CommandRegistry& r)
                        { "pan", "integer", false, "Pan do passo, -100 (esquerda) a 100 (direita); só em canal de sample"_t },
                        { "shift", "integer", false, "Atraso do passo em % do passo, -50 (adiantado) a 50 (atrasado); 0 = na grade. "
                                                     "O micro-timing do hat e do snare atrás do tempo"_t },
+                       { "fine", "integer", false, "Ajuste fino do tom do passo em cents, -100 a 100 (o hat um pouco mais agudo, "
+                                                   "o 808 que encaixa no tom); 0 = sem ajuste"_t },
+                       { "mod", "integer", false, "Roda de mod (CC1) do passo, 0 a 100 %: o synth e os plugins que leem a roda "
+                                                  "(filtro, vibrato) mudam só naquele passo; 0 = sem"_t },
+                       { "gate", "integer", false, "Duração do passo, 1 a 100 % do passo (o baixo curto e seco, o pad que respira); "
+                                                   "0 = automática (até o próximo passo)"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
@@ -675,6 +681,9 @@ void registerCoreCommands (CommandRegistry& r)
                  if (params::has (a, "pitch"))     s.pitch = juce::jlimit (-24, 24, (int) params::number (a, "pitch", s.pitch));
                  if (params::has (a, "pan"))       s.pan = juce::jlimit (-100, 100, (int) params::number (a, "pan", s.pan));
                  if (params::has (a, "shift"))     s.shift = juce::jlimit (-50, 50, (int) params::number (a, "shift", s.shift));
+                 if (params::has (a, "fine"))      s.fine = juce::jlimit (-100, 100, (int) params::number (a, "fine", s.fine));
+                 if (params::has (a, "mod"))       s.mod = juce::jlimit (0, 100, (int) params::number (a, "mod", s.mod));
+                 if (params::has (a, "gate"))      s.gate = juce::jlimit (0, 100, (int) params::number (a, "gate", s.gate));
 
                  return CommandResult::success();
              } });
@@ -800,6 +809,67 @@ void registerCoreCommands (CommandRegistry& r)
                  steps.resize ((size_t) pat->stepCountFor (channel));
                  steptools::rotate (steps, by);
                  return CommandResult::success();
+             } });
+
+    // rampa de força (11/12): os passos ligados da força "from" à "to", na ordem da linha
+    r.add ({ "steps.ramp", "Rampa de força nos passos"_t,
+             schema ({ { "channel", "string", true, "Id do canal" },
+                       { "from", "integer", true, "Força do primeiro passo ligado (1 a 127)"_t },
+                       { "to", "integer", true, "Força do último passo ligado (1 a 127); os do meio ficam em linha reta"_t },
+                       { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* pat = targetPattern (p, a);
+                 const auto channel = params::string (a, "channel");
+
+                 if (pat == nullptr)
+                     return CommandResult::fail ("Padrão não encontrado."_t);
+
+                 if (p.findChannel (channel) == nullptr)
+                     return CommandResult::fail ("Canal não encontrado: "_t + channel);
+
+                 auto& steps = pat->steps[channel];
+                 steps.resize ((size_t) pat->stepCountFor (channel));
+                 const int on = steptools::velocityRamp (steps, juce::jlimit (1, 127, (int) params::number (a, "from", 100)),
+                                                         juce::jlimit (1, 127, (int) params::number (a, "to", 100)));
+
+                 if (on == 0)
+                     return CommandResult::fail ("Nenhum passo ligado neste canal para a rampa."_t);
+
+                 return CommandResult::success (object ({ { "on", on } }));
+             } });
+
+    // espelhar e inverter (11/12): a linha de trás para frente, ou os ligados viram desligados
+    r.add ({ "steps.transform", "Espelhar ou inverter passos"_t,
+             schema ({ { "channel", "string", true, "Id do canal" },
+                       { "mode", "string", true, "reverse (de trás para frente) ou invert (ligados desligam, desligados ligam)"_t },
+                       { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* pat = targetPattern (p, a);
+                 const auto channel = params::string (a, "channel");
+                 const auto mode = params::string (a, "mode");
+
+                 if (pat == nullptr)
+                     return CommandResult::fail ("Padrão não encontrado."_t);
+
+                 if (p.findChannel (channel) == nullptr)
+                     return CommandResult::fail ("Canal não encontrado: "_t + channel);
+
+                 if (mode != "reverse" && mode != "invert")
+                     return CommandResult::fail ("Use mode reverse ou invert."_t);
+
+                 auto& steps = pat->steps[channel];
+                 steps.resize ((size_t) pat->stepCountFor (channel));
+
+                 if (mode == "reverse")
+                     steptools::reverse (steps);
+                 else
+                     steptools::invert (steps);
+
+                 return CommandResult::success (object ({ { "on", (int) std::count_if (steps.begin(), steps.end(), [] (const Step& s) { return s.on; }) } }));
              } });
 
     // passos em tercina (07/12, docs/fl-x-whynot-2026-12.md): a grade dos passos de um canal no padrão

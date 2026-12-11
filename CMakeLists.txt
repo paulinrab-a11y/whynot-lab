@@ -244,6 +244,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Pro.cpp
     src/app/selftest/Producer.cpp
     src/app/selftest/ProducerPiano.cpp
+    src/app/selftest/RackFilter.cpp
     src/app/selftest/Recording.cpp
     src/app/selftest/RenderPack.cpp
     src/app/selftest/ProducerTag.cpp
@@ -271,8 +272,13 @@ set(WHYNOT_SOURCES
     src/app/selftest/Slicing.cpp
     src/app/selftest/Stems.cpp
     src/app/selftest/StepFill.cpp
+    src/app/selftest/StepFine.cpp
+    src/app/selftest/StepGate.cpp
+    src/app/selftest/StepMod.cpp
+    src/app/selftest/StepRamp.cpp
     src/app/selftest/StepRecord.cpp
     src/app/selftest/StepShift.cpp
+    src/app/selftest/StepTransform.cpp
     src/app/selftest/StepTriplet.cpp
     src/app/selftest/Stretch.cpp
     src/app/selftest/Synth.cpp

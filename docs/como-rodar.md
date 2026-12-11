@@ -118,13 +118,30 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    passos** (a linha fica só com esses passos ligados: o hat a cada 2, o kick a cada 4) e **girar um passo** para a direita ou
    para a esquerda (o que sai de um lado volta do outro, com força, roll, chance, tom e pan junto). Ctrl+Z volta. Vale na grade
    de tercina também. Pela IA: `steps.fill {channel, every, offset?, velocity?}` e `steps.shift {channel, by}` (by negativo = esquerda).
+   **Rampa de força (11/12):** no mesmo submenu, **Crescendo na força** (40 a 127) e **Decrescendo** (127 a 40) mudam a força dos
+   passos ligados em linha reta, na ordem da linha: o hat que cresce antes do drop. Os desligados não mudam. Pela IA:
+   `steps.ramp {channel, from, to}` com qualquer força de 1 a 127.
+   **Espelhar e inverter (11/12):** no mesmo submenu, **Espelhar** põe a linha de trás para frente (cada passo leva força,
+   roll, chance, tom e pan junto) e **Inverter** liga os desligados e desliga os ligados (o contratempo do kick vira hat).
+   Ctrl+Z volta. Pela IA: `steps.transform {channel, mode: "reverse" | "invert"}`.
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
+   **Filtrar canais (11/12):** a caixa com a lupa no rodapé, ao lado de "Adicionar canal", mostra só os canais com o texto
+   no nome ("hat" acha Hat e Open hat). É só a tela: o projeto não muda, e Esc limpa. O rodapé diz quantos aparecem.
    **Passos mais ricos (26/10):** **Ctrl+Shift + roda** muda o tom do passo (semitons sobre a nota do canal). **Shift + botão direito**
    num passo abre o menu dele: **chance de tocar** (100% a 10%), **tom** e **pan** (só nos canais de sample). O passo mostra o tom
    em cima à esquerda, a chance em cima à direita e o pan num traço embaixo. Pela IA: `steps.set` com `chance`, `pitch` e `pan`.
    - **Atraso (10/12):** no mesmo menu, **Atraso (fora da grade)** tira o passo do tempo exato: **atrasado** (o hat ou o snare
      "atrás do tempo") ou **adiantado**, de 5% a 25% do passo (pela IA, de -50 a 50 com `steps.set shift`). O roll anda junto, e o
      passo mostra um traço na borda para onde andou. O passo 1 adiantado começa no começo do padrão. "Voltar ao padrão" zera o atraso.
+   - **Ajuste fino (11/12):** no mesmo menu, **Ajuste fino do tom** sobe ou desce o passo de 5 a 50 cents (pela IA, de -100 a
+     100 com `steps.set fine`): o hat um pouco mais agudo, o 808 que encaixa no tom. Vai pela curva de pitch da nota, como o
+     pitch bend desenhado, então segue o alcance de bend do canal. "Voltar ao padrão" zera o ajuste.
+   - **Mod (11/12):** no mesmo menu, **Mod (roda de mod, CC1)** põe a roda de mod do passo em 25 a 100% (pela IA, de 0 a
+     100 com `steps.set mod`). Serve no WHYNOT Synth (a roda é uma fonte da matriz de modulação) e nos plugins que leem a
+     roda, como o filtro ou o vibrato só naquele passo. Sai também no MIDI exportado. "Voltar ao padrão" zera o mod.
+   - **Duração (11/12):** no mesmo menu, **Duração (gate)** faz a nota do passo durar 10 a 100% do passo (pela IA, de 1 a
+     100 com `steps.set gate`): o baixo curto e seco, o pad que respira. **Automática** (0) é o de sempre: até o próximo
+     passo, ou o one-shot. No roll, vale para cada golpe. "Voltar ao padrão" volta para automática.
    - **Chance:** cada volta do padrão sorteia o passo inteiro (o roll junto). O sorteio é fixo: o play, o WAV e o MIDI exportado
      saem iguais, e cada bloco da playlist sorteia do seu jeito (as duas metades de um bloco cortado, como o bloco inteiro). No PAT
      com o loop ligado, um padrão com chance toca 8 voltas antes de repetir o sorteio (o relógio conta até lá). No 808, o passo que

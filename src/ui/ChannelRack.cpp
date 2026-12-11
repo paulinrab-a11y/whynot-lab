@@ -650,7 +650,7 @@ void ChannelRack::paint (juce::Graphics& g)
         g.setFont (font (type::body));   // dica: 13 px, a revisão de iniciante pediu
         const auto hint = channelFilter.isNotEmpty()
             ? juce::String ((int) rows.size()) + " de " + juce::String (totalChannels) + " canais com \"" + channelFilter + "\" no nome. Esc limpa o filtro."_t
-            : "Clique liga o passo, arraste pinta, botão direito apaga. Roda: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: chance, tom, pan, atraso e ajuste fino."_t;
+            : "Clique liga o passo, arraste pinta, botão direito apaga. Roda: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: o menu do passo (chance, tom, pan, atraso, ajuste fino e mod)."_t;
         g.drawText (hint, filterBounds().getRight() + 16, getHeight() - footerHeight, getWidth() - filterBounds().getRight() - 32, footerHeight - 4,
                     juce::Justification::centredLeft);
     }
@@ -1010,7 +1010,8 @@ juce::String ChannelRack::getTooltip()
                    + (s.pan != 0 ? ", pan "_t + juce::String (std::abs (s.pan)) + (s.pan < 0 ? " E" : " D") : juce::String())
                    + (s.shift != 0 ? ", "_t + (s.shift > 0 ? "atrasado "_t : "adiantado "_t) + juce::String (std::abs (s.shift)) + "%" : juce::String())
                    + (s.fine != 0 ? ", ajuste fino "_t + (s.fine > 0 ? "+" : "") + juce::String (s.fine) + " cents" : juce::String())
-                   + ". Rodinha: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: chance, tom, pan, atraso e ajuste fino."_t;
+                   + (s.mod != 0 ? ", mod "_t + juce::String (s.mod) + "%" : juce::String())
+                   + ". Rodinha: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: o menu do passo (chance, tom, pan, atraso, ajuste fino e mod)."_t;
     }
 
     return {};
@@ -1029,7 +1030,7 @@ void ChannelRack::showStepMenu (int row, int step)
         return;
 
     const auto& s = rows[(size_t) row].steps[(size_t) step];
-    juce::PopupMenu menu, chance, pitch, pan, shift, fine;
+    juce::PopupMenu menu, chance, pitch, pan, shift, fine, mod;
     menu.addSectionHeader ("Passo "_t + juce::String (step + 1));
 
     // ids: 1000 + chance, 2024 + tom, 3100 + pan, 4000 voltar ao padrão
@@ -1059,9 +1060,15 @@ void ChannelRack::showStepMenu (int row, int step)
         fine.addItem (6100 + v, v == 0 ? "Sem ajuste"_t : (v > 0 ? "+" : "") + juce::String (v) + " cents", true, s.fine == v);
 
     menu.addSubMenu ("Ajuste fino do tom"_t, fine);
+
+    // ids: 7000 + % (11/12): a roda de mod (CC1) do passo
+    for (int v : { 100, 75, 50, 25, 0 })
+        mod.addItem (7000 + v, v == 0 ? "Sem mod"_t : juce::String (v) + "%", true, s.mod == v);
+
+    menu.addSubMenu ("Mod (roda de mod, CC1)"_t, mod);
     menu.addSeparator();
-    menu.addItem (4000, "Voltar ao padrão (chance, tom, pan, atraso e ajuste fino)"_t,
-                  s.chance != 100 || s.pitch != 0 || s.pan != 0 || s.shift != 0 || s.fine != 0);
+    menu.addItem (4000, "Voltar ao padrão (chance, tom, pan, atraso, ajuste fino e mod)"_t,
+                  s.chance != 100 || s.pitch != 0 || s.pan != 0 || s.shift != 0 || s.fine != 0 || s.mod != 0);
 
     const auto id = rows[(size_t) row].id;
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (stepBounds (row, step))),
@@ -1080,7 +1087,9 @@ void ChannelRack::showStepMenu (int row, int step)
                                 o->setProperty ("pan", 0);
                                 o->setProperty ("shift", 0);
                                 o->setProperty ("fine", 0);
+                                o->setProperty ("mod", 0);
                             }
+                            else if (choice >= 7000)  o->setProperty ("mod", choice - 7000);
                             else if (choice >= 6000)  o->setProperty ("fine", choice - 6100);
                             else if (choice >= 5000)  o->setProperty ("shift", choice - 5050);
                             else if (choice >= 3000)  o->setProperty ("pan", choice - 3100);

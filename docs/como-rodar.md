@@ -130,6 +130,9 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    - **Ajuste fino (11/12):** no mesmo menu, **Ajuste fino do tom** sobe ou desce o passo de 5 a 50 cents (pela IA, de -100 a
      100 com `steps.set fine`): o hat um pouco mais agudo, o 808 que encaixa no tom. Vai pela curva de pitch da nota, como o
      pitch bend desenhado, então segue o alcance de bend do canal. "Voltar ao padrão" zera o ajuste.
+   - **Mod (11/12):** no mesmo menu, **Mod (roda de mod, CC1)** põe a roda de mod do passo em 25 a 100% (pela IA, de 0 a
+     100 com `steps.set mod`). Serve no WHYNOT Synth (a roda é uma fonte da matriz de modulação) e nos plugins que leem a
+     roda, como o filtro ou o vibrato só naquele passo. Sai também no MIDI exportado. "Voltar ao padrão" zera o mod.
    - **Chance:** cada volta do padrão sorteia o passo inteiro (o roll junto). O sorteio é fixo: o play, o WAV e o MIDI exportado
      saem iguais, e cada bloco da playlist sorteia do seu jeito (as duas metades de um bloco cortado, como o bloco inteiro). No PAT
      com o loop ligado, um padrão com chance toca 8 voltas antes de repetir o sorteio (o relógio conta até lá). No 808, o passo que

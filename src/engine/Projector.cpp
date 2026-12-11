@@ -356,6 +356,9 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
 
                 if (s.fine != 0)   // ajuste fino (11/12): uma curva de pitch parada, no valor do passo
                     n.pitch = { { 0, (float) s.fine / 100.0f } };
+
+                if (s.mod != 0)    // mod do passo (11/12): uma curva de mod parada (CC1), no valor do passo
+                    n.mod = { { 0, (float) s.mod / 100.0f } };
                 n.key = juce::jlimit (0, 127, channel.rootKey + s.pitch);   // o tom do passo (26/10)
                 n.velocity = s.velocity;
                 n.pan = channel.kind == "sampler" ? s.pan : 0;   // o pan do passo só existe no sampler

@@ -118,6 +118,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runOggExportSelfTest (ctx);
     runStepFineSelfTest (ctx);
     runRackFilterSelfTest (ctx);
+    runStepModSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

@@ -59,6 +59,7 @@ struct Step
     int pan = 0;          // -100 (esquerda) .. 100 (direita): só nos canais de sample
     int shift = 0;        // atraso do passo (10/12): -50..50 % do passo, antes (-) ou depois (+) da grade; o roll vai junto
     int fine = 0;         // ajuste fino do tom (11/12): -100..100 cents, pela curva de pitch da nota (pitch wheel do canal)
+    int mod = 0;          // mod do passo (11/12): 0..100 % da roda de mod (CC1), pela curva de mod da nota; 0 = sem
 
     bool operator== (const Step&) const = default;
 };

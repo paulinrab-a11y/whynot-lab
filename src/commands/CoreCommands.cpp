@@ -646,6 +646,8 @@ void registerCoreCommands (CommandRegistry& r)
                                                     "O micro-timing do hat e do snare atrás do tempo"_t },
                        { "fine", "integer", false, "Ajuste fino do tom do passo em cents, -100 a 100 (o hat um pouco mais agudo, "
                                                    "o 808 que encaixa no tom); 0 = sem ajuste"_t },
+                       { "mod", "integer", false, "Roda de mod (CC1) do passo, 0 a 100 %: o synth e os plugins que leem a roda "
+                                                  "(filtro, vibrato) mudam só naquele passo; 0 = sem"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
@@ -678,6 +680,7 @@ void registerCoreCommands (CommandRegistry& r)
                  if (params::has (a, "pan"))       s.pan = juce::jlimit (-100, 100, (int) params::number (a, "pan", s.pan));
                  if (params::has (a, "shift"))     s.shift = juce::jlimit (-50, 50, (int) params::number (a, "shift", s.shift));
                  if (params::has (a, "fine"))      s.fine = juce::jlimit (-100, 100, (int) params::number (a, "fine", s.fine));
+                 if (params::has (a, "mod"))       s.mod = juce::jlimit (0, 100, (int) params::number (a, "mod", s.mod));
 
                  return CommandResult::success();
              } });

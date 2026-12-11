@@ -1396,6 +1396,9 @@ juce::String toJsonReference (const Project& p)
                     if (s.mod != 0)     // mod do passo (11/12): opcional
                         set (so, "mod", s.mod);
 
+                    if (s.gate != 0)    // duração do passo (11/12): opcional
+                        set (so, "gate", s.gate);
+
                     on.add (so);
                 }
             }
@@ -2337,6 +2340,9 @@ juce::String toJson (const Project& p)
                     if (s.mod != 0)     // mod do passo (11/12): opcional, igual ao toJsonReference
                         w.member ("mod", s.mod);
 
+                    if (s.gate != 0)    // duração do passo (11/12): opcional, igual ao toJsonReference
+                        w.member ("gate", s.gate);
+
                     w.endObject();
                 }
 
@@ -3047,6 +3053,7 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                             s.shift = juce::jlimit (-50, 50, getInt (so, "shift", 0));   // atraso do passo (10/12)
                             s.fine = juce::jlimit (-100, 100, getInt (so, "fine", 0));    // ajuste fino do passo (11/12)
                             s.mod = juce::jlimit (0, 100, getInt (so, "mod", 0));          // mod do passo (11/12)
+                            s.gate = juce::jlimit (0, 100, getInt (so, "gate", 0));        // duração do passo (11/12)
                         }
                     }
 

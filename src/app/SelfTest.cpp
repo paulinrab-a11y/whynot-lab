@@ -120,6 +120,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runRackFilterSelfTest (ctx);
     runStepModSelfTest (ctx);
     runStepRampSelfTest (ctx);
+    runStepGateSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

@@ -648,6 +648,8 @@ void registerCoreCommands (CommandRegistry& r)
                                                    "o 808 que encaixa no tom); 0 = sem ajuste"_t },
                        { "mod", "integer", false, "Roda de mod (CC1) do passo, 0 a 100 %: o synth e os plugins que leem a roda "
                                                   "(filtro, vibrato) mudam só naquele passo; 0 = sem"_t },
+                       { "gate", "integer", false, "Duração do passo, 1 a 100 % do passo (o baixo curto e seco, o pad que respira); "
+                                                   "0 = automática (até o próximo passo)"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
@@ -681,6 +683,7 @@ void registerCoreCommands (CommandRegistry& r)
                  if (params::has (a, "shift"))     s.shift = juce::jlimit (-50, 50, (int) params::number (a, "shift", s.shift));
                  if (params::has (a, "fine"))      s.fine = juce::jlimit (-100, 100, (int) params::number (a, "fine", s.fine));
                  if (params::has (a, "mod"))       s.mod = juce::jlimit (0, 100, (int) params::number (a, "mod", s.mod));
+                 if (params::has (a, "gate"))      s.gate = juce::jlimit (0, 100, (int) params::number (a, "gate", s.gate));
 
                  return CommandResult::success();
              } });

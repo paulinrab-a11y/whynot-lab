@@ -376,6 +376,11 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
                 base[i].length = juce::jmax (1, next - base[i].start);
             }
         }
+
+        // duração do passo (11/12): o gate em % do passo (ou do golpe do roll) vale por cima da automática
+        for (size_t i = 0; i < base.size(); ++i)
+            if (const auto& s = steps[(size_t) origin[i].step]; s.gate > 0)
+                base[i].length = juce::jmax (1, stepLen / s.roll * s.gate / 100);
     }
 
     const size_t stepNotes = base.size();

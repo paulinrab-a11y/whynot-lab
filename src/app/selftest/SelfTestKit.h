@@ -160,6 +160,7 @@ void runStepFineSelfTest (SelfTestContext&);        // ajuste fino do tom por pa
 void runRackFilterSelfTest (SelfTestContext&);      // filtro de canais no rack (11/12)
 void runStepModSelfTest (SelfTestContext&);         // mod por passo (11/12)
 void runStepRampSelfTest (SelfTestContext&);        // rampa de força nos passos (11/12)
+void runStepGateSelfTest (SelfTestContext&);        // duração (gate) por passo (11/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

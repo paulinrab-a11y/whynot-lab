@@ -135,7 +135,7 @@ namespace whynot::changescope
         // efeitos de afinação, importar, reamostrar, consolidar, o take gravado, armar canal e trilha, e o
         // midiMap (que não tem bit)
         "channel.addSampler", "channel.addAudio", "channel.addPiano", "channel.addSynth", "channel.addPlugin",
-        "channel.addSlicer", "channel.addKit", "channel.remove", "channel.renderInPlace", "mixer.removeTrack",
+        "channel.addSlicer", "channel.addKit", "channel.duplicate", "channel.remove", "channel.renderInPlace", "mixer.removeTrack",
         "playlist.addItem", "project.setKey", "project.resample", "project.importFrom", "project.cleanup", "project.setProducerTag", "audio.consolidate",
         "record.commitTake", "record.arm", "midi.map", "midi.unmap",
 

@@ -1340,6 +1340,7 @@ void ChannelRack::showTapeMenu (int row)
         menu.addItem (14, "Exportar o MIDI só deste canal..."_t);
 
     menu.addSeparator();
+    menu.addItem (15, "Duplicar canal (com os passos e as notas)"_t);
     menu.addItem (3, "Remover canal");
 
     const auto id = rows[(size_t) row].id;
@@ -1397,6 +1398,7 @@ void ChannelRack::showTapeMenu (int row)
                             if (choice == 8) app.run ("plugin.openEditor", args ({ { "channel", id } }));
                             if (choice == 9) showSamplerPanel (row);
                             if (choice == 13) placeInPlaylist (id);
+                            if (choice == 15) app.run ("channel.duplicate", args ({ { "channel", id } }));
 
                             if (choice >= 50 && choice <= 58)
                                 app.run ("channel.setChoke", args ({ { "channel", id }, { "group", choice - 50 } }));

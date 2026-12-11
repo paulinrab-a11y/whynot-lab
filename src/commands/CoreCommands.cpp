@@ -401,6 +401,59 @@ void registerCoreCommands (CommandRegistry& r)
                  return CommandResult::success();
              } });
 
+    // duplicar canal (12/12): o hat com os mesmos passos para fazer a variação, o 808 com o mesmo som numa outra linha
+    r.add ({ "channel.duplicate", "Duplicar canal"_t,
+             schema ({ { "channel", "string", true, "Id do canal" },
+                       { "name", "string", false, "Nome da cópia; padrão = o nome com \" 2\""_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 const auto sourceId = params::string (a, "channel");
+                 const auto* source = p.findChannel (sourceId);
+
+                 if (source == nullptr)
+                     return CommandResult::fail ("Canal não encontrado: "_t + sourceId);
+
+                 Channel copy = *source;   // som, sampler, plugin, camadas, swing, choke...
+                 copy.id = makeId ("ch");
+                 copy.name = params::string (a, "name", source->name + " 2").trim();
+
+                 // a trilha própria do original vira uma trilha própria da cópia, com os efeitos (ids novos; os macros seguem)
+                 juce::String mixerId;
+
+                 if (const auto* track = p.findMixer (source->output); track != nullptr && track->autoFor == sourceId)
+                 {
+                     MixerTrack mx = *track;
+                     mx.id = makeId ("mx");
+                     mx.name = copy.name;
+                     mx.autoFor = copy.id;
+                     std::map<juce::String, juce::String> renamed;
+
+                     for (auto& ins : mx.inserts)
+                         ins.id = renamed[ins.id] = makeId ("fx");
+
+                     for (auto& macro : mx.macros)
+                         for (auto& link : macro.links)
+                             if (renamed.count (link.insert) != 0)
+                                 link.insert = renamed[link.insert];
+
+                     copy.output = mixerId = mx.id;
+                     insertBeforeMaster (p, mx);
+                 }
+
+                 // os passos, as notas e a grade do original, em todos os padrões (não os takes do comping)
+                 for (auto& pat : p.patterns)
+                 {
+                     if (auto it = pat.steps.find (sourceId); it != pat.steps.end())   pat.steps[copy.id] = it->second;
+                     if (auto it = pat.notes.find (sourceId); it != pat.notes.end())   pat.notes[copy.id] = it->second;
+                     if (auto it = pat.stepGrid.find (sourceId); it != pat.stepGrid.end()) pat.stepGrid[copy.id] = it->second;
+                 }
+
+                 const auto at = std::find_if (p.channels.begin(), p.channels.end(), [&] (const Channel& x) { return x.id == sourceId; });
+                 p.channels.insert (std::next (at), copy);   // logo abaixo do original
+                 return CommandResult::success (object ({ { "channel", copy.id }, { "mixerTrack", mixerId } }));
+             } });
+
     r.add ({ "channel.rename", "Renomear canal",
              schema ({ { "channel", "string", true, "Id do canal" }, { "name", "string", true, "Nome novo" } }), true,
              [] (CommandContext& c, const juce::var& a)

@@ -155,6 +155,7 @@ namespace
         Entry { "channel.addSlicer",          reading ("path") },
         Entry { "channel.addSynth",           ok() },
         Entry { "channel.detectRoot",         ok() },
+        Entry { "channel.duplicate",          ok() },   // duplicar canal (12/12)
         Entry { "channel.layers",             ok() },
         Entry { "channel.remove",             ok() },
         Entry { "channel.removeLayer",        ok() },

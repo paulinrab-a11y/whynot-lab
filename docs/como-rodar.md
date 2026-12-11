@@ -129,6 +129,10 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    roll, chance, tom e pan junto) e **Inverter** liga os desligados e desliga os ligados (o contratempo do kick vira hat).
    Ctrl+Z volta. Pela IA: `steps.transform {channel, mode: "reverse" | "invert"}`.
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
+   **Duplicar canal (12/12):** botão direito no nome do canal, **Duplicar canal (com os passos e as notas)**: a cópia
+   ("Hat 2") fica logo abaixo, com o mesmo som, os passos e as notas em todos os padrões, e uma trilha de mixer própria
+   com os mesmos efeitos. Para fazer a variação do hat ou dobrar o clap sem montar tudo de novo. Ctrl+Z desfaz. Pela IA:
+   `channel.duplicate {channel, name?}`. Os blocos da playlist e as raias de automação do original não são copiados.
    **Filtrar canais (11/12):** a caixa com a lupa no rodapé, ao lado de "Adicionar canal", mostra só os canais com o texto
    no nome ("hat" acha Hat e Open hat). É só a tela: o projeto não muda, e Esc limpa. O rodapé diz quantos aparecem.
    **Passos mais ricos (26/10):** **Ctrl+Shift + roda** muda o tom do passo (semitons sobre a nota do canal). **Shift + botão direito**

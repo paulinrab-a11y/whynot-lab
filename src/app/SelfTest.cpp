@@ -121,6 +121,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runStepModSelfTest (ctx);
     runStepRampSelfTest (ctx);
     runStepGateSelfTest (ctx);
+    runStepTransformSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

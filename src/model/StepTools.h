@@ -49,6 +49,20 @@ inline void rotate (std::vector<Step>& steps, int by)
     std::rotate (steps.begin(), steps.begin() + (n - k) % n, steps.end());
 }
 
+/** Espelhar (11/12): a linha de trás para frente, cada passo com força, roll, chance, tom e pan junto. */
+inline void reverse (std::vector<Step>& steps)   { std::reverse (steps.begin(), steps.end()); }
+
+/** Inverter (11/12): os ligados desligam e os desligados ligam (o contratempo do kick). Devolve quantos ficaram ligados. */
+inline int invert (std::vector<Step>& steps)
+{
+    int on = 0;
+
+    for (auto& s : steps)
+        on += (s.on = ! s.on) ? 1 : 0;
+
+    return on;
+}
+
 /** Rampa de força (11/12): os passos ligados vão da força `from` à `to` em linha reta, na ordem da linha (o hat que cresce).
     Os desligados não mudam. Devolve quantos passos ganharam força nova. */
 inline int velocityRamp (std::vector<Step>& steps, int from, int to)

@@ -161,6 +161,7 @@ void runRackFilterSelfTest (SelfTestContext&);      // filtro de canais no rack 
 void runStepModSelfTest (SelfTestContext&);         // mod por passo (11/12)
 void runStepRampSelfTest (SelfTestContext&);        // rampa de força nos passos (11/12)
 void runStepGateSelfTest (SelfTestContext&);        // duração (gate) por passo (11/12)
+void runStepTransformSelfTest (SelfTestContext&);   // espelhar e inverter passos (11/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

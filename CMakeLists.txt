@@ -277,6 +277,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/StepRamp.cpp
     src/app/selftest/StepRecord.cpp
     src/app/selftest/StepShift.cpp
+    src/app/selftest/StepTransform.cpp
     src/app/selftest/StepTriplet.cpp
     src/app/selftest/Stretch.cpp
     src/app/selftest/Synth.cpp

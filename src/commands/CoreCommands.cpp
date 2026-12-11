@@ -840,6 +840,38 @@ void registerCoreCommands (CommandRegistry& r)
                  return CommandResult::success (object ({ { "on", on } }));
              } });
 
+    // espelhar e inverter (11/12): a linha de trás para frente, ou os ligados viram desligados
+    r.add ({ "steps.transform", "Espelhar ou inverter passos"_t,
+             schema ({ { "channel", "string", true, "Id do canal" },
+                       { "mode", "string", true, "reverse (de trás para frente) ou invert (ligados desligam, desligados ligam)"_t },
+                       { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* pat = targetPattern (p, a);
+                 const auto channel = params::string (a, "channel");
+                 const auto mode = params::string (a, "mode");
+
+                 if (pat == nullptr)
+                     return CommandResult::fail ("Padrão não encontrado."_t);
+
+                 if (p.findChannel (channel) == nullptr)
+                     return CommandResult::fail ("Canal não encontrado: "_t + channel);
+
+                 if (mode != "reverse" && mode != "invert")
+                     return CommandResult::fail ("Use mode reverse ou invert."_t);
+
+                 auto& steps = pat->steps[channel];
+                 steps.resize ((size_t) pat->stepCountFor (channel));
+
+                 if (mode == "reverse")
+                     steptools::reverse (steps);
+                 else
+                     steptools::invert (steps);
+
+                 return CommandResult::success (object ({ { "on", (int) std::count_if (steps.begin(), steps.end(), [] (const Step& s) { return s.on; }) } }));
+             } });
+
     // passos em tercina (07/12, docs/fl-x-whynot-2026-12.md): a grade dos passos de um canal no padrão
     r.add ({ "steps.setResolution", "Grade dos passos"_t,
              schema ({ { "channel", "string", true, "Id do canal" },

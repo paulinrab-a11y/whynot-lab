@@ -770,6 +770,17 @@ void ChannelRack::rampSteps (const juce::String& channel, int from, int to)
                   ! result.ok);
 }
 
+void ChannelRack::transformSteps (const juce::String& channel, const juce::String& mode)
+{
+    const auto result = app.run ("steps.transform", args ({ { "channel", channel }, { "mode", mode } }));
+
+    if (onStatus)
+        onStatus (result.ok ? (mode == "reverse" ? "Passos espelhados. Ctrl+Z volta."_t
+                                                 : "Passos invertidos: "_t + juce::String ((int) result.value["on"]) + " ligados. Ctrl+Z volta."_t)
+                            : result.error,
+                  ! result.ok);
+}
+
 void ChannelRack::setStep (int row, int step, bool on)
 {
     if (! juce::isPositiveAndBelow (row, (int) rows.size()) || ! juce::isPositiveAndBelow (step, stepsIn (row)))
@@ -1307,6 +1318,9 @@ void ChannelRack::showTapeMenu (int row)
         fillMenu.addSeparator();   // rampa de força (11/12): o hat que cresce ou some
         fillMenu.addItem (86, "Crescendo na força (40 a 127)"_t);
         fillMenu.addItem (87, "Decrescendo na força (127 a 40)"_t);
+        fillMenu.addSeparator();   // espelhar e inverter (11/12)
+        fillMenu.addItem (88, "Espelhar (de trás para frente)"_t);
+        fillMenu.addItem (89, "Inverter (ligados viram desligados)"_t);
         menu.addSubMenu ("Preencher e girar passos"_t, fillMenu);
     }
 
@@ -1389,6 +1403,7 @@ void ChannelRack::showTapeMenu (int row)
 
                             if (choice >= 80 && choice <= 83) fillSteps (id, fillChoices[choice - 80]);
                             if (choice == 84 || choice == 85) shiftSteps (id, choice == 84 ? 1 : -1);
+                            if (choice == 88 || choice == 89) transformSteps (id, choice == 88 ? "reverse" : "invert");
                             if (choice == 86 || choice == 87) rampSteps (id, choice == 86 ? 40 : 127, choice == 86 ? 127 : 40);
 
                             if (choice >= 70 && choice <= 72)

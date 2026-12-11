@@ -121,6 +121,9 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    **Rampa de força (11/12):** no mesmo submenu, **Crescendo na força** (40 a 127) e **Decrescendo** (127 a 40) mudam a força dos
    passos ligados em linha reta, na ordem da linha: o hat que cresce antes do drop. Os desligados não mudam. Pela IA:
    `steps.ramp {channel, from, to}` com qualquer força de 1 a 127.
+   **Espelhar e inverter (11/12):** no mesmo submenu, **Espelhar** põe a linha de trás para frente (cada passo leva força,
+   roll, chance, tom e pan junto) e **Inverter** liga os desligados e desliga os ligados (o contratempo do kick vira hat).
+   Ctrl+Z volta. Pela IA: `steps.transform {channel, mode: "reverse" | "invert"}`.
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
    **Filtrar canais (11/12):** a caixa com a lupa no rodapé, ao lado de "Adicionar canal", mostra só os canais com o texto
    no nome ("hat" acha Hat e Open hat). É só a tela: o projeto não muda, e Esc limpa. O rodapé diz quantos aparecem.

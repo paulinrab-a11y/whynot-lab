@@ -123,6 +123,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runStepGateSelfTest (ctx);
     runStepTransformSelfTest (ctx);
     runNoteStretchSelfTest (ctx);
+    runNoteLengthsSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

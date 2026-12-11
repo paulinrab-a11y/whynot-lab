@@ -361,7 +361,8 @@ void registerCompositionCommands (CommandRegistry& r)
                                                 "strum (dedilha os acordes, da grave para a aguda), arp (arpeja os acordes), chop (picota cada nota "
                                                 "em repetições no rate), flam (uma nota mais fraca logo antes de cada nota), flip (espelha: axis keys = a grave vira a aguda, "
                                                 "time = de trás para frente), limit (dobra as notas de oitava em oitava para dentro de low..high), velocity (forma da força: shape), "
-                                                "stretch (estica no tempo pelo factor: 2 = meia velocidade, 0,5 = dobro) "
+                                                "stretch (estica no tempo pelo factor: 2 = meia velocidade, 0,5 = dobro), "
+                                                "lengths (todas com a duração do rate: 1/32 a 1, o staccato) "
                                                 "ou quantize (puxa as notas para a grade do rate, com força amount e o fim junto com ends)"_t },
                        { "ids", "array", false, "Ids das notas; ausente = todas as notas do canal no padrão"_t },
                        { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas); "
@@ -453,6 +454,17 @@ void registerCompositionCommands (CommandRegistry& r)
 
                      changed = axis == "keys" ? notetools::flipKeys (notes, ids) : notetools::flipTime (notes, ids);
                  }
+                 else if (op == "lengths")
+                 {
+                     static const std::map<juce::String, int> lengths { { "1/32", 120 }, { "1/16t", 160 }, { "1/16", 240 }, { "1/8t", 320 },
+                                                                        { "1/8", 480 }, { "1/4", 960 }, { "1/2", 1920 }, { "1", 3840 } };
+                     const auto rate = params::string (a, "rate", "1/16");
+
+                     if (lengths.count (rate) == 0)
+                         return CommandResult::fail ("Duração desconhecida: "_t + rate + ". Use 1/32, 1/16t, 1/16, 1/8t, 1/8, 1/4, 1/2 ou 1 (compasso)."_t);
+
+                     changed = notetools::setLengths (notes, ids, lengths.at (rate));
+                 }
                  else if (op == "stretch")
                  {
                      const double factor = params::number (a, "factor", 2.0);
@@ -513,7 +525,7 @@ void registerCompositionCommands (CommandRegistry& r)
                  }
                  else
                  {
-                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, arp, chop, flam, flip, limit, velocity, quantize ou stretch."_t);
+                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, arp, chop, flam, flip, limit, velocity, quantize, stretch ou lengths."_t);
                  }
 
                  std::stable_sort (notes.begin(), notes.end(), [] (const Note& x, const Note& y) { return x.start < y.start; });

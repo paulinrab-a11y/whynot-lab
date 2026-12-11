@@ -1440,7 +1440,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
         { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
         { "chop", "Picotar" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" },
-        { "quantize", "Quantizar com força" }, { "stretch", "Esticar no tempo" } };
+        { "quantize", "Quantizar com força" }, { "stretch", "Esticar no tempo" }, { "lengths", "Duração igual" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
     auto a = args ({ { "channel", channel }, { "op", op }, { "amount", amount } });
@@ -2887,6 +2887,14 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     // esticar no tempo (12/12): o half-time do trap sem redesenhar a melodia
     addAction (menu, 76, "Meia velocidade: o dobro do tempo"_t, extraTool ("stretch", args ({ { "factor", 2.0 } })));
     addAction (menu, 77, "Dobro da velocidade: metade do tempo"_t, extraTool ("stretch", args ({ { "factor", 0.5 } })));
+    // duração igual (12/12): o staccato do pluck, o 808 de um tempo
+    juce::PopupMenu lengths;
+    int lengthId = 78;
+
+    for (auto* rate : { "1/32", "1/16", "1/8", "1/4", "1/2" })
+        addAction (lengths, lengthId++, juce::String (rate), extraTool ("lengths", args ({ { "rate", rate } })));
+
+    menu.addSubMenu ("Duração igual: todas as notas com"_t, lengths);
     int limitId = 72;
 
     for (int low : { 36, 48, 60 })

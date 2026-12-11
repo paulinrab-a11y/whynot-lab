@@ -498,6 +498,22 @@ inline int flipKeys (std::vector<Note>& notes, const std::set<int>& ids)
 
 /** Espelhar no tempo: a frase toca de trás para frente dentro do trecho que ela ocupa (o fim da última vira o
     começo da primeira). Shortcut: as curvas de pitch e mod da nota não viram junto; inverter quando alguém pedir. */
+/** Duração igual (12/12): cada nota escolhida passa a durar `length` ticks (o staccato do pluck, o 808 de um tempo).
+    O começo não muda. Devolve quantas mudaram. */
+inline int setLengths (std::vector<Note>& notes, const std::set<int>& ids, int length)
+{
+    int changed = 0;
+
+    for (auto& n : notes)
+        if (picked (ids, n) && n.length != length)
+        {
+            n.length = length;
+            ++changed;
+        }
+
+    return changed;
+}
+
 /** Esticar no tempo (12/12): começo e duração multiplicados por `factor`, a partir do começo da primeira nota escolhida
     (2 = meia velocidade, o half-time; 0,5 = dobro). As curvas de pitch e mod esticam junto. Devolve quantas mudaram. */
 inline int stretch (std::vector<Note>& notes, const std::set<int>& ids, double factor)

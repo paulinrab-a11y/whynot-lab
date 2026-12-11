@@ -149,8 +149,10 @@ juce::String StemSeparator::separate (const juce::File& source, const juce::Stri
         if (testBackend == nullptr && ! modelReady())
             return "O modelo de separação ainda não foi baixado (84 MB, uma vez só)."_t;
 
-        if (testBackend == nullptr && ! juce::SystemStats::hasAVX2())   // o motor sai compilado com /arch:AVX2
+       #if JUCE_MSVC   // só o build do Windows sai com /arch:AVX2; no Mac o Eigen usa o que o processador tem (NEON no chip da Apple)
+        if (testBackend == nullptr && ! juce::SystemStats::hasAVX2())
             return "Este processador não tem AVX2, que o motor de separação precisa (processadores de 2013 em diante)."_t;
+       #endif
     }
 
     Status s;

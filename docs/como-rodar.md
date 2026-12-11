@@ -105,6 +105,10 @@ xattr -dr com.apple.quarantine "/Applications/WHYNOT LAB.app"
 
 Na primeira gravação, o macOS pergunta se a WHYNOT LAB pode usar o microfone: responda **OK**. Se negou sem querer, libere em Ajustes do Sistema > Privacidade e Segurança > Microfone.
 
+**Plugins no Mac.** O app procura VST3 e AU. Os AU vêm do sistema sempre que uma pasta `Components` (`~/Library/Audio/Plug-Ins/Components` ou `/Library/Audio/Plug-Ins/Components`) estiver na lista de pastas, que já vem assim. Para não carregar AU, tire essas pastas da lista. Um AU atualizado não é aberto de novo pelo scan: bloqueie e desbloqueie para ler de novo.
+
+**Separar stems no Mac.** O mesmo motor do Windows, sem exigir AVX2 (roda no chip da Apple e no Intel). O modelo (84 MB) é baixado na primeira separação, como no Windows.
+
 O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada a instalar), registro de queda com dump e o atualizador automático (baixe o zip novo e troque o app).
 
 ## 5. Primeiro beat

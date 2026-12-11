@@ -2115,6 +2115,74 @@ static void testPitchWheel()
 
 // Filtro passa-baixa da voz (10/12): aberto não muda nada; fechado corta o agudo; ressonância no máximo e voz
 // roubada com o filtro fechado continuam finitas e sem salto.
+static void testVoiceLfo()
+{
+    std::printf ("LFO da voz do sampler\n");
+
+    constexpr double rate = 48000.0;
+    SampleData s;
+    s.sampleRate = rate;
+    s.rootKey = 60;
+    s.channels.assign (1, std::vector<float> ((std::size_t) rate));
+
+    for (std::size_t i = 0; i < s.channels[0].size(); ++i)
+        s.channels[0][i] = (float) (0.5 * std::sin (2.0 * pi * 440.0 * (double) i / rate) + 0.3 * std::sin (2.0 * pi * 6000.0 * (double) i / rate));
+
+    auto play = [&] (VoiceParams p)
+    {
+        SampleVoice voice;
+        voice.prepare (rate);
+        return renderVoice (voice, s, rate, 0.5, [&] (std::size_t pos) { if (pos == 0) voice.noteOn (60, 1.0f, false, p); });
+    };
+
+    const VoiceParams plain;
+    bool same = true;
+
+    for (int target = 0; target <= 3; ++target)
+    {
+        VoiceParams zero;
+        zero.lfoTarget = target;
+        zero.lfoHz = 7.0f;
+        zero.lfoAmount = 0.0f;
+        same = same && play (plain) == play (zero);
+    }
+
+    CHECK (same, "quantidade 0 (em qualquer alvo): a mesma saída, amostra por amostra");
+
+    VoiceParams trem;
+    trem.lfoTarget = 2;
+    trem.lfoHz = 10.0f;
+    trem.lfoAmount = 1.0f;
+    const auto t = play (trem);
+    // no vale do seno (fase 3/4 = 75 ms) o volume chega a zero; no pico (25 ms) fica cheio
+    const float peakTop = peakIn (t, 1100, 1300), peakValley = peakIn (t, 3550, 3650);
+    CHECK (peakValley < peakTop * 0.05f, "volume 100%%: o vale some (%.4f contra %.4f no pico)", peakValley, peakTop);
+
+    bool finite = true;
+
+    for (int target = 1; target <= 3; ++target)
+    {
+        VoiceParams wild;
+        wild.lfoTarget = target;
+        wild.lfoHz = 20.0f;
+        wild.lfoAmount = 1.0f;
+        wild.filterReso = 1.0f;
+        wild.filterHz = 300.0f;
+        const auto out = play (wild);
+        for (float v : out) finite = finite && std::isfinite (v);
+        finite = finite && peakIn (out, 0, out.size()) < 20.0f;
+    }
+
+    CHECK (finite, "20 Hz com quantidade 100%% e ressonância 1, nos três alvos: finito e sem estouro");
+
+    VoiceParams bad;
+    bad.lfoTarget = 99;
+    bad.lfoHz = std::numeric_limits<float>::quiet_NaN();
+    bad.lfoAmount = 5.0f;
+    const auto clean = sanitized (bad);
+    CHECK (clean.lfoTarget == 3 && clean.lfoHz == 5.0f && clean.lfoAmount == 1.0f, "valores fora da faixa e NaN são corrigidos");
+}
+
 static void testVoiceFilter()
 {
     std::printf ("Filtro da voz do sampler\n");
@@ -2186,6 +2254,7 @@ int main (int argc, char* argv[])
     testPianoStreaming();
     testPitchWheel();
     testVoiceFilter();
+    testVoiceLfo();
 
     std::printf (failures == 0 ? "\nTODOS OS TESTES PASSARAM\n" : "\n%d TESTE(S) FALHARAM\n", failures);
     return failures == 0 ? 0 : 1;

@@ -773,6 +773,10 @@ void registerCompositionCommands (CommandRegistry& r)
                        { "start", "number", false, "Onde a leitura do sample começa (0 a 0,99)"_t },
                        { "filterHz", "number", false, "Filtro passa-baixa: o corte em Hz (20 a 20000; 20000 = aberto)"_t },
                        { "filterReso", "number", false, "Ressonância do filtro, de 0 (plana) a 1 (pico forte no corte)"_t },
+                       { "lfoTarget", "string", false, "LFO: off, pitch (vibrato, até ±2 st), volume (tremolo) ou cutoff (o corte do filtro, até ±3 oitavas); "
+                                                        "também aceita 0 a 3"_t },
+                       { "lfoHz", "number", false, "Velocidade do LFO em Hz (0,05 a 20; padrão 5)"_t },
+                       { "lfoAmount", "number", false, "Quantidade do LFO, de 0 (nada) a 1"_t },
                        { "loop", "boolean", false, "Laço: enquanto a nota soa, volta do fim do laço para o começo dele (a nota mais longa que o sample continua)"_t },
                        { "loopStart", "number", false, "Começo do laço, em fração do sample (0 a 1)"_t },
                        { "loopEnd", "number", false, "Fim do laço, em fração do sample (0 a 1, depois do começo)"_t },
@@ -811,6 +815,23 @@ void registerCompositionCommands (CommandRegistry& r)
                  ch->start       = value ("start",       ch->start,       0.0f, 0.99f);
                  ch->filterHz    = (float) std::round (value ("filterHz", ch->filterHz, 20.0f, 20000.0f) * 10.0f) / 10.0f;   // as casas do .wnl
                  ch->filterReso  = (float) std::round (value ("filterReso", ch->filterReso, 0.0f, 1.0f) * 1000.0f) / 1000.0f;
+
+                 if (a.hasProperty ("lfoTarget"))
+                 {
+                     static const juce::StringArray targets { "off", "pitch", "volume", "cutoff" };
+                     const auto t = a["lfoTarget"];
+                     const int index = t.isString() ? targets.indexOf (t.toString().trim().toLowerCase())
+                                     : (t.isInt() || t.isInt64() || t.isDouble()) && std::isfinite ((double) t) ? juce::roundToInt (juce::jlimit (-1.0, 4.0, (double) t))
+                                     : -1;
+
+                     if (index < 0 || index > 3)
+                         return CommandResult::fail ("Alvo do LFO desconhecido: "_t + t.toString() + ". Use off, pitch, volume ou cutoff."_t);
+
+                     ch->lfoTarget = index;
+                 }
+
+                 ch->lfoHz       = (float) std::round (value ("lfoHz", ch->lfoHz, 0.05f, 20.0f) * 100.0f) / 100.0f;   // as casas do .wnl
+                 ch->lfoAmount   = (float) std::round (value ("lfoAmount", ch->lfoAmount, 0.0f, 1.0f) * 1000.0f) / 1000.0f;
 
                  // Pontos do laço com 6 casas, as mesmas do .wnl: salvar e reabrir dá o mesmo laço.
                  auto point = [] (float v) { return (float) (std::round ((double) v * 1.0e6) / 1.0e6); };

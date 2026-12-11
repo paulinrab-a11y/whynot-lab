@@ -9,6 +9,7 @@
 #include "../../src/control/ControlPolicy.h"
 #include "../../src/control/WsProtocol.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -50,6 +51,16 @@ static std::string bytesToString (const std::vector<std::uint8_t>& v)   { return
 static constexpr std::array<std::uint8_t, 4> mask { 0x37, 0xFA, 0x21, 0x3D };
 
 //==============================================================================
+
+/** O separador do caminho normalizado: "\\" no Windows, "/" no Mac (ControlPolicy, normalisePath). */
+static std::string native (std::string s)
+{
+   #if ! defined (_WIN32)
+    std::replace (s.begin(), s.end(), '\\', '/');
+   #endif
+    return s;
+}
+
 static void testSha1AndBase64()
 {
     std::printf ("SHA-1 e base64\n");
@@ -555,7 +566,7 @@ static void testPaths()
 
     // o resolveLinks devolve a caixa do disco nas partes que existem; é o que deixa o checkPath comparar exato
     const auto otherCase = checkPath (b + "\\PERMITIDA\\SUB\\nova\\beat.wav", roots);
-    CHECK (otherCase.verdict == PathVerdict::inside && otherCase.path.find ("\\Permitida\\sub\\nova\\beat.wav") != std::string::npos,
+    CHECK (otherCase.verdict == PathVerdict::inside && otherCase.path.find (native ("\\Permitida\\sub\\nova\\beat.wav")) != std::string::npos,
            "o caminho em outra caixa volta com a caixa do disco e fica dentro (%s)", otherCase.path.c_str());
 
     CHECK (checkPath (b + "\\outra\\beat.wav", roots).verdict == PathVerdict::outside, "arquivo na outra pasta: fora");
@@ -774,6 +785,14 @@ static void testFuzz()
                   && q.find ("\\..\\") == std::string::npos && q.find ("\\.\\") == std::string::npos
                   && ws::isValidUtf8 (q);
 
+       #if ! defined (_WIN32)
+        // Mac: também a forma "/pasta/arquivo", com as mesmas regras
+        shape = shape || (q[0] == '/' && q.find ('\\') == std::string::npos && q.find (':') == std::string::npos
+                          && q.find ("//") == std::string::npos && (q.size() == 1 || q.back() != '/')
+                          && q.find ("/../") == std::string::npos && q.find ("/./") == std::string::npos
+                          && ws::isValidUtf8 (q));
+       #endif
+
         const auto again = normalisePath (q);
         pathsOk = pathsOk && shape && again.ok && again.path == q;
     }
@@ -806,9 +825,9 @@ static void testCommandPolicy()
 {
     std::printf ("Tabela de risco dos comandos\n");
 
-    CHECK (ruleCount() == 307, "307 comandos classificados: os 220 do main d27a974 (23/10), os 18 do bloco 4, as 2 das raias sem teto, as 2 do pitch bend, os 3 da "
+    CHECK (ruleCount() == 311, "311 comandos classificados: os 220 do main d27a974 (23/10), os 18 do bloco 4, as 2 das raias sem teto, as 2 do pitch bend, os 3 da "
                                "automação completa (26/10), os 6 da voz na playlist, os 7 da afinação nota a nota e os 3 da playlist fatia 6 (27/10) "
-                               "e os 3 do swing e do começo do play no PAT (29/10), o separar bloco por canal, os 7 dos templates e os 2 das tags dos sons (16/11) os 7 dos grupos e pastas (04/12), o plugin isolado e os 4 dos stems (06/12), a tag de produtor (2), a forma da automação, limpar o projeto e a cor do canal e a gravação passo a passo, a grade dos passos em tercina (07/12), os 2 do gravador sempre ligado (07/12), encaixar na escala ao tocar e os 5 dos arranjos (08/12) a janela do plugin na frente (09/12) o solo de um insert, a curva de ganho no bloco, quantizar áudio e os 2 do comping de MIDI (10/12) (%zu)",
+                               "e os 3 do swing e do começo do play no PAT (29/10), o separar bloco por canal, os 7 dos templates e os 2 das tags dos sons (16/11) os 7 dos grupos e pastas (04/12), o plugin isolado e os 4 dos stems (06/12), a tag de produtor (2), a forma da automação, limpar o projeto e a cor do canal e a gravação passo a passo, a grade dos passos em tercina (07/12), os 2 do gravador sempre ligado (07/12), encaixar na escala ao tocar e os 5 dos arranjos (08/12) a janela do plugin na frente (09/12) o solo de um insert, a curva de ganho no bloco, quantizar áudio, os 2 do comping de MIDI e os 2 de preencher e girar passos e o export em FLAC e em OGG (10/12) (%zu)",
            ruleCount());
     CHECK (ruleFor ("playlist.splitByChannel").risk == Risk::free,
            "bloco por canal: separar o bloco por canal é livre (só o projeto, com desfazer)");
@@ -988,7 +1007,7 @@ static void testCommandPaths()
         const auto out = one (c.command, c.param, c.list, b + "\\outra\\beat.wav");
         const auto up = one (c.command, c.param, c.list, b + "\\Projeto\\..\\outra\\beat.wav");
         const bool normalised = in.ok && in.paths.size() == 1 && in.paths[0].param == c.param && in.paths[0].access == c.access
-                             && in.paths[0].index == (c.list ? 0 : -1) && in.paths[0].path.find ("\\Projeto\\Audio\\beat.wav") != std::string::npos;
+                             && in.paths[0].index == (c.list ? 0 : -1) && in.paths[0].path.find (native ("\\Projeto\\Audio\\beat.wav")) != std::string::npos;
 
         bool refuses = true;
 
@@ -1019,7 +1038,7 @@ static void testCommandPaths()
 
         const auto kit = check ("channel.addSampler", { { "path", -1, b + "\\Kit\\WHYNOT Kick.wav" }, { "name", -1, "Kick" } }, "");
         CHECK (is (kit, Want::inside) && kit.paths[0].param == "path" && kit.paths[0].index == -1 && kit.paths[0].access == Access::read
-               && kit.paths[0].path == readRoots.back() + "\\WHYNOT Kick.wav",
+               && kit.paths[0].path == readRoots.back() + native ("\\WHYNOT Kick.wav"),
                "channel.addSampler com um sample que existe na pasta do kit (só leitura), sem projeto salvo: livre, com o caminho do disco (%s)",
                ! kit.paths.empty() ? kit.paths[0].path.c_str() : kit.reason.c_str());
 
@@ -1078,7 +1097,7 @@ static void testCommandPaths()
     // playlist.addItem: o file pode ser relativo à pasta do projeto
     {
         const auto rel = one ("playlist.addItem", "file", false, "Audio/consolidado.wav");
-        CHECK (is (rel, Want::inside) && rel.paths[0].path.find ("\\Projeto\\Audio\\consolidado.wav") != std::string::npos,
+        CHECK (is (rel, Want::inside) && rel.paths[0].path.find (native ("\\Projeto\\Audio\\consolidado.wav")) != std::string::npos,
                "addItem: file relativo é resolvido pela pasta do projeto e sai completo (%s)", ! rel.paths.empty() ? rel.paths[0].path.c_str() : rel.reason.c_str());
         CHECK (is (one ("playlist.addItem", "file", false, "..\\outra\\segredo.wav"), Want::outside),
                "addItem: file relativo que sobe para fora do projeto pede confirmação");

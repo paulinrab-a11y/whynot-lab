@@ -4,6 +4,7 @@
 
 #include "AiBridgeUi.h"
 #include "../app/Session.h"
+#include "../common/Text.h"
 #include "BeatKeyNotice.h"
 #include "ChannelRack.h"
 #include "CommandPalette.h"
@@ -178,7 +179,14 @@ private:
 
     AppController& app;
     theme::LookAndFeel lookAndFeel;
-    juce::TooltipWindow tooltips { this, 600 };
+    /** As dicas com o atalho do sistema ("Cmd+Z" no Mac). */
+    struct Tooltips : juce::TooltipWindow
+    {
+        using juce::TooltipWindow::TooltipWindow;
+        juce::String getTipFor (juce::Component& c) override   { return keysForThisSystem (juce::TooltipWindow::getTipFor (c)); }
+    };
+
+    Tooltips tooltips { this, 600 };
 
     TransportBar transport;
     ViewRail rail;

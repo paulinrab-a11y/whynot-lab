@@ -3998,7 +3998,7 @@ void PlaylistGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseW
     const float delta = w.deltaY != 0.0f ? w.deltaY : w.deltaX;
     const float notches = delta / 0.14f;
 
-    if (e.mods.isCtrlDown() || rulerArea().contains (e.getPosition()))
+    if (e.mods.isCommandDown() || rulerArea().contains (e.getPosition()))
     {
         // Ctrl+rodinha, ou a rodinha em cima da régua: zoom, e de perto a grade fica mais fina
         zoomBy (notches, e.position.x);

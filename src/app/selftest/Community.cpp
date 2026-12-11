@@ -318,9 +318,10 @@ void runCommunitySelfTest (SelfTestContext& ctx)
         roll.refresh (model.get());
         auto& grid = roll.getGrid();
 
-        // o getNumItems não conta os separadores: Editar tem 19 itens (7 submenus; o strum e o Capture MIDI vieram no
-        // bloco 3, o Arpejar, o Picotar, o Flam, o Passo a passo e a Forma da força em 07/12, o Espelhar e o Limitar em 08/12), o carimbo 13 acordes, o desligado e 2 títulos
-        rep.check (roll.makeEditMenu().getNumItems() == 19 && roll.makeChordMenu().getNumItems() == 16,
+        // o getNumItems não conta os separadores: Editar tem 20 itens (8 submenus; o strum e o Capture MIDI vieram no
+        // bloco 3, o Arpejar, o Picotar, o Flam, o Passo a passo e a Forma da força em 07/12, o Espelhar e o Limitar em 08/12,
+        // o Quantizar com força em 10/12), o carimbo 13 acordes, o desligado e 2 títulos
+        rep.check (roll.makeEditMenu().getNumItems() == 20 && roll.makeChordMenu().getNumItems() == 16,
                    "o menu Editar e o submenu do carimbo montam (todas as ferramentas e os 13 acordes)"_t);
 
         const auto ctrlL = juce::KeyPress ('l', juce::ModifierKeys::commandModifier, 0);
@@ -621,8 +622,8 @@ void runCommunitySelfTest (SelfTestContext& ctx)
             playlist.refresh (model.get());
             const bool mutedByClick = model.get().playlistTracks[1].muted;
 
-            grid->mouseDown (mouseAt (*grid, ledLane2, juce::ModifierKeys::ctrlModifier));
-            grid->mouseUp (mouseAt (*grid, ledLane2, juce::ModifierKeys::ctrlModifier));
+            grid->mouseDown (mouseAt (*grid, ledLane2, juce::ModifierKeys::commandModifier));
+            grid->mouseUp (mouseAt (*grid, ledLane2, juce::ModifierKeys::commandModifier));
             playlist.refresh (model.get());
             rep.check (mutedByClick && model.get().playlistTracks[1].solo, "na tela: clique no ponto da raia = mudo; Ctrl+clique = solo"_t);
             rep.check (savePng (playlist, ctx.work.getChildFile ("comunidade-raias.png")), "captura das raias com a cor, o mudo e o solo"_t);

@@ -1,0 +1,84 @@
+# Build da WHYNOT LAB para Mac (Apple Silicon e Intel num .app só), sem conta paga da Apple.
+# O .app sai com assinatura ad hoc (codesign -s -): roda no Mac, mas o Gatekeeper avisa na primeira vez.
+# O usuário abre em Ajustes do Sistema > Privacidade e Segurança > "Abrir Mesmo Assim".
+name: Mac
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:   # o release.yml chama este para pôr o zip do Mac na release
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app-mac:
+    name: App para Mac (universal)
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Ninja
+        run: brew install ninja
+
+      # o mesmo LAME 3.100 do Windows, com o sha256 conferido antes de extrair (tools/ci/terceiros.ps1, docs/licencas.md)
+      - name: LAME (baixar, conferir o sha256, extrair)
+        run: |
+          curl --location --fail --silent --show-error --retry 3 --output "$RUNNER_TEMP/lame.tar.gz" \
+            https://sourceforge.net/projects/lame/files/lame/3.100/lame-3.100.tar.gz/download
+          echo "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e  $RUNNER_TEMP/lame.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/lame.tar.gz" -C external
+
+      - name: Configurar
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Compilar
+        run: cmake --build build -- -k 0
+
+      - name: ctest
+        run: ctest --test-dir build --output-on-failure --timeout 600
+
+      - name: Empacotar (.app com assinatura ad hoc, em zip)
+        run: |
+          APP=$(find build -name "WHYNOT LAB.app" -maxdepth 4 | head -1)
+          test -n "$APP"
+          codesign --force --deep -s - "$APP"
+          codesign --verify --deep --strict "$APP"
+          ditto -c -k --keepParent "$APP" WHYNOT-LAB-mac.zip
+
+      - name: Autoteste
+        run: |
+          APP=$(find build -name "WHYNOT LAB.app" -maxdepth 4 | head -1)
+          # o resultado vai no resumo e no relatório; o runner não tem placa de som nem tela de verdade,
+          # então falha de ambiente não derruba o job (o zip sai igual)
+          set +e
+          "$APP/Contents/MacOS/WHYNOT LAB" --self-test relatorio-mac.txt
+          n=$?
+          echo "falhas: $n"
+          awk '/^[^ ]/{sec=$0} /FALHOU/{print sec " | " $0}' relatorio-mac.txt
+          tail -5 relatorio-mac.txt
+          echo "Autoteste do Mac: $n falha(s)" >> "$GITHUB_STEP_SUMMARY"
+          [ "$n" -eq 0 ] || echo "::warning::autoteste do Mac com $n falha(s) (veja o artefato autoteste-mac)"
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WHYNOT-LAB-mac
+          path: WHYNOT-LAB-mac.zip
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: autoteste-mac
+          path: relatorio-mac.txt
+          if-no-files-found: ignore

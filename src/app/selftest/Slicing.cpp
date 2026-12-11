@@ -590,8 +590,14 @@ void runSlicingSelfTest (SelfTestContext& ctx)
             kickMp3.getParentDirectory().createDirectory();
             const auto encoded = encodeMp3 (kickWav, kickMp3, Mp3Settings {});
             const int priming = mp3PrimingFrames (kickMp3);
+           #if JUCE_MAC
+            // no Mac o leitor do sistema já tira o atraso da etiqueta: o app não corta nada (os testes abaixo conferem o alinhamento)
+            rep.check (encoded.wasOk() && priming == 0, "MP3 do kick feito pelo LAME: no Mac o leitor do sistema tira o atraso (o app corta "_t
+                                                            + juce::String (priming) + " amostras)");
+           #else
             rep.check (encoded.wasOk() && priming > 0, "MP3 do kick feito pelo LAME: a etiqueta diz "_t + juce::String (priming)
                                                            + " amostras de atraso (" + juce::String (priming / testRate * 1000.0, 1) + " ms)");
+           #endif
 
             auto onsetOf = [&] (const juce::File& file, const juce::String& name)
             {

@@ -57,6 +57,7 @@ struct Step
     int chance = 100;     // 1..100: a chance de o passo tocar em cada volta (sorteio fixo: o export sai sempre igual)
     int pitch = 0;        // -24..24 semitons acima ou abaixo da nota do canal
     int pan = 0;          // -100 (esquerda) .. 100 (direita): só nos canais de sample
+    int shift = 0;        // atraso do passo (10/12): -50..50 % do passo, antes (-) ou depois (+) da grade; o roll vai junto
 
     bool operator== (const Step&) const = default;
 };
@@ -162,6 +163,7 @@ struct Channel
     float swing = 0.0f;           // 0 a 100 %: atrasa os passos ímpares do step sequencer (100 % = sensação de tercina)
     bool mono = false;            // uma nota por vez; notas com slide deslizam (glide do 808)
     float glideMs = 80.0f;        // tempo do slide
+    bool porta = false;           // porta (10/12): no mono, toda nota que encosta na anterior desliza, sem marcar slide
     int bendRange = 2;            // pitch bend (26/10): quantos semitons o pitch wheel inteiro dobra no instrumento VST3
                                   // (tem que ser o mesmo do plugin); o WHYNOT Synth usa o parâmetro "bend" dele.
                                   // De 1 a 24; campo opcional, 2 = o padrão do MIDI
@@ -179,6 +181,24 @@ struct Channel
     float pitchDrop = 0.0f;       // a nota começa tantos semitons acima e cai até ela ("drop" do 808)
     float pitchDropMs = 60.0f;
     float start = 0.0f;           // onde a leitura começa, de 0 a 0,99 do sample
+
+    // Sampler: filtro passa-baixa do canal (10/12, docs/fl-x-whynot-2026-12.md 2.1). Campos opcionais:
+    // 20000 Hz e ressonância 0 = aberto, e o som sai igual ao de antes.
+    float filterHz = 20000.0f;    // corte, de 20 a 20000 Hz
+    float filterReso = 0.0f;      // ressonância, de 0 (plana) a 1 (pico forte no corte)
+
+    // Sampler: LFO (10/12). Alvo 0 = desligado, 1 = tom, 2 = volume, 3 = corte do filtro; quantidade 0 = sem efeito.
+    int lfoTarget = 0;
+    float lfoHz = 5.0f;           // 0,05 a 20 Hz
+    float lfoAmount = 0.0f;       // 0 a 1
+    int lfoSync = 0;              // LFO no tempo (10/12): 0 = livre (lfoHz); 1..7 = 1/16, 1/8, 1/4, 1/2, 1, 2 e 4 compassos por volta
+
+    // Hz do LFO: o lfoHz livre, ou a divisão no andamento (bpm) quando preso ao tempo
+    double lfoRateHz (double bpm) const
+    {
+        static constexpr double beats[] { 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0 };
+        return lfoSync >= 1 && lfoSync <= 7 ? bpm / 60.0 / beats[lfoSync - 1] : (double) lfoHz;
+    }
 
     // Sampler: laço (os pontos de loop). Enquanto a nota soa, a leitura volta do fim para o começo
     // do laço, com crossfade: a nota mais longa que o sample continua soando (o 808 esticado).

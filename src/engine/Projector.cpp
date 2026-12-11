@@ -346,11 +346,13 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
                 continue;
 
             const int sub = stepLen / s.roll;
+            const int shift = s.shift * stepLen / 100;   // atraso do passo (10/12): o roll anda junto
 
             for (int k = 0; k < s.roll; ++k)
             {
                 Note n;
-                n.start = (int) i * stepLen + k * sub + (i % 2 == 1 ? swing : 0);
+                // shortcut: o passo 1 adiantado começa no 0 (não volta para o fim do padrão)
+                n.start = juce::jmax (0, (int) i * stepLen + k * sub + (i % 2 == 1 ? swing : 0) + shift);
                 n.key = juce::jlimit (0, 127, channel.rootKey + s.pitch);   // o tom do passo (26/10)
                 n.velocity = s.velocity;
                 n.pan = channel.kind == "sampler" ? s.pan : 0;   // o pan do passo só existe no sampler
@@ -446,7 +448,11 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
         for (size_t i = 1; i < out.size(); ++i)
         {
             auto& prev = out[i - 1];
-            const auto& cur = out[i];
+            auto& cur = out[i];
+
+            // porta (10/12): a nota que encosta (ou entra por cima) na anterior desliza; depois de uma pausa, não
+            if (channel.porta && prev.end() >= cur.start && prev.start < cur.start)
+                cur.slide = true;
 
             if (cur.slide)
                 prev.length = juce::jmax (1, cur.start - prev.start + 1);
@@ -974,6 +980,13 @@ void Projector::syncChannels (const Project& p, const juce::File& projectFolder)
             shape.loopStart = c.loopStart;
             shape.loopEnd = c.loopEnd;
             shape.loopXfadeMs = c.loopXfadeMs;
+            shape.filterHz = c.filterHz;
+            shape.filterReso = c.filterReso;
+            shape.lfoTarget = c.lfoTarget;
+            // preso ao tempo (10/12): a divisão vira Hz no andamento do projeto; a voz limita a 0,05..20 Hz.
+            // shortcut: usa o bpm base, não segue a mudança de andamento no meio da música; ler o mapa de tempo se pedirem.
+            shape.lfoHz = (float) c.lfoRateHz (p.bpm);
+            shape.lfoAmount = c.lfoAmount;
             shape.bendRange = curves::bendRangeFor (c);   // o mesmo alcance com que as curvas viram pitch wheel (27/10)
             b.sampler->setShape (shape);
             b.sampler->setSlices (c.slices, c.sliceKey);

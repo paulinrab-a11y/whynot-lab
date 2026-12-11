@@ -328,8 +328,10 @@ namespace
         Entry { "plugins.unblock",            blocked ("libera um plugin que já travou ou derrubou o app") },
         Entry { "project.autosave",           ok() },
         Entry { "project.cleanup",            ok() },   // limpar o projeto (07/12): um passo de desfazer
+        Entry { "project.exportFlac",         writing ("path", ".flac") },   // FLAC (10/12)
         Entry { "project.exportMidi",         writing ("path", ".mid") },
         Entry { "project.exportMp3",          writing ("path", ".mp3") },
+        Entry { "project.exportOgg",          writing ("path", ".ogg") },    // OGG Vorbis (10/12)
         Entry { "project.exportPack",         also (intoFolder (writing ("folder", {})), reads ("tag")) },   // tag: o áudio que o MP3 leva
         Entry { "project.exportStems",        intoFolder (writing ("folder", {})) },
         Entry { "project.exportWav",          writing ("path", ".wav") },
@@ -368,9 +370,11 @@ namespace
         Entry { "shortcuts.set",              blocked (pcSetting) },
         Entry { "shortcuts.setPreset",        blocked (pcSetting) },
         Entry { "steps.clear",                ok() },
+        Entry { "steps.fill",                 ok() },   // preencher a cada N passos (10/12)
         Entry { "steps.set",                  ok() },
         Entry { "steps.setGrid",              ok() },
         Entry { "steps.setResolution",        ok() },   // passos em tercina (07/12)
+        Entry { "steps.shift",                ok() },   // girar os passos (10/12)
         Entry { "synth.listPresets",          ok() },
         Entry { "synth.loadPreset",           ok() },
         Entry { "synth.params",               ok() },

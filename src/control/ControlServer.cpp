@@ -367,22 +367,12 @@ struct ControlServer::Connection : juce::Thread
     }
 
     /** Sem waitUntilReady: no JUCE ele só tenta pegar a trava de leitura do socket e devolve -1 enquanto a
-        thread de leitura espera dados. O write é um send() só, que pode mandar menos: repete até ir tudo.
-        Se o outro lado parar de ler, o send espera; fechar o socket (shutdownSocket) solta. */
+        thread de leitura espera dados. O read (..., false) da thread de leitura deixa o socket não bloqueante
+        no Windows; o sendAll espera o buffer de envio esvaziar em vez de tomar o "would block" por queda.
+        Se o outro lado parar de ler, espera; fechar o socket (shutdownSocket) solta. */
     bool writeAll (const std::uint8_t* data, std::size_t size)
     {
-        while (size > 0)
-        {
-            const int sent = socket->write (data, (int) juce::jmin<std::size_t> (size, 64 * 1024));
-
-            if (sent <= 0)
-                return false;
-
-            data += sent;
-            size -= (std::size_t) sent;
-        }
-
-        return true;
+        return sendAll (socket->getRawSocketHandle(), data, size, [this] { return socket->isConnected(); });
     }
 
     void shutdownSocket()
@@ -494,13 +484,11 @@ bool ControlServer::start (juce::String& error)
 
     scratch = options.scratchFolder != juce::File()
                 ? options.scratchFolder
-                : juce::File::getSpecialLocation (
-                   #if JUCE_WINDOWS
-                    juce::File::windowsLocalAppData
-                   #else
-                    juce::File::userApplicationDataDirectory
-                   #endif
-                  ).getChildFile ("WHYNOT LAB").getChildFile ("IA");
+               #if JUCE_WINDOWS
+                : juce::File::getSpecialLocation (juce::File::windowsLocalAppData).getChildFile ("WHYNOT LAB").getChildFile ("IA");
+               #else
+                : juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("WHYNOT LAB").getChildFile ("IA");
+               #endif
     scratch.createDirectory();
     cleanScratch();
 

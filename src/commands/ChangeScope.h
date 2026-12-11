@@ -112,7 +112,7 @@ namespace whynot::changescope
         "pianoroll.addNotes", "pianoroll.updateNotes", "pianoroll.removeNotes", "pianoroll.clear",
         "pianoroll.stepsToNotes", "pianoroll.transform", "pianoroll.importMidi", "pianoroll.setNoteCurve",
         "pianoroll.compTake",   // comping de MIDI (10/12): troca as notas do padrão pelas de uma volta
-        "steps.set", "steps.setGrid", "steps.setResolution", "steps.clear", "pattern.rename", "pattern.setLength", "playlist.updateItem",
+        "steps.set", "steps.setGrid", "steps.setResolution", "steps.clear", "steps.fill", "steps.shift", "pattern.rename", "pattern.setLength", "playlist.updateItem",
         "playlist.splitByChannel", "playlist.stretchItem", "playlist.splitItem", "playlist.removeItem",
         "playlist.clear", "playlist.renameTrack", "playlist.setTrack", "playlist.moveTrack", "playlist.addTrack",
         "playlist.removeTrack", "playlist.addMarker", "playlist.updateMarker", "playlist.removeMarker",
@@ -170,7 +170,7 @@ namespace whynot::changescope
         "mixer.deleteInsertPreset", "mixer.listChains", "mixer.macros", "mixer.saveChain", "mixer.saveInsertPreset",
         "mixer.showInsert", "mixer.soloInsert", "piano.listPresets", "piano.status", "pianoroll.inspectMidi", "pianoroll.loopTakes", "pianoroll.stepRecord", "playlist.gotoMarker",
         "plugin.openEditor", "plugin.parameters", "plugin.setOnTop", "plugin.setParameter", "plugins.blocked", "plugins.list",
-        "plugins.scan", "plugins.setFolders", "plugins.unblock", "project.autosave", "project.exportMidi",
+        "plugins.scan", "plugins.setFolders", "plugins.unblock", "project.autosave", "project.exportFlac", "project.exportMidi", "project.exportOgg",
         "project.exportMp3", "project.producerTag", "project.exportPack", "project.exportStems", "project.exportWav", "project.new",
         "project.open", "project.save", "project.saveNewVersion", "record.cancel", "record.guide",
         "record.inputDevices", "record.note", "record.setCountIn", "record.setHeadphones", "record.setInput",

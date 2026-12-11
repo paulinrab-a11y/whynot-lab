@@ -118,6 +118,18 @@ struct AppServices
         return juce::Result::fail ("Exportar MP3 não está disponível aqui.");
     }
 
+    /** FLAC sem perda (10/12): render na taxa e nos bits dados (16 com dither ou 24) e a conversão para FLAC. */
+    virtual juce::Result exportFlac (const juce::File&, int /*loops*/, bool /*song*/, double /*sampleRate*/, int /*bitDepth*/)
+    {
+        return juce::Result::fail ("Exportar FLAC não está disponível aqui."_t);
+    }
+
+    /** OGG Vorbis (10/12): render em 32 float na taxa dada e a conversão, na qualidade 0 a 10 do Vorbis. */
+    virtual juce::Result exportOgg (const juce::File&, int /*loops*/, bool /*song*/, double /*sampleRate*/, int /*quality*/)
+    {
+        return juce::Result::fail ("Exportar OGG não está disponível aqui."_t);
+    }
+
     /** Um WAV por trilha de mixer (cada uma em solo), na pasta. tracks vazio = as que recebem som.
         masterChain = false (padrão): os efeitos do master ficam em bypass, como nos stems para mixar ou
         masterizar em outro lugar; a soma dos stems de trilhas paralelas dá a mixagem sem a cadeia do master.
@@ -129,7 +141,7 @@ struct AppServices
         roda numa thread de trabalho, um arquivo por vez. Só uma de cada vez. */
     struct BackgroundExport
     {
-        juce::String kind;          // wav, mp3 ou stems
+        juce::String kind;          // wav, flac, ogg, mp3 ou stems
         juce::File target;          // arquivo (wav, mp3) ou pasta (stems)
         int loops = 4;
         bool song = false;
@@ -138,8 +150,9 @@ struct AppServices
         juce::StringArray tracks;   // stems: ids das trilhas; vazio = as que recebem som
         bool masterChain = false;
         int fromTicks = 0, toTicks = 0;   // só um trecho da música (SONG); to <= from = a música inteira
-        double sampleRate = 48000.0;      // wav: 44100, 48000, 88200 ou 96000
-        int bitDepth = 24;                // wav: 16 (com dither), 24 ou 32 (float)
+        double sampleRate = 48000.0;      // wav e flac: 44100, 48000, 88200 ou 96000
+        int bitDepth = 24;                // wav: 16 (com dither), 24 ou 32 (float); flac: 16 ou 24
+        int oggQuality = 6;               // ogg: 0 a 10, de 64 a 500 kbps em média (6 = 192 kbps)
 
         // pack (exportar para vender, bloco 2, 23/10): numa pasta com o nome do beat (BPM e tom), o WAV limpo, o MP3
         // com a tag do produtor a cada tagEverySeconds, os stems e o zip de tudo

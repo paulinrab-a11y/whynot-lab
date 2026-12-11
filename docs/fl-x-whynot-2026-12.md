@@ -28,18 +28,18 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 |---|---|---|---|---|
 | Padrões que dividem os mesmos canais; padrão vira clipe | tem | `pattern.add/clone/select`, Project.h `Pattern` | — | alto |
 | Passo com velocity, pan, pitch, chance (Graph editor) | tem | Project.h `Step` (velocity, roll, chance, pitch, pan); `steps.set` | — | alto |
-| Graph editor: release, mod X/Y, fine pitch e shift por passo | falta | Project.h `Step` | P | baixo |
+| Graph editor: release, mod X/Y, fine pitch e shift por passo | **shift feito em 10/12** (extra-passo-atraso): `steps.set shift` (-50 a 50 % do passo) e "Atraso (fora da grade)" no menu do passo; release, mod e fine pitch ainda faltam | Project.h `Step`, Projector.cpp, ChannelRack.cpp | P | baixo |
 | Note repeat / roll no passo | tem | `Step.roll` (2, 3, 4, 6, 8); Alt+roda | — | alto |
 | Swing por canal e global | tem | `channel.setSwing`, `project.setSwing`, `channel.setGroove` | — | alto |
 | **Passos em tercina (grade de 1/3 no step seq)** | **falta** (ideias.md, "Limites": os hats do drill saem como grupos de 3 na grade de 16 avos) | Project.h `Pattern.lengthSteps`, ChannelRack.cpp | M | alto |
-| Fill each 2/4/8 steps, girar os passos (shift) | falta | ChannelRack.cpp (menu do canal) | P | médio |
+| Fill each 2/4/8 steps, girar os passos (shift) | **feito em 10/12** (extra-passos-preencher): `steps.fill`, `steps.shift`, menu do canal | model/StepTools.h, CoreCommands.cpp, ChannelRack.cpp | P | médio |
 | Choke / cut itself | tem | `channel.setChoke`, `channel.setCutItself` | — | alto |
 | Rota canal → trilha do mixer (Ctrl+L), trilha automática | tem | `channel.setOutput`, `MixerTrack.autoFor` | — | alto |
 | Layer (disparar vários canais juntos) | parcial (camadas por força dentro do sampler) | `channel.addLayer` (LayerCommands.cpp) | P | médio |
 | Grupos/filtro de canais no rack | falta (pastas e grupos de **faixas** estão no PR #1) | ChannelRack.cpp | P | baixo |
 | Cor do canal | and. (cor automática) | Project.h:130 `colour` | — | baixo |
 | Sampler: raiz, envelope, loop com crossfade, início, reverso | tem (reverso do canal: parcial, só no bloco de áudio) | `channel.setSampler`, `channel.detectRoot`, Project.h:144-169 | — | alto |
-| Sampler: filtro e LFO do canal (aba "Instrument") | falta (use o filtro no insert) | WhynotSampler.cpp | P | médio |
+| Sampler: filtro e LFO do canal (aba "Instrument") | **filtro feito em 10/12** (extra-filtro-sampler): passa-baixa com ressonância por voz, `channel.setSampler filterHz/filterReso`, grupo FILTRO no painel; **LFO feito em 10/12** (extra-lfo-sampler): no tom, no volume ou no corte, `channel.setSampler lfoTarget/lfoHz/lfoAmount`, grupo LFO no painel; **LFO no tempo em 10/12** (extra-lfo-bpm): `lfoSync` de 1/16 a 4 compassos | SampleVoice.h, WhynotSampler.cpp, SamplerPanel.cpp | P | médio |
 | Ignorar a nota raiz / afinação automática do sample | tem | `channel.detectRoot` | — | alto |
 | Render in place / freeze | tem | `channel.renderInPlace`, `channel.setFrozen` | — | alto |
 
@@ -50,8 +50,8 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Desenhar, pintar, cortar, selecionar, duplicar (Ctrl+B) | tem | PianoRoll.cpp; como-rodar §6 | — | alto |
 | Ghost channels | tem (notas dos outros canais de fundo) | PianoRoll.cpp:724 | — | alto |
 | Slide / glide por nota | tem (sampler e synth); VST3 no PR #3 | Project.h `mono`, `glideMs`; `channel.setGlide` | — | alto |
-| Porta notes (glide automático em toda nota) | parcial (o mono com slide nota a nota) | `channel.setGlide` | P | médio |
-| Quick quantize / quantize ([M/pianoroll_qnt.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_qnt.htm)) | parcial (Alt+Q quantiza o início; sem força, sem o fim, sem quantizar pelo groove) | PianoRoll.cpp:1773 | P | médio |
+| Porta notes (glide automático em toda nota) | **feito em 10/12** (extra-porta): `channel.setGlide {porta: true}` e "Glide em toda nota ligada (porta)" no menu do glide do piano roll; a nota que encosta na anterior desliza, depois de uma pausa não | `channel.setGlide`, Projector.cpp `notesFor` | P | médio |
+| Quick quantize / quantize ([M/pianoroll_qnt.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_qnt.htm)) | **feito em 10/12** (extra-quantizar-forca): força de 50 a 100 % e o fim junto, `op: "quantize"`; quantizar pelo groove ainda falta | NoteTools.h `quantize`, PianoRoll.cpp | P | médio |
 | Glue / quick legato / articulate | tem (glue, legato) | NoteTools.h `glue`, `legato`; `pianoroll.transform` | — | médio |
 | **Chop** ([M/pianoroll_chp.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_chp.htm)) | **falta** (só a ferramenta de cortar uma nota) | NoteTools.h | P | alto |
 | Arpeggiate ([M/pianoroll_arpeggiate.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_arpeggiate.htm)) | PR #8 | NoteTools.h, `pianoroll.transform op=arp` | — | médio |
@@ -165,7 +165,7 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | **Audio logger** (26.1: a entrada da placa gravada o tempo todo, para recuperar o que passou) | **falta** | RecordEngine.cpp, InputRecorder.cpp | P-M | alto (freestyle de rap) |
 | Mapa de andamento em tempo real ao gravar MIDI (26.1) | falta | — | M | baixo |
 | WAV, MP3, MIDI, stems, trecho | tem | `project.export*` | — | alto |
-| FLAC/OGG no export | falta (o FLAC só existe nas prévias da biblioteca) | Exporter.cpp | P | baixo |
+| FLAC/OGG no export | **FLAC feito em 10/12** (extra-flac): `project.exportFlac` (16 ou 24 bits, 44,1 a 96 kHz, em segundo plano) e a aba FLAC do Exportar; **OGG feito em 10/12** (extra-ogg): `project.exportOgg` (qualidade 0 a 10 do Vorbis, 44,1 a 96 kHz) e a aba OGG | FlacExport.h, ExportCommands.cpp, ExportDialogs.cpp | P | baixo |
 | Backup e versões; backup com os samples (26.1) | tem (`project.saveNewVersion`, autosave, coletar samples na pasta) | — | — | alto |
 | Pacote para vender / tag de produtor | tem (`project.exportPack`, `export.setProducerTag`); tag no MP3 avulso: PR #6 | ExportCommands.cpp | — | alto |
 

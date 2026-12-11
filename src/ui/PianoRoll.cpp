@@ -91,7 +91,7 @@ namespace
         item.itemID = id;
         item.action = std::move (action);
         item.isTicked = ticked;
-        item.shortcutKeyDescription = keys;
+        item.shortcutKeyDescription = keysForThisSystem (keys);
         menu.addItem (std::move (item));
     }
 
@@ -1440,7 +1440,8 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     static const std::map<juce::String, juce::String> titles {
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
         { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
-        { "chop", "Picotar" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" } };
+        { "chop", "Picotar" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" },
+        { "quantize", "Quantizar com força" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
     auto a = args ({ { "channel", channel }, { "op", op }, { "amount", amount } });
@@ -1486,6 +1487,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
                 : op == "glue"    ? "Nada a juntar: só notas da mesma tecla que se encostam viram uma."_t
                 : op == "arp"     ? "Nada a arpejar: selecione um acorde (notas que começam juntas)."_t
                 : op == "chop"    ? "Nada a picotar: as notas já são do tamanho da repetição ou menores."_t
+                : op == "quantize" ? "As notas já estão na grade."_t
                                   : "Nada a mudar."_t;
     else if (op == "legato")   message = count (" nota vai até a próxima (legato)", " notas vão até a próxima (legato)");
     else if (op == "glue")     message = count (" nota juntada na vizinha", " notas juntadas nas vizinhas");
@@ -1499,6 +1501,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     else if (op == "chop")     message = count (" repetição nova (picotar)", " repetições novas (picotar)");
     else if (op == "flam")     message = count (" flam antes da nota", " flams antes das notas");
     else if (op == "velocity") message = count (" nota com a força nova (veja na raia Força)", " notas com a força nova (veja na raia Força)");
+    else if (op == "quantize") message = count (" nota puxada para a grade", " notas puxadas para a grade") + ". Ctrl+Z desfaz."_t;
 
     if (onStatus)
         onStatus (message, false);
@@ -2050,7 +2053,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
     if (auto* n = noteAt (pos, onEdge))
         hit = *n;
 
-    if (hit && e.mods.isCtrlDown())   // Ctrl+clique numa nota: põe ou tira da seleção
+    if (hit && e.mods.isCommandDown())   // Ctrl+clique numa nota: põe ou tira da seleção
     {
         if (selected.count (hit->id) != 0) selected.erase (hit->id);
         else                               selected.insert (hit->id);
@@ -2058,7 +2061,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
-    if (! hit && (tool == Tool::select || e.mods.isCtrlDown()))
+    if (! hit && (tool == Tool::select || e.mods.isCommandDown()))
     {
         drag = Drag::select;
         selectionBefore = e.mods.isShiftDown() ? selected : std::set<int>();
@@ -2329,7 +2332,7 @@ void PianoRollGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
     const float delta = w.deltaY != 0.0f ? w.deltaY : w.deltaX;
     const float notches = delta / 0.14f;
 
-    if (e.mods.isCtrlDown() || rulerArea().contains (e.getPosition()))
+    if (e.mods.isCommandDown() || rulerArea().contains (e.getPosition()))
     {
         // Ctrl+rodinha, ou a rodinha em cima da régua: zoom, e de perto a grade fica mais fina
         zoomBy (notches, e.position.x);
@@ -2722,7 +2725,7 @@ void PianoRoll::refresh (const Project& p)
     const auto* ch = p.findChannel (channel);
     const bool editable = ch != nullptr && ! ch->isAudio();
     monoButton.setToggleState (editable && ch->mono, juce::dontSendNotification);
-    glideButton.setLabel (juce::String (editable ? juce::roundToInt (ch->glideMs) : 0) + " ms");
+    glideButton.setLabel (juce::String (editable ? juce::roundToInt (ch->glideMs) : 0) + " ms" + (editable && ch->porta ? " porta" : ""));
 
     // o groove aceso quando o canal tem swing ou humanizar; com swing, o valor no botão
     const float noteSwing = editable ? ch->noteSwing : 0.0f, humanize = editable ? ch->humanize : 0.0f;
@@ -2793,7 +2796,7 @@ void PianoRoll::setIdeasVisible (bool on)
 juce::PopupMenu PianoRoll::makeEditMenu()
 {
     // vale nas notas selecionadas; sem seleção, em todas (como no FL)
-    juce::PopupMenu menu, humanize, strum, chop, flam, shape;
+    juce::PopupMenu menu, humanize, strum, chop, flam, shape, quant;
     juce::Component::SafePointer<PianoRoll> safe (this);
     auto tool = [safe] (const char* op, double amount = 0.5)
     {
@@ -2853,6 +2856,26 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     addAction (shape, 64, "Onda: forte em cada compasso"_t, shapeTool ("wave", "1", 0.6));
     addAction (shape, 65, "Ao acaso"_t, shapeTool ("random", "1/4", 0.4));
     menu.addSubMenu ("Forma da força: crescendo, onda ou ao acaso"_t, shape);
+
+    // quantizar com força (10/12): aperta o tempo sem matar o balanço; o Alt+Q continua encaixando de vez na grade da tela
+    auto quantTool = [safe] (const char* rate, double strength, bool ends)
+    {
+        return [safe, rate, strength, ends]
+        {
+            if (safe != nullptr)
+                safe->grid.runTransform ("quantize", strength, args ({ { "rate", rate }, { "ends", ends } }));
+        };
+    };
+    int quantId = 90;
+
+    for (auto* rate : { "1/16", "1/8", "1/16t" })
+        for (double strength : { 0.5, 0.75, 1.0 })
+            addAction (quant, quantId++, juce::String (rate) + ", "_t + juce::String (juce::roundToInt (strength * 100)) + "%",
+                       quantTool (rate, strength, false));
+
+    quant.addSeparator();
+    addAction (quant, quantId++, "Início e fim na grade de 1/16 (100%)"_t, quantTool ("1/16", 1.0, true));
+    menu.addSubMenu ("Quantizar com força: puxar as notas para a grade"_t, quant);
 
     // espelhar e limitar a uma faixa (08/12, docs/fl-x-whynot-2026-12.md item 9)
     auto extraTool = [safe] (const char* op, juce::var extra)
@@ -3232,9 +3255,14 @@ void PianoRoll::showGlideMenu()
     for (int ms : { 0, 30, 60, 80, 120, 180, 250, 400, 600 })
         menu.addItem (ms + 1, juce::String (ms) + " ms", true, ms == current);
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&glideButton), [this, id = channel] (int choice)
+    menu.addSeparator();
+    menu.addItem (portaMenuId, "Glide em toda nota ligada (porta)"_t, true, ch->porta);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&glideButton), [this, id = channel, porta = ch->porta] (int choice)
     {
-        if (choice > 0)
+        if (choice == portaMenuId)
+            app.run ("channel.setGlide", args ({ { "channel", id }, { "porta", ! porta } }));
+        else if (choice > 0)
             app.run ("channel.setGlide", args ({ { "channel", id }, { "ms", choice - 1 } }));
     });
 }

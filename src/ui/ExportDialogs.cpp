@@ -20,6 +20,7 @@ namespace
     constexpr int width = 540;
     constexpr int labelWidth = 110;
     constexpr int bitrates[] { 128, 192, 256, 320 };
+    constexpr int oggQualities[] { 4, 6, 8, 9 };   // o índice do Vorbis com a mesma taxa média dos bitrates acima
 
     const char* extensionFor (ExportDialog::Format f)
     {
@@ -27,6 +28,8 @@ namespace
         {
             case ExportDialog::Format::mp3:   return ".mp3";
             case ExportDialog::Format::midi:  return ".mid";
+            case ExportDialog::Format::flac:  return ".flac";
+            case ExportDialog::Format::ogg:   return ".ogg";
             case ExportDialog::Format::wav:
             case ExportDialog::Format::stems:
             case ExportDialog::Format::pack:  break;
@@ -45,7 +48,9 @@ ExportDialog::ExportDialog (AppController& a, Format initial) : app (a)
                        { "MIDI", Icon::none, "As notas, uma faixa por canal, para levar a outro programa"_t },
                        { "Stems", Icon::none, "Um WAV por trilha do mixer, para mixar em outro lugar"_t },
                        { "Para vender", Icon::none, "O pacote de quem vende beat: o WAV limpo, o MP3 com a sua tag, os stems e um zip, "
-                                                    "com o BPM e o tom no nome"_t } });
+                                                    "com o BPM e o tom no nome"_t },
+                       { "FLAC", Icon::none, "O mesmo som do WAV, sem perdas, num arquivo menor (distribuidoras e lojas aceitam)"_t },
+                       { "OGG", Icon::none, "OGG Vorbis: com perda, como o MP3, mas o formato aberto dos jogos e da web"_t } });
     format.setSelected ((int) initial);
     format.onChange = [this] (int) { layoutChanged(); };
 
@@ -279,14 +284,15 @@ void ExportDialog::layoutChanged()
                                 (juce::Component*) &packWav, (juce::Component*) &packMp3, (juce::Component*) &packStems, (juce::Component*) &packZip })
         c->setVisible (isPack);
 
-    quality.setVisible (f == Format::mp3);
+    quality.setVisible (f == Format::mp3 || f == Format::ogg);
+    quality.setEnabled (f == Format::ogg || ! vbr.getToggleState());   // o VBR do MP3 não vale no OGG
 
     for (juce::Component* c : { (juce::Component*) &projTagOn, (juce::Component*) &projTagButton, (juce::Component*) &projTagBars,
                                 (juce::Component*) &projTagGain })
         c->setVisible (f == Format::mp3);
 
-    wavRate.setVisible (f == Format::wav);
-    wavBits.setVisible (f == Format::wav);
+    wavRate.setVisible (f == Format::wav || f == Format::flac || f == Format::ogg);
+    wavBits.setVisible (f == Format::wav || f == Format::flac);
     vbr.setVisible (f == Format::mp3);
     loopsBox.setVisible (! exportsSong() && ! isPack);
     stemView.setVisible (isStems);
@@ -303,8 +309,11 @@ void ExportDialog::layoutChanged()
     if (f == Format::mp3)
         height += 44 + 32 + 44;   // qualidade, VBR e a tag do projeto
 
-    if (f == Format::wav)
+    if (f == Format::wav || f == Format::flac)
         height += 44;
+
+    if (f == Format::ogg)
+        height += 44 + 44;   // a qualidade e a taxa
 
     if (isStems)
         height += 44 + juce::jlimit (1, 7, (int) stems.size()) * rowHeight + 8;
@@ -354,13 +363,23 @@ void ExportDialog::resized()
         loopsBox.setBounds (line.removeFromLeft (120));
     }
 
-    if (currentFormat() == Format::wav)
+    if (currentFormat() == Format::wav || currentFormat() == Format::flac)
     {
         line = row();
         line.removeFromLeft (labelWidth);
         wavRate.setBounds (line.removeFromLeft (wavRate.getIdealWidth()));
         line.removeFromLeft (metric::gap);
         wavBits.setBounds (line.removeFromLeft (wavBits.getIdealWidth()));
+    }
+
+    if (currentFormat() == Format::ogg)
+    {
+        line = row();
+        line.removeFromLeft (labelWidth);
+        quality.setBounds (line.removeFromLeft (quality.getIdealWidth()));
+        line = row();
+        line.removeFromLeft (labelWidth);
+        wavRate.setBounds (line.removeFromLeft (wavRate.getIdealWidth()));
     }
 
     if (currentFormat() == Format::mp3)
@@ -437,8 +456,14 @@ void ExportDialog::paint (juce::Graphics& g)
         caption ("O que sai", r.removeFromTop (44));
     }
 
-    if (currentFormat() == Format::wav)
+    if (currentFormat() == Format::wav || currentFormat() == Format::flac)
         caption ("Qualidade", r.removeFromTop (44));
+
+    if (currentFormat() == Format::ogg)
+    {
+        caption ("Qualidade", r.removeFromTop (44));
+        caption ("Taxa", r.removeFromTop (44));
+    }
 
     if (currentFormat() == Format::mp3)
     {
@@ -470,6 +495,15 @@ void ExportDialog::paint (juce::Graphics& g)
 
             if (const auto& t = app.getModel().get().producerTag; mp3EncoderAvailable() && t.on && t.path.isNotEmpty())
                 summary += " Com a tag no começo e a cada "_t + juce::String (t.everyBars) + " compassos."_t;
+            break;
+        case Format::flac:
+            summary = "FLAC "_t + (wavSampleRate() == 44100.0 ? juce::String ("44,1 kHz") : juce::String (juce::roundToInt (wavSampleRate() / 1000.0)) + " kHz")
+                      + " / " + juce::String (flacBitDepth()) + " bits" + (flacBitDepth() == 16 ? ", com dither" : "")
+                      + (wavBitDepth() == 32 ? " (o FLAC não guarda 32 float)"_t : juce::String()) + ", sem perdas, com os efeitos do mixer e do master."_t;
+            break;
+        case Format::ogg:
+            summary = "OGG Vorbis "_t + (wavSampleRate() == 44100.0 ? juce::String ("44,1 kHz") : juce::String (juce::roundToInt (wavSampleRate() / 1000.0)) + " kHz")
+                      + ", cerca de " + juce::String (bitrates[juce::jlimit (0, 3, quality.getSelected())]) + " kbps, com os efeitos do mixer e do master."_t;
             break;
         case Format::midi:  summary = "Arquivo MIDI: uma faixa por canal, com o andamento e o compasso."; break;
         case Format::stems:
@@ -587,6 +621,21 @@ void ExportDialog::runExport (const juce::File& target)
             done = "WAV exportado: " + target.withFileExtension ("wav").getFileName() + " (" + describeWhat + ")";
             break;
 
+        case Format::flac:
+            result = app.run ("project.exportFlac", withRange (args ({ { "path", target.getFullPathName() }, { "what", whatText }, { "loops", loops() },
+                                                                       { "sampleRate", wavSampleRate() }, { "bitDepth", flacBitDepth() },
+                                                                       { "background", true } })));
+            done = "FLAC exportado: "_t + target.withFileExtension ("flac").getFileName() + " (" + describeWhat + ")";
+            break;
+
+        case Format::ogg:
+            result = app.run ("project.exportOgg", withRange (args ({ { "path", target.getFullPathName() }, { "what", whatText }, { "loops", loops() },
+                                                                      { "sampleRate", wavSampleRate() },
+                                                                      { "quality", oggQualities[juce::jlimit (0, 3, quality.getSelected())] },
+                                                                      { "background", true } })));
+            done = "OGG exportado: "_t + target.withFileExtension ("ogg").getFileName() + " (" + describeWhat + ")";
+            break;
+
         case Format::mp3:
         {
             const int kbps = bitrates[juce::jlimit (0, 3, quality.getSelected())];
@@ -652,7 +701,7 @@ void ExportDialog::runExport (const juce::File& target)
     // o que "Abrir a pasta" mostra no fim
     doneFile = f == Format::stems ? target
              : f == Format::pack  ? juce::File (result.value["folder"].toString())
-             : target.withFileExtension (f == Format::wav ? "wav" : f == Format::mp3 ? "mp3" : "mid");
+             : target.withFileExtension (f == Format::wav ? "wav" : f == Format::flac ? "flac" : f == Format::ogg ? "ogg" : f == Format::mp3 ? "mp3" : "mid");
 
     // MIDI sai na hora; os outros rodam em segundo plano e o diálogo acompanha
     if (f == Format::midi)
@@ -814,6 +863,11 @@ double ExportDialog::wavSampleRate() const
 int ExportDialog::wavBitDepth() const
 {
     return wavBits.getSelected() == 0 ? 16 : wavBits.getSelected() == 2 ? 32 : 24;
+}
+
+int ExportDialog::flacBitDepth() const
+{
+    return wavBitDepth() == 16 ? 16 : 24;   // o FLAC vai até 24 bits inteiros: "32 float" vira 24
 }
 
 int ExportDialog::initialWhat (const Project& p)

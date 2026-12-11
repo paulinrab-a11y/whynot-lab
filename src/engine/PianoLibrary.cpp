@@ -224,7 +224,11 @@ std::shared_ptr<const Library> load (juce::String& error)
     if (folder == juce::File())
     {
         error = "O WHYNOT Piano precisa dos sons do piano, que não estão neste computador. Eles ficam em "
+               #if JUCE_MAC
+                "~/Library/WHYNOT LAB/Bibliotecas/Salamander (copie a pasta do piano para lá)."_t;
+               #else
                 "%APPDATA%\\WHYNOT LAB\\Bibliotecas\\Salamander (vêm junto no pacote com o piano)."_t;
+               #endif
         return {};
     }
 

@@ -173,6 +173,11 @@ juce::KeyPress KeyMap::parse (const juce::String& text)
         if (t.endsWithIgnoreCase (pt))
             t = t.dropLastCharacters (pt.length()) + juceName;
 
+   #if JUCE_MAC
+    // "Ctrl" do app é a tecla de comando (o describe escreve "Ctrl+" para isCommandDown); no Mac o JUCE leria Control
+    t = t.replace ("ctrl", "command", true);
+   #endif
+
     return KP::createFromDescription (t);
 }
 

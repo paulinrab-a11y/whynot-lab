@@ -107,6 +107,15 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runGainCurveSelfTest (ctx);
     runAudioQuantizeSelfTest (ctx);
     runMidiCompingSelfTest (ctx);
+    runStepFillSelfTest (ctx);
+    runNoteQuantizeSelfTest (ctx);
+    runSamplerFilterSelfTest (ctx);
+    runPortaGlideSelfTest (ctx);
+    runFlacExportSelfTest (ctx);
+    runSamplerLfoSelfTest (ctx);
+    runStepShiftSelfTest (ctx);
+    runSamplerLfoSyncSelfTest (ctx);
+    runOggExportSelfTest (ctx);
     runProSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 

@@ -1,5 +1,6 @@
 #include "StatusBar.h"
 #include "Theme.h"
+#include "../common/Text.h"
 
 namespace whynot
 {
@@ -35,7 +36,7 @@ StatusBar::StatusBar()
 
 void StatusBar::showInfo (const juce::String& text)
 {
-    message = text;
+    message = keysForThisSystem (text);
     error = note = false;
     action = nullptr;
     startTimer (infoMs);
@@ -54,7 +55,7 @@ void StatusBar::showNote (const juce::String& text, const juce::String& actionLa
 
 void StatusBar::showError (const juce::String& text, const juce::String& actionLabel, std::function<void()> fn)
 {
-    message = text;
+    message = keysForThisSystem (text);
     error = true;
     note = false;
     action = std::move (fn);

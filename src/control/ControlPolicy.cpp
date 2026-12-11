@@ -256,11 +256,19 @@ NormalisedPath normalisePath (std::string_view utf8)
     if (utf8.size() >= 2 && isSeparator (utf8[0]) && isSeparator (utf8[1]))
         return failPath ("Caminho de rede ou de dispositivo (\\\\...) não é aceito.");
 
-    if (utf8.size() < 3 || ! isAsciiLetter (utf8[0]) || utf8[1] != ':' || ! isSeparator (utf8[2]))
+   #if defined (_WIN32)
+    constexpr bool posix = false;
+   #else
+    // Mac: o caminho completo começa com "/". A forma do Windows também passa, e as regras de nome do Windows
+    // continuam valendo nas partes: o projeto viaja entre os dois.
+    const bool posix = utf8[0] == '/';
+   #endif
+
+    if (! posix && (utf8.size() < 3 || ! isAsciiLetter (utf8[0]) || utf8[1] != ':' || ! isSeparator (utf8[2])))
         return failPath ("Use o caminho completo, com a letra da unidade (C:\\...).");
 
     std::vector<std::string_view> parts;
-    auto rest = utf8.substr (3);
+    auto rest = utf8.substr (posix ? 1 : 3);
 
     while (! rest.empty())
     {
@@ -301,12 +309,12 @@ NormalisedPath normalisePath (std::string_view utf8)
 
     NormalisedPath n;
     n.ok = true;
-    n.path = std::string (1, upperAscii (utf8[0])) + ":\\";
+    n.path = posix ? std::string ("/") : std::string (1, upperAscii (utf8[0])) + ":\\";
 
     for (std::size_t i = 0; i < parts.size(); ++i)
     {
         if (i > 0)
-            n.path += '\\';
+            n.path += posix ? '/' : '\\';
 
         n.path += parts[i];
     }
@@ -346,10 +354,11 @@ bool isWithin (std::string_view child, std::string_view root, bool exactCase) no
         if (exactCase ? child[i] != root[i] : lowerAscii (child[i]) != lowerAscii (root[i]))
             return false;
 
-    if (child.size() == root.size() || root.back() == '\\')   // o mesmo caminho, ou a raiz da unidade
+    // o mesmo caminho, ou a raiz da unidade ("C:\\" no Windows, "/" no Mac)
+    if (child.size() == root.size() || root.back() == '\\' || root.back() == '/')
         return true;
 
-    return child[root.size()] == '\\';
+    return child[root.size()] == '\\' || child[root.size()] == '/';
 }
 
 std::vector<std::string> prepareRoots (const std::vector<std::string>& utf8Roots)

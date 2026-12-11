@@ -70,6 +70,11 @@ void WhynotSamplerPlugin::setShape (const SamplerShape& s)
     loopEnd = s.loopEnd;
     loopXfadeMs = s.loopXfadeMs;
     releaseMs = s.releaseMs;
+    filterHz = s.filterHz;
+    filterReso = s.filterReso;
+    lfoTarget = s.lfoTarget;
+    lfoHz = s.lfoHz;
+    lfoAmount = s.lfoAmount;
     bendRange = std::isfinite (s.bendRange) ? juce::jlimit (0.0f, audio::ChannelPitch::maxRange, s.bendRange) : 2.0f;
 }
 
@@ -110,6 +115,11 @@ audio::VoiceParams WhynotSamplerPlugin::voiceParams() const noexcept
     params.loopStart = loopStart.load();
     params.loopEnd = loopEnd.load();
     params.loopXfadeMs = loopXfadeMs.load();
+    params.filterHz = filterHz.load();
+    params.filterReso = filterReso.load();
+    params.lfoTarget = lfoTarget.load();
+    params.lfoHz = lfoHz.load();
+    params.lfoAmount = lfoAmount.load();
     return params;
 }
 

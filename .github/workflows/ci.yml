@@ -112,7 +112,7 @@ jobs:
 
       # Sem --target: o app, os quatro plugins de teste e todos os alvos de teste (o que o ctest precisa).
       - name: Compilar
-        run: cmake --build build -j 4
+        run: cmake --build build -j 4 -- -k 0
 
       - name: Guardar as datas dos fontes deste build
         if: github.ref_name == github.event.repository.default_branch

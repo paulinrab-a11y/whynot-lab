@@ -1755,7 +1755,7 @@ void MainComponent::showFileMenu()
     {
         juce::PopupMenu::Item item (text);
         item.setEnabled (enabled);
-        item.shortcutKeyDescription = keys.describeKeys (action);
+        item.shortcutKeyDescription = keysForThisSystem (keys.describeKeys (action));
         item.setAction (std::move (run));
         menu.addItem (item);
     };
@@ -1893,6 +1893,14 @@ void MainComponent::startUpdateCheck()
 
 void MainComponent::checkForUpdate (bool userAsked)
 {
+   #if ! JUCE_WINDOWS
+    // A release traz o pacote do Windows e a troca é de arquivos ao lado do exe: no Mac, a atualização é baixar o zip novo.
+    if (userAsked)
+        showStatus ("No Mac, a atualização é manual: baixe o zip novo do app."_t, false);
+
+    return;
+   #endif
+
     if (updater == nullptr)
         updater = std::make_unique<update::Checker> (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory(),
                                                      [] { return update::githubSource(); });

@@ -550,6 +550,13 @@ void ChannelRack::paint (juce::Graphics& g)
                     const float half = b.getWidth() * 0.5f - 3.0f, len = half * std::abs (step.pan) / 100.0f;
                     g.fillRect (step.pan > 0 ? b.getCentreX() : b.getCentreX() - len, b.getBottom() - 3.0f, juce::jmax (1.0f, len), 2.0f);
                 }
+
+                // atraso do passo (10/12): um traço na borda para onde ele anda (direita = atrasado), do tamanho do atraso
+                if (step.shift != 0)
+                {
+                    const float len = (b.getHeight() - 6.0f) * std::abs (step.shift) / 50.0f;
+                    g.fillRect (step.shift > 0 ? b.getRight() - 3.0f : b.getX() + 1.0f, b.getCentreY() - len * 0.5f, 2.0f, juce::jmax (2.0f, len));
+                }
             }
             else
             {
@@ -677,6 +684,25 @@ void ChannelRack::setStepGrid (const juce::String& channel, const juce::String& 
                                   + "). Ctrl+Z volta."_t
                             : result.error,
                   ! result.ok);
+}
+
+void ChannelRack::fillSteps (const juce::String& channel, int every)
+{
+    const auto result = app.run ("steps.fill", args ({ { "channel", channel }, { "every", every } }));
+
+    if (onStatus)
+        onStatus (result.ok ? "Um passo a cada "_t + juce::String (every) + " (" + juce::String ((int) result.value["on"])
+                                  + " ligados). Ctrl+Z volta."_t
+                            : result.error,
+                  ! result.ok);
+}
+
+void ChannelRack::shiftSteps (const juce::String& channel, int by)
+{
+    const auto result = app.run ("steps.shift", args ({ { "channel", channel }, { "by", by } }));
+
+    if (onStatus && ! result.ok)
+        onStatus (result.error, true);
 }
 
 void ChannelRack::setStep (int row, int step, bool on)
@@ -848,7 +874,7 @@ void ChannelRack::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWh
     const auto h = hitTest (e.getPosition());
 
     // Shift sozinho continua rolando o rack para o lado (o Viewport); Alt+Shift troca o layout do teclado no Windows.
-    if (h.kind == Hit::Kind::step && (e.mods.isCtrlDown() || e.mods.isAltDown()))
+    if (h.kind == Hit::Kind::step && (e.mods.isCommandDown() || e.mods.isAltDown()))
     {
         const auto& step = rows[(size_t) h.row].steps[(size_t) h.step];
         const float delta = w.deltaY != 0.0f ? w.deltaY : w.deltaX;   // com Shift, alguns mouses viram a rodinha para o lado
@@ -861,14 +887,14 @@ void ChannelRack::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWh
         auto* o = params.getDynamicObject();
 
         // Ctrl+Shift: tom (26/10), só num passo ligado. Como antes: Ctrl força, Alt roll (esses ligam o passo).
-        if (e.mods.isCtrlDown() && e.mods.isShiftDown())
+        if (e.mods.isCommandDown() && e.mods.isShiftDown())
         {
             if (! step.on)
                 return;
 
             o->setProperty ("pitch", juce::jlimit (-24, 24, step.pitch + (up ? 1 : -1)));
         }
-        else if (e.mods.isCtrlDown())
+        else if (e.mods.isCommandDown())
         {
             o->setProperty ("on", true);
             o->setProperty ("velocity", juce::jlimit (1, 127, step.velocity + (up ? 8 : -8)));
@@ -928,6 +954,7 @@ juce::String ChannelRack::getTooltip()
                    + (s.pitch != 0 ? ", tom "_t + (s.pitch > 0 ? "+" : "") + juce::String (s.pitch) : juce::String())
                    + (s.chance < 100 ? ", chance de "_t + juce::String (s.chance) + "%" : juce::String())
                    + (s.pan != 0 ? ", pan "_t + juce::String (std::abs (s.pan)) + (s.pan < 0 ? " E" : " D") : juce::String())
+                   + (s.shift != 0 ? ", "_t + (s.shift > 0 ? "atrasado "_t : "adiantado "_t) + juce::String (std::abs (s.shift)) + "%" : juce::String())
                    + ". Rodinha: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: chance, tom e pan."_t;
     }
 
@@ -947,7 +974,7 @@ void ChannelRack::showStepMenu (int row, int step)
         return;
 
     const auto& s = rows[(size_t) row].steps[(size_t) step];
-    juce::PopupMenu menu, chance, pitch, pan;
+    juce::PopupMenu menu, chance, pitch, pan, shift;
     menu.addSectionHeader ("Passo "_t + juce::String (step + 1));
 
     // ids: 1000 + chance, 2024 + tom, 3100 + pan, 4000 voltar ao padrão
@@ -963,11 +990,16 @@ void ChannelRack::showStepMenu (int row, int step)
     for (auto& [v, label] : pans)
         pan.addItem (3100 + v, juce::String::fromUTF8 (label), true, s.pan == v);
 
+    // ids: 5050 + atraso (10/12): o micro-timing do passo, em % do passo
+    for (int v : { 25, 15, 10, 5, 0, -5, -10, -15, -25 })
+        shift.addItem (5050 + v, v == 0 ? "Na grade"_t : (v > 0 ? "Atrasado "_t : "Adiantado "_t) + juce::String (std::abs (v)) + "%", true, s.shift == v);
+
     menu.addSubMenu ("Chance de tocar"_t, chance);
     menu.addSubMenu ("Tom"_t, pitch);
     menu.addSubMenu (stepPanWorks (row) ? juce::String ("Pan") : juce::String ("Pan (só em canal de sample)"_t), pan, stepPanWorks (row));
+    menu.addSubMenu ("Atraso (fora da grade)"_t, shift);
     menu.addSeparator();
-    menu.addItem (4000, "Voltar ao padrão (chance, tom e pan)"_t, s.chance != 100 || s.pitch != 0 || s.pan != 0);
+    menu.addItem (4000, "Voltar ao padrão (chance, tom, pan e atraso)"_t, s.chance != 100 || s.pitch != 0 || s.pan != 0 || s.shift != 0);
 
     const auto id = rows[(size_t) row].id;
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (stepBounds (row, step))),
@@ -984,7 +1016,9 @@ void ChannelRack::showStepMenu (int row, int step)
                                 o->setProperty ("chance", 100);
                                 o->setProperty ("pitch", 0);
                                 o->setProperty ("pan", 0);
+                                o->setProperty ("shift", 0);
                             }
+                            else if (choice >= 5000)  o->setProperty ("shift", choice - 5050);
                             else if (choice >= 3000)  o->setProperty ("pan", choice - 3100);
                             else if (choice >= 2000)  o->setProperty ("pitch", choice - 2024);
                             else                      o->setProperty ("chance", choice - 1000);
@@ -1169,6 +1203,15 @@ void ChannelRack::showTapeMenu (int row)
         gridMenu.addItem (72, "1/8 tercina"_t, true, r.grid == 320);
         menu.addSubMenu (r.grid == 160 ? "Grade dos passos: 1/16 tercina"_t : r.grid == 320 ? "Grade dos passos: 1/8 tercina"_t
                                                                                            : "Grade dos passos"_t, gridMenu);
+
+        // preencher e girar (10/12): o hat a cada 2, o kick a cada 4; girar desloca a linha inteira
+        juce::PopupMenu fillMenu;
+        for (int i = 0; i < 4; ++i)
+            fillMenu.addItem (80 + i, "A cada "_t + juce::String (fillChoices[i]) + " passos"_t);
+        fillMenu.addSeparator();
+        fillMenu.addItem (84, "Girar um passo para a direita"_t);
+        fillMenu.addItem (85, "Girar um passo para a esquerda"_t);
+        menu.addSubMenu ("Preencher e girar passos"_t, fillMenu);
     }
 
     // congelar: a trilha do mixer por onde o canal sai (e os canais que saem por ela) vira um WAV
@@ -1247,6 +1290,9 @@ void ChannelRack::showTapeMenu (int row)
 
                             if (choice >= 50 && choice <= 58)
                                 app.run ("channel.setChoke", args ({ { "channel", id }, { "group", choice - 50 } }));
+
+                            if (choice >= 80 && choice <= 83) fillSteps (id, fillChoices[choice - 80]);
+                            if (choice == 84 || choice == 85) shiftSteps (id, choice == 84 ? 1 : -1);
 
                             if (choice >= 70 && choice <= 72)
                                 setStepGrid (id, choice == 70 ? "1/16" : choice == 71 ? "1/16t" : "1/8t");

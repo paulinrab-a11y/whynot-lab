@@ -101,7 +101,7 @@ void runPicoteSelfTest (SelfTestContext& ctx)
 
     // gate em 50%: a primeira metade do pedaço passa, a segunda cala (com a rampa de 1 ms nas pontas)
     {
-        const auto out = runRhythm ({ { R::mode, (float) R::gate }, { R::division, 2 }, { R::amount, 50 } }, total);
+        const auto out = runRhythm ({ { R::mode, (float) R::gate }, { R::division, 2.0f }, { R::amount, 50.0f } }, total);
         const float open = worst (out, window, 1000, 11000, pass);
         const float shut = worst (out, window, 13000, 23000, [] (int) { return 0.0f; });
         rep.check (open < 1.0e-4f && shut < 1.0e-4f,
@@ -110,7 +110,7 @@ void runPicoteSelfTest (SelfTestContext& ctx)
 
     // picote com pedaço de 1/16 (6000 amostras): o segundo 1/16 do pedaço repete o primeiro
     {
-        const auto out = runRhythm ({ { R::mode, (float) R::stutter }, { R::division, 2 }, { R::slice, 2 } }, total);
+        const auto out = runRhythm ({ { R::mode, (float) R::stutter }, { R::division, 2.0f }, { R::slice, 2.0f } }, total);
         const float first = worst (out, window, 100, 5900, pass);
         const float again = worst (out, window + 6000, 100, 5900, pass);
         rep.check (first < 1.0e-3f && again < 1.0e-3f,
@@ -119,7 +119,7 @@ void runPicoteSelfTest (SelfTestContext& ctx)
 
     // meia velocidade: a amostra 2k do pedaço é a amostra k da entrada
     {
-        const auto out = runRhythm ({ { R::mode, (float) R::halfSpeed }, { R::division, 2 } }, total);
+        const auto out = runRhythm ({ { R::mode, (float) R::halfSpeed }, { R::division, 2.0f } }, total);
         float even = 0.0f;
 
         for (int k = 100; k < 11800; ++k)
@@ -130,7 +130,7 @@ void runPicoteSelfTest (SelfTestContext& ctx)
 
     // freio de fita no pedaço inteiro: na metade, a fita andou 3/4 do caminho (9000 amostras) com metade do volume
     {
-        const auto out = runRhythm ({ { R::mode, (float) R::tapeStop }, { R::division, 2 }, { R::amount, 100 } }, total);
+        const auto out = runRhythm ({ { R::mode, (float) R::tapeStop }, { R::division, 2.0f }, { R::amount, 100.0f } }, total);
         const float mid = std::abs (out[(size_t) (window + 12000)] - 0.5f * inAt (window + 9000));
         const float start = worst (out, window, 1, 50, pass);
         const float end = std::abs (out[(size_t) (window + 23800)]);
@@ -141,11 +141,11 @@ void runPicoteSelfTest (SelfTestContext& ctx)
 
     // parado, nada muda; e um pulo na música deixa o pedaço em que caiu ao vivo
     {
-        const auto still = runRhythm ({ { R::mode, (float) R::tapeStop }, { R::division, 2 }, { R::amount, 100 } }, total, false);
+        const auto still = runRhythm ({ { R::mode, (float) R::tapeStop }, { R::division, 2.0f }, { R::amount, 100.0f } }, total, false);
         const float w = worst (still, 0, 0, total, [] (int k) { return inAt (k); });
 
         // pulo de 0,25 s no bloco que começa em 6144: a música cai em 0,378 s, no meio do primeiro 1/4 (que vai até 0,5 s)
-        const auto jumped = runRhythm ({ { R::mode, (float) R::stutter }, { R::division, 2 }, { R::slice, 2 } }, total, true, 6144);
+        const auto jumped = runRhythm ({ { R::mode, (float) R::stutter }, { R::division, 2.0f }, { R::slice, 2.0f } }, total, true, 6144);
         const float live = worst (jumped, 0, 6144, 12000, [] (int k) { return inAt (k); });
         rep.check (w == 0.0f && live == 0.0f,
                    "parado, o som passa intacto; depois de um pulo, o resto do pedaço fica ao vivo (sem memória certa para picotar)"_t);

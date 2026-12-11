@@ -985,7 +985,7 @@ void NoteTuneEditor::mouseDoubleClick (const juce::MouseEvent& e)
 
 void NoteTuneEditor::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if (e.mods.isCtrlDown())
+    if (e.mods.isCommandDown())
     {
         // zoom no tempo em volta do mouse
         const double at = secondsAt (e.position.x);
@@ -1017,14 +1017,14 @@ bool NoteTuneEditor::keyPressed (const juce::KeyPress& k)
 
     if (k.isKeyCode (juce::KeyPress::upKey) || k.isKeyCode (juce::KeyPress::downKey))
     {
-        const float step = mods.isAltDown() ? 0.1f : mods.isCtrlDown() ? 12.0f : 1.0f;
+        const float step = mods.isAltDown() ? 0.1f : mods.isCommandDown() ? 12.0f : 1.0f;
         return moveSelected (k.isKeyCode (juce::KeyPress::upKey) ? step : -step, mods.isAltDown()) || true;
     }
 
     if (k.isKeyCode (juce::KeyPress::deleteKey) || k.isKeyCode (juce::KeyPress::backspaceKey))
         return resetSelected() || true;
 
-    if (k == juce::KeyPress ('a', juce::ModifierKeys::ctrlModifier, 0))
+    if (k == juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0))
     {
         std::set<int> all;
 
@@ -1035,14 +1035,14 @@ bool NoteTuneEditor::keyPressed (const juce::KeyPress& k)
         return true;
     }
 
-    if (k == juce::KeyPress ('z', juce::ModifierKeys::ctrlModifier, 0))
+    if (k == juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0))
     {
         app.run ("edit.undo");
         return true;
     }
 
-    if (k == juce::KeyPress ('y', juce::ModifierKeys::ctrlModifier, 0)
-        || k == juce::KeyPress ('z', juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::shiftModifier, 0))
+    if (k == juce::KeyPress ('y', juce::ModifierKeys::commandModifier, 0)
+        || k == juce::KeyPress ('z', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0))
     {
         app.run ("edit.redo");
         return true;

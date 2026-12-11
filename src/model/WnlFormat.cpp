@@ -630,6 +630,12 @@ static void normaliseActive (Project& p)
         fix (c.pitchDrop,   defaults.pitchDrop,   -48.0f, 48.0f);
         fix (c.pitchDropMs, defaults.pitchDropMs, 1.0f, 5000.0f);
         fix (c.start,       defaults.start,       0.0f, 0.99f);
+        fix (c.filterHz,    defaults.filterHz,    20.0f, 20000.0f);
+        fix (c.filterReso,  defaults.filterReso,  0.0f, 1.0f);
+        fix (c.lfoHz,       defaults.lfoHz,       0.05f, 20.0f);
+        fix (c.lfoAmount,   defaults.lfoAmount,   0.0f, 1.0f);
+        c.lfoTarget = juce::jlimit (0, 3, c.lfoTarget);
+        c.lfoSync = juce::jlimit (0, 7, c.lfoSync);
         fix (c.loopStart,   defaults.loopStart,   0.0f, 1.0f);
         fix (c.loopEnd,     defaults.loopEnd,     0.0f, 1.0f);
         fix (c.loopXfadeMs, defaults.loopXfadeMs, 0.0f, 500.0f);
@@ -1195,11 +1201,30 @@ juce::String toJsonReference (const Project& p)
 
         if (c.glideMode != Channel {}.glideMode)   // glide em VST3 (item 5): opcional
             set (sampler, "glideMode", c.glideMode);
+
+        if (c.porta)   // porta (10/12): opcional
+            set (sampler, "porta", true);
         set (sampler, "decayMs", roundTo (c.decayMs, 1));
         set (sampler, "sustain", roundTo (c.sustain, 3));
         set (sampler, "pitchDrop", roundTo (c.pitchDrop, 2));
         set (sampler, "pitchDropMs", roundTo (c.pitchDropMs, 1));
         set (sampler, "start", roundTo (c.start, 4));
+
+        if (c.filterHz != Channel {}.filterHz || c.filterReso != Channel {}.filterReso)   // filtro (10/12): opcional
+        {
+            set (sampler, "filterHz", roundTo (c.filterHz, 1));
+            set (sampler, "filterReso", roundTo (c.filterReso, 3));
+        }
+
+        if (c.lfoTarget != 0 || c.lfoHz != Channel {}.lfoHz || c.lfoAmount != Channel {}.lfoAmount)   // LFO (10/12): opcional
+        {
+            set (sampler, "lfoTarget", c.lfoTarget);
+            set (sampler, "lfoHz", roundTo (c.lfoHz, 2));
+            set (sampler, "lfoAmount", roundTo (c.lfoAmount, 3));
+        }
+
+        if (c.lfoSync != 0)   // LFO no tempo (10/12): opcional
+            set (sampler, "lfoSync", c.lfoSync);
 
         // Laço: só grava se foi mexido, para um canal sem laço sair igual ao de antes. As pontas vão em
         // milionésimos inteiros: o JSON do .wnl guarda só 4 casas, e 0,0001 de um 808 de 2 s já são 10
@@ -1361,6 +1386,9 @@ juce::String toJsonReference (const Project& p)
 
                     if (s.pan != 0)
                         set (so, "pan", s.pan);
+
+                    if (s.shift != 0)   // atraso do passo (10/12): opcional
+                        set (so, "shift", s.shift);
 
                     on.add (so);
                 }
@@ -2083,11 +2111,30 @@ juce::String toJson (const Project& p)
         if (c.glideMode != Channel {}.glideMode)   // glide em VST3 (item 5): opcional, igual ao toJsonReference
             w.member ("glideMode", c.glideMode);
 
+        if (c.porta)   // porta (10/12): opcional, igual ao toJsonReference
+            w.member ("porta", true);
+
         w.member ("decayMs", rounded (c.decayMs, 1));
         w.member ("sustain", rounded (c.sustain, 3));
         w.member ("pitchDrop", rounded (c.pitchDrop, 2));
         w.member ("pitchDropMs", rounded (c.pitchDropMs, 1));
         w.member ("start", rounded (c.start, 4));
+
+        if (c.filterHz != Channel {}.filterHz || c.filterReso != Channel {}.filterReso)   // filtro (10/12): opcional, igual ao toJsonReference
+        {
+            w.member ("filterHz", rounded (c.filterHz, 1));
+            w.member ("filterReso", rounded (c.filterReso, 3));
+        }
+
+        if (c.lfoTarget != 0 || c.lfoHz != Channel {}.lfoHz || c.lfoAmount != Channel {}.lfoAmount)   // LFO (10/12): opcional, igual ao toJsonReference
+        {
+            w.member ("lfoTarget", c.lfoTarget);
+            w.member ("lfoHz", rounded (c.lfoHz, 2));
+            w.member ("lfoAmount", rounded (c.lfoAmount, 3));
+        }
+
+        if (c.lfoSync != 0)   // LFO no tempo (10/12): opcional, igual ao toJsonReference
+            w.member ("lfoSync", c.lfoSync);
 
         // laço (Fatiar e 808): só quando foi mexido; as pontas em milionésimos inteiros
         if (const Channel plain; c.loop || c.loopStart != plain.loopStart || c.loopEnd != plain.loopEnd || c.loopXfadeMs != plain.loopXfadeMs)
@@ -2274,6 +2321,9 @@ juce::String toJson (const Project& p)
 
                     if (s.pan != 0)
                         w.member ("pan", s.pan);
+
+                    if (s.shift != 0)   // atraso do passo (10/12): opcional, igual ao toJsonReference
+                        w.member ("shift", s.shift);
 
                     w.endObject();
                 }
@@ -2748,11 +2798,18 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
             c.releaseMs = (float) getDouble (co["sampler"], "releaseMs", c.releaseMs);
             c.bendRange = getInt (co["sampler"], "bendRange", c.bendRange);   // pitch bend (26/10): opcional
             c.glideMode = getString (co["sampler"], "glideMode", c.glideMode);   // glide em VST3 (item 5): opcional
+            c.porta = getBool (co["sampler"], "porta", c.porta);   // porta (10/12): opcional
             c.decayMs = (float) getDouble (co["sampler"], "decayMs", c.decayMs);
             c.sustain = (float) getDouble (co["sampler"], "sustain", c.sustain);
             c.pitchDrop = (float) getDouble (co["sampler"], "pitchDrop", c.pitchDrop);
             c.pitchDropMs = (float) getDouble (co["sampler"], "pitchDropMs", c.pitchDropMs);
             c.start = (float) getDouble (co["sampler"], "start", c.start);
+            c.filterHz = (float) getDouble (co["sampler"], "filterHz", c.filterHz);       // filtro (10/12): opcional
+            c.filterReso = (float) getDouble (co["sampler"], "filterReso", c.filterReso);
+            c.lfoTarget = getInt (co["sampler"], "lfoTarget", c.lfoTarget);                // LFO (10/12): opcional
+            c.lfoHz = (float) getDouble (co["sampler"], "lfoHz", c.lfoHz);
+            c.lfoAmount = (float) getDouble (co["sampler"], "lfoAmount", c.lfoAmount);
+            c.lfoSync = getInt (co["sampler"], "lfoSync", c.lfoSync);                      // LFO no tempo (10/12): opcional
             c.loop = getBool (co["sampler"], "loop", c.loop);                          // laço: campos opcionais
             c.loopStart = (float) (getDouble (co["sampler"], "loopStartPpm", (double) c.loopStart * 1.0e6) / 1.0e6);
             c.loopEnd = (float) (getDouble (co["sampler"], "loopEndPpm", (double) c.loopEnd * 1.0e6) / 1.0e6);
@@ -2975,6 +3032,7 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                             s.chance = juce::jlimit (1, 100, getInt (so, "chance", 100));
                             s.pitch = juce::jlimit (-24, 24, getInt (so, "pitch", 0));
                             s.pan = juce::jlimit (-100, 100, getInt (so, "pan", 0));
+                            s.shift = juce::jlimit (-50, 50, getInt (so, "shift", 0));   // atraso do passo (10/12)
                         }
                     }
 

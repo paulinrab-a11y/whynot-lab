@@ -83,6 +83,30 @@ O app abre com o **kit WHYNOT** já no channel rack: kick, clap, hat, open hat, 
 
 Em cima ficam as abas **Playlist (F5)**, **Channel rack (F6)** e **Piano roll (F7)**, uma por vez; o **mixer (F9)** fica embaixo. Em tela baixa (notebook), o mixer sai sozinho quando você abre o piano roll ou a playlist e volta quando você volta ao channel rack; F9 traz ele de volta a qualquer hora.
 
+## 4b. Abrir no Mac
+
+O app de Mac sai do GitHub Actions (`.github/workflows/mac.yml`), sem conta paga da Apple: um `.app` universal (Apple Silicon e Intel, macOS 11 ou mais novo) com assinatura ad hoc e sem notarização. Por isso o macOS bloqueia a primeira abertura, e você libera uma vez.
+
+1. Baixe o `WHYNOT-LAB-mac.zip` (artifact do workflow **Mac**, ou o anexo da release) e dê duplo clique para descompactar.
+2. Arraste o **WHYNOT LAB.app** para a pasta **Aplicativos**.
+3. Abra o app. O macOS avisa que não pode verificar o desenvolvedor: clique em **OK** (ou **Concluído**).
+4. Abra **Ajustes do Sistema > Privacidade e Segurança**, desça até **Segurança** e clique em **Abrir Mesmo Assim** ao lado do aviso do WHYNOT LAB. Confirme com a senha do Mac.
+5. Abra o app de novo e clique em **Abrir**. Das próximas vezes ele abre direto.
+
+No macOS 15 (Sequoia) ou mais novo, o atalho antigo, **botão direito > Abrir**, não libera mais: tem de ser pelo passo 4. O botão **Abrir Mesmo Assim** só aparece por cerca de uma hora depois da tentativa do passo 3.
+
+Se o macOS disser que o app "está danificado" (acontece quando o zip foi baixado por alguns navegadores), rode no Terminal e abra de novo:
+
+```
+xattr -dr com.apple.quarantine "/Applications/WHYNOT LAB.app"
+```
+
+**WHYNOT Piano no Mac.** A biblioteca (uns 600 MB) não vem no zip. Copie a pasta dela (a que tem o `whynot-piano.json`) para `~/Library/WHYNOT LAB/Bibliotecas/` (no Finder: Ir > Ir para a Pasta, `~/Library`) e reabra o app.
+
+Na primeira gravação, o macOS pergunta se a WHYNOT LAB pode usar o microfone: responda **OK**. Se negou sem querer, libere em Ajustes do Sistema > Privacidade e Segurança > Microfone.
+
+O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada a instalar), registro de queda com dump e o atualizador automático (baixe o zip novo e troque o app).
+
 ## 5. Primeiro beat
 
 1. Clique nos passos para ligar; arraste para pintar; botão direito apaga.
@@ -90,10 +114,17 @@ Em cima ficam as abas **Playlist (F5)**, **Channel rack (F6)** e **Piano roll (F
    o hi-hat de 3 do trap e do drill) ou **1/8 tercina** (3 por tempo). Cada linha tem a sua grade, na mesma largura das outras;
    os passos ligados vão para o tempo mais perto (Ctrl+Z volta). Pela IA: `steps.setResolution {channel, grid: "1/16"|"1/16t"|"1/8t"}`.
    No `.wnl`, a raia ganha `"grid": 160` ou `320` (sem o campo, 1/16).
+   **Preencher e girar passos (10/12):** botão direito no nome do canal, **Preencher e girar passos**: **a cada 2, 3, 4 ou 8
+   passos** (a linha fica só com esses passos ligados: o hat a cada 2, o kick a cada 4) e **girar um passo** para a direita ou
+   para a esquerda (o que sai de um lado volta do outro, com força, roll, chance, tom e pan junto). Ctrl+Z volta. Vale na grade
+   de tercina também. Pela IA: `steps.fill {channel, every, offset?, velocity?}` e `steps.shift {channel, by}` (by negativo = esquerda).
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
    **Passos mais ricos (26/10):** **Ctrl+Shift + roda** muda o tom do passo (semitons sobre a nota do canal). **Shift + botão direito**
    num passo abre o menu dele: **chance de tocar** (100% a 10%), **tom** e **pan** (só nos canais de sample). O passo mostra o tom
    em cima à esquerda, a chance em cima à direita e o pan num traço embaixo. Pela IA: `steps.set` com `chance`, `pitch` e `pan`.
+   - **Atraso (10/12):** no mesmo menu, **Atraso (fora da grade)** tira o passo do tempo exato: **atrasado** (o hat ou o snare
+     "atrás do tempo") ou **adiantado**, de 5% a 25% do passo (pela IA, de -50 a 50 com `steps.set shift`). O roll anda junto, e o
+     passo mostra um traço na borda para onde andou. O passo 1 adiantado começa no começo do padrão. "Voltar ao padrão" zera o atraso.
    - **Chance:** cada volta do padrão sorteia o passo inteiro (o roll junto). O sorteio é fixo: o play, o WAV e o MIDI exportado
      saem iguais, e cada bloco da playlist sorteia do seu jeito (as duas metades de um bloco cortado, como o bloco inteiro). No PAT
      com o loop ligado, um padrão com chance toca 8 voltas antes de repetir o sorteio (o relógio conta até lá). No 808, o passo que
@@ -122,8 +153,11 @@ Duplo clique no nome de um canal do sampler (ou botão direito, "Ajustes do samp
 | **Ataque, Decay, Sustain** | Envelope. Sustain 100% = sem decaimento. Sustain 0% com decay curto = o "decay" do 808: a nota some sozinha, mesmo segurada |
 | **Queda** e **Tempo** | A nota começa tantos semitons acima e cai até ela (o "drop" do 808). Um slide não reinicia a queda |
 | **Início** | Onde a leitura do sample começa: pula silêncio ou o ataque |
+| **Corte** e **Resson.** (grupo FILTRO) | Filtro passa-baixa por nota, antes do mixer: abaixe o corte para escurecer o sample (um hat mais abafado, um 808 sem o estalo) e suba a ressonância para um pico no corte. Com 20 kHz e 0% o filtro sai do caminho e o som é bit a bit o de antes |
+| **Alvo**, **Veloc.** e **Quant.** (grupo LFO) | Um movimento que vai e volta, recomeçando a cada nota (o slide continua): no **Tom** é o vibrato (até ±2 semitons), no **Volume** o tremolo, no **Corte** o "wobble" do filtro (até ±3 oitavas em volta do corte). De 0,05 a 20 Hz. Com quantidade 0 o som é bit a bit o de antes |
+| **Tempo** (grupo LFO) | Prende o LFO ao andamento da música: uma volta a cada 1/16, 1/8, 1/4, 1/2, 1, 2 ou 4 compassos, e mudar o BPM leva o LFO junto (o wobble do dubstep em 1/8). Em **Livre (Hz)** vale a velocidade em Hz. Por enquanto segue o BPM do projeto, não as mudanças de andamento no meio da música |
 
-Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?, decayMs?, sustain?, pitchDrop?, pitchDropMs?, start?}` e `channel.detectRoot {channel, apply?}`. `channel.addSampler` e `channel.setSample` acham a nota sozinhos (`detectRoot: false` desliga; um `rootKey` dado vence).
+Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?, decayMs?, sustain?, pitchDrop?, pitchDropMs?, start?, filterHz?, filterReso?, lfoTarget?, lfoHz?, lfoAmount?}` (`filterHz` de 20 a 20000 Hz, `filterReso` de 0 a 1; `lfoTarget` off, pitch, volume ou cutoff; `lfoSync` off, 1/16, 1/8, 1/4, 1/2, 1bar, 2bar ou 4bar) e `channel.detectRoot {channel, apply?}`. `channel.addSampler` e `channel.setSample` acham a nota sozinhos (`detectRoot: false` desliga; um `rootKey` dado vence).
 
 ## 6. Melodia e 808 com glide (piano roll)
 
@@ -132,7 +166,7 @@ Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?,
 3. **Pintar (B)**: arraste para encher de notas, uma a cada duração da última nota.
 4. **Selecionar (E)**, ou **Ctrl+arraste** em qualquer ferramenta: caixa de seleção. Com notas selecionadas: **Delete** ou **Backspace** apaga, **Esc** limpa a seleção, **setas ↑↓** transpõem (Ctrl ou Shift: oitava), **setas ←→** andam um passo da grade, **Ctrl+A** seleciona tudo, **Shift+arraste** arrasta uma cópia.
 5. **Grade**: passo, 1/2 e 1/3 de passo, tempo, compasso ou sem grade. Segure **Alt** enquanto arrasta para ignorar a grade.
-6. **Glide do 808**: ligue **Slide** (ou aperte **S** sem nada selecionado) e desenhe a nota de destino. Ela desliza da nota que estava soando, e a curva branca mostra o caminho e o tempo do glide. Com notas selecionadas, **S** liga ou desliga o slide delas. O slide precisa do canal em **Mono**; se não estiver, o app liga e avisa na barra de status. **Glide** escolhe o tempo (0 a 600 ms).
+6. **Glide do 808**: ligue **Slide** (ou aperte **S** sem nada selecionado) e desenhe a nota de destino. Ela desliza da nota que estava soando, e a curva branca mostra o caminho e o tempo do glide. Com notas selecionadas, **S** liga ou desliga o slide delas. O slide precisa do canal em **Mono**; se não estiver, o app liga e avisa na barra de status. **Glide** escolhe o tempo (0 a 600 ms). No mesmo menu, **Glide em toda nota ligada (porta)** dispensa o slide nota a nota: toda nota que encosta na anterior (ou entra antes de ela acabar) desliza, e depois de uma pausa a nota volta a atacar. A porta liga o Mono junto; o botão mostra "porta". Pela IA: `channel.setGlide {channel, porta: true}`.
 7. **Força**: na faixa de baixo, arraste para cima ou para baixo sobre as hastes. Com seleção, só as notas selecionadas mudam.
 8. **Tom**: tônica e escala do projeto. As linhas da grade seguem o teclado em qualquer escala: a da tecla preta escura e a da branca clara. A escala fica num fio na beira esquerda da grade: as notas dela marcadas e a tônica em laranja. As notas dos outros canais do padrão aparecem de fundo, em cinza.
 9. Passos do channel rack aparecem no piano roll como notas e viram notas de verdade na primeira edição (um passo de desfazer só).
@@ -144,6 +178,7 @@ Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?,
     - **Humanizar** (leve, médio ou forte): o tempo e a força mudam um pouco ao acaso.
     - **Strum** (leve, médio ou forte): nas notas que começam juntas, cada uma entra um pouco depois da de baixo, como um violão dedilhado; o fim fica no lugar.
     - **Arpejar os acordes** (07/12): escolha o modo (sobe, desce, sobe e desce, ao acaso) e a velocidade (1/8, 1/16, 1/16 tercina, 1/32), com 1 ou 2 oitavas. Cada acorde (notas que começam juntas) vira uma nota por vez até o fim da nota mais longa; nota solta e notas mudas ficam. Ctrl+Z volta o acorde. Pela IA: `pianoroll.transform` com `op: "arp"`, `mode`, `rate`, `octaves`, `gate` e `seed`.
+    - **Quantizar com força** (10/12): puxa as notas para a grade de 1/16, 1/8 ou 1/16 tercina com 50 %, 75 % ou 100 % do caminho; com menos de 100 % o tempo aperta sem perder o balanço de quem tocou. "Início e fim" leva o fim das notas para a grade também. O **Alt+Q** continua encaixando o início de vez na grade da tela. Pela IA: `pianoroll.transform { op: "quantize", rate, amount, ends }`.
     - **Picotar** (1/8, 1/16, 1/16 tercina, 1/32, 1/32 tercina, e três "sumindo"): cada nota vira repetições da mesma tecla, do tamanho escolhido, até onde ela acabava. É o rolo de hi-hat do trap. Nas "sumindo", a força cai até 30 % na última. Nota menor que a repetição fica como está. Pela IA: `pianoroll.transform { op: "chop", rate, amount }`.
     - **Flam** (curto, médio ou largo): uma nota da mesma tecla, com 60 % da força, 20, 40 ou 80 ticks antes de cada nota (o "tchá" do snare e do clap). Nota no começo do padrão anda para frente para caber o flam. Pela IA: `op: "flam"`.
     - **Espelhar: a grave vira a aguda** e **Espelhar no tempo** (08/12): nas teclas, cada nota troca de lugar em torno do meio entre a mais grave e a mais aguda (nenhuma sai da faixa); no tempo, a frase toca de trás para frente no mesmo trecho. Pela IA: `op: "flip", axis: "keys" | "time"`. As curvas de pitch e mod da nota não viram junto no espelho do tempo.
@@ -235,6 +270,8 @@ Um diálogo só, como o render do FL. **Ctrl+R** abre em WAV, **Ctrl+Shift+R** e
 | Formato | O que sai |
 |---|---|
 | WAV | 48 kHz / 24 bits, com os efeitos do mixer e do master |
+| FLAC | O mesmo som do WAV, sem perdas, num arquivo menor: 44,1, 48 ou 96 kHz, 16 bits (com dither) ou 24 bits (o "32 float" vira 24, o máximo do FLAC). Pela IA: `project.exportFlac {path, what?, loops?, sampleRate?, bitDepth?, background?}` |
+| OGG | OGG Vorbis, com perda como o MP3, mas o formato aberto dos jogos e da web: qualidade de cerca de 128, 192, 256 ou 320 kbps e 44,1 a 96 kHz. Pela IA: `project.exportOgg {path, what?, loops?, sampleRate?, quality?, background?}` (`quality` de 0 a 10, padrão 6) |
 | MP3 | 44,1 kHz, codificado com o LAME: 128, 192, 256 ou 320 kbps (padrão 320), ou taxa variável (VBR V0). Leva o título do projeto na tag e toca sem silêncio a mais no começo nos players que leem o quadro do LAME |
 | MIDI | Uma faixa por canal, com o nome do canal, mais o andamento e o compasso. As notas saem como o motor toca: passos viram notas, o padrão repete e o mono/slide do 808 vale. O glide do 808 sai como uma nota só com pitch bend (não mais notas sobrepostas), e as curvas de pitch e mod desenhadas saem como pitch wheel e CC1; com bend maior que 2 semitons, a faixa começa com o alcance (RPN 0). Canais de áudio ficam de fora |
 | Stems | Um WAV por trilha do mixer, escolhendo quais. Vêm marcadas as que recebem som de um canal que toca. Cada stem é a saída da própria trilha, como no FL: o envio para o bus de reverb sai no stem do bus, não no da trilha. Por padrão os efeitos do master ficam de fora (volume e pan do master continuam), como nos stems para mixar ou masterizar em outro lugar. Assim, somando os stems de trilhas paralelas, dá a mixagem sem a cadeia do master. A caixa "Com os efeitos do master" (ou `masterChain: true` no comando) passa cada stem pela cadeia do master, sozinho |
@@ -548,13 +585,14 @@ Nada disso sai da sua máquina: a WHYNOT LAB não envia relatório nem telemetri
 
 ## 13. CI (GitHub Actions)
 
-Três arquivos em `.github/workflows/`. Todos rodam na imagem `windows-2022` (VS 2022, o mesmo compilador da seção 1), só com permissão de leitura, e uma execução nova no mesmo branch cancela a anterior.
+Quatro arquivos em `.github/workflows/`. Os três primeiros rodam na imagem `windows-2022` (VS 2022, o mesmo compilador da seção 1), só com permissão de leitura, e uma execução nova no mesmo branch cancela a anterior.
 
 | Arquivo | Quando roda | O que faz |
 |---|---|---|
 | `ci.yml` | push no `main`, todo pull request e à mão | os três jobs abaixo |
 | `asan.yml` | toda segunda de madrugada e à mão | os testes sem JUCE com o AddressSanitizer |
-| `release.yml` | push de uma tag `v*` e à mão | compila, testa, monta o pacote e cria a release em rascunho (`docs/portatil.md`, seção 2f) |
+| `release.yml` | push de uma tag `v*` e à mão | compila, testa, monta o pacote e cria a release em rascunho (`docs/portatil.md`, seção 2f). Chama o `mac.yml` e põe junto o `WHYNOT-LAB-mac-<versão>.zip`, com o sha256 no mesmo `SHA256SUMS.txt`; sem runner de Mac, a release sai só com o Windows |
+| `mac.yml` | push no `main`, todo pull request e à mão | roda no `macos-latest`: build universal (arm64 e x86_64, macOS 11+), `ctest`, assinatura ad hoc, zip e `--self-test`. O zip sai como artifact `WHYNOT-LAB-mac` (seção 4b) |
 
 Os jobs do `ci.yml`:
 

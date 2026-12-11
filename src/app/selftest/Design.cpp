@@ -425,7 +425,8 @@ void runDesignSelfTest (SelfTestContext& ctx)
                 if (const auto c = shot.getPixelAt (px, py); c.getRed() > 200 && c.getGreen() > 70 && c.getBlue() < 110)
                     ++signalInk;
 
-        rep.check (signalInk > 8, "Comece aqui: os passos têm o número no laranja do sinal ("_t + juce::String (signalInk) + " pontos)");
+        // > 4: o Mac desenha a fonte mais fina e com menos pixel cheio (no Windows dá 10, no Mac 8); sem o laranja dá 0
+        rep.check (signalInk > 4, "Comece aqui: os passos têm o número no laranja do sinal ("_t + juce::String (signalInk) + " pontos)");
 
         const auto welcomePng = ctx.work.getChildFile ("design-comece-aqui.png");
         welcomePng.deleteFile();

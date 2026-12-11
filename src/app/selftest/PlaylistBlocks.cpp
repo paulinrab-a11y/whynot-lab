@@ -195,6 +195,7 @@ void runPlaylistBlocksSelfTest (SelfTestContext& ctx)
         host.addAndMakeVisible (panel);
 
         auto& gain = panel.gainSlider();
+        const auto openBefore = juce::String (app.getCommands().gestureLevels()) + " \"" + app.getCommands().gestureName() + "\"";
         gain.onDragStart();
         for (double v : { -1.0, -2.5, -4.0, -6.0 })
             gain.setValue (v, juce::sendNotificationSync);
@@ -202,8 +203,11 @@ void runPlaylistBlocksSelfTest (SelfTestContext& ctx)
         rep.check (std::abs (find (clip)->gainDb + 6.0f) < 1.0e-4f, "arrastar o ganho no painel: -6 dB no bloco"_t);
         app.run ("edit.undo");
         panel.refresh (model.get());
-        rep.check (find (clip)->gainDb == 0.0f && gain.getValue() == 0.0,
-                   "um Ctrl+Z desfaz o arrasto inteiro (4 valores no caminho), e o painel aberto volta a mostrar 0 dB"_t);
+        // o slider volta por min + intervalo × passos: no arm64 (FMA) sobra 3e-15, que a tela mostra como 0,0
+        rep.check (find (clip)->gainDb == 0.0f && std::abs (gain.getValue()) < 1.0e-9,
+                   "um Ctrl+Z desfaz o arrasto inteiro (4 valores no caminho), e o painel aberto volta a mostrar 0 dB"_t
+                       + " (ficou " + juce::String (find (clip)->gainDb) + " dB, painel " + juce::String (gain.getValue())
+                       + "; gestos abertos antes: " + openBefore + ")");
 
         panel.panSlider().setValue (100.0, juce::sendNotificationSync);
         panel.semitoneSlider().setValue (-5.0, juce::sendNotificationSync);

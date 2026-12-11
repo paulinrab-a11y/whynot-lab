@@ -94,12 +94,23 @@ if(EXISTS "${WHYNOT_LAME_DIR}/include/lame.h")
         ${LAME_SRC}/takehiro.c ${LAME_SRC}/util.c ${LAME_SRC}/mpglib_interface.c ${LAME_SRC}/VbrTag.c
         ${LAME_SRC}/presets.c ${LAME_SRC}/version.c)
 
-    # o LAME traz a configuração do MSVC pronta (configMS.h), no lugar do config.h do autoconf
-    configure_file("${WHYNOT_LAME_DIR}/configMS.h" "${CMAKE_BINARY_DIR}/lame_config/config.h" COPYONLY)
+    if(WIN32)
+        # o LAME traz a configuração do MSVC pronta (configMS.h), no lugar do config.h do autoconf
+        configure_file("${WHYNOT_LAME_DIR}/configMS.h" "${CMAKE_BINARY_DIR}/lame_config/config.h" COPYONLY)
+        target_compile_definitions(whynot_lame PRIVATE HAVE_XMMINTRIN_H _CRT_SECURE_NO_WARNINGS)
+    else()
+        # Mac/Linux: o mínimo que o autoconf poria no config.h; sem SSE (o .app universal também é arm64)
+        file(WRITE "${CMAKE_BINARY_DIR}/lame_config/config.h"
+            "#define STDC_HEADERS 1\n#define HAVE_STDINT_H 1\n#define HAVE_INTTYPES_H 1\n#define HAVE_LIMITS_H 1\n"
+            "#define HAVE_STRING_H 1\n#define HAVE_STRCHR 1\n#define HAVE_MEMCPY 1\n#define HAVE_ERRNO_H 1\n"
+            "#define HAVE_FCNTL_H 1\n#define HAVE_UNISTD_H 1\n#define USE_FAST_LOG 1\n#define ieee754_float32_t float\n")
+        target_compile_options(whynot_lame PRIVATE -w)
+    endif()
+
     target_include_directories(whynot_lame
         PUBLIC "${WHYNOT_LAME_DIR}/include"
         PRIVATE "${LAME_SRC}" "${CMAKE_BINARY_DIR}/lame_config")
-    target_compile_definitions(whynot_lame PRIVATE HAVE_CONFIG_H HAVE_XMMINTRIN_H _CRT_SECURE_NO_WARNINGS NDEBUG)
+    target_compile_definitions(whynot_lame PRIVATE HAVE_CONFIG_H NDEBUG)
 
     if(MSVC)
         target_compile_options(whynot_lame PRIVATE /W0)
@@ -151,6 +162,12 @@ juce_add_gui_app(whynot_lab
     COMPANY_NAME "WHYNOT"
     VERSION 0.2.0
     ICON_BIG assets/brand/whynot-icon.svg
+    # Mac: sem a frase do microfone no Info.plist, o macOS fecha o app ao abrir a entrada de áudio
+    BUNDLE_ID com.whynot.lab
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "A WHYNOT LAB usa a entrada de áudio para gravar voz e instrumentos."
+    # Mac: sem App Nap (o macOS freia app em segundo plano; o par do keepFullCpuSpeed do Windows)
+    PLIST_TO_MERGE "<plist><dict><key>NSAppSleepDisabled</key><true/></dict></plist>"
     NEEDS_CURL FALSE
     NEEDS_WEB_BROWSER FALSE)
 

@@ -314,7 +314,12 @@ juce::int64 PluginCatalog::stampOf (const juce::File& f)
     juce::int64 stamp = f.getLastModificationTime().toMilliseconds() ^ (f.getSize() << 20);
 
     if (f.isDirectory())
+       #if JUCE_MAC
+        // no Mac o binário é Contents/MacOS/<nome>, sem extensão
+        for (const auto& entry : juce::RangedDirectoryIterator (f.getChildFile ("Contents").getChildFile ("MacOS"), false, "*", juce::File::findFiles))
+       #else
         for (const auto& entry : juce::RangedDirectoryIterator (f.getChildFile ("Contents"), true, "*.vst3;*.dll", juce::File::findFiles))
+       #endif
             stamp ^= entry.getModificationTime().toMilliseconds() + entry.getFileSize();
 
     return stamp;

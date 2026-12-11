@@ -55,6 +55,11 @@ function(whynot_broken_plugin target product hang)
         SUFFIX ".vst3"
         LIBRARY_OUTPUT_DIRECTORY "${WHYNOT_TEST_PLUGIN_DIR}"
         ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/broken")
+
+    if(APPLE)
+        # no Mac o host só abre .vst3 que seja pacote: <nome>.vst3/Contents/MacOS/<nome>
+        set_target_properties(${target} PROPERTIES BUNDLE TRUE BUNDLE_EXTENSION vst3 SUFFIX "")
+    endif()
 endfunction()
 
 whynot_broken_plugin(whynot_test_crash "WHYNOT Teste Crash" 0)

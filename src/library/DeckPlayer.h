@@ -33,7 +33,10 @@ public:
     /** Trecho que repete, em segundos do arquivo (end <= start = sem loop). */
     struct Loop
     {
-        double start = 0.0, end = 0.0;
+        // Construtor explícito: o clang não aceita `Loop = {}` como argumento padrão dentro da classe de fora
+        // quando o struct só tem inicializador de membro.
+        Loop (double s = 0.0, double e = 0.0) noexcept : start (s), end (e) {}
+        double start, end;
         bool active() const noexcept   { return end > start; }
     };
 

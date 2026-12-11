@@ -22,8 +22,8 @@ void runPluginsSelfTest (SelfTestContext& ctx)
     // Entrega 3.3
     rep.section ("Plugins VST3: scan isolado");
     {
-        // build/whynot_lab_artefacts/Release/WHYNOT LAB.exe -> build/test_plugins
-        const auto testPlugins = juce::File::getSpecialLocation (juce::File::currentExecutableFile)
+        // build/whynot_lab_artefacts/Release/WHYNOT LAB.exe (ou WHYNOT LAB.app no Mac) -> build/test_plugins
+        const auto testPlugins = juce::File::getSpecialLocation (juce::File::currentApplicationFile)
                                      .getParentDirectory().getParentDirectory().getParentDirectory().getChildFile ("test_plugins");
 
         if (! testPlugins.isDirectory())

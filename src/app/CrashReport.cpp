@@ -679,14 +679,12 @@ namespace
         return ok;
     }
 
-    bool writeDump (EXCEPTION_POINTERS* pointers, DWORD threadId) noexcept
+    /** Grava o .dmp. Falhou: devolve false e deixa o código do erro em `error`. */
+    bool writeDump (EXCEPTION_POINTERS* pointers, DWORD threadId, DWORD& error) noexcept
     {
+        error = 0;
+
         if (g.miniDump == nullptr)
-            return false;
-
-        const HANDLE file = CreateFileW (g.dumpPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-
-        if (file == INVALID_HANDLE_VALUE)
             return false;
 
         MINIDUMP_EXCEPTION_INFORMATION info;
@@ -694,18 +692,38 @@ namespace
         info.ExceptionPointers = pointers;
         info.ClientPointers = FALSE;
 
-        // pequeno: pilhas, threads, módulos (inclusive os já descarregados) e a memória para onde as pilhas apontam
-        const auto type = (MINIDUMP_TYPE) (MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules
-                                           | MiniDumpWithIndirectlyReferencedMemory);
+        // O MiniDumpWriteDump falha às vezes (ERROR_PARTIAL_COPY, visto no runner do CI no abort e no terminate):
+        // tenta de novo sem a memória indireta, que é a parte que costuma não dar para copiar. Na última, sem a
+        // exceção: nas mortes montadas à mão (terminate, virtual pura) ele recusou o contexto com
+        // ERROR_INVALID_USER_BUFFER; sem ela o dump ainda tem as pilhas de todas as threads.
+        for (int attempt = 0; attempt < 4; ++attempt)
+        {
+            const HANDLE file = CreateFileW (g.dumpPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 
-        const bool ok = g.miniDump (GetCurrentProcess(), GetCurrentProcessId(), file, type, &info, nullptr, nullptr) != 0;
-        FlushFileBuffers (file);
-        CloseHandle (file);
+            if (file == INVALID_HANDLE_VALUE)
+            {
+                error = GetLastError();
+                return false;
+            }
 
-        if (! ok)
-            DeleteFileW (g.dumpPath);
+            // pequeno: pilhas, threads, módulos (inclusive os já descarregados) e a memória para onde as pilhas apontam
+            auto type = (MINIDUMP_TYPE) (MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules);
 
-        return ok;
+            if (attempt < 2)
+                type = (MINIDUMP_TYPE) (type | MiniDumpWithIndirectlyReferencedMemory);
+
+            const bool ok = g.miniDump (GetCurrentProcess(), GetCurrentProcessId(), file, type, attempt < 3 ? &info : nullptr,
+                                        nullptr, nullptr) != 0;
+            error = ok ? 0 : GetLastError();
+            FlushFileBuffers (file);
+            CloseHandle (file);
+
+            if (ok)
+                return true;
+        }
+
+        DeleteFileW (g.dumpPath);
+        return false;
     }
 
     void appendLogLine (const crashtext::Facts& f, const SYSTEMTIME& t) noexcept
@@ -859,10 +877,14 @@ namespace
         writeWholeFile (g.textPath, g.text, size, CREATE_ALWAYS, GENERIC_WRITE);
         appendLogLine (f, now);
 
-        if (! writeDump (pointers, threadId))
+        if (DWORD error = 0; ! writeDump (pointers, threadId, error))
         {
-            static const char note[] = "dump_falhou: o minidump nao foi gravado\n";
-            writeWholeFile (g.textPath, note, sizeof (note) - 1, OPEN_EXISTING, FILE_APPEND_DATA);
+            char note[96];
+            crashtext::Out o { note, sizeof (note) };
+            o.str ("dump_falhou: o minidump nao foi gravado (erro ");
+            o.hex (error, 8);
+            o.str (")\n");
+            writeWholeFile (g.textPath, note, o.size, OPEN_EXISTING, FILE_APPEND_DATA);
         }
 
         appendLogTail();

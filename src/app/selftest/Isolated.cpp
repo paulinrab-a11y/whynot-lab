@@ -100,6 +100,14 @@ void runIsolatedSelfTest (SelfTestContext& ctx)
 
     rep.section ("Plugins VST3: rodar isolado (processo separado)");
 
+   #if ! JUCE_WINDOWS
+    // o isolamento usa memória compartilhada e eventos do Win32; fora do Windows o plugin abre no próprio app
+    rep.lines.add ("  (pulado: rodar isolado só existe no Windows)"_t);
+    rep.flush();
+    juce::ignoreUnused (app);
+    return;
+   #endif
+
     std::optional<juce::PluginDescription> gain;
 
     for (auto& d : app.knownPlugins())

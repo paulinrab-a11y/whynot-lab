@@ -19,6 +19,13 @@ void runCrashNoticeSelfTest (SelfTestContext& ctx)
 
     rep.section ("Relatório de travamento: o registro, os 10 guardados e o aviso na abertura seguinte"_t);
 
+   #if ! JUCE_WINDOWS
+    // o registro de queda (minidump e .txt) usa o tratador de exceções do Windows; no Mac o macOS guarda o relatório
+    rep.lines.add ("  (pulado: o relatório de travamento próprio só existe no Windows)"_t);
+    rep.flush();
+    return;
+   #endif
+
     const auto data = ctx.work.getChildFile ("travamento");
     const auto folder = data.getChildFile ("quedas");
     data.getChildFile ("sessoes").createDirectory();

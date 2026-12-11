@@ -14,6 +14,15 @@ namespace whynot::selftest
 
 namespace
 {
+    void setMidiLogVariable (const char* value)
+    {
+       #if JUCE_WINDOWS
+        _putenv_s ("WHYNOT_TESTE_MIDI_LOG", value);
+       #else
+        setenv ("WHYNOT_TESTE_MIDI_LOG", value, 1);
+       #endif
+    }
+
     struct MidiLine
     {
         juce::int64 at = 0;
@@ -76,7 +85,7 @@ void runPluginGlideSelfTest (SelfTestContext& ctx)
 
     // antes de abrir o plugin: ele lê a variável no construtor
     const auto log = ctx.work.getChildFile ("glide-midi.txt");
-    _putenv_s ("WHYNOT_TESTE_MIDI_LOG", log.getFullPathName().toRawUTF8());
+    setMidiLogVariable (log.getFullPathName().toRawUTF8());
 
     app.run ("project.new");
     const auto added = app.run ("channel.addPlugin", args ({ { "plugin", synthId } }));
@@ -204,7 +213,7 @@ void runPluginGlideSelfTest (SelfTestContext& ctx)
                        + ") antes da nota");
     }
 
-    _putenv_s ("WHYNOT_TESTE_MIDI_LOG", "");
+    setMidiLogVariable ("");
 }
 
 } // namespace whynot::selftest

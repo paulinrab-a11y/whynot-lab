@@ -270,6 +270,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Slicing.cpp
     src/app/selftest/Stems.cpp
     src/app/selftest/StepFill.cpp
+    src/app/selftest/StepFine.cpp
     src/app/selftest/StepRecord.cpp
     src/app/selftest/StepShift.cpp
     src/app/selftest/StepTriplet.cpp

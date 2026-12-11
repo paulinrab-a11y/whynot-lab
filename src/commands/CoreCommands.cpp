@@ -644,6 +644,8 @@ void registerCoreCommands (CommandRegistry& r)
                        { "pan", "integer", false, "Pan do passo, -100 (esquerda) a 100 (direita); só em canal de sample"_t },
                        { "shift", "integer", false, "Atraso do passo em % do passo, -50 (adiantado) a 50 (atrasado); 0 = na grade. "
                                                     "O micro-timing do hat e do snare atrás do tempo"_t },
+                       { "fine", "integer", false, "Ajuste fino do tom do passo em cents, -100 a 100 (o hat um pouco mais agudo, "
+                                                   "o 808 que encaixa no tom); 0 = sem ajuste"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
@@ -675,6 +677,7 @@ void registerCoreCommands (CommandRegistry& r)
                  if (params::has (a, "pitch"))     s.pitch = juce::jlimit (-24, 24, (int) params::number (a, "pitch", s.pitch));
                  if (params::has (a, "pan"))       s.pan = juce::jlimit (-100, 100, (int) params::number (a, "pan", s.pan));
                  if (params::has (a, "shift"))     s.shift = juce::jlimit (-50, 50, (int) params::number (a, "shift", s.shift));
+                 if (params::has (a, "fine"))      s.fine = juce::jlimit (-100, 100, (int) params::number (a, "fine", s.fine));
 
                  return CommandResult::success();
              } });

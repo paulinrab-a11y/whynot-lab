@@ -125,6 +125,9 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    - **Atraso (10/12):** no mesmo menu, **Atraso (fora da grade)** tira o passo do tempo exato: **atrasado** (o hat ou o snare
      "atrás do tempo") ou **adiantado**, de 5% a 25% do passo (pela IA, de -50 a 50 com `steps.set shift`). O roll anda junto, e o
      passo mostra um traço na borda para onde andou. O passo 1 adiantado começa no começo do padrão. "Voltar ao padrão" zera o atraso.
+   - **Ajuste fino (11/12):** no mesmo menu, **Ajuste fino do tom** sobe ou desce o passo de 5 a 50 cents (pela IA, de -100 a
+     100 com `steps.set fine`): o hat um pouco mais agudo, o 808 que encaixa no tom. Vai pela curva de pitch da nota, como o
+     pitch bend desenhado, então segue o alcance de bend do canal. "Voltar ao padrão" zera o ajuste.
    - **Chance:** cada volta do padrão sorteia o passo inteiro (o roll junto). O sorteio é fixo: o play, o WAV e o MIDI exportado
      saem iguais, e cada bloco da playlist sorteia do seu jeito (as duas metades de um bloco cortado, como o bloco inteiro). No PAT
      com o loop ligado, um padrão com chance toca 8 voltas antes de repetir o sorteio (o relógio conta até lá). No 808, o passo que

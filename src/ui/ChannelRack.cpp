@@ -595,7 +595,7 @@ void ChannelRack::paint (juce::Graphics& g)
 
         g.setColour (colour::textFaint);
         g.setFont (font (type::body));   // dica: 13 px, a revisão de iniciante pediu
-        g.drawText ("Clique liga o passo, arraste pinta, botão direito apaga. Roda: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: chance, tom e pan."_t,
+        g.drawText ("Clique liga o passo, arraste pinta, botão direito apaga. Roda: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: chance, tom, pan, atraso e ajuste fino."_t,
                     addButtonBounds().getRight() + 16, getHeight() - footerHeight, getWidth() - addButtonBounds().getRight() - 32, footerHeight - 4,
                     juce::Justification::centredLeft);
     }
@@ -954,7 +954,8 @@ juce::String ChannelRack::getTooltip()
                    + (s.chance < 100 ? ", chance de "_t + juce::String (s.chance) + "%" : juce::String())
                    + (s.pan != 0 ? ", pan "_t + juce::String (std::abs (s.pan)) + (s.pan < 0 ? " E" : " D") : juce::String())
                    + (s.shift != 0 ? ", "_t + (s.shift > 0 ? "atrasado "_t : "adiantado "_t) + juce::String (std::abs (s.shift)) + "%" : juce::String())
-                   + ". Rodinha: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: chance, tom e pan."_t;
+                   + (s.fine != 0 ? ", ajuste fino "_t + (s.fine > 0 ? "+" : "") + juce::String (s.fine) + " cents" : juce::String())
+                   + ". Rodinha: Ctrl força, Alt roll, Ctrl+Shift tom. Shift+botão direito: chance, tom, pan, atraso e ajuste fino."_t;
     }
 
     return {};
@@ -973,7 +974,7 @@ void ChannelRack::showStepMenu (int row, int step)
         return;
 
     const auto& s = rows[(size_t) row].steps[(size_t) step];
-    juce::PopupMenu menu, chance, pitch, pan, shift;
+    juce::PopupMenu menu, chance, pitch, pan, shift, fine;
     menu.addSectionHeader ("Passo "_t + juce::String (step + 1));
 
     // ids: 1000 + chance, 2024 + tom, 3100 + pan, 4000 voltar ao padrão
@@ -997,8 +998,15 @@ void ChannelRack::showStepMenu (int row, int step)
     menu.addSubMenu ("Tom"_t, pitch);
     menu.addSubMenu (stepPanWorks (row) ? juce::String ("Pan") : juce::String ("Pan (só em canal de sample)"_t), pan, stepPanWorks (row));
     menu.addSubMenu ("Atraso (fora da grade)"_t, shift);
+
+    // ids: 6100 + cents (11/12): o ajuste fino do tom do passo
+    for (int v : { 50, 25, 10, 5, 0, -5, -10, -25, -50 })
+        fine.addItem (6100 + v, v == 0 ? "Sem ajuste"_t : (v > 0 ? "+" : "") + juce::String (v) + " cents", true, s.fine == v);
+
+    menu.addSubMenu ("Ajuste fino do tom"_t, fine);
     menu.addSeparator();
-    menu.addItem (4000, "Voltar ao padrão (chance, tom, pan e atraso)"_t, s.chance != 100 || s.pitch != 0 || s.pan != 0 || s.shift != 0);
+    menu.addItem (4000, "Voltar ao padrão (chance, tom, pan, atraso e ajuste fino)"_t,
+                  s.chance != 100 || s.pitch != 0 || s.pan != 0 || s.shift != 0 || s.fine != 0);
 
     const auto id = rows[(size_t) row].id;
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (stepBounds (row, step))),
@@ -1016,7 +1024,9 @@ void ChannelRack::showStepMenu (int row, int step)
                                 o->setProperty ("pitch", 0);
                                 o->setProperty ("pan", 0);
                                 o->setProperty ("shift", 0);
+                                o->setProperty ("fine", 0);
                             }
+                            else if (choice >= 6000)  o->setProperty ("fine", choice - 6100);
                             else if (choice >= 5000)  o->setProperty ("shift", choice - 5050);
                             else if (choice >= 3000)  o->setProperty ("pan", choice - 3100);
                             else if (choice >= 2000)  o->setProperty ("pitch", choice - 2024);

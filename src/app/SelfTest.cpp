@@ -111,6 +111,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runNoteQuantizeSelfTest (ctx);
     runSamplerFilterSelfTest (ctx);
     runPortaGlideSelfTest (ctx);
+    runFlacExportSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

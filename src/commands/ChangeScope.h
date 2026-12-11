@@ -170,7 +170,7 @@ namespace whynot::changescope
         "mixer.deleteInsertPreset", "mixer.listChains", "mixer.macros", "mixer.saveChain", "mixer.saveInsertPreset",
         "mixer.showInsert", "mixer.soloInsert", "piano.listPresets", "piano.status", "pianoroll.inspectMidi", "pianoroll.loopTakes", "pianoroll.stepRecord", "playlist.gotoMarker",
         "plugin.openEditor", "plugin.parameters", "plugin.setOnTop", "plugin.setParameter", "plugins.blocked", "plugins.list",
-        "plugins.scan", "plugins.setFolders", "plugins.unblock", "project.autosave", "project.exportMidi",
+        "plugins.scan", "plugins.setFolders", "plugins.unblock", "project.autosave", "project.exportFlac", "project.exportMidi",
         "project.exportMp3", "project.producerTag", "project.exportPack", "project.exportStems", "project.exportWav", "project.new",
         "project.open", "project.save", "project.saveNewVersion", "record.cancel", "record.guide",
         "record.inputDevices", "record.note", "record.setCountIn", "record.setHeadphones", "record.setInput",

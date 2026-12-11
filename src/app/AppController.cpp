@@ -8,6 +8,7 @@
 #include "../engine/Exporter.h"
 #include "../engine/KitGenerator.h"
 #include "../engine/Mp3Encoder.h"
+#include "../engine/FlacExport.h"
 #include "../engine/PianoLibrary.h"
 #include "../engine/PluginHost.h"
 #include "../model/NoteTools.h"
@@ -2211,6 +2212,25 @@ namespace
     }
 }
 
+juce::Result AppController::exportFlac (const juce::File& file, int loops, bool song, double sampleRate, int bitDepth)
+{
+    stopAudition();
+
+    // o FLAC só é gravado depois do render inteiro: o destino é conferido antes, para não esperar à toa
+    if (auto writable = checkWritableTarget (file, true); writable.failed())
+        return writable;
+
+    capturePluginStates();
+    const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-flac", ".wav", false);
+    auto result = renderToWav (engine, cache, model.get(), model.projectFolder(), song, loops, wav, catalog.get(), sampleRate, bitDepth);
+
+    if (result.wasOk())
+        result = wavToFlac (wav, file, engine.getAudioFileFormatManager().readFormatManager);
+
+    wav.deleteFile();
+    return result;
+}
+
 juce::Result AppController::exportMp3 (const juce::File& file, int loops, bool song, int bitrateKbps, bool vbr)
 {
     stopAudition();
@@ -2523,6 +2543,31 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
                            [this, snapshot, folder, loops, song, out, rs] (juce::Result& error)
                            { return RenderJob::prepare (engine, cache, snapshot, folder, song, loops, out, catalog.get(), rs, error); },
                            {}, out.getFullPathName() });
+    }
+    else if (request.kind == "flac")
+    {
+        // como no WAV, na taxa e nos bits pedidos, num WAV temporário; depois a conversão sem perda
+        const auto out = request.target.withFileExtension ("flac");
+
+        if (auto writable = checkWritableTarget (out, true); writable.failed())
+            return writable;
+
+        const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-flac", ".wav", false);
+        auto* readers = &engine.getAudioFileFormatManager().readFormatManager;
+        RenderJob::Settings rs = range;
+        rs.sampleRate = request.sampleRate;
+        rs.bitDepth = request.bitDepth;
+        steps.push_back ({ "Exportando FLAC"_t,
+                           [this, snapshot, folder, loops, song, wav, rs] (juce::Result& error)
+                           { return RenderJob::prepare (engine, cache, snapshot, folder, song, loops, wav, catalog.get(), rs, error); },
+                           [wav, out, readers] (const std::function<bool()>& shouldStop)
+                           {
+                               const auto result = wavToFlac (wav, out, *readers, shouldStop);
+                               wav.deleteFile();
+                               return result;
+                           },
+                           out.getFullPathName() });
+        cleanup = [wav] { wav.deleteFile(); };
     }
     else if (request.kind == "mp3")
     {

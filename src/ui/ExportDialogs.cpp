@@ -26,6 +26,7 @@ namespace
         {
             case ExportDialog::Format::mp3:   return ".mp3";
             case ExportDialog::Format::midi:  return ".mid";
+            case ExportDialog::Format::flac:  return ".flac";
             case ExportDialog::Format::wav:
             case ExportDialog::Format::stems:
             case ExportDialog::Format::pack:  break;
@@ -44,7 +45,8 @@ ExportDialog::ExportDialog (AppController& a, Format initial) : app (a)
                        { "MIDI", Icon::none, "As notas, uma faixa por canal, para levar a outro programa"_t },
                        { "Stems", Icon::none, "Um WAV por trilha do mixer, para mixar em outro lugar"_t },
                        { "Para vender", Icon::none, "O pacote de quem vende beat: o WAV limpo, o MP3 com a sua tag, os stems e um zip, "
-                                                    "com o BPM e o tom no nome"_t } });
+                                                    "com o BPM e o tom no nome"_t },
+                       { "FLAC", Icon::none, "O mesmo som do WAV, sem perdas, num arquivo menor (distribuidoras e lojas aceitam)"_t } });
     format.setSelected ((int) initial);
     format.onChange = [this] (int) { layoutChanged(); };
 
@@ -270,8 +272,8 @@ void ExportDialog::layoutChanged()
                                 (juce::Component*) &projTagGain })
         c->setVisible (f == Format::mp3);
 
-    wavRate.setVisible (f == Format::wav);
-    wavBits.setVisible (f == Format::wav);
+    wavRate.setVisible (f == Format::wav || f == Format::flac);
+    wavBits.setVisible (f == Format::wav || f == Format::flac);
     vbr.setVisible (f == Format::mp3);
     loopsBox.setVisible (! exportsSong() && ! isPack);
     stemView.setVisible (isStems);
@@ -288,7 +290,7 @@ void ExportDialog::layoutChanged()
     if (f == Format::mp3)
         height += 44 + 32 + 44;   // qualidade, VBR e a tag do projeto
 
-    if (f == Format::wav)
+    if (f == Format::wav || f == Format::flac)
         height += 44;
 
     if (isStems)
@@ -339,7 +341,7 @@ void ExportDialog::resized()
         loopsBox.setBounds (line.removeFromLeft (120));
     }
 
-    if (currentFormat() == Format::wav)
+    if (currentFormat() == Format::wav || currentFormat() == Format::flac)
     {
         line = row();
         line.removeFromLeft (labelWidth);
@@ -422,7 +424,7 @@ void ExportDialog::paint (juce::Graphics& g)
         caption ("O que sai", r.removeFromTop (44));
     }
 
-    if (currentFormat() == Format::wav)
+    if (currentFormat() == Format::wav || currentFormat() == Format::flac)
         caption ("Qualidade", r.removeFromTop (44));
 
     if (currentFormat() == Format::mp3)
@@ -455,6 +457,11 @@ void ExportDialog::paint (juce::Graphics& g)
 
             if (const auto& t = app.getModel().get().producerTag; mp3EncoderAvailable() && t.on && t.path.isNotEmpty())
                 summary += " Com a tag no começo e a cada "_t + juce::String (t.everyBars) + " compassos."_t;
+            break;
+        case Format::flac:
+            summary = "FLAC "_t + (wavSampleRate() == 44100.0 ? juce::String ("44,1 kHz") : juce::String (juce::roundToInt (wavSampleRate() / 1000.0)) + " kHz")
+                      + " / " + juce::String (flacBitDepth()) + " bits" + (flacBitDepth() == 16 ? ", com dither" : "")
+                      + (wavBitDepth() == 32 ? " (o FLAC não guarda 32 float)"_t : juce::String()) + ", sem perdas, com os efeitos do mixer e do master."_t;
             break;
         case Format::midi:  summary = "Arquivo MIDI: uma faixa por canal, com o andamento e o compasso."; break;
         case Format::stems:
@@ -562,6 +569,13 @@ void ExportDialog::runExport (const juce::File& target)
             done = "WAV exportado: " + target.withFileExtension ("wav").getFileName() + " (" + describeWhat + ")";
             break;
 
+        case Format::flac:
+            result = app.run ("project.exportFlac", withRange (args ({ { "path", target.getFullPathName() }, { "what", whatText }, { "loops", loops() },
+                                                                       { "sampleRate", wavSampleRate() }, { "bitDepth", flacBitDepth() },
+                                                                       { "background", true } })));
+            done = "FLAC exportado: "_t + target.withFileExtension ("flac").getFileName() + " (" + describeWhat + ")";
+            break;
+
         case Format::mp3:
         {
             const int kbps = bitrates[juce::jlimit (0, 3, quality.getSelected())];
@@ -627,7 +641,7 @@ void ExportDialog::runExport (const juce::File& target)
     // o que "Abrir a pasta" mostra no fim
     doneFile = f == Format::stems ? target
              : f == Format::pack  ? juce::File (result.value["folder"].toString())
-             : target.withFileExtension (f == Format::wav ? "wav" : f == Format::mp3 ? "mp3" : "mid");
+             : target.withFileExtension (f == Format::wav ? "wav" : f == Format::flac ? "flac" : f == Format::mp3 ? "mp3" : "mid");
 
     // MIDI sai na hora; os outros rodam em segundo plano e o diálogo acompanha
     if (f == Format::midi)
@@ -787,6 +801,11 @@ double ExportDialog::wavSampleRate() const
 int ExportDialog::wavBitDepth() const
 {
     return wavBits.getSelected() == 0 ? 16 : wavBits.getSelected() == 2 ? 32 : 24;
+}
+
+int ExportDialog::flacBitDepth() const
+{
+    return wavBitDepth() == 16 ? 16 : 24;   // o FLAC vai até 24 bits inteiros: "32 float" vira 24
 }
 
 int ExportDialog::initialWhat (const Project& p)

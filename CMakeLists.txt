@@ -198,6 +198,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Design.cpp
     src/app/selftest/Favorites.cpp
     src/app/selftest/Finishing.cpp
+    src/app/selftest/FlacExport.cpp
     src/app/selftest/Fluidity.cpp
     src/app/selftest/GainReduction.cpp
     src/app/selftest/Groove.cpp

@@ -129,6 +129,10 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    roll, chance, tom e pan junto) e **Inverter** liga os desligados e desliga os ligados (o contratempo do kick vira hat).
    Ctrl+Z volta. Pela IA: `steps.transform {channel, mode: "reverse" | "invert"}`.
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
+   **Dobrar o padrão repetindo (12/12):** no menu do tamanho do padrão (canto direito do rack), **Dobrar, repetindo o que
+   já tem**: o padrão fica com o dobro de passos e a segunda metade sai igual à primeira (passos com força e tudo, a grade
+   de tercina e as notas do piano roll). É o loop de 1 compasso que vira 2 para variar o fim. Ctrl+Z desfaz. Pela IA:
+   `pattern.setLength {steps, repeat: true}`.
    **Duplicar canal (12/12):** botão direito no nome do canal, **Duplicar canal (com os passos e as notas)**: a cópia
    ("Hat 2") fica logo abaixo, com o mesmo som, os passos e as notas em todos os padrões, e uma trilha de mixer própria
    com os mesmos efeitos. Para fazer a variação do hat ou dobrar o clap sem montar tudo de novo. Ctrl+Z desfaz. Pela IA:

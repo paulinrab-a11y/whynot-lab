@@ -166,6 +166,7 @@ void runNoteStretchSelfTest (SelfTestContext&);     // esticar notas no tempo (1
 void runNoteLengthsSelfTest (SelfTestContext&);     // duração igual nas notas (12/12)
 void runNoteThinSelfTest (SelfTestContext&);        // rarear notas (12/12)
 void runChannelDuplicateSelfTest (SelfTestContext&); // duplicar canal (12/12)
+void runPatternDoubleSelfTest (SelfTestContext&);    // dobrar o padrão repetindo (12/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

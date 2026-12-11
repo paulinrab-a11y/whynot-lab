@@ -1467,10 +1467,16 @@ void ChannelRack::showLengthMenu()
     for (int steps : { 8, 16, 32, 64 })
         menu.addItem (steps, juce::String (steps) + " passos", true, steps == numSteps);
 
+    // dobrar repetindo (12/12): o loop de 1 compasso vira 2, com a segunda metade igual, para variar
+    menu.addSeparator();
+    menu.addItem (1000, "Dobrar, repetindo o que já tem ("_t + juce::String (numSteps * 2) + " passos)", numSteps * 2 <= 256);
+
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (lengthBounds())),
-                        [this] (int choice)
+                        [this, doubled = numSteps * 2] (int choice)
                         {
-                            if (choice > 0)
+                            if (choice == 1000)
+                                app.run ("pattern.setLength", args ({ { "steps", doubled }, { "repeat", true } }));
+                            else if (choice > 0)
                                 app.run ("pattern.setLength", args ({ { "steps", choice } }));
                         });
 }

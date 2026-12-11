@@ -126,6 +126,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runNoteLengthsSelfTest (ctx);
     runNoteThinSelfTest (ctx);
     runChannelDuplicateSelfTest (ctx);
+    runPatternDoubleSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

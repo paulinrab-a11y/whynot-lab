@@ -240,6 +240,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/NoteTune.cpp
     src/app/selftest/OggExport.cpp
     src/app/selftest/Palette.cpp
+    src/app/selftest/PatternDouble.cpp
     src/app/selftest/Performance.cpp
     src/app/selftest/Piano.cpp
     src/app/selftest/Picote.cpp

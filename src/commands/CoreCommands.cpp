@@ -668,7 +668,9 @@ void registerCoreCommands (CommandRegistry& r)
              } });
 
     r.add ({ "pattern.setLength", "Tamanho do padrão"_t,
-             schema ({ { "pattern", "string", false, "Id do padrão; padrão = atual"_t }, { "steps", "integer", true, "Passos: 16 = 1 compasso em 4/4" } }), true,
+             schema ({ { "pattern", "string", false, "Id do padrão; padrão = atual"_t }, { "steps", "integer", true, "Passos: 16 = 1 compasso em 4/4" },
+                       { "repeat", "boolean", false, "Ao aumentar, repetir o que já tem (passos e notas) até o fim, em vez de deixar vazio "
+                                                     "(o loop de 1 compasso vira 2 para variar a segunda metade); padrão false"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  auto* pat = targetPattern (c.model.data(), a);
@@ -680,7 +682,49 @@ void registerCoreCommands (CommandRegistry& r)
                  if (steps < 1 || steps > 256)
                      return CommandResult::fail ("O padrão precisa ter de 1 a 256 passos."_t);
 
+                 const int oldTicks = pat->lengthTicks();
                  pat->lengthSteps = steps;   // normalise() ajusta o tamanho das raias
+
+                 // dobrar repetindo (12/12): os passos e as notas do trecho antigo se repetem até o tamanho novo
+                 if (params::boolean (a, "repeat", false) && pat->lengthTicks() > oldTicks)
+                 {
+                     for (auto& [channel, lane] : pat->steps)
+                     {
+                         const int oldCount = juce::jmax (1, oldTicks / pat->stepTicksFor (channel));
+                         lane.resize ((size_t) juce::jmin ((int) lane.size(), oldCount));
+
+                         if (lane.empty())
+                             continue;
+
+                         const size_t source = lane.size();
+                         lane.resize ((size_t) pat->stepCountFor (channel));
+
+                         for (size_t i = source; i < lane.size(); ++i)
+                             lane[i] = lane[i % source];
+                     }
+
+                     for (auto& [channel, lane] : pat->notes)
+                     {
+                         int nextId = 0;
+
+                         for (auto& n : lane)
+                             nextId = juce::jmax (nextId, n.id + 1);
+
+                         const auto original = lane;
+
+                         for (int offset = oldTicks; offset < pat->lengthTicks(); offset += oldTicks)
+                             for (auto n : original)
+                                 if (n.start < oldTicks && n.start + offset < pat->lengthTicks())
+                                 {
+                                     n.start += offset;
+                                     n.id = nextId++;
+                                     lane.push_back (n);
+                                 }
+
+                         std::stable_sort (lane.begin(), lane.end(), [] (const Note& x, const Note& y) { return x.start < y.start; });
+                     }
+                 }
+
                  return CommandResult::success();
              } });
 

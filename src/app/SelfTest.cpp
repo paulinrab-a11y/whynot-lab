@@ -113,6 +113,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runPortaGlideSelfTest (ctx);
     runFlacExportSelfTest (ctx);
     runSamplerLfoSelfTest (ctx);
+    runOggExportSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

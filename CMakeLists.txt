@@ -214,6 +214,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/NoteFlip.cpp
     src/app/selftest/NoteQuantize.cpp
     src/app/selftest/NoteTune.cpp
+    src/app/selftest/OggExport.cpp
     src/app/selftest/Palette.cpp
     src/app/selftest/Performance.cpp
     src/app/selftest/Piano.cpp

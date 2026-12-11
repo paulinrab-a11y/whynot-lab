@@ -2231,6 +2231,25 @@ juce::Result AppController::exportFlac (const juce::File& file, int loops, bool 
     return result;
 }
 
+juce::Result AppController::exportOgg (const juce::File& file, int loops, bool song, double sampleRate, int quality)
+{
+    stopAudition();
+
+    if (auto writable = checkWritableTarget (file, true); writable.failed())
+        return writable;
+
+    capturePluginStates();
+    // 32 float no WAV do meio: o Vorbis codifica em float, sem dither nem corte no caminho
+    const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-ogg", ".wav", false);
+    auto result = renderToWav (engine, cache, model.get(), model.projectFolder(), song, loops, wav, catalog.get(), sampleRate, 32);
+
+    if (result.wasOk())
+        result = wavToOgg (wav, file, quality, engine.getAudioFileFormatManager().readFormatManager);
+
+    wav.deleteFile();
+    return result;
+}
+
 juce::Result AppController::exportMp3 (const juce::File& file, int loops, bool song, int bitrateKbps, bool vbr)
 {
     stopAudition();
@@ -2563,6 +2582,32 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
                            [wav, out, readers] (const std::function<bool()>& shouldStop)
                            {
                                const auto result = wavToFlac (wav, out, *readers, shouldStop);
+                               wav.deleteFile();
+                               return result;
+                           },
+                           out.getFullPathName() });
+        cleanup = [wav] { wav.deleteFile(); };
+    }
+    else if (request.kind == "ogg")
+    {
+        // como no FLAC, mas o WAV do meio em 32 float e a conversão com perda, na qualidade pedida
+        const auto out = request.target.withFileExtension ("ogg");
+
+        if (auto writable = checkWritableTarget (out, true); writable.failed())
+            return writable;
+
+        const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-ogg", ".wav", false);
+        auto* readers = &engine.getAudioFileFormatManager().readFormatManager;
+        const int quality = request.oggQuality;
+        RenderJob::Settings rs = range;
+        rs.sampleRate = request.sampleRate;
+        rs.bitDepth = 32;
+        steps.push_back ({ "Exportando OGG"_t,
+                           [this, snapshot, folder, loops, song, wav, rs] (juce::Result& error)
+                           { return RenderJob::prepare (engine, cache, snapshot, folder, song, loops, wav, catalog.get(), rs, error); },
+                           [wav, out, readers, quality] (const std::function<bool()>& shouldStop)
+                           {
+                               const auto result = wavToOgg (wav, out, quality, *readers, shouldStop);
                                wav.deleteFile();
                                return result;
                            },

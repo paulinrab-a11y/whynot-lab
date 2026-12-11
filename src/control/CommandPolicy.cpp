@@ -331,6 +331,7 @@ namespace
         Entry { "project.exportFlac",         writing ("path", ".flac") },   // FLAC (10/12)
         Entry { "project.exportMidi",         writing ("path", ".mid") },
         Entry { "project.exportMp3",          writing ("path", ".mp3") },
+        Entry { "project.exportOgg",          writing ("path", ".ogg") },    // OGG Vorbis (10/12)
         Entry { "project.exportPack",         also (intoFolder (writing ("folder", {})), reads ("tag")) },   // tag: o áudio que o MP3 leva
         Entry { "project.exportStems",        intoFolder (writing ("folder", {})) },
         Entry { "project.exportWav",          writing ("path", ".wav") },

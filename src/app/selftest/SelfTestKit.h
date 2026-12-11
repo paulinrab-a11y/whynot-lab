@@ -164,6 +164,7 @@ void runStepGateSelfTest (SelfTestContext&);        // duração (gate) por pass
 void runStepTransformSelfTest (SelfTestContext&);   // espelhar e inverter passos (11/12)
 void runNoteStretchSelfTest (SelfTestContext&);     // esticar notas no tempo (12/12)
 void runNoteLengthsSelfTest (SelfTestContext&);     // duração igual nas notas (12/12)
+void runNoteThinSelfTest (SelfTestContext&);        // rarear notas (12/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

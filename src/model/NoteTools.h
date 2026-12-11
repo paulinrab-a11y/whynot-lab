@@ -498,6 +498,34 @@ inline int flipKeys (std::vector<Note>& notes, const std::set<int>& ids)
 
 /** Espelhar no tempo: a frase toca de trás para frente dentro do trecho que ela ocupa (o fim da última vira o
     começo da primeira). Shortcut: as curvas de pitch e mod da nota não viram junto; inverter quando alguém pedir. */
+/** Rarear (12/12): das notas escolhidas, fica um começo a cada `every`, a partir do `offset` (as notas do mesmo começo,
+    um acorde, contam como um); as outras saem. Para afinar o hi-hat cheio ou o riff corrido. Devolve os ids que saíram. */
+inline std::vector<int> thin (std::vector<Note>& notes, const std::set<int>& ids, int every, int offset)
+{
+    std::set<int> starts;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+            starts.insert (n.start);
+
+    std::set<int> keep;
+    int index = 0;
+
+    for (int start : starts)
+        if (index++ % every == offset)
+            keep.insert (start);
+
+    std::vector<int> removed;
+
+    for (auto& n : notes)
+        if (picked (ids, n) && keep.count (n.start) == 0)
+            removed.push_back (n.id);
+
+    notes.erase (std::remove_if (notes.begin(), notes.end(), [&] (const Note& n) { return picked (ids, n) && keep.count (n.start) == 0; }),
+                 notes.end());
+    return removed;
+}
+
 /** Duração igual (12/12): cada nota escolhida passa a durar `length` ticks (o staccato do pluck, o 808 de um tempo).
     O começo não muda. Devolve quantas mudaram. */
 inline int setLengths (std::vector<Note>& notes, const std::set<int>& ids, int length)

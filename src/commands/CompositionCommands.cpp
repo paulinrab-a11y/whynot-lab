@@ -362,7 +362,8 @@ void registerCompositionCommands (CommandRegistry& r)
                                                 "em repetições no rate), flam (uma nota mais fraca logo antes de cada nota), flip (espelha: axis keys = a grave vira a aguda, "
                                                 "time = de trás para frente), limit (dobra as notas de oitava em oitava para dentro de low..high), velocity (forma da força: shape), "
                                                 "stretch (estica no tempo pelo factor: 2 = meia velocidade, 0,5 = dobro), "
-                                                "lengths (todas com a duração do rate: 1/32 a 1, o staccato) "
+                                                "lengths (todas com a duração do rate: 1/32 a 1, o staccato), "
+                                                "thin (rareia: fica um começo a cada every, a partir de offset; o acorde conta como um) "
                                                 "ou quantize (puxa as notas para a grade do rate, com força amount e o fim junto com ends)"_t },
                        { "ids", "array", false, "Ids das notas; ausente = todas as notas do canal no padrão"_t },
                        { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas); "
@@ -378,6 +379,8 @@ void registerCompositionCommands (CommandRegistry& r)
                        { "gate", "number", false, "arp: quanto do passo cada nota soa, de 0,1 a 1 (padrão 0,8)"_t },
                        { "axis", "string", false, "flip: keys (padrão) ou time"_t },
                        { "ends", "boolean", false, "quantize: o fim das notas vai para a grade também (padrão false: a duração fica)"_t },
+                       { "every", "integer", false, "thin: ficar com um começo a cada N, de 2 a 8 (padrão 2)"_t },
+                       { "offset", "integer", false, "thin: qual dos N fica, de 0 (padrão, o primeiro) a N - 1"_t },
                        { "factor", "number", false, "stretch: quanto multiplicar o tempo, de 0,25 a 4 (padrão 2 = meia velocidade)"_t },
                        { "low", "integer", false, "limit: a tecla mais grave da faixa (padrão 48, Dó3)"_t },
                        { "high", "integer", false, "limit: a tecla mais aguda (padrão 71, Si4); a faixa precisa de pelo menos uma oitava"_t },
@@ -454,6 +457,16 @@ void registerCompositionCommands (CommandRegistry& r)
 
                      changed = axis == "keys" ? notetools::flipKeys (notes, ids) : notetools::flipTime (notes, ids);
                  }
+                 else if (op == "thin")
+                 {
+                     const int every = (int) params::number (a, "every", 2), offset = (int) params::number (a, "offset", 0);
+
+                     if (every < 2 || every > 8 || offset < 0 || offset >= every)
+                         return CommandResult::fail ("Use every de 2 a 8 e offset de 0 a every - 1."_t);
+
+                     for (int id : notetools::thin (notes, ids, every, offset))
+                         removed.add (id);
+                 }
                  else if (op == "lengths")
                  {
                      static const std::map<juce::String, int> lengths { { "1/32", 120 }, { "1/16t", 160 }, { "1/16", 240 }, { "1/8t", 320 },
@@ -525,7 +538,7 @@ void registerCompositionCommands (CommandRegistry& r)
                  }
                  else
                  {
-                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, arp, chop, flam, flip, limit, velocity, quantize, stretch ou lengths."_t);
+                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, arp, chop, flam, flip, limit, velocity, quantize, stretch, lengths ou thin."_t);
                  }
 
                  std::stable_sort (notes.begin(), notes.end(), [] (const Note& x, const Note& y) { return x.start < y.start; });

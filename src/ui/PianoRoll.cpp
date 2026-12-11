@@ -1440,7 +1440,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
         { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
         { "chop", "Picotar" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" },
-        { "quantize", "Quantizar com força" }, { "stretch", "Esticar no tempo" }, { "lengths", "Duração igual" } };
+        { "quantize", "Quantizar com força" }, { "stretch", "Esticar no tempo" }, { "lengths", "Duração igual" }, { "thin", "Rarear" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
     auto a = args ({ { "channel", channel }, { "op", op }, { "amount", amount } });
@@ -2895,6 +2895,14 @@ juce::PopupMenu PianoRoll::makeEditMenu()
         addAction (lengths, lengthId++, juce::String (rate), extraTool ("lengths", args ({ { "rate", rate } })));
 
     menu.addSubMenu ("Duração igual: todas as notas com"_t, lengths);
+    // rarear (12/12): o hi-hat cheio ou o riff corrido com menos notas
+    juce::PopupMenu thin;
+    int thinId = 83;
+
+    for (int every : { 2, 3, 4 })
+        addAction (thin, thinId++, "Uma a cada "_t + juce::String (every), extraTool ("thin", args ({ { "every", every } })));
+
+    menu.addSubMenu ("Rarear: ficar com menos notas (o acorde conta como uma)"_t, thin);
     int limitId = 72;
 
     for (int low : { 36, 48, 60 })

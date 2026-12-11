@@ -145,6 +145,7 @@ public:
     /** Preencher e girar passos (10/12): os itens do menu do canal. every = 2, 3, 4 ou 8; by = 1 (direita) ou -1. */
     void fillSteps (const juce::String& channel, int every);
     void shiftSteps (const juce::String& channel, int by);
+    void rampSteps (const juce::String& channel, int from, int to);   // rampa de força (11/12): o item do menu do canal
     static constexpr int fillChoices[] = { 2, 3, 4, 8 };
 private:
     bool stepPanWorks (int row) const;        // o pan do passo só vale no sampler

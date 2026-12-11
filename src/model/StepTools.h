@@ -6,6 +6,7 @@
 #include "Project.h"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace whynot::steptools
@@ -46,6 +47,27 @@ inline void rotate (std::vector<Step>& steps, int by)
 
     const int k = ((by % n) + n) % n;   // à direita por k = à esquerda por n - k
     std::rotate (steps.begin(), steps.begin() + (n - k) % n, steps.end());
+}
+
+/** Rampa de força (11/12): os passos ligados vão da força `from` à `to` em linha reta, na ordem da linha (o hat que cresce).
+    Os desligados não mudam. Devolve quantos passos ganharam força nova. */
+inline int velocityRamp (std::vector<Step>& steps, int from, int to)
+{
+    std::vector<Step*> on;
+
+    for (auto& s : steps)
+        if (s.on)
+            on.push_back (&s);
+
+    const int n = (int) on.size();
+
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = n > 1 ? (double) i / (n - 1) : 0.0;
+        on[(size_t) i]->velocity = std::clamp ((int) std::lround (from + (to - from) * t), 1, 127);
+    }
+
+    return n;
 }
 
 } // namespace whynot::steptools

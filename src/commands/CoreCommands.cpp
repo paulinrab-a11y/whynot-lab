@@ -808,6 +808,35 @@ void registerCoreCommands (CommandRegistry& r)
                  return CommandResult::success();
              } });
 
+    // rampa de força (11/12): os passos ligados da força "from" à "to", na ordem da linha
+    r.add ({ "steps.ramp", "Rampa de força nos passos"_t,
+             schema ({ { "channel", "string", true, "Id do canal" },
+                       { "from", "integer", true, "Força do primeiro passo ligado (1 a 127)"_t },
+                       { "to", "integer", true, "Força do último passo ligado (1 a 127); os do meio ficam em linha reta"_t },
+                       { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* pat = targetPattern (p, a);
+                 const auto channel = params::string (a, "channel");
+
+                 if (pat == nullptr)
+                     return CommandResult::fail ("Padrão não encontrado."_t);
+
+                 if (p.findChannel (channel) == nullptr)
+                     return CommandResult::fail ("Canal não encontrado: "_t + channel);
+
+                 auto& steps = pat->steps[channel];
+                 steps.resize ((size_t) pat->stepCountFor (channel));
+                 const int on = steptools::velocityRamp (steps, juce::jlimit (1, 127, (int) params::number (a, "from", 100)),
+                                                         juce::jlimit (1, 127, (int) params::number (a, "to", 100)));
+
+                 if (on == 0)
+                     return CommandResult::fail ("Nenhum passo ligado neste canal para a rampa."_t);
+
+                 return CommandResult::success (object ({ { "on", on } }));
+             } });
+
     // passos em tercina (07/12, docs/fl-x-whynot-2026-12.md): a grade dos passos de um canal no padrão
     r.add ({ "steps.setResolution", "Grade dos passos"_t,
              schema ({ { "channel", "string", true, "Id do canal" },

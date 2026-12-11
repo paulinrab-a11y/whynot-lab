@@ -759,6 +759,17 @@ void ChannelRack::shiftSteps (const juce::String& channel, int by)
         onStatus (result.error, true);
 }
 
+void ChannelRack::rampSteps (const juce::String& channel, int from, int to)
+{
+    const auto result = app.run ("steps.ramp", args ({ { "channel", channel }, { "from", from }, { "to", to } }));
+
+    if (onStatus)
+        onStatus (result.ok ? "Força de "_t + juce::String (from) + " a " + juce::String (to) + " em " + juce::String ((int) result.value["on"])
+                                  + " passos. Ctrl+Z volta."_t
+                            : result.error,
+                  ! result.ok);
+}
+
 void ChannelRack::setStep (int row, int step, bool on)
 {
     if (! juce::isPositiveAndBelow (row, (int) rows.size()) || ! juce::isPositiveAndBelow (step, stepsIn (row)))
@@ -1284,6 +1295,9 @@ void ChannelRack::showTapeMenu (int row)
         fillMenu.addSeparator();
         fillMenu.addItem (84, "Girar um passo para a direita"_t);
         fillMenu.addItem (85, "Girar um passo para a esquerda"_t);
+        fillMenu.addSeparator();   // rampa de força (11/12): o hat que cresce ou some
+        fillMenu.addItem (86, "Crescendo na força (40 a 127)"_t);
+        fillMenu.addItem (87, "Decrescendo na força (127 a 40)"_t);
         menu.addSubMenu ("Preencher e girar passos"_t, fillMenu);
     }
 
@@ -1366,6 +1380,7 @@ void ChannelRack::showTapeMenu (int row)
 
                             if (choice >= 80 && choice <= 83) fillSteps (id, fillChoices[choice - 80]);
                             if (choice == 84 || choice == 85) shiftSteps (id, choice == 84 ? 1 : -1);
+                            if (choice == 86 || choice == 87) rampSteps (id, choice == 86 ? 40 : 127, choice == 86 ? 127 : 40);
 
                             if (choice >= 70 && choice <= 72)
                                 setStepGrid (id, choice == 70 ? "1/16" : choice == 71 ? "1/16t" : "1/8t");

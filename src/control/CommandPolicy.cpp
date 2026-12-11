@@ -371,6 +371,7 @@ namespace
         Entry { "shortcuts.setPreset",        blocked (pcSetting) },
         Entry { "steps.clear",                ok() },
         Entry { "steps.fill",                 ok() },   // preencher a cada N passos (10/12)
+        Entry { "steps.ramp",                 ok() },   // rampa de força nos passos (11/12)
         Entry { "steps.set",                  ok() },
         Entry { "steps.setGrid",              ok() },
         Entry { "steps.setResolution",        ok() },   // passos em tercina (07/12)

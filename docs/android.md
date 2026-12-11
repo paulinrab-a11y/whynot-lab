@@ -293,3 +293,10 @@ Para testar no celular de verdade: Android 7 ou mais novo, 64 bits, com o modo d
 - Arquivos novos desta frente: `android/` e `docs/android.md`. Mudanças em `src/` ficam atrás de `#if JUCE_ANDROID` ou valem igual para o Windows. O que for de outro dono é pedido antes.
 - Depois de cada mudança em `src/`, o Windows precisa continuar compilando e passando no autoteste.
 - Nada vai para o GitHub sem o Paulo pedir. Se for, segue a regra do commit-retrato.
+
+## Celulares de 32 bits (armeabi-v7a): fora, por enquanto (11/12)
+
+- O Tracktion não compila para ARM de 32 bits. O `crill` (`3rd_party/crill/progressive_backoff_wait.h`) dá `#error "Platform not supported!"`, e o `BufferedFileReader.cpp` tem um `static_assert (alignof (BufferedBlock*) >= 8)`, que só vale com ponteiro de 64 bits.
+- Contornar o primeiro só pelo CMake do Android é possível. O segundo já exige mudar o código do Tracktion, e devem vir mais. Isso viraria manter um motor de áudio alterado, sem como testar o tempo real num celular de 32 bits.
+- O APK fica só com `arm64-v8a`, a ABI que o Google exige desde 2019 e que quase todo celular dos últimos anos usa. O site avisa que celulares bem simples (Android Go) rodam em 32 bits e não instalam.
+- O APK arm64 publicado (0.1.0) passou no `testar.ps1` no emulador, rodando o código ARM por tradução (`libndk_translation`).

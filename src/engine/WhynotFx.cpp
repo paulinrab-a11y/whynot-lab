@@ -1,4 +1,5 @@
 #include "WhynotFx.h"
+#include "../common/ProKey.h"
 
 #include "../audio/BlockSlices.h"
 
@@ -25,7 +26,8 @@ namespace
 }
 
 WhynotFxPlugin::WhynotFxPlugin (te::PluginCreationInfo info, const juce::String& type)
-    : te::Plugin (info), fxType (type), pluginType (pluginTypeFor (type)), host (makeProcessor (type))
+    : te::Plugin (info), fxType (type), pluginType (pluginTypeFor (type)), host (makeProcessor (type)),
+      proOnly (pro::isProEffect (type.toStdString()))
 {
     // Automação (3.5): só os parâmetros visíveis; os escondidos (o BPM do delay) o app manda.
     const auto& fx = host.info();
@@ -67,7 +69,8 @@ void WhynotFxPlugin::registerAll (te::Engine& engine)
 
 juce::String WhynotFxPlugin::getName() const
 {
-    return juce::String::fromUTF8 (host.info().name);
+    const auto name = juce::String::fromUTF8 (host.info().name);
+    return proOnly && pro::locked() ? name + " (Pro)" : name;
 }
 
 juce::String WhynotFxPlugin::getShortName (int)
@@ -130,7 +133,8 @@ void WhynotFxPlugin::applyInsert (const Insert& ins, double projectBpm)
             host.setParam (i, value);
     }
 
-    host.setBypassed (ins.bypass);
+    userBypassed.store (ins.bypass, std::memory_order_relaxed);
+    host.setBypassed (ins.bypass || (proOnly && pro::locked()));
 }
 
 void WhynotFxPlugin::applyToBuffer (const te::PluginRenderContext& fc)
@@ -150,6 +154,9 @@ void WhynotFxPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 
     applyAutomation();
     host.setTransport (fc.editTime.getStart().inSeconds(), fc.isPlaying);   // o Picote anda na grade da música
+
+    if (proOnly)   // a Pro pode ser ativada com o projeto aberto: vale no bloco seguinte
+        host.setBypassed (userBypassed.load (std::memory_order_relaxed) || pro::locked());
 
     if (channels == 1)
     {

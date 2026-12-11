@@ -419,6 +419,26 @@ juce::Result RecordEngine::ensureInputOpen()
     if (device == nullptr)
         return juce::Result::fail ("A placa de som está fechada. Escolha uma em Áudio e MIDI (F10)."_t);
 
+   #if JUCE_ANDROID
+    // Android: sem a permissão do microfone o Oboe abre sem entradas. Pede (a janela é do sistema) e
+    // devolve o caminho; com o "sim", o próximo toque em gravar abre a entrada.
+    if (! juce::RuntimePermissions::isGranted (juce::RuntimePermissions::recordAudio))
+    {
+        // Com o "sim", a entrada abre já: reabrir a placa reinicia o relógio, e no meio de um take isso o cortaria.
+        juce::RuntimePermissions::request (juce::RuntimePermissions::recordAudio,
+                                           [weak = juce::WeakReference<RecordEngine> (this)] (bool granted)
+                                           {
+                                               juce::MessageManager::callAsync ([weak, granted]
+                                               {
+                                                   if (granted && weak != nullptr)
+                                                       weak->ensureInputOpen();
+                                               });
+                                           });
+        return juce::Result::fail ("Permita o microfone na janela do Android e toque em gravar de novo. Se a janela não"_t
+                                   + " aparecer, libere em Configurações > Apps > WHYNOT LAB > Permissões."_t);
+    }
+   #endif
+
     const int needed = config.firstInput + (config.stereo ? 2 : 1);
     const auto active = device->getActiveInputChannels();
     bool open = true;

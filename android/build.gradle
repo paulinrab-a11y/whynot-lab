@@ -1,0 +1,17 @@
+// Mesmas versões do exemplo Android do JUCE 8.0.13 (examples/DemoRunner/Builds/Android).
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.13.2'
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}

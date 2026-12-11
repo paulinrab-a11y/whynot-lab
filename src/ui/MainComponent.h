@@ -209,6 +209,14 @@ private:
     StatusBar statusBar;           // o pé: mensagem, erro que fica até fechar, teclado-piano e escala (Design)
     WelcomeCard welcome;           // "Comece aqui": só num projeto novo, até fechar (Design)
     CommandPalette palette { app }; // a busca de ações (ação view.commandPalette do KeyMap), por cima das telas
+   #if JUCE_ANDROID
+    // O JUCE do Android entrega todo toque como botão esquerdo. "Menu" faz o próximo toque virar clique direito.
+    IconButton menuMode { "Menu", Icon::none, "Menu" };
+    std::unique_ptr<juce::Component> rightClickCatcher;
+    // "Mover": um dedo arrastando rola, dois dedos dão zoom (vira rodinha do mouse na tela embaixo)
+    IconButton moveMode { "Mover", Icon::none, "Mover" };
+    std::unique_ptr<juce::Component> panZoomCatcher;
+   #endif
     bool wasPlaying = false;       // para avisar "sem saída de som" quando o play começa
     refreshplan::Screens pendingScreens = 0;   // telas escondidas que esperam o refresh (ui-atualizacao, 10/11)
 
@@ -227,6 +235,7 @@ private:
     bool typingKeyboard = false;
     bool focusedOnce = false;                                 // a janela recebe o foco dos atalhos ao aparecer
     std::map<int, int> typedNotes;                            // tecla apertada → nota tocando
+    std::map<int, double> typedReleaseAt;                     // Android: hora de soltar a nota (ms)
     int typingOctave = 0;                                     // -3 a +3 oitavas sobre o mapa (Z = C3, Q = C4)
     int typingVelocity = 100;                                 // força das notas do teclado-piano
     std::unique_ptr<juce::FileChooser> chooser;

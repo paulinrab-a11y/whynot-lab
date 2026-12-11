@@ -71,6 +71,7 @@ private:
     std::vector<std::unique_ptr<juce::ToggleButton>> midiToggles;
     juce::StringArray midiIds;
     IconButton rescanButton { "Procurar", Icon::search, "Procurar de novo" };
+    IconButton bluetoothButton { "Bluetooth", Icon::plus, "Bluetooth" };   // só no Android: parear um controlador MIDI
     juce::ToggleButton typing { "Teclado do computador toca o canal escolhido (Ctrl+T)" };
 
     static constexpr int rowHeight = 30;

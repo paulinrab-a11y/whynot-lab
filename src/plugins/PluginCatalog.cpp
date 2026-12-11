@@ -43,8 +43,12 @@ namespace
         }
        #endif
 
+       #if JUCE_PLUGINHOST_VST3
         juce::VST3PluginFormat format;
         format.findAllTypesForFile (found, file);
+       #else
+        juce::ignoreUnused (file, found);   // Android: sem VST3 (docs/android.md)
+       #endif
     }
 
     bool findTypesGuarded (const juce::String& file, juce::OwnedArray<juce::PluginDescription>& found)
@@ -398,6 +402,10 @@ PluginCatalog::ScanReport PluginCatalog::scan (int timeoutMs, const Progress& pr
 {
     ScanReport report;
 
+   #if ! JUCE_PLUGINHOST_VST3
+    juce::ignoreUnused (timeoutMs, progress, shouldAbort);   // Android: sem VST3, nada a procurar
+    return report;
+   #else
     juce::VST3PluginFormat format;
     juce::FileSearchPath path;
 
@@ -497,6 +505,7 @@ PluginCatalog::ScanReport PluginCatalog::scan (int timeoutMs, const Progress& pr
         progress (candidates.size(), candidates.size(), {});
 
     return report;
+   #endif
 }
 
 } // namespace whynot

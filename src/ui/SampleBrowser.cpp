@@ -1,5 +1,6 @@
 #include "SampleBrowser.h"
 #include "StemsUi.h"
+#include "../common/ChosenFile.h"
 #include "Theme.h"
 #include "fx/FxWidgets.h"
 #include "../app/AppController.h"
@@ -124,7 +125,9 @@ SampleBrowser::SampleBrowser (AppController& a) : app (a)
 
     addAndMakeVisible (favouritesButton);
     addAndMakeVisible (filterButton);
+   #if ! JUCE_ANDROID   // o Android não tem explorador de arquivos: o VIEW sem destino derruba o app
     addAndMakeVisible (openButton);
+   #endif
     addAndMakeVisible (addButton);
     addAndMakeVisible (search);
     addAndMakeVisible (list);
@@ -945,7 +948,7 @@ void SampleBrowser::chooseFolderToAdd()
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                           [this] (const juce::FileChooser& fc)
                           {
-                              const auto folder = fc.getResult();
+                              const auto folder = chosenFolder (fc);
 
                               if (! folder.isDirectory())
                                   return;
@@ -1007,7 +1010,9 @@ void SampleBrowser::showRowMenu (int row)
 
         tagsMenu.addSubMenu ("Tipo"_t, typeMenu);
         menu.addSubMenu ("Tags"_t, tagsMenu);
+       #if ! JUCE_ANDROID
         menu.addItem (3, "Mostrar no Explorer");
+       #endif
     }
     else if (node.kind == Kind::root || node.kind == Kind::folder)
     {
@@ -1016,7 +1021,9 @@ void SampleBrowser::showRowMenu (int row)
         if (canStar (node))
             menu.addItem (8, isFavourite (node) ? "Tirar dos favoritos" : "Marcar como favorito (kit)");
 
+       #if ! JUCE_ANDROID
         menu.addItem (4, "Abrir no Explorer");
+       #endif
 
         if (node.removable)
             menu.addItem (5, "Tirar da lista");
@@ -1361,7 +1368,8 @@ void SampleBrowser::resized()
     auto header = r.removeFromTop (headerHeight).reduced (metric::pad - 4, (headerHeight - metric::control) / 2);
     addButton.setBounds (header.removeFromRight (metric::control));
     header.removeFromRight (2);
-    openButton.setBounds (header.removeFromRight (metric::control));
+    if (openButton.isVisible())
+        openButton.setBounds (header.removeFromRight (metric::control));
     header.removeFromRight (2);
     favouritesButton.setBounds (header.removeFromRight (metric::control));
     header.removeFromRight (2);

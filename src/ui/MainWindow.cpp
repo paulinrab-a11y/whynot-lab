@@ -15,6 +15,22 @@ MainWindow::MainWindow (AppController& a)
     setIcon (theme::iconImage (256));
     content = new MainComponent (app);
     setContentOwned (content, true);
+   #if JUCE_ANDROID
+    // Marco 1 do Android (docs/android.md): a UI de desktop inteira, encolhida até caber em 1100x680 lógicos.
+    if (const auto* screen = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+    {
+        const auto area = screen->userBounds;
+        juce::Desktop::getInstance().setGlobalScaleFactor (juce::jmin (1.0f, (float) area.getWidth() / 960.0f));   // 960 = a largura mínima da janela do desktop
+    }
+
+    setUsingNativeTitleBar (false);
+    setTitleBarHeight (0);
+    setVisible (true);
+    // Quiosque sem barras: o JUCE esconde as barras do Android, que ficavam por cima do transporte e engoliam o toque.
+    juce::Desktop::getInstance().setKioskModeComponent (this, false);
+    return;
+   #endif
+
     setResizable (true, true);
     setResizeLimits (960, 600, 10000, 10000);
 

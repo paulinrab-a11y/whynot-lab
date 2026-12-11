@@ -108,6 +108,7 @@ void runPlaylistBlocksSelfTest (SelfTestContext&); // playlist fatia 6 (27/10 no
 void runSamplerBendSelfTest (SelfTestContext&);    // pitch bend e mod wheel no sampler e no WHYNOT Piano (27/10): Hz, bit a bit, 808 e vibrato (Bend no sampler)
 void runUxReviewSelfTest (SelfTestContext&);       // revisão de usabilidade (28/10): rodinha e nome no painel do bloco, a IA e o travado, capturas (Revisão de usabilidade)
 void runHeavyProjectSelfTest (SelfTestContext&);    // desempenho (29/10): voz picotada com 300 blocos e 2000 notas num canal mono, tempos do motor e das telas (Desempenho)
+void runProSelfTest (SelfTestContext&);            // WHYNOT Pro do Android: chave e trava (10/12)
 void runGrooveSelfTest (SelfTestContext&);         // swing global, groove das notas, humanizar e o começo do play no PAT (29/10) (Swing e início do play)
 void runBpmLiveSelfTest (SelfTestContext&);        // BPM com o motor vivo (10/11): os clipes MIDI ficam, o render sai igual (bpm)
 void runWnlFuzzSelfTest (SelfTestContext&);        // .wnl de terceiros (10/11): caminhos, tetos, app mais novo e fuzz do fromJson (wnl-seguro)

@@ -245,6 +245,11 @@ int main()
 
         const auto repeat = stitch (1000, 900, 256, 0, maxFill);
         CHECK (repeat.action == Stitch::Action::skipThenWrite && repeat.skip == 100, "pedaço repetido em parte: descarta as 100 primeiras");
+
+        // CPU no limite: o Tracktion calou um bloco de 464 sem andar o relógio, e o pedaço seguinte, de 248, chega 464 atrás
+        const auto muted = stitch (2354896, 2354432, 248, 0, maxFill, 4800);
+        CHECK (muted.action == Stitch::Action::skipThenWrite && muted.skip == 248, "bloco calado pela CPU: descarta o pedaço todo, não para o take");
+        CHECK (stitch (480000, 0, 256, 0, maxFill, 4800).action == Stitch::Action::stop, "relógio voltou a 0 com maxRepeat: ainda para");
     }
 
     std::printf ("Onde o play e o take começam (gravar voz)\n");

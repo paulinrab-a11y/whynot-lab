@@ -1,6 +1,8 @@
 #include "Playlist.h"
 #include "Icons.h"
 #include "NoteTuneEditor.h"
+#include "ProDialog.h"
+#include "../common/ProKey.h"
 #include "SampleBrowser.h"
 #include "StemsUi.h"
 #include "Theme.h"
@@ -4571,15 +4573,24 @@ void Playlist::paint (juce::Graphics& g)
     bar.reduce (metric::pad, 0);
     bar.removeFromLeft (arrangementBox.getRight() + metric::gap);
 
-    // o que um clique na grade coloca: pílula com o ícone do padrão e o nome
-    g.setColour (colour::textFaint);
-    g.setFont (font (type::small, Weight::medium));
-    g.drawText ("Clique coloca", bar.removeFromLeft (86), juce::Justification::centredLeft);
-
+    // o que um clique na grade coloca: pílula com o ícone do padrão e o nome.
+    // Na barra estreita (celular) sai a legenda e, se ainda não couber, a pílula: os botões da direita ficam por cima.
     const auto name = grid.getBrushName();
     const float nameWidth = juce::GlyphArrangement::getStringWidth (font (type::body, Weight::semibold), name);
-    const auto brush = bar.removeFromLeft (juce::jmin (260, juce::roundToInt (nameWidth) + 42))
-                          .withSizeKeepingCentre (juce::jmin (260, juce::roundToInt (nameWidth) + 42), metric::control).toFloat();
+    const int pillWidth = juce::jmin (260, juce::roundToInt (nameWidth) + 42);
+    const int free = (songButton.isVisible() ? songButton.getX() : voiceButton.getX()) - metric::gap - bar.getX();
+
+    if (free < pillWidth)
+        return;
+
+    if (free >= 86 + pillWidth)
+    {
+        g.setColour (colour::textFaint);
+        g.setFont (font (type::small, Weight::medium));
+        g.drawText ("Clique coloca", bar.removeFromLeft (86), juce::Justification::centredLeft);
+    }
+
+    const auto brush = bar.removeFromLeft (pillWidth).withSizeKeepingCentre (pillWidth, metric::control).toFloat();
     g.setColour (colour::raised);
     g.fillRoundedRectangle (brush, metric::radius);
     icons::draw (g, Icon::pattern, { brush.getX() + 10.0f, brush.getCentreY() - 8.0f, 16.0f, 16.0f }, colour::textDim);
@@ -4812,7 +4823,16 @@ void PlaylistGrid::addVoiceMenu (juce::PopupMenu& menu, const PlaylistItem& item
 
     // afinação nota a nota (27/10): a voz do bloco como notas sobre um teclado (NoteTuneEditor); invertido, não
     if (! item.reversed)
-        addAction (menu, 82, "Afinar nota a nota..."_t, [safe, id] { if (safe != nullptr) NoteTuneWindow::open (safe->app, id, safe.getComponent()); });
+        addAction (menu, 82, pro::locked() ? "Afinar nota a nota... (Pro)"_t : "Afinar nota a nota..."_t, [safe, id]
+        {
+            if (safe == nullptr)
+                return;
+
+            if (pro::locked())
+                showProDialog (safe.getComponent());
+            else
+                NoteTuneWindow::open (safe->app, id, safe.getComponent());
+        });
 }
 
 void PlaylistGrid::setSilencePreview (const juce::String& item, std::vector<juce::Range<int>> regions)

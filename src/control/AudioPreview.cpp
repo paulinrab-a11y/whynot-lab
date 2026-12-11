@@ -59,7 +59,7 @@ AudioMeasures measureAudio (const juce::File& file, double bpm, int beatsPerBar)
     const int perBar = juce::jmax (1, beatsPerBar);
     const double beatSamples = barSamples / perBar;
     const auto beats = (juce::int64) keptBars * perBar;
-    const int keptBeats = (int) juce::jmin<juce::int64> (AudioMeasures::maxBeats, beats);
+    const int keptBeats = (int) std::min<juce::int64> (AudioMeasures::maxBeats, beats);
     m.beatsCut = m.barsCut || beats > AudioMeasures::maxBeats;
     std::vector<double> beatEnergy ((size_t) keptBeats, 0.0), beatCount ((size_t) keptBeats, 0.0);
 
@@ -74,7 +74,7 @@ AudioMeasures measureAudio (const juce::File& file, double bpm, int beatsPerBar)
 
     for (juce::int64 pos = 0; pos < total; pos += blockSize)
     {
-        const int n = (int) juce::jmin<juce::int64> (blockSize, total - pos);
+        const int n = (int) std::min<juce::int64> (blockSize, total - pos);
         block.clear();
         reader->read (&block, 0, n, pos, true, channels > 1);
 

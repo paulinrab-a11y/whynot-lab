@@ -13,6 +13,8 @@
 #include "../app/CrashReport.h"
 #include "../app/Updater.h"
 #include "../library/Templates.h"
+#include "../common/ChosenFile.h"
+#include "ProDialog.h"
 
 namespace whynot
 {
@@ -26,7 +28,11 @@ namespace
         return juce::var (o);
     }
 
+   #if JUCE_ANDROID
+    constexpr int statusHeight = 44;   // o pé leva o "Menu" e o "Mover": alvo de dedo
+   #else
     constexpr int statusHeight = theme::metric::status;
+   #endif
     constexpr int transportHeight = theme::metric::topBar;
     constexpr int gap = theme::metric::gap;
 
@@ -39,6 +45,112 @@ namespace
 
     // altura que sobra para os cartões (tela de cima + fresta + mixer)
     int contentHeight (int totalHeight)   { return totalHeight - statusHeight - transportHeight - gap; }
+
+    // Celular deitado: não cabem a tela de cima e o mixer juntos, então aparece uma de cada vez
+    // (o trilho vira as abas). A janela do desktop tem no mínimo 600 de altura e nunca chega aqui.
+    bool onePanelAtATime (int totalHeight)   { return totalHeight > 0 && contentHeight (totalHeight) < 480; }
+
+   #if JUCE_ANDROID
+    // Cobre a tela por um toque: some e reenvia o toque como botão direito do mouse, pelo peer da janela.
+    // Assim o componente embaixo recebe só o clique direito, sem o esquerdo antes (o toque longo não dá isso).
+    struct RightClickCatcher : juce::Component
+    {
+        explicit RightClickCatcher (std::function<void()> done) : onDone (std::move (done)) {}
+
+        void paint (juce::Graphics& g) override   { g.fillAll (juce::Colours::black.withAlpha (0.12f)); }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            setVisible (false);
+            onDone();
+
+            auto* peer = getPeer();
+            if (peer == nullptr)
+                return;
+
+            // o peer conta em pixels sem a escala da interface (setGlobalScaleFactor); o evento, com ela
+            const auto pos = e.getEventRelativeTo (&peer->getComponent()).position * juce::Desktop::getInstance().getGlobalScaleFactor();
+            juce::Component::SafePointer<juce::Component> window (&peer->getComponent());
+
+            // depois do toque terminar de ser entregue: o clique direito vem de outra fonte (o "mouse")
+            juce::MessageManager::callAsync ([window, pos]
+            {
+                auto* p = window != nullptr ? window->getPeer() : nullptr;
+                if (p == nullptr)
+                    return;
+
+                const auto now = juce::Time::currentTimeMillis();
+                using Src = juce::MouseInputSource;
+                // primeiro um movimento: a fonte "mouse" só troca o componente embaixo dela depois de entregar o clique
+                p->handleMouseEvent (Src::InputSourceType::mouse, pos, {}, Src::defaultPressure, Src::defaultOrientation, now);
+                p->handleMouseEvent (Src::InputSourceType::mouse, pos, juce::ModifierKeys (juce::ModifierKeys::rightButtonModifier),
+                                     Src::defaultPressure, Src::defaultOrientation, now + 1);
+                p->handleMouseEvent (Src::InputSourceType::mouse, pos, {}, Src::defaultPressure, Src::defaultOrientation, now + 2);
+                p->handleMouseEvent (Src::InputSourceType::mouse, Src::offscreenMousePos, {}, Src::defaultPressure, Src::defaultOrientation, now + 3);   // sai: sem hover parado
+            });
+        }
+
+        std::function<void()> onDone;
+    };
+
+    // Modo "Mover": cobre a área das telas. Um dedo arrastando vira rodinha (rolar); dois dedos abrindo ou
+    // fechando viram Ctrl+rodinha (zoom), entregues pelo peer ao que está embaixo. Cada tela já sabe tratar a rodinha.
+    struct PanZoomCatcher : juce::Component
+    {
+        void paint (juce::Graphics& g) override   { g.fillAll (juce::Colours::black.withAlpha (0.06f)); }
+        bool hitTest (int, int) override           { return ! passThrough; }
+
+        void mouseDown (const juce::MouseEvent& e) override   { touches[e.source.getIndex()] = e.source.getScreenPosition(); }
+        void mouseUp (const juce::MouseEvent& e) override     { touches.erase (e.source.getIndex()); }
+
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            const int index = e.source.getIndex();
+            const auto now = e.source.getScreenPosition();
+            const auto before = touches[index];
+            touches[index] = now;
+
+            if (touches.size() == 1)
+            {
+                // 40 px de dedo = um clique da rodinha (0,14 no Windows), como as telas contam
+                const auto d = now - before;
+                if (d.y != 0.0f) wheel (now, 0.0f, d.y * 0.14f / 40.0f, false);
+                if (d.x != 0.0f) wheel (now, d.x * 0.14f / 80.0f, 0.0f, false);
+                return;
+            }
+
+            for (auto& [other, pos] : touches)
+            {
+                if (other == index)
+                    continue;
+
+                const float change = now.getDistanceFrom (pos) - before.getDistanceFrom (pos);
+                if (std::abs (change) >= 1.0f)
+                    wheel ((now + pos) * 0.5f, 0.0f, change * 0.14f / 40.0f, true);
+                break;
+            }
+        }
+
+        void wheel (juce::Point<float> screen, float dx, float dy, bool zoom)
+        {
+            auto* peer = getPeer();
+            if (peer == nullptr)
+                return;
+
+            const auto pos = peer->getComponent().getLocalPoint (nullptr, screen) * juce::Desktop::getInstance().getGlobalScaleFactor();
+            juce::MouseWheelDetails w { dx, dy, false, false, false };   // como a rodinha de clique
+            const auto saved = juce::ModifierKeys::currentModifiers;
+            juce::ModifierKeys::currentModifiers = saved.withoutMouseButtons().withFlags (zoom ? juce::ModifierKeys::ctrlModifier : 0);
+            passThrough = true;
+            peer->handleMouseWheel (juce::MouseInputSource::InputSourceType::mouse, pos, juce::Time::currentTimeMillis(), w);
+            passThrough = false;
+            juce::ModifierKeys::currentModifiers = saved;
+        }
+
+        std::map<int, juce::Point<float>> touches;   // dedo → última posição na tela
+        bool passThrough = false;
+    };
+   #endif
 
     // Teclado do computador como piano, no desenho do FL: a fileira de baixo é uma oitava
     // (Z = Dó, S = Dó#...), a de cima é a seguinte (Q = Dó central).
@@ -234,6 +346,31 @@ MainComponent::MainComponent (AppController& a)
     addAndMakeVisible (divider);
     addAndMakeVisible (mixer);
     addAndMakeVisible (statusBar);
+
+   #if JUCE_ANDROID
+    rightClickCatcher = std::make_unique<RightClickCatcher> ([this] { menuMode.setToggleState (false, juce::dontSendNotification); });
+    addChildComponent (*rightClickCatcher);
+    addAndMakeVisible (menuMode);
+    panZoomCatcher = std::make_unique<PanZoomCatcher>();
+    addChildComponent (*panZoomCatcher);
+    addAndMakeVisible (moveMode);
+    moveMode.setClickingTogglesState (true);
+    moveMode.onClick = [this]
+    {
+        const bool on = moveMode.getToggleState();
+        panZoomCatcher->setVisible (on);
+        panZoomCatcher->toFront (false);
+        showStatus (on ? "Mover: arraste com um dedo para rolar e use dois dedos para o zoom. Toque em Mover de novo para editar."_t : juce::String(), false);
+    };
+    menuMode.setClickingTogglesState (true);
+    menuMode.onClick = [this]
+    {
+        const bool on = menuMode.getToggleState();
+        rightClickCatcher->setVisible (on);
+        rightClickCatcher->toFront (false);
+        showStatus (on ? "Toque no que quer abrir: vale como o botão direito do mouse (menu, apagar)."_t : juce::String(), false);
+    };
+   #endif
     addChildComponent (welcome);
 
     // paleta de comandos: executa as ações pelo mesmo mapa das teclas; o resultado dos comandos vai para o pé
@@ -824,7 +961,12 @@ void MainComponent::showView (View v)
     // e volta sozinho quando o channel rack aparece de novo.
     const int available = contentHeight (getHeight());
 
-    if (v != View::channelRack && showMixer && getHeight() > 0 && available < 820)
+    if (onePanelAtATime (getHeight()))
+    {
+        showMixer = false;
+        mixerAutoHidden = false;
+    }
+    else if (v != View::channelRack && showMixer && getHeight() > 0 && available < 820)
     {
         showMixer = false;
         mixerAutoHidden = true;
@@ -873,7 +1015,13 @@ void MainComponent::timerCallback()
     // tecla solta sem evento (a janela perdeu o foco no meio): a nota não fica presa
     for (auto it = typedNotes.begin(); it != typedNotes.end();)
     {
-        if (! juce::KeyPress::isKeyCurrentlyDown (it->first) || ! hasKeyboardFocus (true))
+       #if JUCE_ANDROID
+        const bool released = juce::Time::getMillisecondCounterHiRes() >= typedReleaseAt[it->first];
+       #else
+        const bool released = ! juce::KeyPress::isKeyCurrentlyDown (it->first);
+       #endif
+
+        if (released || ! hasKeyboardFocus (true))
         {
             app.liveNote ({}, it->second, 0, false);
             it = typedNotes.erase (it);
@@ -1128,6 +1276,8 @@ void MainComponent::paintOverChildren (juce::Graphics& g)
 
 void MainComponent::resized()
 {
+    if (onePanelAtATime (getHeight()) && showUpper && showMixer)
+        showMixer = false;
     // toda troca de aba e todo painel que abre passam por aqui: a tela que apareceu se atualiza antes de ser desenhada
     refreshScreens (shownScreens());
 
@@ -1138,6 +1288,18 @@ void MainComponent::resized()
         aiCard->setBounds (AiConfirmCard::boundsIn (getLocalBounds().withTrimmedTop (theme::metric::topBar).withTrimmedLeft (theme::metric::rail)));
     auto r = getLocalBounds();
     statusBar.setBounds (r.removeFromBottom (statusHeight));
+
+   #if JUCE_ANDROID
+    {
+        auto foot = statusBar.getBounds();
+        menuMode.setBounds (foot.removeFromRight (96).reduced (theme::metric::pad / 2, 0));
+        moveMode.setBounds (foot.removeFromRight (96).reduced (theme::metric::pad / 2, 0));
+        statusBar.setBounds (foot);   // a mensagem termina antes dos botões, em vez de passar por baixo
+    }
+    // só a área das telas: o trilho e o transporte continuam funcionando com o Mover ligado
+    panZoomCatcher->setBounds (getLocalBounds().withTrimmedBottom (statusHeight).withTrimmedTop (transportHeight).withTrimmedLeft (theme::metric::rail));
+    rightClickCatcher->setBounds (getLocalBounds().withTrimmedBottom (statusHeight));   // o "Menu" fica de fora: tocar de novo desliga
+   #endif
     rail.setBounds (r.removeFromLeft (theme::metric::rail));
     rail.setState (view, showUpper, showMixer, showBrowser, showSounds);
     transport.setBounds (r.removeFromTop (transportHeight));
@@ -1354,6 +1516,34 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         }
     }
 
+   #if JUCE_ANDROID
+    // shortcut: o JUCE no Android não avisa a tecla solta (isKeyCurrentlyDown é sempre falso e o keyUp é vazio),
+    // então cada tecla toca uma nota curta; a repetição da tecla segurada estica a nota. Trocar quando o JUCE der o keyUp.
+    if (typingKeyboard && isSingleKeyShortcut (key) && isTypingKey (key))
+    {
+        const int code = (int) juce::CharacterFunctions::toUpperCase ((juce::juce_wchar) key.getKeyCode());
+
+        for (auto& [k, note] : typingLayout())
+        {
+            if (k != code)
+                continue;
+
+            if (! typedNotes.contains (code))
+            {
+                const int played = juce::jlimit (0, 127, note + 12 * typingOctave);
+
+                if (app.liveNote ({}, played, typingVelocity, true))
+                    typedNotes[code] = played;
+            }
+
+            typedReleaseAt[code] = juce::Time::getMillisecondCounterHiRes() + 300.0;
+            break;
+        }
+
+        return true;
+    }
+   #endif
+
     if (typingKeyboard && isSingleKeyShortcut (key))
         return isTypingKey (key) || app.getKeyMap().actionFor (key).isNotEmpty();
 
@@ -1472,7 +1662,9 @@ void MainComponent::setUiScale (float scale)
     uiScale = juce::jlimit (0.8f, 2.0f, std::round (scale * 10.0f) / 10.0f);
     juce::Desktop::getInstance().setGlobalScaleFactor (uiScale);
     settings->setValue ("uiScale", (double) uiScale);
+   #if ! JUCE_ANDROID   // no celular o canto direito do pé é do botão "Menu"
     statusBar.setRightText ("Interface " + juce::String (juce::roundToInt (uiScale * 100)) + "%   Ctrl+= / Ctrl+-");
+   #endif
     repaint();
 }
 
@@ -1522,7 +1714,17 @@ void MainComponent::togglePanel (const juce::String& panel)
     if (panel == "mixer")
     {
         mixerAutoHidden = false;
-        showMixer = ! showMixer || ! showUpper;
+
+        if (onePanelAtATime (getHeight()))
+        {
+            showMixer = ! (showMixer && ! showUpper);   // mixer sozinho → volta à tela de cima, e vice-versa
+            showUpper = ! showMixer;
+        }
+        else
+        {
+            showMixer = ! showMixer || ! showUpper;
+        }
+
         resized();
         return;
     }
@@ -1599,6 +1801,12 @@ void MainComponent::showFileMenu()
     add ("view.shortcuts", "Atalhos de teclado...", [this] { ShortcutEditor::show (app, this); });
     add ("keyboard.typing", typingKeyboard ? "Desligar teclado-piano" : "Ligar teclado-piano", [this] { setTypingKeyboard (! typingKeyboard); });
 
+    // Na barra estreita (celular) o CLIQUE e o AUTO saem do transporte: ficam aqui, marcados quando ligados
+    menu.addItem ("Metrônomo"_t, true, app.getModel().get().metronome,
+                  [this] { runCommand ("transport.setMetronome", args ({ { "on", ! app.getModel().get().metronome } })); });
+    menu.addItem ("Gravar automação"_t, true, app.isAutomationRecording(),
+                  [this] { runCommand ("automation.setRecording", args ({ { "on", ! app.isAutomationRecording() } })); });
+
     // Tema de cores (docs/design.md): troca na hora, em todas as janelas abertas, e fica salvo
     auto useScheme = [this] (theme::ColourScheme s)
     {
@@ -1625,9 +1833,14 @@ void MainComponent::showFileMenu()
 
     menu.addSubMenu ("Tema de cores", themes);
     menu.addSeparator();
+   #if JUCE_ANDROID
+    menu.addItem ("WHYNOT Pro...", [this] { showProDialog (this); });
+   #endif
 
     juce::PopupMenu help;
+   #if ! JUCE_ANDROID   // a atualização baixa o .exe do Windows; o APK novo vem do site
     help.addItem ("Procurar atualização..."_t, [this] { checkForUpdate (true); });
+   #endif
     help.addItem ("Sobre a WHYNOT LAB...", [this] { showAbout(); });
     menu.addSubMenu ("Ajuda", help);
     menu.addItem ("Sair", [] { juce::JUCEApplication::getInstance()->systemRequestedQuit(); });
@@ -1673,7 +1886,9 @@ void MainComponent::startUpdateCheck()
     }
 
     // depois das caixas da partida e do carregamento do piano
+   #if ! JUCE_ANDROID
     juce::Timer::callAfterDelay (8000, [safe] { if (safe != nullptr) safe->checkForUpdate (false); });
+   #endif
 }
 
 void MainComponent::checkForUpdate (bool userAsked)
@@ -1789,11 +2004,19 @@ void MainComponent::askHeadphones()
     juce::AlertWindow::showAsync (juce::MessageBoxOptions()
                                       .withIconType (juce::MessageBoxIconType::QuestionIcon)
                                       .withTitle ("Está de fone?"_t)
+                                     #if JUCE_ANDROID
+                                      .withMessage ("A trilha armada toca a sua voz de volta, com os efeitos dela: de fone com fio, isso ajuda a "
+                                                    "cantar no tempo. No alto-falante do celular, a voz volta e vira microfonia, então a escuta "
+                                                    "fica desligada. Fone Bluetooth atrasa demais para a escuta."_t)
+                                      .withButton ("Sim, estou de fone"_t)
+                                      .withButton ("Não, no alto-falante"_t)
+                                     #else
                                       .withMessage ("A trilha armada toca a sua voz de volta, com os efeitos dela: de fone, isso ajuda a cantar "
                                                     "no tempo. Nas caixas do computador, a voz volta pelo alto-falante e vira microfonia, então "
                                                     "a escuta fica desligada. Dá para mudar no botão direito do armar da trilha."_t)
                                       .withButton ("Sim, estou de fone"_t)
                                       .withButton ("Não, estou nas caixas"_t)
+                                     #endif
                                       .withAssociatedComponent (this),
                                   [safe] (int result)
                                   {
@@ -2016,7 +2239,7 @@ void MainComponent::openProject()
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
                           {
-                              const auto file = fc.getResult();
+                              const auto file = chosenFile (fc);
 
                               if (file == juce::File())
                                   return;
@@ -2032,19 +2255,48 @@ void MainComponent::openAutosave()
     if (auto* w = findParentComponentOfClass<MainWindow>(); w != nullptr && ! w->confirmDiscardChanges())
         return;
 
+    auto open = [this] (const juce::File& file)
+    {
+        if (file == juce::File())
+            return;
+
+        const auto result = app.openAutosave (file);
+        showStatus (result.wasOk() ? "Autosave aberto. Salve (Ctrl+S) para guardar no projeto."_t : result.getErrorMessage(),
+                    result.failed());
+    };
+
+   #if JUCE_ANDROID
+    // O autosave fica na pasta privada do app, que o seletor do Android não mostra: os mais novos viram uma lista.
+    // Junta os de todos os projetos: a recuperação manda para cá mesmo com outro projeto aberto.
+    auto files = app.autosaveBrowseFolder().findChildFiles (juce::File::findFiles, false, "*.wnl");
+
+    for (const auto& project : app.getDefaultProjectsFolder().findChildFiles (juce::File::findDirectories, false))
+        for (const auto& f : project.getChildFile ("autosave").findChildFiles (juce::File::findFiles, false, "*.wnl"))
+            files.addIfNotAlreadyThere (f);
+
+    std::sort (files.begin(), files.end(), [] (const juce::File& x, const juce::File& y)
+               { return x.getLastModificationTime() > y.getLastModificationTime(); });
+
+    if (files.isEmpty())
+    {
+        showStatus ("Ainda não há autosave."_t, false);
+        return;
+    }
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Abrir um autosave");
+
+    for (int i = 0; i < juce::jmin (20, files.size()); ++i)
+        menu.addItem (i + 1, files[i].getFileNameWithoutExtension());
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withParentComponent (this),
+                        [open, files] (int chosen) { if (chosen > 0) open (files[chosen - 1]); });
+    return;
+   #endif
+
     chooser = std::make_unique<juce::FileChooser> ("Abrir um autosave", app.autosaveBrowseFolder(), "*.wnl");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                          [this] (const juce::FileChooser& fc)
-                          {
-                              const auto file = fc.getResult();
-
-                              if (file == juce::File())
-                                  return;
-
-                              const auto result = app.openAutosave (file);
-                              showStatus (result.wasOk() ? "Autosave aberto. Salve (Ctrl+S) para guardar no projeto."_t : result.getErrorMessage(),
-                                          result.failed());
-                          });
+                          [open] (const juce::FileChooser& fc) { open (chosenFile (fc)); });
 }
 
 void MainComponent::openProjectFile (const juce::File& file)
@@ -2082,6 +2334,32 @@ bool MainComponent::saveProject (bool asNew)
     // Cada projeto ganha uma pasta própria com o mesmo nome (samples e renders ficam juntos).
     const auto folder = app.getDefaultProjectsFolder();
     folder.createDirectory();
+
+   #if JUCE_ANDROID
+    // O seletor do Android não enxerga a pasta do app: o projeto fica nela, e só o nome é perguntado.
+    // Para levar para fora, o WAV exportado sai pelo Compartilhar.
+    auto* w = new juce::AlertWindow ("Salvar projeto", "Nome do projeto"_t, juce::MessageBoxIconType::NoIcon, this);
+    w->addTextEditor ("name", "Meu beat");
+    w->addButton ("Salvar", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w, folder] (int choice)
+    {
+        const auto name = juce::File::createLegalFileName (w->getTextEditorContents ("name").trim());
+
+        if (choice != 1 || name.isEmpty())
+            return;
+
+        auto projectFolder = folder.getChildFile (name);
+
+        if (projectFolder.exists())
+            projectFolder = projectFolder.getNonexistentSibling (false);   // não salva por cima de outro projeto
+
+        const auto file = projectFolder.getChildFile (projectFolder.getFileName() + ".wnl");
+        const auto result = app.run ("project.save", args ({ { "path", file.getFullPathName() } }));
+        showStatus (result.ok ? "Salvo: "_t + file.getFileNameWithoutExtension() : result.error, ! result.ok);
+    }), true);
+    return false;
+   #endif
 
     chooser = std::make_unique<juce::FileChooser> ("Salvar projeto", folder.getChildFile ("Meu beat.wnl"), "*.wnl");
     chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles

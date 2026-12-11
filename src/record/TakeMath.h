@@ -111,7 +111,7 @@ struct Stitch
     {
         write,           // no tempo certo
         fillThenWrite,   // buraco: `silence` amostras de silêncio antes, para o resto seguir no tempo
-        skipThenWrite,   // repetiu um pedaço do anterior: descarta as `skip` primeiras
+        skipThenWrite,   // repetiu um pedaço do anterior: descarta as `skip` primeiras (todas, se o pedaço todo já passou)
         stop,            // o relógio pulou sem explicação (a placa reiniciou): o take para aqui
     };
 
@@ -121,10 +121,12 @@ struct Stitch
 };
 
 /** Buraco até maxFill (uma falha de buffer) ou explicado pelo que a fila perdeu (o disco atrasou)
-    vira silêncio, de qualquer tamanho: o tempo não anda errado. Pulo para trás menor que o pedaço é
-    repetição. Qualquer outro pulo é a placa que recomeçou: o take termina ali, com aviso, em vez de
-    seguir colado e adiantado. */
-inline Stitch stitch (int64_t expected, int64_t at, int numFrames, int64_t lostNotFilled, int64_t maxFill) noexcept
+    vira silêncio, de qualquer tamanho: o tempo não anda errado. Pulo para trás de até um pedaço mais
+    maxRepeat é repetição: o Tracktion, com a CPU no limite, cala um bloco sem andar o relógio nem a
+    música (cpuLimitBeforeMuting), e a voz daquele bloco não tem lugar na música. Qualquer outro pulo é a
+    placa que recomeçou: o take termina ali, com aviso, em vez de seguir colado e adiantado. */
+inline Stitch stitch (int64_t expected, int64_t at, int numFrames, int64_t lostNotFilled, int64_t maxFill,
+                      int64_t maxRepeat = 0) noexcept
 {
     const int64_t jump = at - expected;
 
@@ -134,8 +136,8 @@ inline Stitch stitch (int64_t expected, int64_t at, int numFrames, int64_t lostN
     if (jump > 0 && jump <= maxFill + std::max<int64_t> (0, lostNotFilled))
         return { Stitch::Action::fillThenWrite, jump, 0 };
 
-    if (jump < 0 && -jump < numFrames)
-        return { Stitch::Action::skipThenWrite, 0, (int) -jump };
+    if (jump < 0 && -jump <= numFrames + std::max<int64_t> (0, maxRepeat))
+        return { Stitch::Action::skipThenWrite, 0, (int) std::min<int64_t> (-jump, numFrames) };
 
     return { Stitch::Action::stop, 0, 0 };
 }

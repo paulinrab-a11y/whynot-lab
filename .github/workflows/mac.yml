@@ -15,7 +15,8 @@ permissions:
 
 concurrency:
   group: mac-${{ github.ref }}
-  cancel-in-progress: true
+  # na main cada push termina (o build leva ~55 min e o zip do último run verde é o que a beta baixa); nos PRs, o push novo cancela o velho
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   app-mac:

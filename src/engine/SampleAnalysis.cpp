@@ -185,6 +185,12 @@ Mp3Priming readMp3Priming (const juce::File& file)
 
     const int encoderDelay = (d[lame + 21] << 4) | (d[lame + 22] >> 4);
     result.frames = encoderDelay + (mpeg1 ? 1152 : 576);   // + o quadro da etiqueta, que o JUCE decodifica como silêncio
+
+   #if JUCE_MAC
+    // No Mac o MP3 é lido pelo decodificador do sistema (o CoreAudioFormat vem antes do MP3AudioFormat no JUCE e
+    // no Tracktion), e ele já tira o atraso da etiqueta e o quadro dela: cortar de novo adiantava 36 ms
+    result.frames = 0;
+   #endif
     return result;
 }
 }

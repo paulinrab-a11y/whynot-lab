@@ -21,7 +21,7 @@ class ExportDialog : public juce::Component,
                      private juce::Timer
 {
 public:
-    enum class Format { wav, mp3, midi, stems, pack, flac };   // pack: "Para vender" (bloco 2, 23/10); flac (10/12)
+    enum class Format { wav, mp3, midi, stems, pack, flac, ogg };   // pack: "Para vender" (bloco 2, 23/10); flac e ogg (10/12)
 
     ExportDialog (AppController&, Format);
     ~ExportDialog() override;

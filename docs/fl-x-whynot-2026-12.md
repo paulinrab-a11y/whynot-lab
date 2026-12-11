@@ -165,7 +165,7 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | **Audio logger** (26.1: a entrada da placa gravada o tempo todo, para recuperar o que passou) | **falta** | RecordEngine.cpp, InputRecorder.cpp | P-M | alto (freestyle de rap) |
 | Mapa de andamento em tempo real ao gravar MIDI (26.1) | falta | — | M | baixo |
 | WAV, MP3, MIDI, stems, trecho | tem | `project.export*` | — | alto |
-| FLAC/OGG no export | **FLAC feito em 10/12** (extra-flac): `project.exportFlac` (16 ou 24 bits, 44,1 a 96 kHz, em segundo plano) e a aba FLAC do Exportar; OGG ainda falta | FlacExport.h, ExportCommands.cpp, ExportDialogs.cpp | P | baixo |
+| FLAC/OGG no export | **FLAC feito em 10/12** (extra-flac): `project.exportFlac` (16 ou 24 bits, 44,1 a 96 kHz, em segundo plano) e a aba FLAC do Exportar; **OGG feito em 10/12** (extra-ogg): `project.exportOgg` (qualidade 0 a 10 do Vorbis, 44,1 a 96 kHz) e a aba OGG | FlacExport.h, ExportCommands.cpp, ExportDialogs.cpp | P | baixo |
 | Backup e versões; backup com os samples (26.1) | tem (`project.saveNewVersion`, autosave, coletar samples na pasta) | — | — | alto |
 | Pacote para vender / tag de produtor | tem (`project.exportPack`, `export.setProducerTag`); tag no MP3 avulso: PR #6 | ExportCommands.cpp | — | alto |
 

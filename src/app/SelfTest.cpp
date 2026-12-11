@@ -115,6 +115,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runSamplerLfoSelfTest (ctx);
     runStepShiftSelfTest (ctx);
     runSamplerLfoSyncSelfTest (ctx);
+    runOggExportSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

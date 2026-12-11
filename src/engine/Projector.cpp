@@ -980,6 +980,9 @@ void Projector::syncChannels (const Project& p, const juce::File& projectFolder)
             shape.loopXfadeMs = c.loopXfadeMs;
             shape.filterHz = c.filterHz;
             shape.filterReso = c.filterReso;
+            shape.lfoTarget = c.lfoTarget;
+            shape.lfoHz = c.lfoHz;
+            shape.lfoAmount = c.lfoAmount;
             shape.bendRange = curves::bendRangeFor (c);   // o mesmo alcance com que as curvas viram pitch wheel (27/10)
             b.sampler->setShape (shape);
             b.sampler->setSlices (c.slices, c.sliceKey);

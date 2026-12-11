@@ -186,6 +186,11 @@ struct Channel
     float filterHz = 20000.0f;    // corte, de 20 a 20000 Hz
     float filterReso = 0.0f;      // ressonância, de 0 (plana) a 1 (pico forte no corte)
 
+    // Sampler: LFO (10/12). Alvo 0 = desligado, 1 = tom, 2 = volume, 3 = corte do filtro; quantidade 0 = sem efeito.
+    int lfoTarget = 0;
+    float lfoHz = 5.0f;           // 0,05 a 20 Hz
+    float lfoAmount = 0.0f;       // 0 a 1
+
     // Sampler: laço (os pontos de loop). Enquanto a nota soa, a leitura volta do fim para o começo
     // do laço, com crossfade: a nota mais longa que o sample continua soando (o 808 esticado).
     // Campos opcionais (não sobem o esquema): um app sem eles toca até o fim do sample.

@@ -32,6 +32,8 @@ struct SamplerShape
     float bendRange = 2.0f;       // semitons do pitch wheel inteiro (o bendRange do canal, 27/10); o RPN 0 também muda
     float filterHz = 20000.0f;    // filtro passa-baixa do canal (10/12): 20000 Hz e ressonância 0 = aberto
     float filterReso = 0.0f;
+    int lfoTarget = 0;            // LFO do canal (10/12): 0 = desligado, 1 tom, 2 volume, 3 corte
+    float lfoHz = 5.0f, lfoAmount = 0.0f;
 };
 
 /** O sampler nativo da WHYNOT, como plugin interno do Tracktion.
@@ -195,6 +197,8 @@ private:
     std::atomic<float> loopStart { 0.0f }, loopEnd { 1.0f }, loopXfadeMs { 20.0f }, releaseMs { 30.0f };
     std::atomic<float> bendRange { 2.0f };
     std::atomic<float> filterHz { 20000.0f }, filterReso { 0.0f };
+    std::atomic<int> lfoTarget { 0 };
+    std::atomic<float> lfoHz { 5.0f }, lfoAmount { 0.0f };
 
     const SampleRef* lastRef = nullptr;          // só a thread de áudio: o conjunto do bloco anterior
 

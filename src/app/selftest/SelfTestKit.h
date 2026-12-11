@@ -152,6 +152,7 @@ void runNoteQuantizeSelfTest (SelfTestContext&);    // quantizar com força (10/
 void runSamplerFilterSelfTest (SelfTestContext&);   // filtro do sampler (10/12)
 void runPortaGlideSelfTest (SelfTestContext&);      // porta: glide em toda nota ligada (10/12)
 void runFlacExportSelfTest (SelfTestContext&);      // exportar em FLAC (10/12)
+void runSamplerLfoSelfTest (SelfTestContext&);      // LFO do sampler (10/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

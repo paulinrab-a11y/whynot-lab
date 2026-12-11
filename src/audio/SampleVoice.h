@@ -109,6 +109,13 @@ struct VoiceParams
     // em 0 ele fica fora do caminho e o som sai bit a bit igual ao de antes. Vale a partir da nota seguinte.
     float filterHz   = 20000.0f;
     float filterReso = 0.0f;
+
+    // LFO da voz (10/12): um seno que começa na fase 0 a cada nota (o slide continua a fase). Alvo: 0 = desligado,
+    // 1 = tom (até ±2 st), 2 = volume (até -100 % no vale), 3 = corte do filtro (até ±3 oitavas em volta do corte).
+    // Desligado ou com quantidade 0 ele fica fora do caminho: o som sai bit a bit igual ao de antes.
+    int   lfoTarget = 0;
+    float lfoHz     = 5.0f;
+    float lfoAmount = 0.0f;
 };
 
 /** Troca valores não finitos pelo padrão e limita as faixas. Os parâmetros vêm
@@ -138,6 +145,9 @@ inline VoiceParams sanitized (VoiceParams p) noexcept
     p.pan           = fix (p.pan,           defaults.pan,           -1.0f, 1.0f);
     p.filterHz      = fix (p.filterHz,      defaults.filterHz,      20.0f, 20000.0f);
     p.filterReso    = fix (p.filterReso,    defaults.filterReso,    0.0f, 1.0f);
+    p.lfoTarget     = std::clamp (p.lfoTarget, 0, 3);
+    p.lfoHz         = fix (p.lfoHz,         defaults.lfoHz,         0.05f, 20.0f);
+    p.lfoAmount     = fix (p.lfoAmount,     defaults.lfoAmount,     0.0f, 1.0f);
     return p;
 }
 
@@ -193,7 +203,7 @@ public:
         glideSamplesLeft = 0;
         pitchEnvOffset = 0.0f;
         velocitySamplesLeft = tailSamplesLeft = 0;
-        filterOn = false;
+        filterOn = lfoOn = false;
         filterState = tailFilterState = {};
     }
 
@@ -227,6 +237,7 @@ public:
             glideTotal = glideSamplesLeft = std::max (1, (int) std::lround (params.glideMs * 0.001 * outRate));
             invGlideTotal = 1.0f / (float) glideTotal;
             setupFilter();   // slide: o corte novo vale já, sem zerar o estado (o som não salta)
+            setupLfo (false);   // slide: o LFO continua na fase em que estava
             return;
         }
 
@@ -264,6 +275,7 @@ public:
         releasing = decaying = false;
         filterState = {};   // nota nova: o filtro começa vazio (o som velho sai pela cauda, com o estado dele)
         setupFilter();
+        setupLfo (true);
 
         // Os coeficientes saem daqui, uma vez por nota: render() só multiplica.
         decayCoeff = (float) std::exp (-6.907755278982137 / (params.decayMs * 0.001 * outRate));       // ln(1000)
@@ -376,6 +388,29 @@ public:
             if (pitchOffset != nullptr)   // o bend e o vibrato do canal: só a velocidade da leitura muda, sem salto
                 semis += pitchOffset[i];
 
+            float lfoGain = 1.0f;
+
+            if (lfoOn)
+            {
+                const float s = (float) std::sin (lfoPhase * 6.283185307179586);
+                lfoPhase += lfoInc;
+
+                if (lfoPhase >= 1.0)
+                    lfoPhase -= 1.0;
+
+                if (params.lfoTarget == 1)
+                    semis += 2.0f * params.lfoAmount * s;
+                else if (params.lfoTarget == 2)
+                    lfoGain = 1.0f - params.lfoAmount * 0.5f * (1.0f - s);
+                else if (--lfoCountdown <= 0)
+                {
+                    // o corte anda em blocos de 32 frames (0,7 ms a 48 kHz): o tan() fica fora de cada amostra
+                    lfoCountdown = 32;
+                    const float hz = params.filterHz * std::exp2 (3.0f * params.lfoAmount * s);
+                    filter.set (std::clamp (hz, 20.0f, 20000.0f), params.filterReso, outRate);
+                }
+            }
+
             if (semis != ratioSemis)
             {
                 ratioSemis = semis;
@@ -476,7 +511,7 @@ public:
                     velocityGain = velocityTarget;
             }
 
-            const float amp = env * params.gain * velocityGain;
+            const float amp = env * params.gain * velocityGain * lfoGain;
 
             if (ratio <= 1.0)
             {
@@ -653,10 +688,24 @@ private:
     /** Os coeficientes saem uma vez por nota (render() só multiplica); o slide pega o filtro novo sem zerar o estado. */
     void setupFilter() noexcept
     {
-        filterOn = params.filterHz < 20000.0f || params.filterReso > 0.0f;
+        // com o LFO no corte o filtro entra mesmo aberto: o corte desce e volta
+        filterOn = params.filterHz < 20000.0f || params.filterReso > 0.0f || (params.lfoTarget == 3 && params.lfoAmount > 0.0f);
 
         if (filterOn)
             filter.set (params.filterHz, params.filterReso, outRate);
+    }
+
+    /** restart = nota nova (fase 0); no slide a fase continua e só a velocidade muda. */
+    void setupLfo (bool restart) noexcept
+    {
+        lfoOn = params.lfoTarget != 0 && params.lfoAmount > 0.0f;
+        lfoInc = (double) params.lfoHz / outRate;
+
+        if (restart)
+        {
+            lfoPhase = 0.0;
+            lfoCountdown = 0;
+        }
     }
 
     void startRamp (float target, float ms) noexcept
@@ -689,6 +738,9 @@ private:
     Svf filter, tailFilter;                                                   // o filtro da nota e o da voz roubada
     std::array<std::array<float, 2>, 2> filterState {}, tailFilterState {};  // [canal][ic1eq, ic2eq]
     bool filterOn = false, tailFiltered = false;
+    double lfoPhase = 0.0, lfoInc = 0.0;   // o LFO, em ciclos (0 a 1)
+    int lfoCountdown = 0;                  // frames até recalcular o corte (alvo 3)
+    bool lfoOn = false;
     const BandlimitTable* table = &bandlimitTable();   // feita na construção da voz, fora da thread de áudio
     double loopFrom = 0.0, loopTo = 0.0, loopLength = 1.0, loopFadeFrom = 0.0, xfade = 0.0, invXfade = 0.0;   // em frames do sample
     double regionTo = 0.0, regionFadeFrames = 0.0;   // fim da fatia (frames do sample) e o fade (frames de saída)

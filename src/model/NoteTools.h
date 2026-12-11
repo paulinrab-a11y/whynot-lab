@@ -498,6 +498,34 @@ inline int flipKeys (std::vector<Note>& notes, const std::set<int>& ids)
 
 /** Espelhar no tempo: a frase toca de trás para frente dentro do trecho que ela ocupa (o fim da última vira o
     começo da primeira). Shortcut: as curvas de pitch e mod da nota não viram junto; inverter quando alguém pedir. */
+/** Esticar no tempo (12/12): começo e duração multiplicados por `factor`, a partir do começo da primeira nota escolhida
+    (2 = meia velocidade, o half-time; 0,5 = dobro). As curvas de pitch e mod esticam junto. Devolve quantas mudaram. */
+inline int stretch (std::vector<Note>& notes, const std::set<int>& ids, double factor)
+{
+    int first = std::numeric_limits<int>::max();
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+            first = juce::jmin (first, n.start);
+
+    int changed = 0;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+        {
+            n.start = first + juce::roundToInt ((n.start - first) * factor);
+            n.length = juce::jmax (1, juce::roundToInt (n.length * factor));
+
+            for (auto* curve : { &n.pitch, &n.mod })
+                for (auto& point : *curve)
+                    point.t = juce::roundToInt (point.t * factor);
+
+            ++changed;
+        }
+
+    return factor == 1.0 ? 0 : changed;
+}
+
 inline int flipTime (std::vector<Note>& notes, const std::set<int>& ids)
 {
     int first = std::numeric_limits<int>::max(), last = 0;

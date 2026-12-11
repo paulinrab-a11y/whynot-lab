@@ -128,7 +128,7 @@ void runNoteFlipSelfTest (SelfTestContext& ctx)
         roll.getGrid().runTransform ("flip", 0.5, args ({ { "axis", "keys" } }));
         roll.refresh (model.get());
         now = describe (sortedNotes (model.get(), ch));
-        rep.check (now == "67@0 63@960 60@1920 67@3840 66@4800" && roll.makeEditMenu().getNumItems() == 20,   // 17 + o Passo a passo (#15), a Forma da força (#16) e o Quantizar com força (10/12)
+        rep.check (now == "67@0 63@960 60@1920 67@3840 66@4800" && roll.makeEditMenu().getNumItems() == 22,   // 17 + o Passo a passo (#15), a Forma da força (#16), o Quantizar com força (10/12) e meia velocidade e dobro (12/12)
                    "pela tela: Editar > Espelhar (sem seleção, todas entre 60 e 67) e o menu com os 3 itens novos ("_t + now + ")");
         rep.check (savePng (roll, ctx.work.getChildFile ("espelhar-piano.png")), "captura do piano roll espelhado (espelhar-piano.png)"_t);
         host.removeChildComponent (&roll);

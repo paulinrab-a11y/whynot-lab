@@ -1440,7 +1440,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
         { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
         { "chop", "Picotar" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" },
-        { "quantize", "Quantizar com força" } };
+        { "quantize", "Quantizar com força" }, { "stretch", "Esticar no tempo" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
     auto a = args ({ { "channel", channel }, { "op", op }, { "amount", amount } });
@@ -2884,6 +2884,9 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     juce::PopupMenu limit;
     addAction (menu, 70, "Espelhar: a grave vira a aguda"_t, extraTool ("flip", args ({ { "axis", "keys" } })));
     addAction (menu, 71, "Espelhar no tempo: de trás para frente"_t, extraTool ("flip", args ({ { "axis", "time" } })));
+    // esticar no tempo (12/12): o half-time do trap sem redesenhar a melodia
+    addAction (menu, 76, "Meia velocidade: o dobro do tempo"_t, extraTool ("stretch", args ({ { "factor", 2.0 } })));
+    addAction (menu, 77, "Dobro da velocidade: metade do tempo"_t, extraTool ("stretch", args ({ { "factor", 0.5 } })));
     int limitId = 72;
 
     for (int low : { 36, 48, 60 })

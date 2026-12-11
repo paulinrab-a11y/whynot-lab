@@ -17,7 +17,7 @@ enum class Kind
 {
     empty,      // sem caminho
     relative,   // "samples/kick.wav": fica dentro da pasta do projeto
-    absolute,   // "C:/Samples/kick.wav": letra da unidade e caminho completo
+    absolute,   // "C:/Samples/kick.wav": letra da unidade e caminho completo (no Mac também "/Users/x/kick.wav")
     network,    // "\\host\pasta", "//host/pasta", "\\?\UNC\...", "\\?\C:\..." e "\\.\...": rede ou dispositivo
     escapes,    // relativo que sai da pasta do projeto com ".."
     invalid     // o resto: "C:arquivo", "\pasta", nome de dispositivo, "arquivo:fluxo", caractere proibido...
@@ -33,6 +33,11 @@ inline Kind classify (std::string_view utf8)
 
     if (utf8.size() >= 2 && isSeparator (utf8[0]) && isSeparator (utf8[1]))
         return Kind::network;
+
+   #if ! defined (_WIN32)
+    if (utf8[0] == '/')
+        return control::normalisePath (utf8).ok ? Kind::absolute : Kind::invalid;   // Mac: "/Users/x/kick.wav"
+   #endif
 
     if (isSeparator (utf8[0]))
         return Kind::invalid;   // "\pasta": a raiz da unidade em que o app estiver

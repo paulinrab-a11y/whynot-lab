@@ -2,16 +2,25 @@
 // Não são plugins de verdade: exportam as funções que um host VST3 chama ao abrir o arquivo
 // e falham nelas. WHYNOT_BROKEN_HANG = trava para sempre; senão, derruba o processo.
 
-extern "C" __declspec (dllimport) void __stdcall Sleep (unsigned long milliseconds);
+#include <chrono>
+#include <thread>
 
-extern "C" __declspec (dllexport) bool InitDll()   { return true; }
-extern "C" __declspec (dllexport) bool ExitDll()   { return true; }
+#if defined (_WIN32)
+ #define WHYNOT_EXPORT extern "C" __declspec (dllexport)
+#else
+ #define WHYNOT_EXPORT extern "C" __attribute__ ((visibility ("default")))
+#endif
 
-extern "C" __declspec (dllexport) void* GetPluginFactory()
+WHYNOT_EXPORT bool InitDll()   { return true; }
+WHYNOT_EXPORT bool ExitDll()   { return true; }
+WHYNOT_EXPORT bool bundleEntry (void*)   { return true; }   // nomes que o host chama no Mac
+WHYNOT_EXPORT bool bundleExit()          { return true; }
+
+WHYNOT_EXPORT void* GetPluginFactory()
 {
 #if WHYNOT_BROKEN_HANG
     for (;;)
-        Sleep (1000);   // nunca responde: o scan tem que desistir por tempo
+        std::this_thread::sleep_for (std::chrono::seconds (1));   // nunca responde: o scan tem que desistir por tempo
 #else
     volatile int* nowhere = nullptr;
     *nowhere = 42;      // acesso inválido: derruba quem tentar ler o plugin

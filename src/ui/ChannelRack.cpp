@@ -873,7 +873,7 @@ void ChannelRack::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWh
     const auto h = hitTest (e.getPosition());
 
     // Shift sozinho continua rolando o rack para o lado (o Viewport); Alt+Shift troca o layout do teclado no Windows.
-    if (h.kind == Hit::Kind::step && (e.mods.isCtrlDown() || e.mods.isAltDown()))
+    if (h.kind == Hit::Kind::step && (e.mods.isCommandDown() || e.mods.isAltDown()))
     {
         const auto& step = rows[(size_t) h.row].steps[(size_t) h.step];
         const float delta = w.deltaY != 0.0f ? w.deltaY : w.deltaX;   // com Shift, alguns mouses viram a rodinha para o lado
@@ -886,14 +886,14 @@ void ChannelRack::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWh
         auto* o = params.getDynamicObject();
 
         // Ctrl+Shift: tom (26/10), só num passo ligado. Como antes: Ctrl força, Alt roll (esses ligam o passo).
-        if (e.mods.isCtrlDown() && e.mods.isShiftDown())
+        if (e.mods.isCommandDown() && e.mods.isShiftDown())
         {
             if (! step.on)
                 return;
 
             o->setProperty ("pitch", juce::jlimit (-24, 24, step.pitch + (up ? 1 : -1)));
         }
-        else if (e.mods.isCtrlDown())
+        else if (e.mods.isCommandDown())
         {
             o->setProperty ("on", true);
             o->setProperty ("velocity", juce::jlimit (1, 127, step.velocity + (up ? 8 : -8)));

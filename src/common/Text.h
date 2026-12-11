@@ -16,4 +16,15 @@ inline juce::String operator""_t (const char* text, std::size_t length)
     return juce::String::fromUTF8 (text, (int) length);
 }
 
+/** Texto de atalho para a tela deste sistema: no Mac o Ctrl dos atalhos é o Cmd (commandModifier),
+    então "Ctrl+Z" aparece como "Cmd+Z". No Windows volta igual. */
+inline juce::String keysForThisSystem (const juce::String& text)
+{
+   #if JUCE_MAC
+    return text.replace ("Ctrl+", "Cmd+").replace ("Ctrl ", "Cmd ");
+   #else
+    return text;
+   #endif
+}
+
 } // namespace whynot

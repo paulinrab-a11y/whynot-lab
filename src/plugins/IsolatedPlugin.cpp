@@ -924,6 +924,42 @@ std::unique_ptr<juce::ChildProcessWorker> startIsolatedPluginWorker (const juce:
 }
 
 // shortcut: só Windows (Win32 para memória e eventos); Mac/Linux precisam de shm_open e semáforos quando houver build lá
+#else
+
+//==============================================================================
+// Fora do Windows: nada abre isolado (o AppController abre o plugin no próprio app). Estes corpos só existem
+// para o app linkar; create() nunca devolve um objeto, então o resto não chega a rodar.
+struct IsolatedPluginInstance::Link {};
+
+std::unique_ptr<IsolatedPluginInstance> IsolatedPluginInstance::create (const juce::PluginDescription&, double, int, juce::String& error)
+{
+    error = "Rodar isolado só existe no Windows por enquanto."_t;
+    return {};
+}
+
+IsolatedPluginInstance::~IsolatedPluginInstance() = default;
+juce::String IsolatedPluginInstance::problem() const                                  { return failureText; }
+bool IsolatedPluginInstance::reload (juce::String& error)                             { error = "Rodar isolado só existe no Windows por enquanto."_t; return false; }
+IsolatedPluginInstance::Stats IsolatedPluginInstance::stats() const                   { return {}; }
+void IsolatedPluginInstance::killChildForTest()                                       {}
+bool IsolatedPluginInstance::testChildEditor()                                        { return false; }
+int IsolatedPluginInstance::childPid() const                                          { return 0; }
+double IsolatedPluginInstance::childCpuMs() const                                     { return 0.0; }
+bool IsolatedPluginInstance::isAlive (const IsolatedPluginInstance* p)                { return liveInstances().count (p) > 0; }
+void IsolatedPluginInstance::prepareToPlay (double, int)                              {}
+void IsolatedPluginInstance::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer&)   { b.clear(); }
+bool IsolatedPluginInstance::isBusesLayoutSupported (const BusesLayout&) const        { return false; }
+juce::AudioProcessorEditor* IsolatedPluginInstance::createEditor()                    { return nullptr; }
+void IsolatedPluginInstance::getStateInformation (juce::MemoryBlock& m)               { m = lastState; }
+void IsolatedPluginInstance::setStateInformation (const void*, int)                   {}
+void IsolatedPluginInstance::showChildEditor()                                        {}
+void IsolatedPluginInstance::timerCallback()                                          {}
+
+std::unique_ptr<juce::ChildProcessWorker> startIsolatedPluginWorker (const juce::String&)
+{
+    return {};
+}
+
 #endif
 
 } // namespace whynot

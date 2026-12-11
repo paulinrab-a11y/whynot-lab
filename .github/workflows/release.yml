@@ -147,10 +147,18 @@ jobs:
           if-no-files-found: error
 
   #----------------------------------------------------------------------------
-  # Só este job escreve no repositório, e ele não roda código do projeto: baixa os dois arquivos e cria a release.
+  # O app de Mac (mac.yml): .app universal com assinatura ad hoc, em zip. Se falhar (ou não houver runner de Mac),
+  # a release sai só com o pacote do Windows.
+  mac:
+    name: App para Mac
+    uses: ./.github/workflows/mac.yml
+
+  #----------------------------------------------------------------------------
+  # Só este job escreve no repositório, e ele não roda código do projeto: baixa os arquivos e cria a release.
   publicar:
     name: Release em rascunho
-    needs: pacote
+    needs: [pacote, mac]
+    if: ${{ !cancelled() && needs.pacote.result == 'success' }}
     runs-on: windows-2022
     timeout-minutes: 15
     permissions:
@@ -161,6 +169,12 @@ jobs:
           name: pacote
           path: dist
 
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.mac.result == 'success' }}
+        with:
+          name: WHYNOT-LAB-mac
+          path: dist-mac
+
       # Em rascunho: nada fica público até o dono do repositório conferir e clicar em "Publish release".
       # Se a release da tag já existe, os arquivos entram nela; arquivo com o mesmo nome não é trocado (o gh para).
       - name: Criar a release em rascunho com o zip e o SHA256SUMS.txt
@@ -169,6 +183,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSAO: ${{ needs.pacote.outputs.versao }}
         run: |
+          # o zip do Mac entra com o nome da versão, e o sha256 dele no mesmo SHA256SUMS.txt
+          $notas = "Pacote para Windows 10 e 11 (64 bits). Confira o sha256 do zip com o SHA256SUMS.txt antes de extrair: Get-FileHash <arquivo.zip>"
+          if (Test-Path -LiteralPath dist-mac/WHYNOT-LAB-mac.zip) {
+            $mac = "dist/WHYNOT-LAB-mac-$env:VERSAO.zip"
+            Move-Item -LiteralPath dist-mac/WHYNOT-LAB-mac.zip -Destination $mac
+            $linha = "$((Get-FileHash -LiteralPath $mac -Algorithm SHA256).Hash.ToLowerInvariant())  $(Split-Path -Leaf $mac)"
+            [IO.File]::AppendAllText((Resolve-Path dist/SHA256SUMS.txt).Path, "$linha`n")
+            $notas += "`n`nMac (macOS 11 ou mais novo, Apple Silicon e Intel): WHYNOT-LAB-mac-$env:VERSAO.zip. Na primeira vez, libere em Ajustes do Sistema > Privacidade e Segurança > Abrir Mesmo Assim (docs/como-rodar.md, seção 4b)."
+          }
+          else { Write-Host 'Sem o zip do Mac nesta release (o build do Mac falhou ou não rodou).' }
+
           # o zip, o SHA256SUMS.txt, o manifesto.json e os arquivos novos do app (nome = sha256, que o app confere)
           $arquivos = @(Get-ChildItem -LiteralPath dist -File | ForEach-Object { $_.FullName })
           $arquivos += @(Get-ChildItem -LiteralPath dist/arquivos -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
@@ -177,6 +202,6 @@ jobs:
             gh release upload $env:VERSAO @arquivos
           }
           else {
-            gh release create $env:VERSAO @arquivos --draft --target $env:GITHUB_SHA --title "WHYNOT LAB $env:VERSAO" --notes "Pacote para Windows 10 e 11 (64 bits). Confira o sha256 do zip com o SHA256SUMS.txt antes de extrair: Get-FileHash <arquivo.zip>"
+            gh release create $env:VERSAO @arquivos --draft --target $env:GITHUB_SHA --title "WHYNOT LAB $env:VERSAO" --notes $notas
           }
           exit $LASTEXITCODE

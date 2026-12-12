@@ -183,6 +183,9 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    **Humanizar a força dos passos (12/12):** botão direito no canal, **Preencher e girar passos > Humanizar a força**:
    cada passo ligado ganha ou perde até 20 de força, ao acaso, para o hat de trap não soar de máquina. Ctrl+Z desfaz. Pela
    IA: `steps.transform {channel, mode: "humanize", amount?, seed?}` (amount de 1 a 60; a mesma seed repete o resultado).
+   **Auto pan e tremolo no BPM (12/12):** no mixer, efeito **Picote** na trilha do hat (ou do pad), preset **Hat que
+   passeia** (vai de um lado ao outro a cada 1/2 compasso) ou **Tremolo em colcheia**. Modo, grade e profundidade ficam na
+   janela do efeito; o movimento segue a música e só anda com ela tocando. Detalhes em `docs/mixagem.md`.
    **Dobrar o padrão repetindo (12/12):** no menu do tamanho do padrão (canto direito do rack), **Dobrar, repetindo o que
    já tem**: o padrão fica com o dobro de passos e a segunda metade sai igual à primeira (passos com força e tudo, a grade
    de tercina e as notas do piano roll). É o loop de 1 compasso que vira 2 para variar o fim. Ctrl+Z desfaz. Pela IA:

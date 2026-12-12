@@ -8,22 +8,24 @@ namespace whynot::dsp
 
 namespace
 {
-    const char* const rhythmModes[] = { "Gate rítmico", "Picote", "Freio de fita", "Meia velocidade" };
+    const char* const rhythmModes[] = { "Gate rítmico", "Picote", "Freio de fita", "Meia velocidade", "Auto pan", "Tremolo" };
     const char* const rhythmDivisions[] = { "1/16", "1/8", "1/4", "1/2", "1 compasso" };
     const char* const rhythmSlices[] = { "1/64", "1/32", "1/16", "1/8" };
     constexpr double divisionBeats[] = { 0.25, 0.5, 1.0, 2.0, 4.0 };
     constexpr double sliceBeats[] = { 0.0625, 0.125, 0.25, 0.5 };
 
     const ParamInfo rhythmParams[] = {
-        { "mode",     "Modo",     0, 3, 1, "", ParamKind::choice, false, rhythmModes,
+        { "mode",     "Modo",     0, 5, 1, "", ParamKind::choice, false, rhythmModes,
           "Gate rítmico corta o volume; Picote repete o começo de cada pedaço; Freio de fita desacelera até parar; "
-          "Meia velocidade toca cada pedaço na metade do tempo, uma oitava abaixo." },
+          "Meia velocidade toca cada pedaço na metade do tempo, uma oitava abaixo; Auto pan leva o som de um lado ao outro "
+          "e volta a cada pedaço; Tremolo abaixa e sobe o volume a cada pedaço." },
         { "division", "Grade",    0, 4, 2, "", ParamKind::choice, false, rhythmDivisions,
           "O tamanho de cada pedaço, preso à grade da música. O freio e a meia velocidade soam bem em 1/2 e 1 compasso." },
         { "slice",    "Pedaço",   0, 3, 1, "", ParamKind::choice, false, rhythmSlices,
           "No Picote: o trecho que se repete no começo de cada pedaço. Menor = mais metralhadora." },
         { "amount",   "Quanto",   0, 100, 50, "%", ParamKind::continuous, false, {},
-          "No gate: quanto do pedaço fica aberto. No freio: quanto do fim do pedaço freia (100% = o pedaço inteiro)." },
+          "No gate: quanto do pedaço fica aberto. No freio: quanto do fim do pedaço freia (100% = o pedaço inteiro). "
+          "No auto pan e no tremolo: a profundidade (100% = de um lado ao outro; o volume vai a zero)." },
         { "mix",      "Mistura",  0, 100, 100, "%", ParamKind::continuous, false, {},
           "Quanto do som mexido entra. Automatize para ligar o efeito só no fim da frase." },
         { "bpm",      "Andamento", 20, 999, 120, "BPM", ParamKind::continuous, false, {}, "Vem do projeto.", true },
@@ -36,7 +38,7 @@ const FxInfo& RhythmProcessor::staticInfo()
 {
     static const FxInfo info { "picote", "Picote", "Picote", "Ritmo",
                                "Volume e tempo presos à grade da música: gate rítmico, picote (a repetição do trap), freio de fita "
-                               "(o tape stop do phonk) e meia velocidade. Só mexe com a música tocando.",
+                               "(o tape stop do phonk), meia velocidade, auto pan e tremolo. Só mexe com a música tocando.",
                                rhythmParams };
     return info;
 }
@@ -139,6 +141,27 @@ void RhythmProcessor::process (AudioBlock& block) noexcept
 
         ++recorded;
 
+        // auto pan e tremolo: uma onda por pedaço, a fase vem do relógio da música (o mesmo pedaço soa igual em todo play)
+        float lfoGain[2] = { 1.0f, 1.0f };
+
+        if (m == autoPan || m == tremolo)
+        {
+            const double phase = 2.0 * pi * t / windowSamples;
+
+            if (m == autoPan)
+            {
+                // pan de potência constante: no meio, os dois lados em 1 (o som não muda); no canto, um lado some
+                const double x = share * std::sin (phase);
+                const double angle = (x + 1.0) * pi * 0.25;
+                lfoGain[0] = (float) (std::sqrt (2.0) * std::cos (angle));
+                lfoGain[1] = (float) (std::sqrt (2.0) * std::sin (angle));
+            }
+            else
+            {
+                lfoGain[0] = lfoGain[1] = (float) (1.0 - share * 0.5 * (1.0 - std::cos (phase)));   // cheio no começo do pedaço
+            }
+        }
+
         // o ganho do gate anda uma vez por amostra, igual nos dois lados
         if (m == gate)
         {
@@ -154,6 +177,10 @@ void RhythmProcessor::process (AudioBlock& block) noexcept
             if (m == gate)
             {
                 wet = live * gateGain;
+            }
+            else if (m == autoPan || m == tremolo)
+            {
+                wet = live * lfoGain[ch];
             }
             else if (windowValid)
             {

@@ -653,6 +653,11 @@ std::span<const Preset> allPresets()
           WHYNOT_VALUES ({ "mode", 0 }, { "division", 0 }, { "amount", 50 }) },
         { "picote", "pump-gate", "Gate em colcheia", "Três quartos de cada 1/8 aberto: corta o 808 longo no ritmo.",
           WHYNOT_VALUES ({ "mode", 0 }, { "division", 1 }, { "amount", 75 }) },
+        // auto pan e tremolo (12/12): modo 4 e 5; amount é a profundidade
+        { "picote", "hat-pan", "Hat que passeia", "Vai de um lado ao outro e volta a cada 1/2 compasso: o hi-hat que anda no estéreo.",
+          WHYNOT_VALUES ({ "mode", 4 }, { "division", 3 }, { "amount", 70 }) },
+        { "picote", "tremolo-8", "Tremolo em colcheia", "O volume desce e sobe a cada 1/8: pad, guitarra e voz pulsando no beat.",
+          WHYNOT_VALUES ({ "mode", 5 }, { "division", 1 }, { "amount", 60 }) },
     };
 
     return presets;

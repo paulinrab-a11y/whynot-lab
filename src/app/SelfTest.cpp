@@ -139,6 +139,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runPlayHintSelfTest (ctx);
     runLoadSelfTest (ctx);
     runSidechainDuckSelfTest (ctx);
+    runAutoPanSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

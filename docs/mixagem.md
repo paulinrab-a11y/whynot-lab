@@ -102,15 +102,20 @@ como está. Ele guarda até 8 s do que passou e toca de novo do jeito que o modo
 - **Picote:** repete o começo de cada pedaço, do tamanho de "Pedaço" (1/64 a 1/8). É o stutter e o roll de hat do trap.
 - **Freio de fita:** no fim do pedaço, a fita desacelera até parar, com o volume caindo junto. "Quanto" é quanto do pedaço freia.
 - **Meia velocidade:** cada pedaço toca na metade do tempo, uma oitava abaixo.
+- **Auto pan (12/12):** o som vai de um lado ao outro e volta a cada pedaço, sem mudar de volume no meio. "Quanto" é a
+  profundidade (100% = some de um lado). É o hi-hat que anda no estéreo.
+- **Tremolo (12/12):** o volume desce e volta a cada pedaço, cheio no começo dele. "Quanto" é quanto desce (100% = até o
+  silêncio, no meio do pedaço).
 
 "Grade" vai de 1/16 a 1 compasso. "Mistura" decide quanto do som mexido entra: automatize de 0 a 100% para ligar o
 efeito só na virada. Depois de um pulo na régua, o pedaço em que a música caiu fica ao vivo; o próximo já picota.
-Presets: roll de hat, vocal chop, freio no fim do compasso, meia velocidade, gate de trance e gate bombeando.
+Presets: roll de hat, vocal chop, freio no fim do compasso, meia velocidade, gate de trance, gate bombeando, hat que
+passeia (auto pan em 1/2 compasso) e tremolo em colcheia.
 
 ![Picote com o preset de freio no fim do compasso](screenshots/picote-janela.png)
 
 Para a IA: `mixer.addInsert {track, type: "picote", preset?}` e `mixer.setInsertParam` com `mode` (0 gate, 1 picote, 2 freio,
-3 meia velocidade), `division` (0 = 1/16 ... 4 = 1 compasso), `slice` (0 = 1/64 ... 3 = 1/8), `amount` e `mix` em %.
+3 meia velocidade, 4 auto pan, 5 tremolo), `division` (0 = 1/16 ... 4 = 1 compasso), `slice` (0 = 1/64 ... 3 = 1/8), `amount` e `mix` em %.
 
 ## Clipper, lo-fi, modulação e EQ dinâmico (efeitos de 26/10)
 

@@ -2,6 +2,7 @@
 
 // Picote (08/12, docs/fl-x-whynot-2026-12.md item 5): volume e tempo presos à grade da música.
 // Gate rítmico, picote (repete o começo de cada pedaço: o stutter), freio de fita (o tape stop do phonk) e meia velocidade.
+// Auto pan e tremolo (12/12): uma onda por pedaço da grade, presa ao relógio da música (o hat que passeia no estéreo).
 
 #include "Processor.h"
 
@@ -15,7 +16,7 @@ class RhythmProcessor final : public Processor
 {
 public:
     enum Param { mode, division, slice, amount, mix, bpm, count };
-    enum Mode { gate, stutter, tapeStop, halfSpeed };
+    enum Mode { gate, stutter, tapeStop, halfSpeed, autoPan, tremolo };   // auto pan e tremolo: 12/12
 
     static const FxInfo& staticInfo();
     const FxInfo& info() const noexcept override   { return staticInfo(); }

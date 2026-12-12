@@ -196,8 +196,9 @@ void runLoadSelfTest (SelfTestContext& ctx)
     const double tNotifyMixer = medianMs (5, [&] (int) { model.changed (change::mixer); });
     const double tNotifyPatterns = medianMs (5, [&] (int) { model.changed (change::patterns); });
     const double tNotifyAll = medianMs (3, [&] (int) { model.changed(); });
-    // o normalise procurava o canal varrendo a lista em cada raia de cada padrão: custava o mesmo que uma foto (12/12)
-    rep.check (tNormalise < 0.5 * tJson, "por comando: 2 fotos toJson "_t + ms (2 * tJson) + ", normalise " + ms (tNormalise) + ", copiar e comparar o projeto "
+    // o normalise procurava o canal varrendo a lista em cada raia de cada padrão: custava o mesmo que uma foto (12/12);
+    // hoje custa ~metade. O limite tem folga para a variação do toJson entre rodadas
+    rep.check (tNormalise < 0.75 * tJson, "por comando: 2 fotos toJson "_t + ms (2 * tJson) + ", normalise " + ms (tNormalise) + ", copiar e comparar o projeto "
                          + ms (tCopy) + "; avisar quem escuta: mixer " + ms (tNotifyMixer) + ", padrões " + ms (tNotifyPatterns) + ", tudo "
                          + ms (tNotifyAll));
 

@@ -401,6 +401,59 @@ void registerCoreCommands (CommandRegistry& r)
                  return CommandResult::success();
              } });
 
+    // duplicar canal (12/12): o hat com os mesmos passos para fazer a variação, o 808 com o mesmo som numa outra linha
+    r.add ({ "channel.duplicate", "Duplicar canal"_t,
+             schema ({ { "channel", "string", true, "Id do canal" },
+                       { "name", "string", false, "Nome da cópia; padrão = o nome com \" 2\""_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 const auto sourceId = params::string (a, "channel");
+                 const auto* source = p.findChannel (sourceId);
+
+                 if (source == nullptr)
+                     return CommandResult::fail ("Canal não encontrado: "_t + sourceId);
+
+                 Channel copy = *source;   // som, sampler, plugin, camadas, swing, choke...
+                 copy.id = makeId ("ch");
+                 copy.name = params::string (a, "name", source->name + " 2").trim();
+
+                 // a trilha própria do original vira uma trilha própria da cópia, com os efeitos (ids novos; os macros seguem)
+                 juce::String mixerId;
+
+                 if (const auto* track = p.findMixer (source->output); track != nullptr && track->autoFor == sourceId)
+                 {
+                     MixerTrack mx = *track;
+                     mx.id = makeId ("mx");
+                     mx.name = copy.name;
+                     mx.autoFor = copy.id;
+                     std::map<juce::String, juce::String> renamed;
+
+                     for (auto& ins : mx.inserts)
+                         ins.id = renamed[ins.id] = makeId ("fx");
+
+                     for (auto& macro : mx.macros)
+                         for (auto& link : macro.links)
+                             if (renamed.count (link.insert) != 0)
+                                 link.insert = renamed[link.insert];
+
+                     copy.output = mixerId = mx.id;
+                     insertBeforeMaster (p, mx);
+                 }
+
+                 // os passos, as notas e a grade do original, em todos os padrões (não os takes do comping)
+                 for (auto& pat : p.patterns)
+                 {
+                     if (auto it = pat.steps.find (sourceId); it != pat.steps.end())   pat.steps[copy.id] = it->second;
+                     if (auto it = pat.notes.find (sourceId); it != pat.notes.end())   pat.notes[copy.id] = it->second;
+                     if (auto it = pat.stepGrid.find (sourceId); it != pat.stepGrid.end()) pat.stepGrid[copy.id] = it->second;
+                 }
+
+                 const auto at = std::find_if (p.channels.begin(), p.channels.end(), [&] (const Channel& x) { return x.id == sourceId; });
+                 p.channels.insert (std::next (at), copy);   // logo abaixo do original
+                 return CommandResult::success (object ({ { "channel", copy.id }, { "mixerTrack", mixerId } }));
+             } });
+
     r.add ({ "channel.rename", "Renomear canal",
              schema ({ { "channel", "string", true, "Id do canal" }, { "name", "string", true, "Nome novo" } }), true,
              [] (CommandContext& c, const juce::var& a)
@@ -615,7 +668,9 @@ void registerCoreCommands (CommandRegistry& r)
              } });
 
     r.add ({ "pattern.setLength", "Tamanho do padrão"_t,
-             schema ({ { "pattern", "string", false, "Id do padrão; padrão = atual"_t }, { "steps", "integer", true, "Passos: 16 = 1 compasso em 4/4" } }), true,
+             schema ({ { "pattern", "string", false, "Id do padrão; padrão = atual"_t }, { "steps", "integer", true, "Passos: 16 = 1 compasso em 4/4" },
+                       { "repeat", "boolean", false, "Ao aumentar, repetir o que já tem (passos e notas) até o fim, em vez de deixar vazio "
+                                                     "(o loop de 1 compasso vira 2 para variar a segunda metade); padrão false"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  auto* pat = targetPattern (c.model.data(), a);
@@ -627,7 +682,49 @@ void registerCoreCommands (CommandRegistry& r)
                  if (steps < 1 || steps > 256)
                      return CommandResult::fail ("O padrão precisa ter de 1 a 256 passos."_t);
 
+                 const int oldTicks = pat->lengthTicks();
                  pat->lengthSteps = steps;   // normalise() ajusta o tamanho das raias
+
+                 // dobrar repetindo (12/12): os passos e as notas do trecho antigo se repetem até o tamanho novo
+                 if (params::boolean (a, "repeat", false) && pat->lengthTicks() > oldTicks)
+                 {
+                     for (auto& [channel, lane] : pat->steps)
+                     {
+                         const int oldCount = juce::jmax (1, oldTicks / pat->stepTicksFor (channel));
+                         lane.resize ((size_t) juce::jmin ((int) lane.size(), oldCount));
+
+                         if (lane.empty())
+                             continue;
+
+                         const size_t source = lane.size();
+                         lane.resize ((size_t) pat->stepCountFor (channel));
+
+                         for (size_t i = source; i < lane.size(); ++i)
+                             lane[i] = lane[i % source];
+                     }
+
+                     for (auto& [channel, lane] : pat->notes)
+                     {
+                         int nextId = 0;
+
+                         for (auto& n : lane)
+                             nextId = juce::jmax (nextId, n.id + 1);
+
+                         const auto original = lane;
+
+                         for (int offset = oldTicks; offset < pat->lengthTicks(); offset += oldTicks)
+                             for (auto n : original)
+                                 if (n.start < oldTicks && n.start + offset < pat->lengthTicks())
+                                 {
+                                     n.start += offset;
+                                     n.id = nextId++;
+                                     lane.push_back (n);
+                                 }
+
+                         std::stable_sort (lane.begin(), lane.end(), [] (const Note& x, const Note& y) { return x.start < y.start; });
+                     }
+                 }
+
                  return CommandResult::success();
              } });
 
@@ -843,7 +940,10 @@ void registerCoreCommands (CommandRegistry& r)
     // espelhar e inverter (11/12): a linha de trás para frente, ou os ligados viram desligados
     r.add ({ "steps.transform", "Espelhar ou inverter passos"_t,
              schema ({ { "channel", "string", true, "Id do canal" },
-                       { "mode", "string", true, "reverse (de trás para frente) ou invert (ligados desligam, desligados ligam)"_t },
+                       { "mode", "string", true, "reverse (de trás para frente), invert (ligados desligam, desligados ligam) ou humanize "
+                                                 "(a força de cada passo ligado varia um pouco ao acaso)"_t },
+                       { "amount", "integer", false, "Só no humanize: quanto a força pode variar para cima ou para baixo, 1 a 60 (padrão 20)"_t },
+                       { "seed", "integer", false, "Só no humanize: semente do acaso; a mesma semente dá o mesmo resultado (padrão: nova a cada vez)"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
@@ -858,13 +958,26 @@ void registerCoreCommands (CommandRegistry& r)
                  if (p.findChannel (channel) == nullptr)
                      return CommandResult::fail ("Canal não encontrado: "_t + channel);
 
-                 if (mode != "reverse" && mode != "invert")
-                     return CommandResult::fail ("Use mode reverse ou invert."_t);
+                 if (mode != "reverse" && mode != "invert" && mode != "humanize")
+                     return CommandResult::fail ("Use mode reverse, invert ou humanize."_t);
+
+                 const int amount = (int) params::number (a, "amount", 20);
+
+                 if (mode == "humanize" && (amount < 1 || amount > 60))
+                     return CommandResult::fail ("amount vai de 1 a 60."_t);
 
                  auto& steps = pat->steps[channel];
                  steps.resize ((size_t) pat->stepCountFor (channel));
 
-                 if (mode == "reverse")
+                 if (mode == "humanize")
+                 {
+                     const auto seed = params::has (a, "seed") ? (juce::int64) params::number (a, "seed", 0)
+                                                               : juce::Random::getSystemRandom().nextInt64();
+
+                     if (steptools::humanizeVelocity (steps, amount, seed) == 0)
+                         return CommandResult::fail ("Nenhum passo ligado neste canal para humanizar."_t);
+                 }
+                 else if (mode == "reverse")
                      steptools::reverse (steps);
                  else
                      steptools::invert (steps);

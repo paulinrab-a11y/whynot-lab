@@ -776,8 +776,9 @@ void ChannelRack::transformSteps (const juce::String& channel, const juce::Strin
     const auto result = app.run ("steps.transform", args ({ { "channel", channel }, { "mode", mode } }));
 
     if (onStatus)
-        onStatus (result.ok ? (mode == "reverse" ? "Passos espelhados. Ctrl+Z volta."_t
-                                                 : "Passos invertidos: "_t + juce::String ((int) result.value["on"]) + " ligados. Ctrl+Z volta."_t)
+        onStatus (result.ok ? (mode == "reverse"  ? "Passos espelhados. Ctrl+Z volta."_t
+                               : mode == "humanize" ? "Força humanizada (até 20 para cima ou para baixo). Ctrl+Z volta."_t
+                                                    : "Passos invertidos: "_t + juce::String ((int) result.value["on"]) + " ligados. Ctrl+Z volta."_t)
                             : result.error,
                   ! result.ok);
 }
@@ -1322,6 +1323,7 @@ void ChannelRack::showTapeMenu (int row)
         fillMenu.addSeparator();   // espelhar e inverter (11/12)
         fillMenu.addItem (88, "Espelhar (de trás para frente)"_t);
         fillMenu.addItem (89, "Inverter (ligados viram desligados)"_t);
+        fillMenu.addItem (90, "Humanizar a força (varia um pouco ao acaso)"_t);   // 12/12
         menu.addSubMenu ("Preencher e girar passos"_t, fillMenu);
     }
 
@@ -1340,14 +1342,49 @@ void ChannelRack::showTapeMenu (int row)
     if (! r.isAudio)
         menu.addItem (14, "Exportar o MIDI só deste canal..."_t);
 
+    // o 808 no ritmo do kick (12/12): ids 9100 + linha do canal do ritmo
+    if (! r.isAudio && rows.size() > 1)
+    {
+        juce::PopupMenu rhythm;
+
+        for (size_t i = 0; i < rows.size(); ++i)
+            if ((int) i != row && ! rows[i].isAudio)
+                rhythm.addItem (9100 + (int) i, rows[i].name);
+
+        menu.addSubMenu ("Notas no ritmo de outro canal (o 808 seguindo o kick)"_t, rhythm);
+    }
+
+    // sidechain em um clique (12/12): ids 9300 + linha (forte) e 9500 + linha (leve) do canal que dispara; o kick primeiro
+    if (rows.size() > 1)
+    {
+        juce::PopupMenu duck, soft;
+
+        for (int pass = 0; pass < 2; ++pass)   // os que têm "kick" no nome primeiro
+            for (size_t i = 0; i < rows.size(); ++i)
+                if ((int) i != row && rows[i].name.containsIgnoreCase ("kick") == (pass == 0))
+                {
+                    duck.addItem (9300 + (int) i, rows[i].name);
+                    soft.addItem (9500 + (int) i, rows[i].name);
+                }
+
+        duck.addSeparator();
+        duck.addSubMenu ("Leve (discreto)"_t, soft);
+        menu.addSubMenu ("Sidechain: abaixar quando outro canal toca"_t, duck);
+    }
+
     menu.addSeparator();
+    menu.addItem (15, "Duplicar canal (com os passos e as notas)"_t);
     menu.addItem (3, "Remover canal");
 
     const auto id = rows[(size_t) row].id;
     const bool frozen = r.frozen;
+    std::vector<juce::String> rowIds;
+
+    for (auto& x : rows)
+        rowIds.push_back (x.id);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (tapeBounds (row))),
-                        [this, row, id, frozen] (int choice)
+                        [this, row, id, frozen, rowIds] (int choice)
                         {
                             if (choice == 10)
                             {
@@ -1398,6 +1435,28 @@ void ChannelRack::showTapeMenu (int row)
                             if (choice == 8) app.run ("plugin.openEditor", args ({ { "channel", id } }));
                             if (choice == 9) showSamplerPanel (row);
                             if (choice == 13) placeInPlaylist (id);
+                            if (choice == 15) app.run ("channel.duplicate", args ({ { "channel", id } }));
+
+                            if ((choice >= 9300 && choice < 9300 + (int) rowIds.size()) || (choice >= 9500 && choice < 9500 + (int) rowIds.size()))
+                            {
+                                const bool soft = choice >= 9500;
+                                const auto source = rowIds[(size_t) (choice - (soft ? 9500 : 9300))];
+                                const auto result = app.run ("mixer.duck", args ({ { "channel", id }, { "source", source },
+                                                                                   { "strength", soft ? "leve" : "forte" } }));
+
+                                if (onStatus)
+                                    onStatus (result.ok ? "Sidechain ligado: o canal abaixa a cada batida do outro (compressor na trilha dele, no mixer). Ctrl+Z volta."_t
+                                                        : result.error, ! result.ok);
+                            }
+
+                            if (choice >= 9100 && choice < 9100 + (int) rowIds.size())
+                            {
+                                const auto result = app.run ("pianoroll.followRhythm", args ({ { "channel", id }, { "from", rowIds[(size_t) (choice - 9100)] } }));
+
+                                if (onStatus)
+                                    onStatus (result.ok ? juce::String ((int) result.value["notes"]) + " notas no ritmo do outro canal, no piano roll. Ctrl+Z volta."_t
+                                                        : result.error, ! result.ok);
+                            }
 
                             if (choice >= 50 && choice <= 58)
                                 app.run ("channel.setChoke", args ({ { "channel", id }, { "group", choice - 50 } }));
@@ -1405,6 +1464,7 @@ void ChannelRack::showTapeMenu (int row)
                             if (choice >= 80 && choice <= 83) fillSteps (id, fillChoices[choice - 80]);
                             if (choice == 84 || choice == 85) shiftSteps (id, choice == 84 ? 1 : -1);
                             if (choice == 88 || choice == 89) transformSteps (id, choice == 88 ? "reverse" : "invert");
+                            if (choice == 90) transformSteps (id, "humanize");
                             if (choice == 86 || choice == 87) rampSteps (id, choice == 86 ? 40 : 127, choice == 86 ? 127 : 40);
 
                             if (choice >= 70 && choice <= 72)
@@ -1466,10 +1526,16 @@ void ChannelRack::showLengthMenu()
     for (int steps : { 8, 16, 32, 64 })
         menu.addItem (steps, juce::String (steps) + " passos", true, steps == numSteps);
 
+    // dobrar repetindo (12/12): o loop de 1 compasso vira 2, com a segunda metade igual, para variar
+    menu.addSeparator();
+    menu.addItem (1000, "Dobrar, repetindo o que já tem ("_t + juce::String (numSteps * 2) + " passos)", numSteps * 2 <= 256);
+
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (lengthBounds())),
-                        [this] (int choice)
+                        [this, doubled = numSteps * 2] (int choice)
                         {
-                            if (choice > 0)
+                            if (choice == 1000)
+                                app.run ("pattern.setLength", args ({ { "steps", doubled }, { "repeat", true } }));
+                            else if (choice > 0)
                                 app.run ("pattern.setLength", args ({ { "steps", choice } }));
                         });
 }

@@ -50,6 +50,14 @@ namespace
         if (n.muted)   // copiar, colar e duplicar levam o mudo junto
             o->setProperty ("muted", true);
 
+        if (n.repeat > 0)   // e o note repeat (12/12)
+            o->setProperty ("repeat", n.repeat);
+
+        o->setProperty ("pan", n.pan);   // e o pan da nota (12/12); sempre, para a raia Pan poder voltar ao centro
+
+        if (n.release > 0)               // e o release da nota (12/12)
+            o->setProperty ("release", n.release);
+
         // e as curvas de pitch bend e mod wheel (26/10)
         if (! n.pitch.empty()) o->setProperty ("pitch", curveVar (n.pitch));
         if (! n.mod.empty())   o->setProperty ("mod", curveVar (n.mod));
@@ -814,6 +822,15 @@ void PianoRollGrid::paintNotes (juce::Graphics& g, juce::Rectangle<int> area)
             g.drawRoundedRectangle (r.reduced (0.75f), 3.0f, 1.5f);
         }
 
+        // note repeat (12/12): um risco em cada golpe depois do primeiro
+        if (n.repeat > 0 && (float) n.repeat * pxPerTick >= 3.0f)
+        {
+            g.setColour (colour::onSignal.withAlpha (0.6f));
+
+            for (int t = n.start + n.repeat; t < n.end(); t += n.repeat)
+                g.fillRect (juce::Rectangle<float> (tickToX (t) - 0.5f, r.getY() + 2.0f, 1.0f, r.getHeight() - 4.0f));
+        }
+
         // slide: rampa preta no começo da nota
         const float h = r.getHeight();
 
@@ -1068,14 +1085,14 @@ void PianoRollGrid::paintVelocity (juce::Graphics& g)
     g.setColour (colour::line);
     g.fillRect (0, v.getY(), getWidth(), 1);
 
-    // as abas da raia (26/10): Força, Pitch e Mod, uma embaixo da outra; no Pitch, o alcance embaixo delas
+    // as abas da raia (26/10): Força, Pitch, Mod e Pan (12/12), uma embaixo da outra; no Pitch, o alcance embaixo delas
     {
-        const juce::String names[] = { "Força"_t, "Pitch", "Mod" };
+        const juce::String names[] = { "Força"_t, "Pitch", "Mod", "Pan" };
 
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 4; ++i)
         {
             const bool on = (int) laneMode == i;
-            const juce::Rectangle<int> tab (8, v.getY() + 6 + i * 20, keyboardWidth - 12, 18);
+            const juce::Rectangle<int> tab (8, v.getY() + laneTabTop + i * laneTabStep, keyboardWidth - 12, laneTabStep - 1);
 
             if (on)
             {
@@ -1093,12 +1110,38 @@ void PianoRollGrid::paintVelocity (juce::Graphics& g)
             g.setColour (colour::textDim);
             g.setFont (font (12.0f));
             g.drawText ("±"_t + juce::String (juce::roundToInt (bendRange)) + " st",
-                        juce::Rectangle<int> (8, v.getY() + 70, keyboardWidth - 12, 18), juce::Justification::centredLeft);
+                        juce::Rectangle<int> (8, v.getY() + laneTabTop + 4 * laneTabStep, keyboardWidth - 12, laneTabStep - 1),
+                        juce::Justification::centredLeft);
         }
     }
 
     juce::Graphics::ScopedSaveState state (g);
     g.reduceClipRegion (v);
+
+    if (laneMode == LaneMode::pan)
+    {
+        // o pan da nota (12/12): o meio é o centro, em cima a esquerda, embaixo a direita; só o sampler toca
+        const float mid = (float) v.getCentreY(), half = ((float) v.getHeight() - 16.0f) * 0.5f;
+        g.setColour (colour::line);
+        g.fillRect ((float) v.getX(), mid, (float) v.getWidth(), 1.0f);
+
+        auto panStem = [&] (const Note& n, juce::Colour c)
+        {
+            const float x = tickToX (n.start);
+
+            if (x < (float) v.getX() - 6.0f || x > (float) v.getRight() + 6.0f)
+                return;
+
+            const float y = mid + half * (float) n.pan / 100.0f;
+            g.setColour (c);
+            g.fillRect (x, juce::jmin (mid, y), 2.0f, std::abs (y - mid) + 1.0f);
+            g.fillEllipse (x - 2.5f, y - 3.5f, 7.0f, 7.0f);
+        };
+
+        for (auto& n : notes) if (selected.count (n.id) == 0) panStem (n, colour::signal);
+        for (auto& n : notes) if (selected.count (n.id) != 0) panStem (n, colour::text);
+        return;
+    }
 
     if (laneMode != LaneMode::velocity)
     {
@@ -1239,16 +1282,16 @@ void PianoRollGrid::paintCurves (juce::Graphics& g, juce::Rectangle<int> lane)
 void PianoRollGrid::clickLaneLabel (juce::Point<float> pos)
 {
     const auto label = laneLabelArea();
-    const int row = (int) std::floor ((pos.y - (float) label.getY() - 6.0f) / 20.0f);
+    const int row = (int) std::floor ((pos.y - (float) label.getY() - (float) laneTabTop) / (float) laneTabStep);
 
-    if (row >= 0 && row < 3)
+    if (row >= 0 && row < 4)
     {
         setLaneMode ((LaneMode) row);
         return;
     }
 
     // o alcance, no Pitch: 2, 7, 12 e 24 semitons, em volta
-    if (laneMode == LaneMode::pitch && row == 3)
+    if (laneMode == LaneMode::pitch && row == 4)
     {
         const int steps[] = { 2, 7, 12, 24 };
         int next = steps[0];
@@ -1440,8 +1483,8 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     static const std::map<juce::String, juce::String> titles {
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
         { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
-        { "chop", "Picotar" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" },
-        { "quantize", "Quantizar com força" } };
+        { "chop", "Picotar" }, { "repeat", "Note repeat" }, { "release", "Release da nota" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" },
+        { "quantize", "Quantizar com força" }, { "stretch", "Esticar no tempo" }, { "lengths", "Duração igual" }, { "thin", "Rarear" }, { "shuffle", "Embaralhar as teclas" }, { "trim", "Cortar sobreposições" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
     auto a = args ({ { "channel", channel }, { "op", op }, { "amount", amount } });
@@ -1500,6 +1543,8 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
                                          + juce::String (changed - result.value["removed"].size()) + " notas de arpejo. Ctrl+Z desfaz."_t;
     else if (op == "chop")     message = count (" repetição nova (picotar)", " repetições novas (picotar)");
     else if (op == "flam")     message = count (" flam antes da nota", " flams antes das notas");
+    else if (op == "release")  message = count (" nota com o release novo (toca no sampler)", " notas com o release novo (tocam no sampler)");
+    else if (op == "repeat")   message = count (" nota com o note repeat novo (fica inteira, toca em golpes)", " notas com o note repeat novo (ficam inteiras, tocam em golpes)");
     else if (op == "velocity") message = count (" nota com a força nova (veja na raia Força)", " notas com a força nova (veja na raia Força)");
     else if (op == "quantize") message = count (" nota puxada para a grade", " notas puxadas para a grade") + ". Ctrl+Z desfaz."_t;
 
@@ -1649,6 +1694,35 @@ void PianoRollGrid::applyVelocity (float fromX, float toX, float y)
     }
 
     lastVelocity = vel;
+    updateNotes (changed);
+}
+
+void PianoRollGrid::applyPan (float fromX, float toX, float y)
+{
+    // a raia Pan (12/12): em cima a esquerda (-100), embaixo a direita (100); perto do meio encaixa no centro
+    const auto v = velocityArea().toFloat();
+    const float half = (v.getHeight() - 16.0f) * 0.5f;
+    int pan = juce::jlimit (-100, 100, juce::roundToInt ((y - v.getCentreY()) / half * 100.0f));
+
+    if (std::abs (pan) <= 4)
+        pan = 0;
+
+    const float lo = juce::jmin (fromX, toX) - 5.0f, hi = juce::jmax (fromX, toX) + 5.0f;
+    std::vector<Note> changed;
+
+    for (auto& n : notes)
+    {
+        if (! selected.empty() && selected.count (n.id) == 0)
+            continue;   // com seleção, só as selecionadas
+
+        if (const float x = tickToX (n.start); x >= lo && x <= hi && n.pan != pan)
+        {
+            auto c = n;
+            c.pan = pan;
+            changed.push_back (c);
+        }
+    }
+
     updateNotes (changed);
 }
 
@@ -1965,6 +2039,15 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
+    if (velocityArea().toFloat().contains (pos) && laneMode == LaneMode::pan)
+    {
+        beginEdit ("Pan das notas"_t);
+        convertSteps();
+        drag = Drag::pan;
+        applyPan (pos.x, pos.x, pos.y);
+        return;
+    }
+
     if (velocityArea().toFloat().contains (pos) && laneMode != LaneMode::velocity)
     {
         // a raia Pitch ou Mod (26/10): desenhar com o botão esquerdo, apagar pontos com o direito; duplo clique tira a
@@ -2221,6 +2304,7 @@ void PianoRollGrid::mouseDrag (const juce::MouseEvent& e)
         }
 
         case Drag::velocity:   applyVelocity (lastDragPos.x, pos.x, pos.y); break;
+        case Drag::pan:        applyPan (lastDragPos.x, pos.x, pos.y); break;
         case Drag::curve:      applyCurve (lastDragPos.x, pos.x, pos.y, false, e.mods.isAltDown()); break;
         case Drag::curveErase: applyCurve (lastDragPos.x, pos.x, pos.y, true, false); break;
         case Drag::erase:      eraseAt (pos); break;
@@ -2490,8 +2574,12 @@ juce::String PianoRollGrid::getTooltip()
 
     if (laneLabelArea().toFloat().contains (hoverPos))
         return laneMode == LaneMode::pitch
-                   ? "Força, Pitch (pitch bend) ou Mod (mod wheel): o que a raia desenha. Clique no alcance para dobrar mais (2, 7, 12 ou 24 semitons)"_t
-                   : "Força, Pitch (pitch bend) ou Mod (mod wheel): o que a raia desenha"_t;
+                   ? "Força, Pitch (pitch bend), Mod (mod wheel) ou Pan: o que a raia desenha. Clique no alcance para dobrar mais (2, 7, 12 ou 24 semitons)"_t
+                   : "Força, Pitch (pitch bend), Mod (mod wheel) ou Pan: o que a raia desenha"_t;
+
+    if (velocityArea().toFloat().contains (hoverPos) && laneMode == LaneMode::pan)
+        return "Arraste para o pan das notas: em cima a esquerda, embaixo a direita, no meio o centro. Toca no sampler. "
+               "Com seleção, só nas selecionadas"_t;
 
     if (velocityArea().toFloat().contains (hoverPos) && laneMode == LaneMode::pitch)
         return "Desenhe o pitch bend da nota (em semitons; com Alt, livre). Botão direito apaga pontos, duplo clique tira a curva. "
@@ -2796,7 +2884,7 @@ void PianoRoll::setIdeasVisible (bool on)
 juce::PopupMenu PianoRoll::makeEditMenu()
 {
     // vale nas notas selecionadas; sem seleção, em todas (como no FL)
-    juce::PopupMenu menu, humanize, strum, chop, flam, shape, quant;
+    juce::PopupMenu menu, humanize, strum, chop, repeatMenu, releaseMenu, flam, shape, quant;
     juce::Component::SafePointer<PianoRoll> safe (this);
     auto tool = [safe] (const char* op, double amount = 0.5)
     {
@@ -2835,6 +2923,27 @@ juce::PopupMenu PianoRoll::makeEditMenu()
         addAction (chop, chopId++, juce::String (rate) + " sumindo"_t, chopTool (rate, 0.7));
 
     menu.addSubMenu ("Picotar: cada nota vira repetições (rolo de hi-hat)"_t, chop);
+
+    // note repeat (12/12): como o picotar, mas a nota fica inteira (dá para esticar e trocar o rate depois)
+    int repeatId = 200;
+
+    for (auto* rate : { "1/8", "1/16", "1/16t", "1/32", "1/32t", "1/64" })
+        addAction (repeatMenu, repeatId++, juce::String (rate), [safe, rate] { if (safe != nullptr) safe->grid.runTransform ("repeat", 0.0, args ({ { "rate", rate } })); });
+
+    repeatMenu.addSeparator();
+    addAction (repeatMenu, repeatId, "Tirar"_t, [safe] { if (safe != nullptr) safe->grid.runTransform ("repeat", 0.0, args ({ { "rate", "off" } })); });
+    menu.addSubMenu ("Note repeat: a nota toca em golpes, sem picotar"_t, repeatMenu);
+
+    // release por nota (12/12): a cauda do 808 numa nota, o corte seco na outra (toca no sampler)
+    int releaseId = 220;
+
+    for (int ms : { 20, 80, 250, 600, 1500, 4000 })
+        addAction (releaseMenu, releaseId++, ms < 1000 ? juce::String (ms) + " ms" : juce::String (ms / 1000.0, 1) + " s",
+                   [safe, ms] { if (safe != nullptr) safe->grid.runTransform ("release", 0.0, args ({ { "ms", ms } })); });
+
+    releaseMenu.addSeparator();
+    addAction (releaseMenu, releaseId, "O do canal"_t, [safe] { if (safe != nullptr) safe->grid.runTransform ("release", 0.0, args ({ { "ms", 0 } })); });
+    menu.addSubMenu ("Release da nota: quanto ela demora a sumir (sampler)"_t, releaseMenu);
     addAction (flam, 50, "Curto"_t, tool ("flam", 0.25));
     addAction (flam, 51, "Médio"_t, tool ("flam", 0.5));
     addAction (flam, 52, "Largo"_t, tool ("flam", 1.0));
@@ -2885,6 +2994,29 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     juce::PopupMenu limit;
     addAction (menu, 70, "Espelhar: a grave vira a aguda"_t, extraTool ("flip", args ({ { "axis", "keys" } })));
     addAction (menu, 71, "Espelhar no tempo: de trás para frente"_t, extraTool ("flip", args ({ { "axis", "time" } })));
+    // esticar no tempo (12/12): o half-time do trap sem redesenhar a melodia
+    addAction (menu, 76, "Meia velocidade: o dobro do tempo"_t, extraTool ("stretch", args ({ { "factor", 2.0 } })));
+    addAction (menu, 77, "Dobro da velocidade: metade do tempo"_t, extraTool ("stretch", args ({ { "factor", 0.5 } })));
+    // duração igual (12/12): o staccato do pluck, o 808 de um tempo
+    juce::PopupMenu lengths;
+    int lengthId = 78;
+
+    for (auto* rate : { "1/32", "1/16", "1/8", "1/4", "1/2" })
+        addAction (lengths, lengthId++, juce::String (rate), extraTool ("lengths", args ({ { "rate", rate } })));
+
+    menu.addSubMenu ("Duração igual: todas as notas com"_t, lengths);
+    // rarear (12/12): o hi-hat cheio ou o riff corrido com menos notas
+    juce::PopupMenu thin;
+    int thinId = 83;
+
+    for (int every : { 2, 3, 4 })
+        addAction (thin, thinId++, "Uma a cada "_t + juce::String (every), extraTool ("thin", args ({ { "every", every } })));
+
+    menu.addSubMenu ("Rarear: ficar com menos notas (o acorde conta como uma)"_t, thin);
+    // embaralhar (12/12): as fatias do beat trocam de ordem, o flip do sample
+    addAction (menu, 86, "Embaralhar as teclas (as fatias trocam de ordem)"_t, extraTool ("shuffle", juce::var()));
+    // cortar sobreposições (12/12): o 808 gravado ao vivo, uma nota por vez, sem esticar as curtas
+    addAction (menu, 87, "Cortar sobreposições: cada nota termina onde a próxima começa"_t, extraTool ("trim", juce::var()));
     int limitId = 72;
 
     for (int low : { 36, 48, 60 })

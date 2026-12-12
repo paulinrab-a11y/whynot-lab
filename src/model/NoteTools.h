@@ -47,6 +47,37 @@ inline int legato (std::vector<Note>& notes, const std::set<int>& ids)
     return changed;
 }
 
+/** Cortar sobreposições (12/12): como o legato, só que nunca estica: a nota que passa do começo da seguinte termina
+    nele, e a mais curta fica como está (o 808 gravado ao vivo, uma nota por vez). As notas de um acorde vão juntas.
+    Devolve quantas foram cortadas. */
+inline int trimOverlaps (std::vector<Note>& notes, const std::set<int>& ids)
+{
+    std::vector<int> starts;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+            starts.push_back (n.start);
+
+    std::sort (starts.begin(), starts.end());
+    int changed = 0;
+
+    for (auto& n : notes)
+    {
+        if (! picked (ids, n))
+            continue;
+
+        const auto next = std::upper_bound (starts.begin(), starts.end(), n.start);
+
+        if (next != starts.end() && n.start + n.length > *next)
+        {
+            n.length = *next - n.start;
+            ++changed;
+        }
+    }
+
+    return changed;
+}
+
 /** Juntar (Ctrl+G): notas da mesma tecla que se encostam ou se cruzam viram uma só, com o começo, a força
     e o slide da primeira. Devolve os ids das notas que saíram. */
 inline std::vector<int> glue (std::vector<Note>& notes, const std::set<int>& ids)
@@ -498,6 +529,110 @@ inline int flipKeys (std::vector<Note>& notes, const std::set<int>& ids)
 
 /** Espelhar no tempo: a frase toca de trás para frente dentro do trecho que ela ocupa (o fim da última vira o
     começo da primeira). Shortcut: as curvas de pitch e mod da nota não viram junto; inverter quando alguém pedir. */
+/** Rarear (12/12): das notas escolhidas, fica um começo a cada `every`, a partir do `offset` (as notas do mesmo começo,
+    um acorde, contam como um); as outras saem. Para afinar o hi-hat cheio ou o riff corrido. Devolve os ids que saíram. */
+inline std::vector<int> thin (std::vector<Note>& notes, const std::set<int>& ids, int every, int offset)
+{
+    std::set<int> starts;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+            starts.insert (n.start);
+
+    std::set<int> keep;
+    int index = 0;
+
+    for (int start : starts)
+        if (index++ % every == offset)
+            keep.insert (start);
+
+    std::vector<int> removed;
+
+    for (auto& n : notes)
+        if (picked (ids, n) && keep.count (n.start) == 0)
+            removed.push_back (n.id);
+
+    notes.erase (std::remove_if (notes.begin(), notes.end(), [&] (const Note& n) { return picked (ids, n) && keep.count (n.start) == 0; }),
+                 notes.end());
+    return removed;
+}
+
+/** Embaralhar as teclas (12/12): as notas escolhidas trocam de tecla entre si, ao acaso, sem sair do lugar no tempo
+    (as fatias de um beat trocam de ordem: o flip do sample no trap e no funk). A força e a duração ficam com a nota.
+    Com duas teclas diferentes ou mais, nunca devolve a mesma ordem. Devolve quantas mudaram de tecla. */
+inline int shuffleKeys (std::vector<Note>& notes, const std::set<int>& ids, juce::Random& random)
+{
+    std::vector<Note*> chosen;
+    std::vector<int> keys;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+        {
+            chosen.push_back (&n);
+            keys.push_back (n.key);
+        }
+
+    auto shuffled = keys;
+
+    for (int attempt = 0; attempt < 16 && shuffled == keys; ++attempt)   // a mesma ordem não conta como embaralhar
+        for (size_t i = shuffled.size(); i > 1; --i)
+            std::swap (shuffled[i - 1], shuffled[(size_t) random.nextInt ((int) i)]);
+
+    int changed = 0;
+
+    for (size_t i = 0; i < chosen.size(); ++i)
+    {
+        changed += chosen[i]->key != shuffled[i] ? 1 : 0;
+        chosen[i]->key = shuffled[i];
+    }
+
+    return changed;
+}
+
+/** Duração igual (12/12): cada nota escolhida passa a durar `length` ticks (o staccato do pluck, o 808 de um tempo).
+    O começo não muda. Devolve quantas mudaram. */
+inline int setLengths (std::vector<Note>& notes, const std::set<int>& ids, int length)
+{
+    int changed = 0;
+
+    for (auto& n : notes)
+        if (picked (ids, n) && n.length != length)
+        {
+            n.length = length;
+            ++changed;
+        }
+
+    return changed;
+}
+
+/** Esticar no tempo (12/12): começo e duração multiplicados por `factor`, a partir do começo da primeira nota escolhida
+    (2 = meia velocidade, o half-time; 0,5 = dobro). As curvas de pitch e mod esticam junto. Devolve quantas mudaram. */
+inline int stretch (std::vector<Note>& notes, const std::set<int>& ids, double factor)
+{
+    int first = std::numeric_limits<int>::max();
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+            first = juce::jmin (first, n.start);
+
+    int changed = 0;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+        {
+            n.start = first + juce::roundToInt ((n.start - first) * factor);
+            n.length = juce::jmax (1, juce::roundToInt (n.length * factor));
+
+            for (auto* curve : { &n.pitch, &n.mod })
+                for (auto& point : *curve)
+                    point.t = juce::roundToInt (point.t * factor);
+
+            ++changed;
+        }
+
+    return factor == 1.0 ? 0 : changed;
+}
+
 inline int flipTime (std::vector<Note>& notes, const std::set<int>& ids)
 {
     int first = std::numeric_limits<int>::max(), last = 0;

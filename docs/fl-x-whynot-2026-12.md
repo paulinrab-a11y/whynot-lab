@@ -1,6 +1,6 @@
 # FL Studio (2025/2026) x WHYNOT LAB: o que o FL tem e a WHYNOT ainda não tem
 
-Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch extra-formas, base origin/main 43ebbbf), só leitura: nada editado e nada compilado.
+Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida de novo no código da main bbd3944 e das PRs #88 e #89 (vocoder); 22 linhas estavam atrasadas. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch extra-formas, base origin/main 43ebbbf), só leitura: nada editado e nada compilado.
 
 ## 1. Método e fontes
 
@@ -31,12 +31,30 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Graph editor: release, mod X/Y, fine pitch e shift por passo | **shift feito em 10/12** (extra-passo-atraso): `steps.set shift` (-50 a 50 % do passo) e "Atraso (fora da grade)" no menu do passo; **fine pitch feito em 11/12** (extra-passo-fino): `steps.set fine` (-100 a 100 cents) e "Ajuste fino do tom" no menu do passo; **mod feito em 11/12** (extra-passo-mod): `steps.set mod` (0 a 100 % da roda de mod, CC1) e "Mod" no menu do passo; **rampa de força feita em 11/12** (extra-passos-rampa): `steps.ramp` e Crescendo/Decrescendo no menu do canal; **duração (gate) por passo feita em 11/12** (extra-passo-gate): `steps.set gate` e "Duração (gate)" no menu do passo, a parte de nota do "release por passo"; o release do envelope por passo ainda falta | Project.h `Step`, Projector.cpp, ChannelRack.cpp | P | baixo |
 | Note repeat / roll no passo | tem | `Step.roll` (2, 3, 4, 6, 8); Alt+roda | — | alto |
 | Swing por canal e global | tem | `channel.setSwing`, `project.setSwing`, `channel.setGroove` | — | alto |
-| **Passos em tercina (grade de 1/3 no step seq)** | **falta** (ideias.md, "Limites": os hats do drill saem como grupos de 3 na grade de 16 avos) | Project.h `Pattern.lengthSteps`, ChannelRack.cpp | M | alto |
+| **Passos em tercina (grade de 1/3 no step seq)** | **feito em 07/12**: a grade dos passos em tercina (`steps.setResolution`) | Project.h `Pattern.lengthSteps`, ChannelRack.cpp | M | alto |
 | Fill each 2/4/8 steps, girar os passos (shift) | **feito em 10/12** (extra-passos-preencher): `steps.fill`, `steps.shift`, menu do canal; **espelhar e inverter em 11/12** (extra-passos-espelho): `steps.transform` | model/StepTools.h, CoreCommands.cpp, ChannelRack.cpp | P | médio |
 | Choke / cut itself | tem | `channel.setChoke`, `channel.setCutItself` | — | alto |
 | Rota canal → trilha do mixer (Ctrl+L), trilha automática | tem | `channel.setOutput`, `MixerTrack.autoFor` | — | alto |
 | Layer (disparar vários canais juntos) | parcial (camadas por força dentro do sampler) | `channel.addLayer` (LayerCommands.cpp) | P | médio |
 | Grupos/filtro de canais no rack | **filtro feito em 11/12** (extra-rack-filtro): a caixa "Filtrar canais" no rodapé do rack mostra só os canais com o texto no nome (só a tela); grupos de canais ainda faltam (pastas e grupos de **faixas** estão no PR #1) | ChannelRack.cpp | P | baixo |
+| Duplicar canal (clonar o canal com os passos) | **feito em 12/12** (extra-canal-duplicar): `channel.duplicate` e "Duplicar canal" no menu do canal, com a trilha e os efeitos | CoreCommands.cpp, ChannelRack.cpp | P | alto |
+| Dobrar o padrão repetindo o conteúdo | **feito em 12/12** (extra-padrao-dobrar): `pattern.setLength repeat` e "Dobrar, repetindo o que já tem" no menu do tamanho | CoreCommands.cpp, ChannelRack.cpp | P | alto |
+| Humanizar a força dos passos (variação ao acaso) | **feito em 12/12** (extra-passos-humanizar): `steps.transform humanize` e "Humanizar a força" no menu de preencher | StepTools.h, CoreCommands.cpp, ChannelRack.cpp | P | médio |
+| O 808 no ritmo do kick (notas no ritmo de outro canal) | **feito em 12/12** (extra-808-segue-kick): `pianoroll.followRhythm` e "Notas no ritmo de outro canal" no menu do canal | CompositionCommands.cpp, ChannelRack.cpp | P | alto |
+| Embaralhar as fatias (as teclas trocam entre si) | **feito em 12/12** (extra-fatias-embaralhar): `pianoroll.transform shuffle` e "Embaralhar as teclas" no menu Editar | NoteTools.h, CompositionCommands.cpp, PianoRoll.cpp | P | alto |
+| Cortar sobreposições (legato que não estica) | **feito em 12/12** (extra-notas-cortar): `pianoroll.transform trim` e "Cortar sobreposições" no menu Editar | NoteTools.h, CompositionCommands.cpp, PianoRoll.cpp | P | médio |
+| Checar o volume contra o alvo do streaming (-14 LUFS) | **feito em 12/12** (extra-checar-volume): `project.checkLoudness` com veredito e conselho | MixCommands.cpp, dsp/MixCheck.h, AppController.cpp | P | alto |
+| Checar o mono e a fase (correlação, queda em mono, grave em estéreo) | **feito em 12/12** (extra-checar-mono): `project.checkMono` com conselho | MixCommands.cpp, dsp/MixCheck.h | P | alto |
+| Painel "Checar a mix" para o iniciante (volume e mono num relatório) | **feito em 12/12** (extra-checar-mix): `project.checkMix` e Arquivo > Checar a mix | MixCommands.cpp, MixReport.h, MainComponent.cpp | P | alto |
+| Projetos de exemplo que já tocam (trap e funk) | **feito em 12/12** (extra-exemplos): Arquivo > Abrir exemplo (library/Examples) | Examples.cpp, MainComponent.cpp | P | alto |
+| Dicas para começar e o "Comece aqui" de volta | **feito em 12/12** (extra-dicas): Ajuda > Dicas para começar e Mostrar o "Comece aqui" | BeginnerTips.h, MainComponent.cpp | P | médio |
+| Aviso quando o play não toca nada (padrão vazio, mudo, SONG sem playlist) | **feito em 12/12** (extra-aviso-silencio): o pé da tela explica ao apertar play | PlayHint.h, MainComponent.cpp | P | alto |
+| Teste de carga: 100 canais, 50 padrões, com tempo e memória | **feito em 12/12** (extra-carga): seção "Carga" do autoteste; base: 20 ms por comando, abrir 150 ms, memória estável | selftest/Load.cpp, library/SystemMemory | P | alto |
+| normalise sem busca quadrática de canal (todo comando) | **feito em 12/12** (extra-normalise-rapido): ids dos canais num conjunto; 4,8 -> 2,6 ms no projeto de carga | WnlFormat.cpp | P | médio |
+| Fotos do desfazer: sem foto quando nada muda, o antes reaproveitado | **feito em 12/12** (extra-foto-desfazer): comando sem mudança ~13 -> 3,7 ms; com mudança um toJson a menos | CommandRegistry.cpp | P | médio |
+| Foto do desfazer por padrão (o texto dos padrões que não mudaram é guardado) | **feito em 12/12** (extra-foto-por-parte): toJson com o guardado 4,6 -> 2,7 ms; passo 16,2 -> 13,1 ms | WnlFormat.cpp, CommandRegistry.cpp | P | médio |
+| Aviso por parte ao motor (o fader não reconcilia os canais) | **feito em 12/12** (extra-aviso-por-parte): Projector::sync com a máscara; volume 17,5 -> 14,8 ms, aviso de mixer 3,5 -> 1,8 ms | Projector.cpp, AppController | P | médio |
+| Carga do áudio no projeto grande (render pelo grafo de tempo real) | **feito em 12/12** (extra-xruns): 34 s de áudio em 4,6 s, 13,5% de um núcleo; xrun ao vivo só com placa (audio.performance) | selftest/Load.cpp | P | baixo |
 | Cor do canal | and. (cor automática) | Project.h:130 `colour` | — | baixo |
 | Sampler: raiz, envelope, loop com crossfade, início, reverso | tem (reverso do canal: parcial, só no bloco de áudio) | `channel.setSampler`, `channel.detectRoot`, Project.h:144-169 | — | alto |
 | Sampler: filtro e LFO do canal (aba "Instrument") | **filtro feito em 10/12** (extra-filtro-sampler): passa-baixa com ressonância por voz, `channel.setSampler filterHz/filterReso`, grupo FILTRO no painel; **LFO feito em 10/12** (extra-lfo-sampler): no tom, no volume ou no corte, `channel.setSampler lfoTarget/lfoHz/lfoAmount`, grupo LFO no painel; **LFO no tempo em 10/12** (extra-lfo-bpm): `lfoSync` de 1/16 a 4 compassos | SampleVoice.h, WhynotSampler.cpp, SamplerPanel.cpp | P | médio |
@@ -49,30 +67,32 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 |---|---|---|---|---|
 | Desenhar, pintar, cortar, selecionar, duplicar (Ctrl+B) | tem | PianoRoll.cpp; como-rodar §6 | — | alto |
 | Ghost channels | tem (notas dos outros canais de fundo) | PianoRoll.cpp:724 | — | alto |
-| Slide / glide por nota | tem (sampler e synth); VST3 no PR #3 | Project.h `mono`, `glideMs`; `channel.setGlide` | — | alto |
+| Slide / glide por nota | tem (sampler, synth e VST3: `channel.setGlide` com `mode` bend ou cc, e `porta`) | Project.h `mono`, `glideMs`; `channel.setGlide` | — | alto |
 | Porta notes (glide automático em toda nota) | **feito em 10/12** (extra-porta): `channel.setGlide {porta: true}` e "Glide em toda nota ligada (porta)" no menu do glide do piano roll; a nota que encosta na anterior desliza, depois de uma pausa não | `channel.setGlide`, Projector.cpp `notesFor` | P | médio |
 | Quick quantize / quantize ([M/pianoroll_qnt.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_qnt.htm)) | **feito em 10/12** (extra-quantizar-forca): força de 50 a 100 % e o fim junto, `op: "quantize"`; quantizar pelo groove ainda falta | NoteTools.h `quantize`, PianoRoll.cpp | P | médio |
 | Glue / quick legato / articulate | tem (glue, legato) | NoteTools.h `glue`, `legato`; `pianoroll.transform` | — | médio |
-| **Chop** ([M/pianoroll_chp.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_chp.htm)) | **falta** (só a ferramenta de cortar uma nota) | NoteTools.h | P | alto |
-| Arpeggiate ([M/pianoroll_arpeggiate.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_arpeggiate.htm)) | PR #8 | NoteTools.h, `pianoroll.transform op=arp` | — | médio |
+| **Chop** ([M/pianoroll_chp.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_chp.htm)) | **feito em 07/12**: `pianoroll.transform op=chop` (picota cada nota) | NoteTools.h | P | alto |
+| Arpeggiate ([M/pianoroll_arpeggiate.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_arpeggiate.htm)) | tem: `pianoroll.transform op=arp` | NoteTools.h, `pianoroll.transform op=arp` | — | médio |
 | Strum ([M/pianoroll_strum.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_strum.htm)) | tem | NoteTools.h `strum` | — | médio |
-| Flam ([M/pianoroll_flam.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_flam.htm)) | falta | NoteTools.h | P | médio |
+| Flam ([M/pianoroll_flam.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_flam.htm)) | **feito em 07/12**: `pianoroll.transform op=flam` | NoteTools.h | P | médio |
 | Flip ([M/pianoroll_flip.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_flip.htm)) | **feito em 08/12** (extra-espelhar): `op: "flip"`, teclas e tempo | NoteTools.h `flipKeys`/`flipTime` | P | médio |
 | Limit ([M/pianoroll_limit.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_limit.htm)) | **feito em 08/12** (extra-espelhar): `op: "limit"` | NoteTools.h `limitRange` | P | baixo |
 | Randomize ([M/pianoroll_random.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_random.htm)) | parcial (humanizar com semente; as Ideias geram partes inteiras) | NoteTools.h `humanize`; src/ideas | P | médio |
 | Scale levels e LFO na força/pan ([M/pianoroll_scale.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_scale.htm), [M/pianoroll_lfo.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_lfo.htm)) | falta (a raia de força é editada à mão) | PianoRoll.cpp (raia Força); automation/Shapes.h serve de base | P | alto (rampa de força nos hats) |
-| Claw machine ([M/pianoroll_claw.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_claw.htm)) | falta | — | P | baixo |
+| Claw machine ([M/pianoroll_claw.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_claw.htm)) | **feito em 12/12** (extra-notas-rarear): `op: "thin", every, offset` e o submenu "Rarear" no menu Editar (o acorde conta como uma nota) | NoteTools.h | P | baixo |
+| Esticar no tempo (meia velocidade / dobro), como o "Scale" do tempo no piano roll | **feito em 12/12** (extra-notas-esticar): `op: "stretch", factor` e dois itens no menu Editar do piano roll | NoteTools.h | P | médio |
+| Duração igual nas notas (articular: todas com 1/16, 1/8...) | **feito em 12/12** (extra-notas-duracao): `op: "lengths", rate` e o submenu "Duração igual" no menu Editar do piano roll | NoteTools.h | P | médio |
 | Riff machine ([M/pianoroll_riff.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_riff.htm)) | tem, com outro desenho (Ideias: melodia, arpejo, baixo, 808, bateria por gênero) | src/ideas; `ideas.generate` | — | alto |
 | Chord progression tool ([M/pianoroll_chordprogression.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll_chordprogression.htm)) | tem (60 progressões por gênero/clima) | `ideas.progressions` | — | alto |
 | Chord stamp, inclusive com condução de vozes (26.1) | tem (carimbo; a condução de vozes só nas Ideias) | NoteTools.h `chordKeys` | — | médio |
 | Acordes a partir da seleção (26.1.99) | parcial (`ideas.detectChords` lê os acordes) | IdeasCommands.cpp | P | baixo |
-| Nome do acorde ao vivo enquanto toca (26.1) | parcial (só a análise do beat: acorde por compasso) | `audio.detectKey`, BeatKey.cpp | P | baixo |
+| Nome do acorde ao vivo enquanto toca (26.1) | **feito em 10/12**: o nome do acorde das teclas apertadas, no visor (`liveChordName`) | `audio.detectKey`, BeatKey.cpp | P | baixo |
 | Destaque de escala e snap na escala | tem | `project.setKey`, PianoRoll.cpp | — | alto |
-| Snap da **entrada MIDI** na escala (24.1) | falta (o encaixe vale ao desenhar, não ao tocar) | AppController.cpp (entrada MIDI ao vivo, ~2456) | P | médio |
-| Note repeat no piano roll (24.1) | parcial (roll só no passo) | NoteTools.h | P | médio |
-| Pitch bend, mod e pan por nota; release por nota | parcial (pitch e mod: tem; pan só vem do passo; release falta) | Project.h `Note`; `pianoroll.setNoteCurve` | P | baixo |
+| Snap da **entrada MIDI** na escala (24.1) | **feito em 12/12**: `live.setScaleSnap` vale para o teclado do computador, o `live.note` e o teclado MIDI físico | AppController.cpp (entrada MIDI ao vivo, ~2456) | P | médio |
+| Note repeat no piano roll (24.1) | **feito em 12/12**: `pianoroll.transform op=repeat` (a nota fica inteira e toca em golpes no rate; menu Ferramentas do piano roll) | NoteTools.h | P | médio |
+| Pitch bend, mod e pan por nota; release por nota | feito (pitch e mod: tem; **pan e release por nota feitos em 12/12**: raia Pan e menu "Release da nota", tocam no sampler) | Project.h `Note`; `pianoroll.setNoteCurve` | P | baixo |
 | Mudo de nota | tem | `pianoroll.transform op=mute` | — | baixo |
-| Importar e exportar MIDI | tem; MIDI de um canal só: PR #9 | `pianoroll.importMidi`, `project.exportMidi` | — | alto |
+| Importar e exportar MIDI | tem, inclusive o MIDI de um canal só (botão direito no canal do rack) | `pianoroll.importMidi`, `project.exportMidi` | — | alto |
 | Gravação passo a passo (step edit) | and. | — | — | médio |
 | Nome de nota personalizável (26.1) | falta | NoteNames.h | P | baixo |
 
@@ -86,15 +106,15 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Make unique / clonar padrão | tem | `pattern.clone` | — | médio |
 | Slip, cortar, mudo por bloco, travar | tem | PlaylistEditCommands.cpp; `playlist.splitItem` | — | alto |
 | Marcadores ([M/playlist.htm#Playlist_TimeMarkers](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#Playlist_TimeMarkers)) | tem | `playlist.addMarker`, `gotoMarker`, `selectMarkers` | — | médio |
-| Marcadores de mudança de compasso e de andamento | falta (BPM e compasso únicos no projeto) | `transport.setBpm`, `setTimeSignature` | M | médio |
+| Marcadores de mudança de compasso e de andamento | parcial: o BPM muda ao longo da música pela automação de andamento (08/12); o compasso continua um só | `transport.setBpm`, `setTimeSignature` | M | médio |
 | Seleção de tempo ([M/playlist.htm#playwithtime](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#playwithtime)) | tem | AppController.cpp:805 `setTimeSelection` | — | alto |
 | Inserir e apagar espaço | tem | `playlist.insertSpace`, `playlist.removeSpace` | — | médio |
-| **Playlist Arrangements** (várias versões do arranjo no mesmo projeto) | **falta** (`project.saveNewVersion` grava outro arquivo) | Project.h (playlist única) | M | médio |
+| **Playlist Arrangements** (várias versões do arranjo no mesmo projeto) | **feito em 08/12**: arranjos alternativos no mesmo projeto (`Project::arrangements`) | Project.h (playlist única) | M | médio |
 | **Performance mode** ([M/playlist_performance.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist_performance.htm)) | falta | — | G | baixo |
-| Grupos e pastas de faixas | PR #1 | — | — | médio |
-| Split by channel (um padrão vira um bloco por canal) | falta | — | P | médio |
-| Stem separation ([M/playlist_stemseparation.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist_stemseparation.htm)), com 6 stems na 26.1.99 | PR #5 | — | — | alto |
-| Deverb e declip por clipe (25.1, 26.1.99) | falta (há denoise de ventilador, chiado e rua) | src/dsp/Denoise.cpp | M | médio |
+| Grupos e pastas de faixas | tem (04/12: `playlist.groupLanes`, `playlist.setLaneFolder`, `mixer.group`) | — | — | médio |
+| Split by channel (um padrão vira um bloco por canal) | tem: `playlist.splitByChannel` | — | P | médio |
+| Stem separation ([M/playlist_stemseparation.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist_stemseparation.htm)), com 6 stems na 26.1.99 | tem (`audio.separateStems`, separação local) | — | — | alto |
+| Deverb e declip por clipe (25.1, 26.1.99) | **feito em 12/12**: declip (`audio.declip`) e deverb (`audio.deverb`), os dois no menu do bloco (há também o denoise de ventilador, chiado e rua) | src/dsp/Denoise.cpp | M | médio |
 | Áudio → MIDI | tem | `audio.toMidi` | — | médio |
 | Fatiar o clipe por ataque | tem | `playlist.chopItem` | — | alto |
 | Detecção do tom da música | tem | `audio.detectKey` | — | alto |
@@ -106,6 +126,7 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Trilhas dinâmicas (até 500), roteamento absoluto | tem (rota por id) | `mixer.addTrack`, `mixer.setOutput` | — | alto |
 | Envios pré e pós-fader ([Fruity Send](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Send.htm)) | tem | `mixer.setSend` (preFader) | — | alto |
 | Sidechain | tem (escolhido no slot) | `mixer.setInsertSidechain` | — | alto |
+| Sidechain em um clique (o 808 abaixa no kick, sem abrir o mixer) | **feito em 12/12** (extra-sidechain-clique): menu do canal no rack | `mixer.duck`, ChannelRack.cpp | P | alto |
 | 10 slots por trilha; slots dinâmicos (26.1.99) | tem (10) | Project.h `maxInserts` | — | médio |
 | PDC | tem (Tracktion Engine) | — | — | médio |
 | Exportar stems / split mixer tracks | tem | `project.exportStems` | — | alto |
@@ -122,9 +143,9 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 |---|---|---|---|---|
 | [Edison](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Edison.htm) (editor de áudio no slot: cortar, gravar, deverb, declip, espectro) | parcial (edição não destrutiva no bloco, normalizar, inverter, consolidar, tirar silêncio, denoise) | RecordCommands.cpp `audio.*`; `audio.removeSilence` | G | médio |
 | [Slicex](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Slicex.htm), [Fruity Slicer](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Slicer.htm), [Slicer 2](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Slicer%202.htm) | tem | `channel.addSlicer`, `channel.slice`, `channel.slicesToPianoRoll` | — | alto |
-| [Gross Beat](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Gross%20Beat.htm) (volume e tempo em grade: stutter, tape stop, meia-velocidade) | **falta** (há o gate com disparo "808 picotado" e formas de automação no PR #10, mas não manipulação de tempo) | src/dsp/Gate.cpp, FxCatalog.cpp:421 | M | alto |
+| [Gross Beat](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Gross%20Beat.htm) (volume e tempo em grade: stutter, tape stop, meia-velocidade) | **feito em 08/12**: efeito Picote (gate rítmico, picote, freio de fita, meia velocidade; auto pan e tremolo em 12/12) | src/dsp/Gate.cpp, FxCatalog.cpp:421 | M | alto |
 | [Transporter](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Transporter.htm) (gate e trance com disparo por transiente ou tempo) | parcial (gate com sidechain) | Gate.cpp | P | médio |
-| [Vocodex](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Vocodex.htm) | falta | — | M | médio-baixo |
+| [Vocodex](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Vocodex.htm) | **feito em 12/12**: efeito Vocoder (nota, acorde ou ruído no tom do projeto, ou outra trilha pelo sidechain; PRs #88 e #89), com volume automático (extra-vocoder-ganho) | — | M | médio-baixo |
 | [NewTone](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Newtone.htm) | tem | `audio.analyzeNotes`, `audio.setNoteTune`, NoteTuneEditor | — | alto |
 | [Pitcher](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Pitcher.htm), [PitchHiker](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/PitchHiker.htm) | tem (tune, voicepitch, harmony) | src/dsp/Tune.cpp, VoicePitch.cpp | — | alto |
 | [Fruity Limiter](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Limiter.htm), [Emphasis](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Emphasis.htm), [Pressure](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Pressure.htm) | tem (comp, opto, fet, multiband, clipper, limiter) | FxCatalog.cpp | — | alto |
@@ -145,11 +166,11 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Recurso do FL | WHYNOT | Onde no código | Tam. | Valor |
 |---|---|---|---|---|
 | Curvas com tensão; gravar automação | tem | `automation.setPoints`, `setTension`, `recordPass` | — | alto |
-| Formas LFO na automação (o que se faz com o LFO do clipe ou um plugin de LFO) | PR #10 | automation/Shapes.h, `automation.shape` | — | alto |
+| Formas LFO na automação (o que se faz com o LFO do clipe ou um plugin de LFO) | tem (`automation.shape`) | automation/Shapes.h, `automation.shape` | — | alto |
 | Link to controller / MIDI learn | tem | `midi.learn`, `midi.map` | — | médio |
 | Macros | tem (8 por trilha) | Macros.h, `mixer.setMacro` | — | médio |
 | [Event editor](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/automation_eventeditor.htm) | falta (as raias cobrem o uso) | — | M | baixo |
-| **Automação de BPM e de compasso** | **falta**: os alvos são mixer, insert, canal e VST3 | AutomationTarget.h | M | médio-alto |
+| **Automação de BPM e de compasso** | **BPM feito em 08/12** (o alvo `tempo` da automação); o compasso ainda não | AutomationTarget.h | M | médio-alto |
 | [Formula Controller](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Formula%20Controller.htm) | falta | — | M | baixo |
 | [Peak Controller](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Peak%20Controller.htm) / [Envelope Controller](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Envelope%20Controller.htm) (o nível de uma trilha move um parâmetro) | falta | — | M | médio |
 
@@ -158,16 +179,17 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Recurso do FL | WHYNOT | Onde no código | Tam. | Valor |
 |---|---|---|---|---|
 | Navegador de samples com prévia, busca e favoritos | tem (com BPM, tom e filtro "combina com o projeto") | SampleBrowser.cpp, `browser.find` | — | alto |
-| Prévia de MIDI no navegador (26.2) | falta | SampleBrowser.cpp | P | baixo |
+| Prévia de MIDI no navegador (26.2) | **feito em 12/12**: o .mid aparece nas pastas, toca a prévia ao clicar e abre num canal synth novo | SampleBrowser.cpp | P | baixo |
 | "Find similar" (sons parecidos, 24.2/25.2) | **feito em 08/12** (extra-parecidos) | SoundInfo.cpp, SampleAnalysis.cpp | M | médio |
 | Gravar áudio com takes em loop, punch, contagem | tem | `record.*`, `takes.*` | — | alto |
+| Voz gravada já com a cadeia de voz (a primeira gravação não sai crua) | **feito em 12/12** (extra-voz-pronta): a trilha "Voz" nova do Gravar voz nasce com a receita vocal do estilo do projeto | `record.voice`, `vocalChainFor` (MixCommands.cpp) | P | alto |
 | Capturar o MIDI tocado sem gravar | tem | `record.captureMidi` | — | médio |
-| **Audio logger** (26.1: a entrada da placa gravada o tempo todo, para recuperar o que passou) | **falta** | RecordEngine.cpp, InputRecorder.cpp | P-M | alto (freestyle de rap) |
+| **Audio logger** (26.1: a entrada da placa gravada o tempo todo, para recuperar o que passou) | tem (`record.setLogger`: a entrada fica gravada, para recuperar o que passou) | RecordEngine.cpp, InputRecorder.cpp | P-M | alto (freestyle de rap) |
 | Mapa de andamento em tempo real ao gravar MIDI (26.1) | falta | — | M | baixo |
 | WAV, MP3, MIDI, stems, trecho | tem | `project.export*` | — | alto |
 | FLAC/OGG no export | **FLAC feito em 10/12** (extra-flac): `project.exportFlac` (16 ou 24 bits, 44,1 a 96 kHz, em segundo plano) e a aba FLAC do Exportar; **OGG feito em 10/12** (extra-ogg): `project.exportOgg` (qualidade 0 a 10 do Vorbis, 44,1 a 96 kHz) e a aba OGG | FlacExport.h, ExportCommands.cpp, ExportDialogs.cpp | P | baixo |
 | Backup e versões; backup com os samples (26.1) | tem (`project.saveNewVersion`, autosave, coletar samples na pasta) | — | — | alto |
-| Pacote para vender / tag de produtor | tem (`project.exportPack`, `export.setProducerTag`); tag no MP3 avulso: PR #6 | ExportCommands.cpp | — | alto |
+| Pacote para vender / tag de produtor | tem (`project.exportPack`, `export.setProducerTag`; tag também no MP3 avulso) | ExportCommands.cpp | — | alto |
 
 ### 2.8 Ferramentas novas (2024 a 2026)
 
@@ -176,14 +198,19 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Gopher (assistente de IA dentro do app, que já mexe em funções do FL na 26.1) | parcial, com outro desenho (todos os comandos ficam expostos para a IA pela ponte MCP) | AiBridgeUi.cpp, docs/mcp.md | — | médio |
 | Loop Starter (loops da nuvem para começar o beat, com tom) | parcial (Ideias gera acordes, melodia, 808 e bateria sem internet; não há banco de loops) | src/ideas | G (exige conteúdo) | médio |
 | FL Cloud Sounds / Sound Content | falta (só o Kit WHYNOT e a biblioteca do usuário) | — | G | baixo (serviço pago) |
-| Remix a song (26.1: stems + Loop Starter) | parcial (stems no PR #5, depois é montar à mão) | — | M | baixo |
+| Remix a song (26.1: stems + Loop Starter) | parcial (stems com `audio.separateStems`; depois é montar à mão) | — | M | baixo |
 | Plugins da nuvem (masterização online) | parcial (estilos de master locais) | `mixer.applyStyle` | — | baixo |
 | Guided tutorials no menu Ajuda (26.1) | parcial (WelcomeCard) | WelcomeCard.cpp | P | baixo |
 | Gamepad / roteiros de controlador em Python | falta (há MIDI learn) | — | G | baixo |
-| Atualização automática | PR #2 | — | — | médio |
-| CLAP | falta (VST3 e plugin isolado no PR #4) | — | G | baixo |
+| Atualização automática | tem (aviso de versão nova ao abrir; desligado no Mac) | — | — | médio |
+| CLAP | falta (VST3 e plugin isolado: tem) | — | G | baixo |
 
 ## 3. O que falta e vale mais
+
+**O que de fato ainda falta, conferido em 12/12:** o compasso que muda ao longo da música,
+nome de nota personalizável,
+event editor, controladores de fórmula e de pico (envelope como modulador),
+performance mode e CLAP. A lista numerada abaixo é a de 07/12; os itens marcados como feitos ficam para o histórico.
 
 Ordenado pelo valor para trap/funk/phonk/rap dividido pelo tamanho. Ficam de fora o que já está em PR ou em andamento.
 
@@ -198,6 +225,8 @@ Ordenado pelo valor para trap/funk/phonk/rap dividido pelo tamanho. Ficam de for
 5. **Efeito de volume e tempo em grade: stutter, tape stop, meia-velocidade, gate rítmico (M, alto para phonk e trap).**
    Um processador novo em `src/dsp` (molde: `Gate.cpp` + `DelayLine.h` para o buffer de repetição), sincronizado pelo BPM do transporte e registrado em `allEffects()` de `src/dsp/FxCatalog.cpp`, com presets no mesmo arquivo. A UI de desenho de forma reaproveita `src/ui/fx/FxWidgets.cpp`. Nome próprio, sem nome comercial.
    **Feito em 08/12 (branch extra-picote):** o efeito Picote, categoria Ritmo, com seis presets; veja `docs/mixagem.md`.
+   **Auto pan e tremolo no BPM, feitos em 12/12 (branch extra-autopan):** modos 4 e 5 do Picote, com os presets "Hat que
+   passeia" e "Tremolo em colcheia" (a pesquisa de DAWs e plugins marcava os dois como falta, prioridade A).
 6. **Dividir um padrão por canal (P, médio).**
    Comando `pattern.splitByChannel`: para cada canal com notas ou passos, um `pattern.clone` só com aquele canal e um `playlist.addItem` em raias seguidas, num único desfazer. O molde está em `CoreCommands.cpp` (`pattern.clone`) e `CompositionCommands.cpp` (`playlist.addItem`).
 7. **Automação de BPM: beat switch, desaceleração do phonk (M, médio-alto).**

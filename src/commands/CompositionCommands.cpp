@@ -190,7 +190,8 @@ void registerCompositionCommands (CommandRegistry& r)
     // Piano roll
     r.add ({ "pianoroll.addNotes", "Adicionar notas",
              schema ({ { "channel", "string", true, "Id do canal" },
-                       { "notes", "array", true, "Lista de { t, len, key, vel?, slide?, muted?, pitch?, mod? }: início, duração, nota MIDI (60 = Dó central), força 1-127, slide do 808, nota muda, "
+                       { "notes", "array", true, "Lista de { t, len, key, vel?, slide?, muted?, pan?, release?, repeat?, pitch?, mod? }: início, duração, nota MIDI (60 = Dó central), força 1-127, slide do 808, nota muda, "
+                                                    "pan -100 a 100 e release em ms, 5 a 5000, 0 = o do canal (os dois só no sampler), note repeat em ticks, "
                                                     "curvas de pitch bend (semitons, -24 a 24) e de mod wheel (0 a 1) em [{ t, v }] desde o começo da nota"_t },
                        { "unit", "string", false, "Unidade de t e len: ticks (960 por tempo, padrão), steps, beats ou bars"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
@@ -219,6 +220,9 @@ void registerCompositionCommands (CommandRegistry& r)
                      n.velocity = juce::jlimit (1, 127, (int) fieldNumber (no, "vel", 100));
                      n.slide = no.isObject() && no.hasProperty ("slide") && (bool) no["slide"];
                      n.muted = no.isObject() && no.hasProperty ("muted") && (bool) no["muted"];
+                     n.repeat = juce::jlimit (0, ticksPerBeat * 4, (int) fieldNumber (no, "repeat", 0));   // note repeat (12/12), em ticks
+                     n.pan = juce::jlimit (-100, 100, (int) fieldNumber (no, "pan", 0));                   // pan da nota (12/12)
+                     n.release = juce::jlimit (0, 5000, (int) fieldNumber (no, "release", 0));             // release da nota (12/12), em ms
 
                      // pitch bend e mod wheel desenhados (26/10): opcionais, com t na unidade do comando
                      for (auto kind : { curves::Kind::pitch, curves::Kind::mod })
@@ -237,7 +241,7 @@ void registerCompositionCommands (CommandRegistry& r)
 
     r.add ({ "pianoroll.updateNotes", "Editar notas",
              schema ({ { "channel", "string", true, "Id do canal" },
-                       { "notes", "array", true, "Lista de { id, t?, len?, key?, vel?, slide?, muted?, pitch?, mod? } com só o que muda (pitch e mod trocam a curva inteira)"_t },
+                       { "notes", "array", true, "Lista de { id, t?, len?, key?, vel?, slide?, muted?, pan?, release?, repeat?, pitch?, mod? } com só o que muda (pitch e mod trocam a curva inteira)"_t },
                        { "unit", "string", false, "Unidade de t e len: ticks (padrão), steps, beats ou bars"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
@@ -266,6 +270,9 @@ void registerCompositionCommands (CommandRegistry& r)
                      if (no.hasProperty ("vel"))   it->velocity = juce::jlimit (1, 127, (int) fieldNumber (no, "vel", it->velocity));
                      if (no.hasProperty ("slide")) it->slide = (bool) no["slide"];
                      if (no.hasProperty ("muted")) it->muted = (bool) no["muted"];
+                     if (no.hasProperty ("repeat")) it->repeat = juce::jlimit (0, ticksPerBeat * 4, (int) fieldNumber (no, "repeat", 0));
+                     if (no.hasProperty ("pan"))    it->pan = juce::jlimit (-100, 100, (int) fieldNumber (no, "pan", 0));
+                     if (no.hasProperty ("release")) it->release = juce::jlimit (0, 5000, (int) fieldNumber (no, "release", 0));
 
                      for (auto kind : { curves::Kind::pitch, curves::Kind::mod })   // pitch bend e mod wheel (26/10)
                      {
@@ -353,14 +360,74 @@ void registerCompositionCommands (CommandRegistry& r)
                  return CommandResult::success();
              } });
 
+    // o 808 no ritmo do kick (12/12): uma nota em cada batida do outro canal, cada uma até a próxima (o 808 do trap)
+    r.add ({ "pianoroll.followRhythm", "Notas no ritmo de outro canal"_t,
+             schema ({ { "channel", "string", true, "Id do canal que ganha as notas (o 808)"_t },
+                       { "from", "string", true, "Id do canal de onde vem o ritmo (o kick): os passos ligados e as notas dele"_t },
+                       { "key", "integer", false, "Tecla das notas; padrão = a nota do canal"_t },
+                       { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* pat = targetPattern (p, a);
+                 const auto channel = params::string (a, "channel");
+                 const auto from = params::string (a, "from");
+                 const auto* ch = p.findChannel (channel);
+
+                 if (pat == nullptr || ch == nullptr || p.findChannel (from) == nullptr)
+                     return CommandResult::fail ("Canal ou padrão não encontrado."_t);
+
+                 if (from == channel)
+                     return CommandResult::fail ("Escolha outro canal para o ritmo."_t);
+
+                 // as batidas do outro canal: o começo de cada passo ligado e de cada nota (sem repetir), com a força
+                 std::map<int, int> hits;
+
+                 if (auto it = pat->steps.find (from); it != pat->steps.end())
+                     for (size_t i = 0; i < it->second.size(); ++i)
+                         if (it->second[i].on)
+                             hits.emplace ((int) i * pat->stepTicksFor (from), it->second[i].velocity);
+
+                 if (const auto* source = pat->notesFor (from))
+                     for (const auto& n : *source)
+                         if (! n.muted && n.start < pat->lengthTicks())
+                             hits.emplace (n.start, n.velocity);
+
+                 if (hits.empty())
+                     return CommandResult::fail ("O canal do ritmo não tem nenhuma batida neste padrão."_t);
+
+                 const int key = juce::jlimit (0, 127, (int) params::number (a, "key", ch->rootKey));
+                 std::vector<Note> notes;
+
+                 for (auto it = hits.begin(); it != hits.end(); ++it)
+                 {
+                     const auto next = std::next (it);
+                     Note n;
+                     n.id = (int) notes.size() + 1;
+                     n.start = it->first;
+                     n.length = juce::jmax (1, (next == hits.end() ? pat->lengthTicks() : next->first) - it->first);
+                     n.key = key;
+                     n.velocity = it->second;
+                     notes.push_back (n);
+                 }
+
+                 pat->notes[channel] = notes;   // troca as notas do canal no padrão (Ctrl+Z volta)
+                 return CommandResult::success (object ({ { "notes", (int) notes.size() } }));
+             } });
+
     // As ferramentas do piano roll que o FL tem (bloco 1, 22/10): src/model/NoteTools.h
     r.add ({ "pianoroll.transform", "Ferramenta do piano roll"_t,
              schema ({ { "channel", "string", true, "Id do canal" },
                        { "op", "string", true, "legato (cada nota até a próxima), glue (junta notas da mesma tecla que se encostam), "
                                                 "mute, unmute, humanize (tempo e força ao acaso), toScale (leva para a escala do projeto) "
                                                 "strum (dedilha os acordes, da grave para a aguda), arp (arpeja os acordes), chop (picota cada nota "
-                                                "em repetições no rate), flam (uma nota mais fraca logo antes de cada nota), flip (espelha: axis keys = a grave vira a aguda, "
-                                                "time = de trás para frente), limit (dobra as notas de oitava em oitava para dentro de low..high), velocity (forma da força: shape) "
+                                                "em repetições no rate), repeat (note repeat: a nota fica inteira e toca em golpes no rate; rate off tira), release (o tempo de sumir depois de solta, em ms: 5 a 5000, 0 = o do canal; toca no sampler), flam (uma nota mais fraca logo antes de cada nota), flip (espelha: axis keys = a grave vira a aguda, "
+                                                "time = de trás para frente), limit (dobra as notas de oitava em oitava para dentro de low..high), velocity (forma da força: shape), "
+                                                "stretch (estica no tempo pelo factor: 2 = meia velocidade, 0,5 = dobro), "
+                                                "lengths (todas com a duração do rate: 1/32 a 1, o staccato), "
+                                                "thin (rareia: fica um começo a cada every, a partir de offset; o acorde conta como um), "
+                                                "shuffle (as notas trocam de tecla entre si, ao acaso, sem sair do lugar: as fatias trocam de ordem; seed repete), "
+                                                "trim (corta as sobreposições: a nota termina no começo da seguinte, sem esticar as curtas) "
                                                 "ou quantize (puxa as notas para a grade do rate, com força amount e o fim junto com ends)"_t },
                        { "ids", "array", false, "Ids das notas; ausente = todas as notas do canal no padrão"_t },
                        { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas); "
@@ -368,14 +435,18 @@ void registerCompositionCommands (CommandRegistry& r)
                                                     "velocity: quanto a força cai abaixo da nota mais forte, de 0 a 1 (padrão 0,6); "
                                                     "quantize: a força, de 0 a 1 (padrão 1 = encaixa de vez; 0,5 = metade do caminho)"_t },
                        { "shape", "string", false, "velocity: up (crescendo), down, wave (onda no período do rate) ou random"_t },
-                       { "seed", "integer", false, "humanize, arp random e velocity random: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
+                       { "seed", "integer", false, "humanize, shuffle, arp random e velocity random: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
                        { "mode", "string", false, "arp: up (padrão), down, upDown ou random"_t },
                        { "rate", "string", false, "arp: 1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t ou 1/32; chop: o tamanho de cada repetição: "
-                                                  "1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t, 1/32 ou 1/32t; quantize: a grade, com as mesmas opções do chop; velocity wave: o período, 1/8, 1/4 (padrão), 1/2 ou 1 (compasso)"_t },
+                                                  "1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t, 1/32 ou 1/32t; repeat: off ou as do chop e 1/64; quantize: a grade, com as mesmas opções do chop; velocity wave: o período, 1/8, 1/4 (padrão), 1/2 ou 1 (compasso)"_t },
                        { "octaves", "integer", false, "arp: 1 a 4 oitavas (padrão 1)"_t },
+                       { "ms", "number", false, "release: o tempo de sumir, de 5 a 5000 ms; 0 = o do canal"_t },
                        { "gate", "number", false, "arp: quanto do passo cada nota soa, de 0,1 a 1 (padrão 0,8)"_t },
                        { "axis", "string", false, "flip: keys (padrão) ou time"_t },
                        { "ends", "boolean", false, "quantize: o fim das notas vai para a grade também (padrão false: a duração fica)"_t },
+                       { "every", "integer", false, "thin: ficar com um começo a cada N, de 2 a 8 (padrão 2)"_t },
+                       { "offset", "integer", false, "thin: qual dos N fica, de 0 (padrão, o primeiro) a N - 1"_t },
+                       { "factor", "number", false, "stretch: quanto multiplicar o tempo, de 0,25 a 4 (padrão 2 = meia velocidade)"_t },
                        { "low", "integer", false, "limit: a tecla mais grave da faixa (padrão 48, Dó3)"_t },
                        { "high", "integer", false, "limit: a tecla mais aguda (padrão 71, Si4); a faixa precisa de pelo menos uma oitava"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
@@ -417,6 +488,39 @@ void registerCompositionCommands (CommandRegistry& r)
 
                      changed = notetools::chop (notes, ids, it->second, (float) juce::jlimit (0.0, 1.0, params::number (a, "amount", 0.0)));
                  }
+                 else if (op == "repeat")
+                 {
+                     // note repeat (12/12): a nota fica inteira no piano roll e toca em golpes no rate (o rolo de hi-hat)
+                     const auto rate = params::string (a, "rate").isEmpty() ? juce::String ("1/16") : params::string (a, "rate");
+                     const std::map<juce::String, int> rates { { "off", 0 }, { "1/4", 960 }, { "1/8", 480 }, { "1/8t", 320 }, { "1/16", 240 },
+                                                               { "1/16t", 160 }, { "1/32", 120 }, { "1/32t", 80 }, { "1/64", 60 } };
+                     const auto it = rates.find (rate);
+
+                     if (it == rates.end())
+                         return CommandResult::fail ("Rate desconhecido: "_t + rate + ". Use off, 1/4, 1/8, 1/8t, 1/16, 1/16t, 1/32, 1/32t ou 1/64."_t);
+
+                     for (auto& n : notes)
+                         if ((ids.empty() || ids.count (n.id) != 0) && n.repeat != it->second)
+                         {
+                             n.repeat = it->second;
+                             ++changed;
+                         }
+                 }
+                 else if (op == "release")
+                 {
+                     // release por nota (12/12): a cauda do 808 numa nota, o corte seco na outra
+                     const int ms = juce::roundToInt (params::number (a, "ms", 0.0));
+
+                     if (ms != 0 && (ms < 5 || ms > 5000))
+                         return CommandResult::fail ("O release vai de 5 a 5000 ms (0 = o do canal)."_t);
+
+                     for (auto& n : notes)
+                         if ((ids.empty() || ids.count (n.id) != 0) && n.release != ms)
+                         {
+                             n.release = ms;
+                             ++changed;
+                         }
+                 }
                  else if (op == "flam")
                  {
                      // a nota do flam sai com 60 % da força: o "tchá" do snare e do clap no trap
@@ -450,6 +554,49 @@ void registerCompositionCommands (CommandRegistry& r)
                          return CommandResult::fail ("Eixo desconhecido: "_t + axis + ". Use keys ou time."_t);
 
                      changed = axis == "keys" ? notetools::flipKeys (notes, ids) : notetools::flipTime (notes, ids);
+                 }
+                 else if (op == "trim")
+                 {
+                     changed = notetools::trimOverlaps (notes, ids);
+                 }
+                 else if (op == "shuffle")
+                 {
+                     juce::Random rng;
+
+                     if (params::has (a, "seed"))
+                         rng.setSeed ((juce::int64) params::number (a, "seed", 0));
+
+                     changed = notetools::shuffleKeys (notes, ids, rng);
+                 }
+                 else if (op == "thin")
+                 {
+                     const int every = (int) params::number (a, "every", 2), offset = (int) params::number (a, "offset", 0);
+
+                     if (every < 2 || every > 8 || offset < 0 || offset >= every)
+                         return CommandResult::fail ("Use every de 2 a 8 e offset de 0 a every - 1."_t);
+
+                     for (int id : notetools::thin (notes, ids, every, offset))
+                         removed.add (id);
+                 }
+                 else if (op == "lengths")
+                 {
+                     static const std::map<juce::String, int> lengths { { "1/32", 120 }, { "1/16t", 160 }, { "1/16", 240 }, { "1/8t", 320 },
+                                                                        { "1/8", 480 }, { "1/4", 960 }, { "1/2", 1920 }, { "1", 3840 } };
+                     const auto rate = params::string (a, "rate", "1/16");
+
+                     if (lengths.count (rate) == 0)
+                         return CommandResult::fail ("Duração desconhecida: "_t + rate + ". Use 1/32, 1/16t, 1/16, 1/8t, 1/8, 1/4, 1/2 ou 1 (compasso)."_t);
+
+                     changed = notetools::setLengths (notes, ids, lengths.at (rate));
+                 }
+                 else if (op == "stretch")
+                 {
+                     const double factor = params::number (a, "factor", 2.0);
+
+                     if (factor < 0.25 || factor > 4.0)
+                         return CommandResult::fail ("Use um fator de 0,25 a 4 (2 = meia velocidade, 0,5 = dobro)."_t);
+
+                     changed = notetools::stretch (notes, ids, factor);
                  }
                  else if (op == "limit")
                  {
@@ -502,7 +649,7 @@ void registerCompositionCommands (CommandRegistry& r)
                  }
                  else
                  {
-                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, arp, chop, flam, flip, limit, velocity ou quantize."_t);
+                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, arp, chop, flam, flip, limit, velocity, quantize, stretch, lengths ou thin."_t);
                  }
 
                  std::stable_sort (notes.begin(), notes.end(), [] (const Note& x, const Note& y) { return x.start < y.start; });
@@ -652,7 +799,7 @@ void registerCompositionCommands (CommandRegistry& r)
                  // mudam junto, no mesmo passo de desfazer. Quem escolheu o tom na mão fica como está.
                  for (auto& m : c.model.data().mixer)
                      for (auto& ins : m.inserts)
-                         if (ins.type == "tune" || ins.type == "harmony")
+                         if (ins.type == "tune" || ins.type == "harmony" || ins.type == "vocoder")   // vocoder: 12/12
                              if (auto follow = ins.params.find ("follow"); follow == ins.params.end() || follow->second >= 0.5f)
                              {
                                  ins.params["key"] = (float) root;

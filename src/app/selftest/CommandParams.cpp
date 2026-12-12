@@ -234,11 +234,11 @@ void runCommandParamsSelfTest (SelfTestContext& ctx)
                    "refazer com a foto estragada: a mesma coisa"_t);
 
         const auto rolled = reg.run ("t.fail");
-        rep.check (! rolled.ok && rolled.error.contains ("falhou de propósito"_t) && rolled.error.contains ("não voltou"_t),
-                   "comando que falha e não consegue voltar avisa no erro: "_t + rolled.error);
+        // desde 12/12 (carga) o comando que falha volta pela cópia do projeto, não pela foto: volta mesmo com ela estragada
+        rep.check (! rolled.ok && rolled.error.contains ("falhou de propósito"_t) && model.get().bpm == 110.0,
+                   "comando que falha volta ao projeto de antes mesmo com a foto estragada: "_t + rolled.error);
 
         reg.readSnapshot = nullptr;
-        model.data().bpm = 110.0;   // o t.fail acima deixou 333 (era o que o teste queria ver avisado)
 
         rep.check (reg.undo() && model.get().bpm == 100.0 && reg.lastHistoryError().isEmpty(), "com a foto boa, o mesmo passo desfaz"_t);
         rep.check (reg.undo() && model.get().bpm == bpm0 && ! reg.canUndo(), "e o anterior também"_t);

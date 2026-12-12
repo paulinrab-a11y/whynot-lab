@@ -139,12 +139,16 @@ private:
     audio::VoiceParams voiceParams() const noexcept;
     // Thread de áudio: os pans (CC 10) que chegaram, com a amostra em que chegaram. Uma nota usa o da frente
     // só se ele chegou no mesmo instante (até 8 amostras antes); o que ficou para trás é jogado fora.
+    // O release por nota (CC 72, 12/12) vai numa fila igual, ao lado.
     struct PendingPan { std::int64_t at = 0; float pan = 0.0f; };
-    std::array<PendingPan, 16> pendingPans {};
-    int pendingCount = 0;
+    using PendingQueue = std::array<PendingPan, 16>;
+    PendingQueue pendingPans {}, pendingReleases {};
+    int pendingCount = 0, releaseCount = 0;
     std::int64_t sampleClock = 0;
-    float takePan (std::int64_t now) noexcept;
-    void noteOn (int key, float velocity, const SampleRef&, float pan = 0.0f) noexcept;
+    float takePan (std::int64_t now) noexcept   { return takePending (pendingPans, pendingCount, now, 0.0f); }
+    static float takePending (PendingQueue&, int& count, std::int64_t now, float fallback) noexcept;
+    static void pushPending (PendingQueue&, int& count, std::int64_t at, float value) noexcept;
+    void noteOn (int key, float velocity, const SampleRef&, float pan = 0.0f, float releaseMs = -1.0f) noexcept;
     void noteOff (int key, const SampleRef* current) noexcept;   // nulo = o canal está sem sample agora
     int allocateVoice() noexcept;
     void pushHeld (int key, float velocity) noexcept;

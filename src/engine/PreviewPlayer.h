@@ -24,6 +24,9 @@ public:
     /** Thread de mensagem: decodifica e começa a tocar. Devolve false se o arquivo não abriu. */
     bool play (const juce::File&, juce::AudioFormatManager&);
 
+    /** Thread de mensagem: toca um áudio já pronto (a prévia de um .mid, 12/12). Devolve false se vier vazio. */
+    bool play (juce::AudioBuffer<float>&& audio, double sampleRate);
+
     /** Thread de mensagem: para a prévia (com uma rampa curta, sem estalo). */
     void stop() noexcept;
 

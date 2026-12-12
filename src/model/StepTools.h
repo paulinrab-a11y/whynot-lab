@@ -84,4 +84,21 @@ inline int velocityRamp (std::vector<Step>& steps, int from, int to)
     return n;
 }
 
+/** Humanizar a força (12/12): cada passo ligado ganha ou perde até `amount` de força, ao acaso (o hat de trap que não
+    soa de máquina). A mesma semente dá o mesmo resultado. Os desligados não mudam. Devolve quantos passos mudaram. */
+inline int humanizeVelocity (std::vector<Step>& steps, int amount, juce::int64 seed)
+{
+    juce::Random random (seed);
+    int n = 0;
+
+    for (auto& s : steps)
+        if (s.on)
+        {
+            s.velocity = std::clamp (s.velocity + random.nextInt (2 * amount + 1) - amount, 1, 127);
+            ++n;
+        }
+
+    return n;
+}
+
 } // namespace whynot::steptools

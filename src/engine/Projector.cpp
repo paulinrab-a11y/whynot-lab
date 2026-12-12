@@ -5,6 +5,7 @@
 #include "../record/NoteTuneFiles.h"
 #include "../automation/AutomationTarget.h"
 #include "../model/NoteCurves.h"
+#include "../model/NoteRelease.h"
 #include "../model/WnlFormat.h"
 #include "../plugins/PluginCatalog.h"
 #include "../dsp/Master.h"
@@ -393,11 +394,34 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
         for (auto n : *notes)
             if (! n.muted)   // nota muda (Alt+M) não toca nem sai no MIDI
             {
+                if (channel.kind != "sampler")
+                {
+                    n.pan = 0;       // o pan da nota (12/12) só existe no sampler, como o do passo (o CC 10 viraria o pan do synth inteiro)
+                    n.release = 0;   // o release da nota (12/12) também (o CC 72 mudaria o synth inteiro)
+                }
+
                 if (noteSwing > 0)
                 {
                     const int start = swingWarp (n.start, noteSwing), end = swingWarp (n.end(), noteSwing);
                     n.start = start;
                     n.length = juce::jmax (1, end - start);
+                }
+
+                // note repeat (12/12): a nota vira golpes no rate até o fim dela; o swing já valeu na nota inteira
+                if (n.repeat > 0 && n.length > n.repeat)
+                {
+                    const int end = n.end();
+
+                    for (int t = n.start, k = 0; t < end; t += n.repeat, ++k)
+                    {
+                        auto hit = n;
+                        hit.start = t;
+                        hit.length = juce::jmin (n.repeat, end - t);
+                        base.push_back (hit);
+                        origin.push_back ({ -1, k, 100 });   // k: o humanizar sorteia cada golpe à parte
+                    }
+
+                    continue;
                 }
 
                 base.push_back (n);
@@ -437,7 +461,7 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
             {
                 int dt = 0, dv = 0;
                 // a chave é o passo (e a repetição do roll) ou o id da nota: mexer numa nota não sorteia as outras de novo
-                const int key = b < stepNotes ? origin[b].step * 8 + origin[b].roll : 0x100000 + base[b].id;
+                const int key = b < stepNotes ? origin[b].step * 8 + origin[b].roll : 0x100000 + base[b].id + (origin[b].roll << 22);
                 humanizeOffsets (channel.humanize, seed, channel.id, key, loop, dt, dv);
                 n.start = juce::jmax (0, n.start + dt);
                 n.velocity = juce::jlimit (1, 127, n.velocity + dv);
@@ -476,22 +500,41 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
 }
 
 //==============================================================================
-void Projector::sync (const Project& p, const juce::File& projectFolder)
+void Projector::sync (const Project& p, const juce::File& projectFolder, change::Mask what)
 {
     const juce::ScopedValueSetter<bool> applying (applyingParameters, true);   // gravar automação: não é a pessoa
     songMode = mode == Mode::song || (mode == Mode::followProject && p.songMode);
 
-    syncTempo (p);
+    lastSyncTimes.clear();
+    auto mark = juce::Time::getMillisecondCounterHiRes();
+    auto timed = [this, &mark] (const char* name)
+    {
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        lastSyncTimes.emplace_back (name, now - mark);
+        mark = now;
+    };
+
+    syncTempo (p);                      timed ("tempo");
     planSolo (p);       // antes da saída e dos envios: a fonte de sidechain calada pelo solo vai para a trilha escondida
-    syncMixer (p);
-    syncChannels (p, projectFolder);
-    syncRouting (p);
+    syncMixer (p);                      timed ("mixer");
+    // os canais leem os canais, os padrões, a playlist (SONG) e o transporte (BPM, padrão atual, SONG/PAT); o mixer
+    // eles não leem (as rotas, os envios e os inserts vêm depois). Canal que o motor ainda não tem: reconcilia sempre.
+    const auto mask = change::normalised (what);
+
+    if ((mask & (change::channels | change::patterns | change::playlist | change::transport)) != 0 || channels.size() != p.channels.size())
+    {
+        syncChannels (p, projectFolder);
+        timed ("canais");
+    }
+    syncRouting (p);                    timed ("rotas");
     syncSends (p);      // antes dos inserts: o retorno de envio fica no começo da trilha
-    syncInserts (p);
+    syncInserts (p);                    timed ("envios e inserts");
     syncMuteSolo (p);
-    syncAudition();
+    syncAudition();                     timed ("mudo e solo");
     syncAutomation (p);   // depois dos inserts: as curvas moram nos plugins
+    timed ("automação");
     syncFreeze (p);       // por último: renderiza o que já está montado
+    timed ("congelar");
 
     edit.clickTrackEnabled = p.metronome;
 
@@ -1499,6 +1542,12 @@ void Projector::writeMidi (te::MidiClip& clip, const MidiSpec& spec)
             seq.addControllerEvent (te::BeatPosition::fromBeats (n.start / (double) ticksPerBeat), 10,
                                     juce::jlimit (0, 127, 64 + juce::roundToInt (n.pan * 0.63)) << 7,   // o MidiList guarda 14 bits
                                     nullptr);
+
+    // Release por nota (12/12): o mesmo caminho do pan, pelo CC 72; num canal que usa, toda nota leva o seu (0 = o do canal)
+    if (std::any_of (spec.notes.begin(), spec.notes.end(), [] (const Note& n) { return n.release > 0; }))
+        for (auto& n : spec.notes)
+            seq.addControllerEvent (te::BeatPosition::fromBeats (n.start / (double) ticksPerBeat), noterelease::controller,
+                                    noterelease::toController (n.release) << 7, nullptr);
 
     for (auto& n : spec.notes)
         seq.addNote (n.key,

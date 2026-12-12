@@ -10,12 +10,24 @@ bool PreviewPlayer::play (const juce::File& file, juce::AudioFormatManager& form
     if (reader == nullptr || reader->sampleRate <= 0.0 || reader->lengthInSamples <= 0)
         return false;
 
-    auto clip = std::make_unique<Clip>();
     const auto frames = (int) juce::jmin (reader->lengthInSamples, (juce::int64) (maxSeconds * reader->sampleRate));
     const int channels = (int) juce::jlimit (1u, 2u, reader->numChannels);
-    clip->audio.setSize (channels, frames);
-    reader->read (&clip->audio, 0, frames, 0, true, channels > 1);
-    clip->sampleRate = reader->sampleRate;
+    juce::AudioBuffer<float> audio (channels, frames);
+    reader->read (&audio, 0, frames, 0, true, channels > 1);
+    return play (std::move (audio), reader->sampleRate);
+}
+
+bool PreviewPlayer::play (juce::AudioBuffer<float>&& audio, double sampleRate)
+{
+    if (audio.getNumSamples() <= 0 || audio.getNumChannels() <= 0 || sampleRate <= 0.0)
+        return false;
+
+    auto clip = std::make_unique<Clip>();
+    const int frames = juce::jmin (audio.getNumSamples(), (int) (maxSeconds * sampleRate));
+    const int channels = juce::jlimit (1, 2, audio.getNumChannels());
+    clip->audio = std::move (audio);
+    clip->audio.setSize (channels, frames, true);
+    clip->sampleRate = sampleRate;
     clip->id = nextId++;
 
     if (nextId == 0)   // 0 quer dizer "nenhuma"

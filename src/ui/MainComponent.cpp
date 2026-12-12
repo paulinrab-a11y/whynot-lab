@@ -12,6 +12,9 @@
 #include "../app/AppController.h"
 #include "../app/CrashReport.h"
 #include "../app/Updater.h"
+#include "../library/Examples.h"
+#include "BeginnerTips.h"
+#include "PlayHint.h"
 #include "../library/Templates.h"
 #include "../common/ChosenFile.h"
 #include "ProDialog.h"
@@ -470,6 +473,7 @@ MainComponent::MainComponent (AppController& a)
     welcome.onClose = [this] (bool forever)
     {
         welcome.setVisible (false);
+        welcomeAsked = false;
 
         if (forever)
             settings->setValue ("welcomeHidden", true);
@@ -1080,11 +1084,14 @@ void MainComponent::timerCallback()
     if (playing && ! wasPlaying && app.getEngine().getDeviceManager().deviceManager.getCurrentAudioDevice() == nullptr)
         statusBar.showError ("Sem saída de som: a placa de som não abriu. Escolha a saída e teste o som em Áudio e MIDI."_t,
                              "Abrir Áudio e MIDI"_t, [this] { showAudioSettings(); });
+    else if (playing && ! wasPlaying)   // apertou play e nada vai tocar: diz por quê (12/12)
+        if (const auto hint = silentPlayHint (app.getModel().get()); hint.isNotEmpty())
+            statusBar.showNote (hint);
 
     wasPlaying = playing;
 
     // abriu um projeto do disco (ou a recuperação abriu): o "Comece aqui" sai
-    if (welcome.isVisible() && app.getModel().file != juce::File())
+    if (welcome.isVisible() && app.getModel().file != juce::File() && ! welcomeAsked)
         welcome.setVisible (false);
 
     // (avisos-tela) o que o abrir e o salvar tiveram para contar (projeto de versão mais nova, caminhos recusados,
@@ -1767,6 +1774,15 @@ void MainComponent::showFileMenu()
     add ("file.open", "Abrir...", [this] { openProject(); });
     add ("file.openAutosave", "Abrir um autosave...", [this] { openAutosave(); });
     add ("file.importMidi", "Importar MIDI...", [this] { importMidi(); });
+    {
+        // exemplos (12/12): um beat que já toca, para o iniciante ouvir e mexer
+        juce::PopupMenu examplesMenu;
+
+        for (auto& e : examples::all())
+            examplesMenu.addItem (juce::String::fromUTF8 (e.title), [this, id = juce::String (e.id)] { openExample (id); });
+
+        menu.addSubMenu ("Abrir exemplo (um beat que já toca)"_t, examplesMenu);
+    }
     menu.addSeparator();
     add ("file.save", "Salvar", [this] { saveProject (false); });
     add ("file.saveAs", "Salvar como...", [this] { saveProject (true); });
@@ -1791,6 +1807,7 @@ void MainComponent::showFileMenu()
         menu.addSubMenu ("Apagar template"_t, remove, remove.getNumItems() > 0);
     }
     menu.addItem ("Limpar o projeto (tirar o que não é usado)..."_t, [this] { cleanupProject(); });
+    menu.addItem ("Checar a mix (volume e mono)..."_t, [this] { checkMix(); });   // 12/12: para o iniciante, antes de exportar
     menu.addSeparator();
     add ("export.wav", "Exportar WAV...", [this] { showExport (ExportDialog::Format::wav); });
     add ("export.mp3", "Exportar MP3...", [this] { showExport (ExportDialog::Format::mp3); });
@@ -1838,6 +1855,9 @@ void MainComponent::showFileMenu()
    #endif
 
     juce::PopupMenu help;
+    help.addItem ("Dicas para começar..."_t, [this] { showBeginnerTips(); });   // 12/12
+    help.addItem ("Mostrar o \"Comece aqui\""_t, [this] { showWelcomeCard(); });   // volta mesmo depois do "Não mostrar de novo"
+    help.addSeparator();
    #if ! JUCE_ANDROID   // a atualização baixa o .exe do Windows; o APK novo vem do site
     help.addItem ("Procurar atualização..."_t, [this] { checkForUpdate (true); });
    #endif
@@ -2038,6 +2058,22 @@ void MainComponent::saveNewVersion()
     showStatus (result.ok ? "Versão nova salva: "_t + juce::File (result.value["path"].toString()).getFileName() : result.error, ! result.ok);
 }
 
+void MainComponent::checkMix()
+{
+    // renderiza a música (a playlist no modo SONG, o padrão no PAT) e mostra o que está bom e o que fazer
+    showStatus ("Checando a mix: renderizando a música..."_t, false);
+    const auto result = app.run ("project.checkMix");
+
+    if (! result.ok)
+    {
+        showStatus (result.error, true);
+        return;
+    }
+
+    showStatus ("Mix checada."_t, false);
+    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Checar a mix"_t, result.value["report"].toString(), "Ok", this);
+}
+
 void MainComponent::cleanupProject()
 {
     const auto preview = app.run ("project.cleanup", [] { auto o = new juce::DynamicObject(); o->setProperty ("dryRun", true); return juce::var (o); }());
@@ -2187,6 +2223,29 @@ juce::PopupMenu MainComponent::templateMenu()
     }
 
     return menu;
+}
+
+void MainComponent::showBeginnerTips()
+{
+    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Dicas para começar"_t, tips::beginnerTipsText(), "Ok", this);
+}
+
+void MainComponent::showWelcomeCard()
+{
+    settings->setValue ("welcomeHidden", false);
+    welcomeAsked = true;   // pedido no menu: fica mesmo com um projeto do disco aberto, até fechar no ×
+    welcome.setCollapsed (false);
+    welcome.setVisible (true);
+    resized();
+}
+
+void MainComponent::openExample (const juce::String& id)
+{
+    if (auto* w = findParentComponentOfClass<MainWindow>(); w != nullptr && ! w->confirmDiscardChanges())
+        return;
+
+    const auto r = examples::open (app.getCommands(), app.getModel(), id);
+    showStatus (r.wasOk() ? "Exemplo aberto: aperte espaço para tocar. Mexa à vontade, o Ctrl+Z volta."_t : r.getErrorMessage(), r.failed());
 }
 
 void MainComponent::newFromTemplate (const juce::String& name)

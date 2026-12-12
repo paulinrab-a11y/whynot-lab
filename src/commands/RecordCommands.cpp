@@ -3,6 +3,8 @@
 #include "CommandRegistry.h"
 #include "../record/BlockFile.h"
 #include "../record/ReversedAudio.h"
+#include "../record/DeclipAudio.h"
+#include "../record/DeverbAudio.h"
 #include "../engine/SampleAnalysis.h"
 #include "../record/BeatTempo.h"
 #include "../record/RecordEngine.h"
@@ -342,7 +344,8 @@ void registerRecordCommands (CommandRegistry& r)
     // se estava desligada e o REC. O play vem depois, pela tela (transport.play): ele pode passar para o SONG, que é
     // outro comando.
     r.add ({ "record.voice", "Gravar voz"_t,
-             schema ({ { "track", "string", false, "Trilha do mixer da voz (ausente = a armada, a \"Voz\" ou uma nova)"_t } }), true,
+             schema ({ { "track", "string", false, "Trilha do mixer da voz (ausente = a armada, a \"Voz\" ou uma nova)"_t },
+                       { "chain", "boolean", false, "Trilha nova: já com a cadeia de voz do estilo do projeto (padrão: sim)"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  auto* rec = c.app.recorder();
@@ -373,6 +376,7 @@ void registerRecordCommands (CommandRegistry& r)
                          voice = &m;
 
                  const bool created = voice == nullptr;
+                 juce::String chainStyle;
 
                  if (created)
                  {
@@ -381,6 +385,11 @@ void registerRecordCommands (CommandRegistry& r)
                      m.name = "Voz";
                      m.colour = channelColourForIndex ((int) p.mixer.size());
                      m.role = "vocal";
+
+                     // voz pronta (12/12): a primeira gravação já soa com EQ, compressor e de-esser, não crua
+                     if (params::boolean (a, "chain", true))
+                         m.inserts = vocalChainFor (p, chainStyle);
+
                      p.mixer.push_back (m);
                      voice = &p.mixer.back();
                  }
@@ -409,6 +418,7 @@ void registerRecordCommands (CommandRegistry& r)
                  auto o = new juce::DynamicObject();
                  o->setProperty ("track", voice->id);
                  o->setProperty ("created", created);
+                 o->setProperty ("chain", chainStyle);   // o estilo da cadeia posta na trilha nova (vazio = nenhuma)
                  o->setProperty ("countInBars", rec->settings().countInBars);
 
                  if (opened.failed())
@@ -840,6 +850,85 @@ void registerRecordCommands (CommandRegistry& r)
                  o->setProperty ("reversed", item->reversed);
                  o->setProperty ("channel", item->ref);
                  o->setProperty ("path", target.getFullPathName().replaceCharacter ('\\', '/'));
+                 return CommandResult::success (juce::var (o));
+             } });
+
+    // Declip (12/12): os picos achatados da voz que estourou são redesenhados num WAV ao lado ("Voz_sem-clip.wav"), e o
+    // bloco passa a tocar ele (PlaylistItem::file), sem canal novo. O original fica como estava; Ctrl+Z volta a ele.
+    r.add ({ "audio.declip", "Tirar o estouro do bloco"_t,
+             schema ({ { "item", "string", true, "Id do bloco de áudio que estourou (picos chapados no teto)"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* item = p.findItem (params::string (a, "item"));
+                 const auto* channel = item != nullptr ? p.findChannel (item->ref) : nullptr;
+
+                 if (item == nullptr || item->kind != "audio" || channel == nullptr)
+                     return CommandResult::fail ("Bloco de áudio não encontrado."_t);
+
+                 const auto source = blockfile::sourceOf (c.model, *channel, *item);
+                 auto target = declipfile::fileFor (source);
+
+                 if (! target.getParentDirectory().hasWriteAccess())
+                     target = c.app.recordingsFolder().getChildFile (target.getFileName());
+
+                 declipfile::Result done;
+
+                 if (const auto written = declipfile::write (source, target, done); written.failed())
+                     return CommandResult::fail (written.getErrorMessage());
+
+                 if (done.runs == 0)
+                     return CommandResult::fail ("Nenhum estouro achado neste bloco: os picos não estão chapados no teto."_t);
+
+                 // o WAV novo não tem o atraso do codificador que o motor pula no começo de um MP3: o corte anda junto
+                 item->offsetSeconds = roundToMicroseconds (item->offsetSeconds + mp3EncoderDelaySeconds (source));
+                 item->file = target.getFullPathName().replaceCharacter ('\\', '/');
+
+                 auto o = new juce::DynamicObject();
+                 o->setProperty ("runs", done.runs);
+                 o->setProperty ("samples", done.samples);
+                 o->setProperty ("gainDb", std::round (done.gainDb * 10.0f) / 10.0f);
+                 o->setProperty ("path", item->file);
+                 return CommandResult::success (juce::var (o));
+             } });
+
+    // Deverb por bloco (12/12): o eco do quarto da voz gravada em casa sai num WAV ao lado; o bloco toca ele, Ctrl+Z volta
+    r.add ({ "audio.deverb", "Tirar o eco do bloco"_t,
+             schema ({ { "item", "string", true, "Id do bloco de áudio com eco do quarto"_t },
+                       { "amount", "number", false, "Força, de 0 a 100 (padrão 80)"_t },
+                       { "room", "number", false, "Tamanho do eco: o tempo que ele leva para sumir, de 0,2 a 2 s (padrão 0,6; quarto pequeno 0,3)"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* item = p.findItem (params::string (a, "item"));
+                 const auto* channel = item != nullptr ? p.findChannel (item->ref) : nullptr;
+
+                 if (item == nullptr || item->kind != "audio" || channel == nullptr)
+                     return CommandResult::fail ("Bloco de áudio não encontrado."_t);
+
+                 const double amount = params::number (a, "amount", 80.0), room = params::number (a, "room", 0.6);
+
+                 if (amount < 0.0 || amount > 100.0 || room < 0.2 || room > 2.0)
+                     return CommandResult::fail ("A força vai de 0 a 100 e o tamanho do eco de 0,2 a 2 s."_t);
+
+                 const auto source = blockfile::sourceOf (c.model, *channel, *item);
+                 auto target = deverbfile::fileFor (source);
+
+                 if (! target.getParentDirectory().hasWriteAccess())
+                     target = c.app.recordingsFolder().getChildFile (target.getFileName());
+
+                 deverbfile::Result done;
+
+                 if (const auto written = deverbfile::write (source, target, room, amount / 100.0, done); written.failed())
+                     return CommandResult::fail (written.getErrorMessage());
+
+                 // como o declip: o WAV novo não tem o atraso do codificador que o motor pula no começo de um MP3
+                 item->offsetSeconds = roundToMicroseconds (item->offsetSeconds + mp3EncoderDelaySeconds (source));
+                 item->file = target.getFullPathName().replaceCharacter ('\\', '/');
+
+                 auto o = new juce::DynamicObject();
+                 o->setProperty ("reductionDb", std::round (done.reductionDb * 10.0f) / 10.0f);
+                 o->setProperty ("path", item->file);
                  return CommandResult::success (juce::var (o));
              } });
 

@@ -103,8 +103,10 @@ namespace
         Entry { "audio.cancelStems",          ok() },   // separação de stems (06/12)
         Entry { "audio.clearNoteTune",        ok() },   // afinação nota a nota (27/10)
         Entry { "audio.consolidate",          ok() },
+        Entry { "audio.declip",               ok() },   // 12/12: escreve um WAV ao lado, o original fica
         Entry { "audio.detectBpm",            ok() },
         Entry { "audio.detectKey",            reading ("path") },   // um WAV ou MP3 no lugar do canal
+        Entry { "audio.deverb",               ok() },   // 12/12: escreve um WAV ao lado, o original fica
         Entry { "audio.devices",              ok() },
         Entry { "audio.downloadStemsModel",   confirm (stemsModel) },   // separação de stems (06/12)
         Entry { "audio.editNotes",            ok() },   // afinação nota a nota (27/10)
@@ -155,6 +157,7 @@ namespace
         Entry { "channel.addSlicer",          reading ("path") },
         Entry { "channel.addSynth",           ok() },
         Entry { "channel.detectRoot",         ok() },
+        Entry { "channel.duplicate",          ok() },   // duplicar canal (12/12)
         Entry { "channel.layers",             ok() },
         Entry { "channel.remove",             ok() },
         Entry { "channel.removeLayer",        ok() },
@@ -240,6 +243,7 @@ namespace
         Entry { "mixer.compare",              ok() },
         Entry { "mixer.deleteChain",          confirm (userPresets) },
         Entry { "mixer.deleteInsertPreset",   confirm (userPresets) },
+        Entry { "mixer.duck",                 ok() },   // sidechain em um clique (12/12)
         Entry { "mixer.group",                ok() },   // grupos (04/12)
         Entry { "mixer.listChains",           ok() },
         Entry { "mixer.loadChain",            ok() },
@@ -281,6 +285,7 @@ namespace
         Entry { "pianoroll.addNotes",         ok() },
         Entry { "pianoroll.clear",            ok() },
         Entry { "pianoroll.compTake",         ok() },   // comping de MIDI (10/12)
+        Entry { "pianoroll.followRhythm",     ok() },   // o 808 no ritmo do kick (12/12)
         Entry { "pianoroll.importMidi",       reading ("path") },
         Entry { "pianoroll.inspectMidi",      reading ("path") },
         Entry { "pianoroll.loopTakes",        ok() },   // comping de MIDI (10/12)
@@ -327,6 +332,9 @@ namespace
         Entry { "plugins.setIsolated",        blocked (pcSetting) },   // plugin isolado (item 11): fica no plugins.xml
         Entry { "plugins.unblock",            blocked ("libera um plugin que já travou ou derrubou o app") },
         Entry { "project.autosave",           ok() },
+        Entry { "project.checkLoudness",      ok() },   // checar o volume (12/12): só renderiza num arquivo temporário e mede
+        Entry { "project.checkMix",           ok() },   // checar a mix (12/12): o volume e o mono num render só
+        Entry { "project.checkMono",          ok() },   // checar o mono (12/12): idem
         Entry { "project.cleanup",            ok() },   // limpar o projeto (07/12): um passo de desfazer
         Entry { "project.exportFlac",         writing ("path", ".flac") },   // FLAC (10/12)
         Entry { "project.exportMidi",         writing ("path", ".mid") },

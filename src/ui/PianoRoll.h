@@ -87,7 +87,7 @@ public:
     void importMidi (const juce::File&, int track = 0, bool replace = true, int at = 0);
 
     /** A raia embaixo da grade (26/10): a força das notas, o pitch bend ou o mod wheel (CC1) desenhados nelas. */
-    enum class LaneMode { velocity, pitch, mod };
+    enum class LaneMode { velocity, pitch, mod, pan };   // pan: 12/12
     void setLaneMode (LaneMode);
     LaneMode getLaneMode() const noexcept       { return laneMode; }
 
@@ -112,7 +112,7 @@ public:
     juce::String getTooltip() override;
 
 private:
-    enum class Drag { none, keys, move, resize, erase, paint, select, velocity, stretch, curve, curveErase };
+    enum class Drag { none, keys, move, resize, erase, paint, select, velocity, pan, stretch, curve, curveErase };
 
     struct Ghost { int start, length, key; };
 
@@ -151,6 +151,7 @@ private:
     void eraseAt (juce::Point<float>);
     void paintAt (juce::Point<float>);
     void applyVelocity (float fromX, float toX, float y);
+    void applyPan (float fromX, float toX, float y);   // raia Pan (12/12)
     void applyCurve (float fromX, float toX, float y, bool erase, bool free);   // a raia Pitch ou Mod (26/10)
     void clearCurveAt (float x);
     float laneValue (float y, bool free) const;
@@ -241,6 +242,7 @@ private:
     bool updatingScrollBars = false;
 
     static constexpr int keyboardWidth = 72, rulerHeight = 28, velocityHeight = 96, scrollSize = 12;
+    static constexpr int laneTabTop = 4, laneTabStep = 17;   // as 4 abas da raia e o alcance do pitch embaixo (12/12)
 };
 
 /** Piano roll com a barra de ferramentas: canal, ferramentas, snap, slide/glide e tonalidade. */

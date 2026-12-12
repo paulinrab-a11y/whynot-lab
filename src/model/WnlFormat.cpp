@@ -454,17 +454,26 @@ static void normaliseActive (Project& p)
         p.patterns.push_back (pat);
     }
 
+    // Os ids dos canais, uma vez: cada padrão tem uma raia por canal, e procurar o canal varrendo a lista em cada raia
+    // custava 100 x 100 x 50 comparações num projeto de 100 canais e 50 padrões, ~5 ms em todo comando (carga, 12/12).
+    std::set<juce::String> channelIds;
+
+    for (auto& c : p.channels)
+        channelIds.insert (c.id);
+
+    const auto channelExists = [&channelIds] (const juce::String& id) { return channelIds.count (id) > 0; };
+
     for (auto& pat : p.patterns)
     {
         pat.lengthSteps = juce::jlimit (1, 256, pat.lengthSteps);
 
         // remove raias de canais que não existem mais
         for (auto it = pat.steps.begin(); it != pat.steps.end();)
-            it = p.findChannel (it->first) == nullptr ? pat.steps.erase (it) : std::next (it);
+            it = ! channelExists (it->first) ? pat.steps.erase (it) : std::next (it);
 
         // a grade em tercina (07/12): só de canais que existem e só os valores conhecidos; 1/16 é o padrão (sai do mapa)
         for (auto it = pat.stepGrid.begin(); it != pat.stepGrid.end();)
-            it = p.findChannel (it->first) == nullptr || ! Pattern::isStepGrid (it->second) || it->second == ticksPerStep
+            it = ! channelExists (it->first) || ! Pattern::isStepGrid (it->second) || it->second == ticksPerStep
                    ? pat.stepGrid.erase (it) : std::next (it);
 
         for (auto& c : p.channels)
@@ -500,7 +509,7 @@ static void normaliseActive (Project& p)
         // notas: só de canais que existem, valores válidos, ordenadas, ids únicos na raia
         for (auto it = pat.notes.begin(); it != pat.notes.end();)
         {
-            if (p.findChannel (it->first) == nullptr || it->second.empty())
+            if (! channelExists (it->first) || it->second.empty())
             {
                 it = pat.notes.erase (it);
                 continue;
@@ -1420,6 +1429,15 @@ juce::String toJsonReference (const Project& p)
                     if (n.muted)   // nota muda (bloco 1, 22/10): opcional
                         set (no, "muted", true);
 
+                    if (n.repeat > 0)   // note repeat (12/12): opcional
+                        set (no, "repeat", n.repeat);
+
+                    if (n.pan != 0)   // pan da nota (12/12): opcional
+                        set (no, "pan", n.pan);
+
+                    if (n.release > 0)   // release da nota (12/12): opcional
+                        set (no, "release", n.release);
+
                     // pitch bend e mod wheel desenhados (26/10): opcionais, só quando há curva
                     for (auto [curveKey, kind] : { std::pair { "pitch", curves::Kind::pitch }, std::pair { "mod", curves::Kind::mod } })
                     {
@@ -1763,6 +1781,11 @@ namespace
 
         juce::String toString()   { return out.toUTF8(); }
 
+        // o texto de um padrão, para guardar e escrever de novo igual (PatternJsonCache)
+        size_t position() const   { return out.getDataSize(); }
+        std::string bytesFrom (size_t start) const   { return std::string (static_cast<const char*> (out.getData()) + start, out.getDataSize() - start); }
+        void raw (const std::string& text)   { out.write (text.data(), text.size()); }
+
     private:
         struct Level { bool array; bool empty; };
 
@@ -2024,6 +2047,11 @@ static void writePlaylist (JsonWriter& w, const std::vector<PlaylistTrack>& trac
 
 juce::String toJson (const Project& p)
 {
+    return toJson (p, nullptr);
+}
+
+juce::String toJson (const Project& p, PatternJsonCache* cache)
+{
     // Mesma ordem de chaves e mesmos campos opcionais do toJsonReference (acima): o texto sai igual.
     JsonWriter w;
     w.beginObject();
@@ -2269,9 +2297,9 @@ juce::String toJson (const Project& p)
     w.key ("patterns").beginArray();
     std::vector<const juce::String*> writtenLanes;
 
-    for (auto& pat : p.patterns)
+    auto writePattern = [&] (const Pattern& pat)
     {
-        w.item().beginObject();
+        w.beginObject();
         w.member ("id", pat.id);
         w.member ("name", pat.name);
         w.member ("lengthSteps", pat.lengthSteps);
@@ -2368,6 +2396,15 @@ juce::String toJson (const Project& p)
                     if (n.muted)   // nota muda (bloco 1, 22/10): opcional, igual ao toJsonReference
                         w.member ("muted", true);
 
+                    if (n.repeat > 0)   // note repeat (12/12): opcional, igual ao toJsonReference
+                        w.member ("repeat", n.repeat);
+
+                    if (n.pan != 0)   // pan da nota (12/12): opcional, igual ao toJsonReference
+                        w.member ("pan", n.pan);
+
+                    if (n.release > 0)   // release da nota (12/12): opcional, igual ao toJsonReference
+                        w.member ("release", n.release);
+
                     // pitch bend e mod wheel desenhados (26/10): opcionais, igual ao toJsonReference
                     for (auto [curveKey, kind] : { std::pair { "pitch", curves::Kind::pitch }, std::pair { "mod", curves::Kind::mod } })
                     {
@@ -2424,7 +2461,54 @@ juce::String toJson (const Project& p)
 
         w.endObject();
         w.endObject();
+    };
+
+    if (cache != nullptr)
+    {
+        std::vector<juce::String> ids;
+        ids.reserve (p.channels.size());
+
+        for (auto& c : p.channels)
+            ids.push_back (c.id);
+
+        if (ids != cache->channelIds)   // as raias saem na ordem dos canais: outro rack, outro texto
+        {
+            cache->patterns.clear();
+            cache->channelIds = std::move (ids);
+        }
     }
+
+    std::set<juce::String> written;
+
+    for (auto& pat : p.patterns)
+    {
+        w.item();
+
+        if (cache == nullptr)
+        {
+            writePattern (pat);
+            continue;
+        }
+
+        written.insert (pat.id);
+        const auto it = cache->patterns.find (pat.id);
+
+        if (it != cache->patterns.end() && it->second.first == pat)
+        {
+            w.raw (it->second.second);
+            ++cache->hits;
+            continue;
+        }
+
+        const auto start = w.position();
+        writePattern (pat);
+        cache->patterns[pat.id] = { pat, w.bytesFrom (start) };
+        ++cache->misses;
+    }
+
+    if (cache != nullptr)   // padrão apagado: o texto dele sai da memória
+        for (auto it = cache->patterns.begin(); it != cache->patterns.end();)
+            it = written.count (it->first) == 0 ? cache->patterns.erase (it) : std::next (it);
 
     w.endArray();
 
@@ -3076,6 +3160,9 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                             n.velocity = getInt (no, "vel", 100);
                             n.slide = getBool (no, "slide", false);
                             n.muted = getBool (no, "muted", false);
+                            n.repeat = juce::jlimit (0, ticksPerBeat * 4, getInt (no, "repeat", 0));   // note repeat (12/12)
+                            n.pan = juce::jlimit (-100, 100, getInt (no, "pan", 0));                   // pan da nota (12/12)
+                            n.release = juce::jlimit (0, 5000, getInt (no, "release", 0));             // release da nota (12/12)
 
                             // pitch bend e mod wheel (26/10): opcionais; o normalise arruma os pontos
                             for (auto [curveKey, kind] : { std::pair { "pitch", curves::Kind::pitch }, std::pair { "mod", curves::Kind::mod } })

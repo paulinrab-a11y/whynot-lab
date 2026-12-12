@@ -7,6 +7,7 @@
 #include "../dsp/Master.h"
 #include "../engine/Exporter.h"
 #include "../engine/KitGenerator.h"
+#include "../engine/MidiPreview.h"
 #include "../engine/Mp3Encoder.h"
 #include "../engine/FlacExport.h"
 #include "../engine/PianoLibrary.h"
@@ -444,6 +445,9 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     // MIDI learn (bloco 4d): os knobs e faders do controlador
     recording->onLiveControl = [this] (int channel, int cc, int value) { handleMidiControl (channel, cc, value); };
 
+    // encaixe na escala com o teclado MIDI físico (12/12): a nota do controlador passa pelo liveNote, que encaixa
+    recording->onDirectNote = [this] (int key, int velocity, bool on) { liveNote ({}, key, velocity, on); };
+
     // tom do beat: uma thread de trabalho só para isso, também sem janela (o audio.detectKey da IA)
     beatKeys = std::make_unique<BeatKeyAnalyzer>();
     beatKeys->onAnalysed = [this] (const juce::File& f) { if (onBeatKey) onBeatKey (f); };
@@ -670,7 +674,7 @@ void AppController::projectChanged (const ProjectModel&)
 void AppController::syncProjector()
 {
     syncPending = false;
-    projector->sync (model.get(), model.projectFolder());
+    projector->sync (model.get(), model.projectFolder(), std::exchange (pendingSync, change::Mask (0)));
     applyTransportLoop();
     syncMonitoring();
     requestBeatKeys();
@@ -2027,6 +2031,30 @@ void AppController::stopAudition()
         setAudition (false, 0.0f);
 }
 
+bool AppController::renderMix (const Project& p, bool song, juce::AudioBuffer<float>& out, double& sampleRate)
+{
+    capturePluginStates();
+    const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-check", ".wav", false);
+    bool ok = false;
+
+    if (renderToWav (engine, cache, p, model.projectFolder(), song, 1, wav, catalog.get(), 48000.0, 32, RenderAudition {}).wasOk())
+    {
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+
+        if (std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (wav)); reader != nullptr && reader->lengthInSamples > 0)
+        {
+            out.setSize (2, (int) reader->lengthInSamples);
+            reader->read (&out, 0, out.getNumSamples(), 0, true, true);   // mono vira os dois lados
+            sampleRate = reader->sampleRate;
+            ok = true;
+        }
+    }
+
+    wav.deleteFile();
+    return ok;
+}
+
 float AppController::renderLoudness (const Project& p, bool song, bool bypassInserts, float trimDb)
 {
     capturePluginStates();
@@ -3324,6 +3352,25 @@ bool AppController::setMidiInputEnabled (const juce::String& nameOrId, bool on)
     return false;
 }
 
+void AppController::setLiveScaleSnap (bool on)
+{
+    if (scaleSnap == on)
+        return;
+
+    scaleSnap = on;
+
+    if (recording != nullptr)
+        recording->setDirectNotes (on);
+
+    // desligando, solta as notas encaixadas que ainda soam (a soltura do aparelho agora vai direto, na tecla crua)
+    if (! on)
+        for (const auto& [key, note] : std::map<int, int> (snappedHeld))
+            liveNote ({}, key, 0, false);
+
+    liveInputCount = -1;   // rotear de novo: o controlador volta a tocar direto, ou deixa de tocar
+    routeLiveInputs();
+}
+
 void AppController::setLiveChannel (const juce::String& channel)
 {
     liveChannelId = channel;
@@ -3336,7 +3383,8 @@ void AppController::routeLiveInputs()
     if (headless)
         return;
 
-    auto* track = liveChannelId.isEmpty() ? nullptr : projector->trackFor (liveChannelId);
+    // com o encaixe na escala ligado, o controlador não toca direto: a nota vem pelo RecordEngine e o liveNote encaixa
+    auto* track = liveChannelId.isEmpty() || scaleSnap ? nullptr : projector->trackFor (liveChannelId);
     const auto target = track != nullptr ? track->itemID : te::EditItemID();
     juce::Array<te::InputDeviceInstance*> inputs;
 
@@ -3432,8 +3480,8 @@ bool AppController::liveNote (const juce::String& channel, int key, int velocity
     const auto target = channel.isNotEmpty() ? channel : liveChannelId;
 
     // Encaixar na escala (08/12): a nota vira a da escala mais perto (empate: a de baixo). A soltura vai para a nota
-    // que soou, mesmo se a escala mudou no meio. Shortcut: o teclado MIDI físico toca pelo Tracktion e não passa
-    // aqui; para ele, seria preciso desligar a monitoração do Tracktion e reinjetar pela thread de mensagem.
+    // que soou, mesmo se a escala mudou no meio. O teclado MIDI físico também passa aqui com o encaixe ligado (12/12:
+    // setLiveScaleSnap tira o alvo dele e o RecordEngine manda as notas pelo onDirectNote).
     if (on && scaleSnap)
     {
         const auto& p = model.get();
@@ -3563,6 +3611,10 @@ bool AppController::previewFile (const juce::File& file)
 {
     if (headless || engine.getDeviceManager().deviceManager.getCurrentAudioDevice() == nullptr)
         return false;
+
+    // .mid (12/12): as notas num timbre simples, no andamento do arquivo (sem andamento: o do projeto)
+    if (midipreview::isMidiFile (file))
+        return preview.play (midipreview::render (file, 48000.0, model.get().bpm), 48000.0);
 
     return preview.play (file, engine.getAudioFileFormatManager().readFormatManager);
 }

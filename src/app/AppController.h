@@ -120,7 +120,7 @@ public:
     void setLiveChannel (const juce::String&) override;
     juce::String liveChannel() const override   { return liveChannelId; }
     bool liveNote (const juce::String& channel, int key, int velocity, bool on) override;
-    void setLiveScaleSnap (bool on) override   { scaleSnap = on; }
+    void setLiveScaleSnap (bool on) override;
     bool liveScaleSnap() const override        { return scaleSnap; }
     StepRecord stepRecord() const override                 { return stepRec; }
     void setStepRecord (const StepRecord& s) override      { stepRec = s; stepHeld.clear(); }
@@ -143,6 +143,7 @@ public:
     juce::String soloedInsert() const override   { return soloInsertId; }
     bool isAuditioning() const override         { return auditionOn; }
     float renderLoudness (const Project&, bool song, bool bypassInserts, float trimDb) override;
+    bool renderMix (const Project&, bool song, juce::AudioBuffer<float>& out, double& sampleRate) override;
 
     // AppServices: gravação (3.5). Com o REC ligado, o play grava e o stop guarda o take.
     RecordEngine* recorder() override           { return recording.get(); }
@@ -358,6 +359,7 @@ private:
     struct DeferredSync;
 
     void projectChanged (const ProjectModel&) override;
+    void projectChangedMasked (const ProjectModel& m, change::Mask what) override   { pendingSync |= change::normalised (what); projectChanged (m); }
     void syncProjector();
     void installPluginLoader();
     void recoverFromPluginCrash();
@@ -447,6 +449,7 @@ private:
     std::unique_ptr<piano::Prefetch> pianoPrefetch; // carga do WHYNOT Piano ao abrir (só com janela)
     std::unique_ptr<AutomationRecording> automationRecording;   // (26/10) gravar automação; sai antes do motor
     bool syncPending = false;
+    change::Mask pendingSync = 0;   // o que mudou desde o último sync do motor (somado no gesto); 0 = tudo
     juce::Range<int> timeSelection;
     int needleTicks = 0;                            // a agulha: o play do modo SONG começa aqui e o stop volta para cá
     int patternStartTicks = 0;                      // (29/10) o começo do play no PAT, dentro do padrão patternStartFor

@@ -204,9 +204,15 @@ set(WHYNOT_SOURCES
     src/app/selftest/Automation.cpp
     src/app/selftest/AutomationRecord.cpp
     src/app/selftest/AutosaveGuard.cpp
+    src/app/selftest/AutoPan.cpp
     src/app/selftest/AutomationShapes.cpp
     src/app/selftest/BeatKey.cpp
+    src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp
+    src/app/selftest/ChannelDuplicate.cpp
+    src/app/selftest/CheckLoudness.cpp
+    src/app/selftest/CheckMix.cpp
+    src/app/selftest/CheckMono.cpp
     src/app/selftest/CommandParams.cpp
     src/app/selftest/Cleanup.cpp
     src/app/selftest/ChannelColour.cpp
@@ -216,10 +222,12 @@ set(WHYNOT_SOURCES
     src/app/selftest/Core.cpp
     src/app/selftest/CrashNotice.cpp
     src/app/selftest/Design.cpp
+    src/app/selftest/Examples.cpp
     src/app/selftest/Favorites.cpp
     src/app/selftest/Finishing.cpp
     src/app/selftest/FlacExport.cpp
     src/app/selftest/Fluidity.cpp
+    src/app/selftest/FollowRhythm.cpp
     src/app/selftest/GainReduction.cpp
     src/app/selftest/Groove.cpp
     src/app/selftest/Groups.cpp
@@ -228,18 +236,26 @@ set(WHYNOT_SOURCES
     src/app/selftest/ItemChannel.cpp
     src/app/selftest/Isolated.cpp
     src/app/selftest/Library.cpp
+    src/app/selftest/Load.cpp
     src/app/selftest/MidiChannel.cpp
     src/app/selftest/Mixing.cpp
     src/app/selftest/NoteChop.cpp
     src/app/selftest/NoteFlip.cpp
+    src/app/selftest/NoteLengths.cpp
     src/app/selftest/NoteQuantize.cpp
+    src/app/selftest/NoteShuffle.cpp
+    src/app/selftest/NoteStretch.cpp
+    src/app/selftest/NoteThin.cpp
+    src/app/selftest/NoteTrim.cpp
     src/app/selftest/NoteTune.cpp
     src/app/selftest/OggExport.cpp
     src/app/selftest/Palette.cpp
+    src/app/selftest/PatternDouble.cpp
     src/app/selftest/Performance.cpp
     src/app/selftest/Piano.cpp
     src/app/selftest/Picote.cpp
     src/app/selftest/PitchBend.cpp
+    src/app/selftest/PlayHint.cpp
     src/app/selftest/PlaylistBlocks.cpp
     src/app/selftest/PluginGlide.cpp
     src/app/selftest/Plugins.cpp
@@ -256,6 +272,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/SamplerBend.cpp
     src/app/selftest/ScaleSnap.cpp
     src/app/selftest/ScreenNotices.cpp
+    src/app/selftest/SidechainDuck.cpp
     src/app/selftest/SoundTags.cpp
     src/app/selftest/Tempo.cpp
     src/app/selftest/Templates.cpp
@@ -277,6 +294,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/StepFill.cpp
     src/app/selftest/StepFine.cpp
     src/app/selftest/StepGate.cpp
+    src/app/selftest/StepHumanize.cpp
     src/app/selftest/StepMod.cpp
     src/app/selftest/StepRamp.cpp
     src/app/selftest/StepRecord.cpp
@@ -289,7 +307,16 @@ set(WHYNOT_SOURCES
     src/app/selftest/Update.cpp
     src/app/selftest/UxReview.cpp
     src/app/selftest/VelocityShape.cpp
+    src/app/selftest/Vocoder.cpp
+    src/app/selftest/MidiScaleSnap.cpp
+    src/app/selftest/NoteRepeat.cpp
+    src/app/selftest/MidiPreview.cpp
+    src/app/selftest/Declip.cpp
+    src/app/selftest/NotePan.cpp
+    src/app/selftest/NoteRelease.cpp
+    src/app/selftest/Deverb.cpp
     src/app/selftest/Voice.cpp
+    src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp
     src/app/selftest/WarpCapture.cpp
     src/app/selftest/WnlFuzz.cpp
@@ -353,6 +380,7 @@ set(WHYNOT_SOURCES
     src/dsp/Tune.cpp
     src/dsp/Vintage.cpp
     src/dsp/Vocal.cpp
+    src/dsp/Vocoder.cpp
     src/dsp/VoicePitch.cpp
     src/ideas/Analysis.cpp
     src/ideas/Generator.cpp
@@ -361,6 +389,7 @@ set(WHYNOT_SOURCES
     src/ideas/Prompt.cpp
     src/ideas/Theory.cpp
     src/library/DeckPlayer.cpp
+    src/library/Examples.cpp
     src/library/ImportDialog.cpp
     src/library/PreviewRenderer.cpp
     src/library/ProjectImport.cpp
@@ -376,6 +405,7 @@ set(WHYNOT_SOURCES
     src/engine/KitGenerator.cpp
     src/engine/MidiExport.cpp
     src/engine/MidiImport.cpp
+    src/engine/MidiPreview.cpp
     src/engine/Mp3Encoder.cpp
     src/engine/PianoLibrary.cpp
     src/engine/PluginHost.cpp

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../model/ProjectModel.h"
+#include "../model/WnlFormat.h"
 #include "ChangeScope.h"
 #include "Params.h"
 
@@ -230,6 +231,9 @@ struct AppServices
     /** LUFS integrado de um render do projeto (1 passada), com a audição dada; -100 = sem som ou erro. */
     virtual float renderLoudness (const Project&, bool /*song*/, bool /*bypassInserts*/, float /*trimDb*/)   { return -100.0f; }
 
+    /** Checar a mix (12/12): o render do projeto como ele sai no export (1 passada), em `out`; false = sem som ou erro. */
+    virtual bool renderMix (const Project&, bool /*song*/, juce::AudioBuffer<float>& /*out*/, double& /*sampleRate*/)   { return false; }
+
     // Gravação (entrega 3.5). Sem gravador (nullptr), os comandos record.* recusam.
     virtual RecordEngine* recorder()   { return nullptr; }
 
@@ -365,6 +369,10 @@ public:
         estragada; fora dele, não troque. */
     std::function<juce::Result (const juce::String& json, Project& out)> readSnapshot;
     bool canUndo() const               { return undoManager.canUndo(); }
+    /** Quantas vezes a foto do antes saiu da do comando anterior, e quantas precisou do toJson (teste de carga). */
+    std::pair<int, int> snapshotReuseCount() const noexcept   { return { snapshotReuses, snapshotMisses }; }
+    /** Padrões que saíram do texto guardado nas fotos, e os que foram escritos de novo (teste de carga). */
+    std::pair<int, int> patternJsonCount() const noexcept     { return { jsonCache.hits, jsonCache.misses }; }
     bool canRedo() const               { return undoManager.canRedo(); }
     juce::String undoDescription() const   { return undoManager.getUndoDescription(); }
     juce::String redoDescription() const   { return undoManager.getRedoDescription(); }
@@ -433,6 +441,13 @@ private:
     int batchDepth = 0;   // > 0 dentro de um runBatch: o run() não empilha desfazer (o lote empilha um só)
     juce::String historyError;         // a foto que não abriu no undo() ou redo() em andamento
     bool replayingHistory = false;     // devolvendo um passo ao lugar depois da falha: as fotos não são aplicadas
+
+    // A foto do depois do último comando e o projeto dela (carga, 12/12): se ninguém mexeu no projeto entre um comando
+    // e o seguinte (o == confere), a foto do antes do seguinte é esta, sem outro toJson.
+    std::optional<Project> lastSnapshotProject;
+    juce::String lastSnapshotJson;
+    int snapshotReuses = 0, snapshotMisses = 0;
+    wnl::PatternJsonCache jsonCache;   // o texto dos padrões que não mudaram, para as fotos (carga, 12/12)
 };
 
 /** Registra todos os comandos da entrega 3.1. */
@@ -446,6 +461,10 @@ void registerPluginCommands (CommandRegistry&);
 
 /** Efeitos nativos nos inserts, envios, papéis das trilhas e estilos de mixagem (entrega 3.3). */
 void registerMixCommands (CommandRegistry&);
+
+/** Voz pronta (12/12): a cadeia de voz principal do estilo de mixagem do projeto, com ids novos. O estilo é o que o
+    master tem aplicado; sem nenhum, o de trap. `style` recebe o id do estilo usado. */
+std::vector<Insert> vocalChainFor (const Project&, juce::String& style);
 
 /** MP3, MIDI, stems, versões e autosave (entrega 3.4). */
 void registerExportCommands (CommandRegistry&);

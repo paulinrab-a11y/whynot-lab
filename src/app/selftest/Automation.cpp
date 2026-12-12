@@ -128,7 +128,7 @@ void runAutomationSelfTest (SelfTestContext& ctx)
     filterParams->setProperty ("cutoff", 1000);
     filterParams->setProperty ("slope", 1);   // 24 dB/oitava: o brilho acompanha o corte de perto
     app.run ("mixer.setInsertParam", args ({ { "track", mx }, { "insert", ins }, { "params", juce::var (filterParams) } }));
-    rep.check (added.ok && ch != nullptr && ins.isNotEmpty(), "ruído na playlist e um filtro passa-baixas (1 kHz, 24 dB/oitava) na trilha dele"_t);
+    rep.check (added.ok && mx.isNotEmpty() && ins.isNotEmpty(), "ruído na playlist e um filtro passa-baixas (1 kHz, 24 dB/oitava) na trilha dele"_t);
 
     const double bar = ticksToSeconds (ticksPerBar4, 140.0);
     const double songEnd = 4.0 * bar;

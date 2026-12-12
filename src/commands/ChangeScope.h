@@ -110,7 +110,7 @@ namespace whynot::changescope
     /** Conferidos: mexem só no domínio do prefixo. */
     inline constexpr std::string_view byPrefix[] = {
         "pianoroll.addNotes", "pianoroll.updateNotes", "pianoroll.removeNotes", "pianoroll.clear",
-        "pianoroll.stepsToNotes", "pianoroll.transform", "pianoroll.importMidi", "pianoroll.setNoteCurve",
+        "pianoroll.stepsToNotes", "pianoroll.followRhythm", "pianoroll.transform", "pianoroll.importMidi", "pianoroll.setNoteCurve",
         "pianoroll.compTake",   // comping de MIDI (10/12): troca as notas do padrão pelas de uma volta
         "steps.set", "steps.setGrid", "steps.setResolution", "steps.clear", "steps.fill", "steps.ramp", "steps.shift", "steps.transform", "pattern.rename", "pattern.setLength", "playlist.updateItem",
         "playlist.splitByChannel", "playlist.stretchItem", "playlist.splitItem", "playlist.removeItem",
@@ -119,7 +119,7 @@ namespace whynot::changescope
         "playlist.cutAt", "playlist.removeSpace", "playlist.insertSpace", "playlist.chopItem", "automation.addLane", "automation.shape",
         "automation.setPoints", "automation.removeLane", "automation.setTension", "mixer.setVolume", "mixer.setPan",
         "mixer.setMute", "mixer.setSolo", "mixer.setOutput", "mixer.rename", "mixer.addInsert", "mixer.moveInsert",
-        "mixer.setInsertParam", "mixer.setInsertBypass", "mixer.loadInsertPreset", "mixer.setInsertSidechain",
+        "mixer.setInsertParam", "mixer.setInsertBypass", "mixer.loadInsertPreset", "mixer.setInsertSidechain", "mixer.duck",
         "mixer.setSend", "mixer.removeSend", "mixer.setRole", "mixer.addTrack", "mixer.setMacro", "mixer.mapMacro",
         "mixer.unmapMacro", "mixer.setFrozen", "mixer.addPluginInsert", "channel.setMono", "channel.setOneShot",
         "channel.setChoke", "channel.setSwing", "channel.setGlide", "channel.setSampler", "channel.detectRoot",
@@ -135,7 +135,7 @@ namespace whynot::changescope
         // efeitos de afinação, importar, reamostrar, consolidar, o take gravado, armar canal e trilha, e o
         // midiMap (que não tem bit)
         "channel.addSampler", "channel.addAudio", "channel.addPiano", "channel.addSynth", "channel.addPlugin",
-        "channel.addSlicer", "channel.addKit", "channel.remove", "channel.renderInPlace", "mixer.removeTrack",
+        "channel.addSlicer", "channel.addKit", "channel.duplicate", "channel.remove", "channel.renderInPlace", "mixer.removeTrack",
         "playlist.addItem", "project.setKey", "project.resample", "project.importFrom", "project.cleanup", "project.setProducerTag", "audio.consolidate",
         "record.commitTake", "record.arm", "midi.map", "midi.unmap",
 
@@ -143,7 +143,7 @@ namespace whynot::changescope
         // notetune::, blockfile::, o Ideias). Quem conferir pode trocar pela máscara certa em `exceptions`.
         "audio.toMidi", "audio.setNoteTune", "audio.editNotes", "audio.splitNote", "audio.mergeNotes",
         "audio.tuneToScale", "audio.clearNoteTune", "audio.removeSilence", "audio.setProperties", "audio.normalize",
-        "audio.reverse", "audio.matchBpm", "audio.warpToProject", "audio.extractGroove", "ideas.generate",
+        "audio.reverse", "audio.declip", "audio.deverb", "audio.matchBpm", "audio.warpToProject", "audio.extractGroove", "ideas.generate",
         "record.setMonitor", "record.voice", "record.captureMidi", "record.captureAudio", "takes.choose", "takes.cut",
         // arranjos alternativos (08/12): trocam a playlist inteira (e as raias que gravam numa trilha do mixer)
         "arrangement.add", "arrangement.select", "arrangement.rename", "arrangement.delete",
@@ -170,7 +170,7 @@ namespace whynot::changescope
         "mixer.deleteInsertPreset", "mixer.listChains", "mixer.macros", "mixer.saveChain", "mixer.saveInsertPreset",
         "mixer.showInsert", "mixer.soloInsert", "piano.listPresets", "piano.status", "pianoroll.inspectMidi", "pianoroll.loopTakes", "pianoroll.stepRecord", "playlist.gotoMarker",
         "plugin.openEditor", "plugin.parameters", "plugin.setOnTop", "plugin.setParameter", "plugins.blocked", "plugins.list",
-        "plugins.scan", "plugins.setFolders", "plugins.unblock", "project.autosave", "project.exportFlac", "project.exportMidi", "project.exportOgg",
+        "plugins.scan", "plugins.setFolders", "plugins.unblock", "project.autosave", "project.checkLoudness", "project.checkMix", "project.checkMono", "project.exportFlac", "project.exportMidi", "project.exportOgg",
         "project.exportMp3", "project.producerTag", "project.exportPack", "project.exportStems", "project.exportWav", "project.new",
         "project.open", "project.save", "project.saveNewVersion", "record.cancel", "record.guide",
         "record.inputDevices", "record.note", "record.setCountIn", "record.setHeadphones", "record.setInput",

@@ -1,6 +1,8 @@
 #include "CommandRegistry.h"
 #include "../automation/Macros.h"
 #include "../dsp/FxCatalog.h"
+#include "../dsp/MixCheck.h"
+#include "MixReport.h"
 #include "../engine/UserMix.h"
 
 #include <optional>
@@ -52,7 +54,7 @@ namespace
     }
 
     /** Os efeitos que levam o tom e a escala do projeto: a afinação e a harmonia. */
-    bool usesProjectKey (const juce::String& type)   { return type == "tune" || type == "harmony"; }
+    bool usesProjectKey (const juce::String& type)   { return type == "tune" || type == "harmony" || type == "vocoder"; }
 
     /** A afinação e a harmonia usam o tom e a escala do projeto (mesma ordem de escalas do Project). */
     void useProjectKey (const Project& p, Insert& ins)
@@ -490,10 +492,178 @@ namespace
 
         return object ({ { "macro", index + 1 }, { "name", macros::displayName (mac, index) }, { "value", mac.value }, { "links", links } });
     }
+
+    // Checar a mix (12/12): o veredito do volume e do mono em palavras de iniciante
+    juce::var loudnessVerdict (const dsp::LoudnessReport& m, float target)
+{
+    auto round1 = [] (float v) { return juce::roundToInt (v * 10.0f) / 10.0; };
+    const float diff = target - m.integrated;   // + = falta volume
+    const auto db = juce::String (std::abs (diff), 1) + " dB";
+    juce::String verdict, advice;
+
+    if (std::abs (diff) <= 1.0f)
+    {
+        verdict = "no alvo";
+        advice = "O volume está no alvo do streaming. Não precisa mexer."_t;
+    }
+    else if (diff > 0.0f)
+    {
+        verdict = "baixo";
+        advice = "Está "_t + db + " abaixo do alvo: o streaming não sobe a música, ela vai soar mais baixa que as outras. "
+                 "Suba o ganho do limitador do master em uns "_t + db + "."_t;
+    }
+    else
+    {
+        verdict = "alto";
+        advice = "Está "_t + db + " acima do alvo: o streaming vai baixar a música "_t + db + " e o volume extra só tira "
+                 "a força das batidas. Pode baixar o ganho do limitador do master."_t;
+    }
+
+    const bool peakHigh = m.truePeak > -1.0f;
+
+    if (peakHigh)
+        advice << " " << "O pico passa de -1 dBTP: ponha o teto do limitador em -1 dB para não distorcer no MP3 e no streaming."_t;
+
+    return object ({ { "integrated", round1 (m.integrated) }, { "shortTermMax", round1 (m.shortTermMax) },
+                     { "truePeak", round1 (m.truePeak) }, { "target", round1 (target) },
+                     { "diffDb", round1 (diff) }, { "verdict", verdict }, { "peakHigh", peakHigh }, { "advice", advice } });
+}
+
+juce::var monoVerdict (const dsp::MonoReport& m)
+{
+    auto round2 = [] (float v) { return juce::roundToInt (v * 100.0f) / 100.0; };
+    juce::StringArray problems;
+
+    if (m.correlation < 0.0f)
+        problems.add ("A fase está invertida entre os lados (correlação "_t + juce::String (m.correlation, 2)
+                      + "): em mono, partes da música somem. Procure o efeito de estéreo largo ou o sample com a fase trocada."_t);
+
+    if (m.monoLossDb > 3.0f)
+        problems.add ("Em mono a música cai "_t + juce::String (m.monoLossDb, 1)
+                      + " dB: no celular vai soar fraca. Diminua o estéreo dos efeitos de alargar."_t);
+
+    if (m.lowCorrelation < 0.8f)
+        problems.add ("O grave está aberto em estéreo (correlação "_t + juce::String (m.lowCorrelation, 2)
+                      + " abaixo de 150 Hz): deixe o 808 e o kick no centro, sem efeito de estéreo."_t);
+
+    const auto advice = problems.isEmpty() ? juce::String ("A mix funciona em mono: nada some quando os lados se somam."_t)
+                                           : problems.joinIntoString (" ");
+    return object ({ { "correlation", round2 (m.correlation) }, { "lowCorrelation", round2 (m.lowCorrelation) },
+                     { "monoLossDb", round2 (m.monoLossDb) }, { "ok", problems.isEmpty() }, { "advice", advice } });
+}
+}
+
+std::vector<Insert> vocalChainFor (const Project& p, juce::String& styleId)
+{
+    const auto* master = p.findMixer (masterTrackId);
+    const dsp::MixStyle* chosen = nullptr;
+
+    // o estilo aplicado: a cadeia do master igual à dele, efeito por efeito e preset por preset
+    for (auto& s : dsp::allStyles())
+    {
+        if (master == nullptr || master->inserts.size() != s.master.size())
+            continue;
+
+        bool same = true;
+
+        for (size_t i = 0; i < s.master.size() && same; ++i)
+            same = master->inserts[i].type == s.master[i].type
+                   && master->inserts[i].preset == juce::String (s.master[i].preset != nullptr ? s.master[i].preset : "");
+
+        if (same)
+        {
+            chosen = &s;
+            break;
+        }
+    }
+
+    if (chosen == nullptr)
+        chosen = dsp::findStyle ("trap");
+
+    const auto* recipe = chosen != nullptr ? chosen->recipeFor ("vocal") : nullptr;
+
+    if (recipe == nullptr)
+        return {};
+
+    styleId = chosen->id;
+    return buildChain (p, recipe->chain);
 }
 
 void registerMixCommands (CommandRegistry& r)
 {
+    // checar o mono (12/12): a mix somada num lado só (celular, caixa de som), com o que fazer
+    r.add ({ "project.checkMono", "Checar o mono e a fase"_t,
+             schema ({ { "song", "boolean", false, "Medir a playlist; padrão = o modo PAT/SONG atual"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 const auto& p = c.model.get();
+                 juce::AudioBuffer<float> audio;
+                 double rate = 0.0;
+
+                 if (! c.app.renderMix (p, params::boolean (a, "song", p.songMode), audio, rate))
+                     return CommandResult::fail ("Não deu para renderizar a música."_t);
+
+                 if (audio.getMagnitude (0, audio.getNumSamples()) < 1.0e-4f)
+                     return CommandResult::fail ("Não há som para medir: ponha notas no padrão ou blocos na playlist."_t);
+
+                 return CommandResult::success (monoVerdict (dsp::measureMono (audio, rate)));
+             } });
+
+    // checar o volume (12/12): a música inteira medida como sai no export, contra o alvo do streaming, com o que fazer
+    r.add ({ "project.checkLoudness", "Checar o volume da música"_t,
+             schema ({ { "target", "number", false, "Alvo em LUFS, -24 a -6 (padrão -14, o das plataformas de streaming)"_t },
+                       { "song", "boolean", false, "Medir a playlist; padrão = o modo PAT/SONG atual"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 const float target = (float) params::number (a, "target", -14.0);
+
+                 if (target < -24.0f || target > -6.0f)
+                     return CommandResult::fail ("O alvo vai de -24 a -6 LUFS."_t);
+
+                 const auto& p = c.model.get();
+                 juce::AudioBuffer<float> audio;
+                 double rate = 0.0;
+
+                 if (! c.app.renderMix (p, params::boolean (a, "song", p.songMode), audio, rate))
+                     return CommandResult::fail ("Não deu para renderizar a música."_t);
+
+                 const auto m = dsp::measureLoudness (audio, rate);
+
+                 if (m.integrated <= -70.0f)
+                     return CommandResult::fail ("Não há som para medir: ponha notas no padrão ou blocos na playlist."_t);
+
+                 return CommandResult::success (loudnessVerdict (m, target));
+             } });
+
+    // checar a mix (12/12): o volume e o mono com um render só (o painel Arquivo > Checar a mix)
+    r.add ({ "project.checkMix", "Checar a mix"_t,
+             schema ({ { "target", "number", false, "Alvo em LUFS, -24 a -6 (padrão -14)"_t },
+                       { "song", "boolean", false, "Medir a playlist; padrão = o modo PAT/SONG atual"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 const float target = (float) params::number (a, "target", -14.0);
+
+                 if (target < -24.0f || target > -6.0f)
+                     return CommandResult::fail ("O alvo vai de -24 a -6 LUFS."_t);
+
+                 const auto& p = c.model.get();
+                 juce::AudioBuffer<float> audio;
+                 double rate = 0.0;
+
+                 if (! c.app.renderMix (p, params::boolean (a, "song", p.songMode), audio, rate))
+                     return CommandResult::fail ("Não deu para renderizar a música."_t);
+
+                 const auto m = dsp::measureLoudness (audio, rate);
+
+                 if (m.integrated <= -70.0f)
+                     return CommandResult::fail ("Não há som para medir: ponha notas no padrão ou blocos na playlist."_t);
+
+                 const auto loudness = loudnessVerdict (m, target);
+                 const auto mono = monoVerdict (dsp::measureMono (audio, rate));
+                 return CommandResult::success (object ({ { "loudness", loudness }, { "mono", mono },
+                                                          { "report", mixReportText (loudness, mono) } }));
+             } });
+
     r.add ({ "mixer.compare", "Comparar sem efeitos"_t,
              schema ({ { "mode", "string", true,
                          "off = normal; bypass = todos os inserts em bypass e envios desligados; "
@@ -981,6 +1151,80 @@ void registerMixCommands (CommandRegistry& r)
 
                  t.insert->sidechain = source;
                  return CommandResult::success();
+             } });
+
+    // Sidechain em um clique (12/12): o compressor com o preset de sidechain na trilha do canal, disparado pela trilha
+    // do kick. Rodar de novo troca a força ou o disparo do mesmo compressor, em vez de pôr outro.
+    r.add ({ "mixer.duck", "Sidechain em um clique"_t,
+             schema ({ { "channel", "string", true, "Canal que abaixa (o 808, o baixo, a melodia)"_t },
+                       { "source", "string", false, "Canal que dispara; padrão = o canal com \"kick\" no nome"_t },
+                       { "strength", "string", false, "forte (padrão: o 808 abre espaço a cada batida) ou leve (discreto)"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 const auto* ch = p.findChannel (params::string (a, "channel"));
+
+                 if (ch == nullptr)
+                     return CommandResult::fail ("Canal não encontrado."_t);
+
+                 auto sourceId = params::string (a, "source");
+
+                 if (sourceId.isEmpty())
+                     for (auto& other : p.channels)
+                         if (other.id != ch->id && ! other.isAudio() && other.name.containsIgnoreCase ("kick"))
+                         {
+                             sourceId = other.id;
+                             break;
+                         }
+
+                 const auto* source = p.findChannel (sourceId);
+
+                 if (source == nullptr)
+                     return CommandResult::fail ("Não achei o kick: diga qual canal dispara."_t);
+
+                 auto* track = p.findMixer (ch->output);
+                 const auto* trigger = p.findMixer (source->output);
+
+                 if (track == nullptr || track->isMaster())
+                     return CommandResult::fail ("O canal "_t + ch->name + " sai direto no master: dê a ele uma trilha do mixer antes.");
+
+                 if (trigger == nullptr || trigger->isMaster())
+                     return CommandResult::fail ("O canal "_t + source->name + " sai direto no master: dê a ele uma trilha do mixer antes.");
+
+                 if (trigger->id == track->id || p.reaches (track->id, trigger->id))
+                     return CommandResult::fail ("Os dois canais saem pela mesma trilha (ou uma recebe a outra): o sidechain não tem como abaixar só um."_t);
+
+                 const auto strength = params::string (a, "strength", "forte");
+
+                 if (strength != "forte" && strength != "leve")
+                     return CommandResult::fail ("Força: forte ou leve."_t);
+
+                 const auto* info = dsp::findEffect ("comp");
+                 const auto* preset = dsp::findPreset ("comp", strength == "leve" ? "sidechain-soft" : "sidechain-duck");
+
+                 if (info == nullptr || preset == nullptr)
+                     return CommandResult::fail ("O compressor de sidechain não está no catálogo."_t);
+
+                 auto it = std::find_if (track->inserts.begin(), track->inserts.end(),
+                                         [] (const Insert& i) { return i.type == "comp" && i.preset.startsWith ("sidechain-"); });
+
+                 if (it == track->inserts.end())
+                 {
+                     if ((int) track->inserts.size() >= maxInserts)
+                         return CommandResult::fail ("A trilha do "_t + ch->name + " já tem os " + juce::String (maxInserts) + " efeitos. Remova um antes.");
+
+                     track->inserts.push_back (makeInsert (p, *info, preset));
+                     it = std::prev (track->inserts.end());
+                 }
+                 else
+                 {
+                     it->params = valuesFor (*info, preset);
+                     it->preset = preset->id;
+                     it->bypass = false;
+                 }
+
+                 it->sidechain = trigger->id;
+                 return CommandResult::success (object ({ { "track", track->id }, { "insert", it->id }, { "source", trigger->id } }));
              } });
 
     //==========================================================================

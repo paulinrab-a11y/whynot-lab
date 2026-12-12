@@ -129,6 +129,76 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    roll, chance, tom e pan junto) e **Inverter** liga os desligados e desliga os ligados (o contratempo do kick vira hat).
    Ctrl+Z volta. Pela IA: `steps.transform {channel, mode: "reverse" | "invert"}`.
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
+   **Teste de carga (12/12):** o autoteste monta um projeto de 100 canais e 50 padrões (4600 passos, 3200 notas, 100
+   blocos) e mede: montar, toJson, salvar, abrir com outro projeto aberto antes, os comandos do dia a dia (passo, nota,
+   trocar de padrão, volume, duplicar canal, desfazer) com o motor, de onde vem o tempo de um comando, o channel rack e a
+   playlist em 1920x1080 e a memória do processo depois de abrir e fechar o projeto 6 vezes (vazamento). Os números
+   ficam na seção "Carga" do relatório. O autoteste falha se o normalise (que roda em todo comando) voltar a custar
+   três quartos de uma foto do desfazer. Um comando que não muda nada não tira foto do desfazer, e a foto do antes sai
+   da do comando anterior quando o projeto continua igual a ela (o relatório conta quantas vezes).
+   As fotos escrevem de novo só o padrão que mudou: o texto dos outros sai do guardado, igual byte a byte (o relatório
+   mostra quantos), e o relatório traz o tempo de cada etapa do motor reconciliando o projeto.
+   O motor recebe o que mudou: mexer só no mixer (fader, pan, efeito) não reconcilia os canais.
+   A carga do áudio: o render do SONG inteiro do projeto grande, pelo mesmo grafo do Tracktion que toca ao vivo, diz
+   quanto de um núcleo ele pede em média (falha se passar de 50%). O autoteste roda sem placa de som; as falhas de
+   buffer ao vivo aparecem no medidor de CPU do app (comando audio.performance) tocando o projeto com a placa.
+   **O play que não toca nada (12/12):** apertou play e nada vai tocar? O pé da tela diz por quê e o que fazer: o padrão
+   está vazio, os canais estão no mudo, ou o modo é SONG com a playlist vazia (aperte PAT ou arraste o padrão para a
+   playlist).
+   **Dicas para começar (12/12):** menu **Ajuda > Dicas para começar...**: as 8 coisas que mais confundem na primeira
+   hora (PAT e SONG, não ouvir nada, o exemplo, o channel rack, o piano roll, o Ideias, o Ctrl+Z e o Checar a mix), uma
+   linha cada. **Ajuda > Mostrar o "Comece aqui"** traz de volta o cartão da primeira vez, mesmo depois do "Não mostrar
+   de novo".
+   **Projetos de exemplo (12/12):** menu **Arquivo > Abrir exemplo**, Trap ou Funk: um beat de 4 compassos que já toca
+   (bateria, 808 e melodia do WHYNOT Ideias, a partir do template do gênero, com o BPM e a mixagem dele). Aperte espaço
+   para ouvir e mexa à vontade; o exemplo é sempre o mesmo. Abrir troca o projeto aberto (o app pergunta se quer salvar).
+   **Checar a mix (12/12):** menu **Arquivo > Checar a mix (volume e mono)...**, antes de exportar: renderiza a música
+   (a playlist no modo SONG, o padrão no PAT) e mostra numa janela o volume contra o alvo do streaming (-14 LUFS) e o
+   mono, cada um com o que fazer. Pela IA: `project.checkMix {target?, song?}`, que dá as duas partes e o relatório
+   em texto com um render só.
+   **Checar o volume (12/12):** `project.checkLoudness {target?, song?}` renderiza a música como ela sai no export e mede
+   o LUFS integrado, o trecho mais alto e o pico real, contra o alvo do streaming (-14 LUFS por padrão). Devolve o
+   veredito (baixo, no alvo ou alto), quantos dB faltam ou sobram e o que fazer no limitador do master, em palavras de
+   iniciante; avisa quando o pico passa de -1 dBTP. Não muda o projeto.
+   **Checar o mono e a fase (12/12):** `project.checkMono {song?}` renderiza a música e mede a correlação entre os lados
+   (-1 = fase invertida, 1 = mono), a do grave abaixo de 150 Hz e quanto o volume cai somando os lados (o celular, a
+   caixa de som). Devolve ok e o que fazer: fase invertida, mais de 3 dB de queda em mono ou o grave aberto em estéreo
+   (o 808 e o kick fora do centro). Não muda o projeto. Para ouvir em mono, use o botão Mono do master.
+   **Cortar sobreposições (12/12):** no piano roll, menu **Editar > Cortar sobreposições**: a nota que passa do começo da
+   seguinte termina nele, e as curtas ficam como estão (o legato esticaria todas). Limpa o 808 gravado ao vivo, uma nota
+   por vez; as notas de um acorde vão juntas. Ctrl+Z desfaz. Pela IA: `pianoroll.transform {channel, op: "trim", ids?}`.
+   **Embaralhar as teclas (12/12):** no piano roll, menu **Editar > Embaralhar as teclas**: as notas (ou as escolhidas)
+   trocam de tecla entre si, ao acaso, sem sair do lugar no tempo. Num beat fatiado, cada tecla é uma fatia: é o flip
+   do sample do trap e do funk, a cada clique uma ordem nova. Ctrl+Z desfaz. Pela IA:
+   `pianoroll.transform {channel, op: "shuffle", ids?, seed?}`.
+   **O 808 no ritmo do kick (12/12):** botão direito no canal do 808, **Notas no ritmo de outro canal** e escolha o kick:
+   o 808 ganha uma nota em cada batida do kick (os passos ligados e as notas dele), cada uma até a próxima batida, com a
+   força da batida. As notas que o 808 tinha no padrão são trocadas. Depois é só subir ou descer as notas no piano roll.
+   Ctrl+Z desfaz. Pela IA: `pianoroll.followRhythm {channel, from, key?}`.
+   **Sidechain em um clique (12/12):** botão direito no canal do 808, **Sidechain: abaixar quando outro canal toca** e
+   escolha o kick (os canais com "kick" no nome vêm primeiro; **Leve** dá o discreto). O compressor de sidechain entra na
+   trilha do mixer do 808, já disparado pela trilha do kick. Repetir troca a força do mesmo compressor, sem pôr outro.
+   Os dois canais precisam de trilhas próprias no mixer (as que o app cria sozinho servem). Ctrl+Z desfaz. Pela IA:
+   `mixer.duck {channel, source?, strength?}` (sem source, o canal com "kick" no nome; strength forte ou leve).
+   **Humanizar a força dos passos (12/12):** botão direito no canal, **Preencher e girar passos > Humanizar a força**:
+   cada passo ligado ganha ou perde até 20 de força, ao acaso, para o hat de trap não soar de máquina. Ctrl+Z desfaz. Pela
+   IA: `steps.transform {channel, mode: "humanize", amount?, seed?}` (amount de 1 a 60; a mesma seed repete o resultado).
+   **Vocoder, a voz robô do funk (12/12):** no mixer, efeito **Vocoder** (categoria Voz) na trilha da voz, preset
+   **Robô do funk**: a voz fala numa nota no tom do projeto. **Coral de robôs** usa o acorde; **Sussurro**, ruído.
+   Para a voz falar no som do synth: portadora **Outra trilha** e o sidechain do vocoder na trilha do synth.
+   O **Volume automático** (ligado) deixa o robô no mesmo volume da voz que entra.
+   Detalhes em `docs/mixagem.md`.
+   **Auto pan e tremolo no BPM (12/12):** no mixer, efeito **Picote** na trilha do hat (ou do pad), preset **Hat que
+   passeia** (vai de um lado ao outro a cada 1/2 compasso) ou **Tremolo em colcheia**. Modo, grade e profundidade ficam na
+   janela do efeito; o movimento segue a música e só anda com ela tocando. Detalhes em `docs/mixagem.md`.
+   **Dobrar o padrão repetindo (12/12):** no menu do tamanho do padrão (canto direito do rack), **Dobrar, repetindo o que
+   já tem**: o padrão fica com o dobro de passos e a segunda metade sai igual à primeira (passos com força e tudo, a grade
+   de tercina e as notas do piano roll). É o loop de 1 compasso que vira 2 para variar o fim. Ctrl+Z desfaz. Pela IA:
+   `pattern.setLength {steps, repeat: true}`.
+   **Duplicar canal (12/12):** botão direito no nome do canal, **Duplicar canal (com os passos e as notas)**: a cópia
+   ("Hat 2") fica logo abaixo, com o mesmo som, os passos e as notas em todos os padrões, e uma trilha de mixer própria
+   com os mesmos efeitos. Para fazer a variação do hat ou dobrar o clap sem montar tudo de novo. Ctrl+Z desfaz. Pela IA:
+   `channel.duplicate {channel, name?}`. Os blocos da playlist e as raias de automação do original não são copiados.
    **Filtrar canais (11/12):** a caixa com a lupa no rodapé, ao lado de "Adicionar canal", mostra só os canais com o texto
    no nome ("hat" acha Hat e Open hat). É só a tela: o projeto não muda, e Esc limpa. O rodapé diz quantos aparecem.
    **Passos mais ricos (26/10):** **Ctrl+Shift + roda** muda o tom do passo (semitons sobre a nota do canal). **Shift + botão direito**
@@ -201,8 +271,12 @@ Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?,
     - **Arpejar os acordes** (07/12): escolha o modo (sobe, desce, sobe e desce, ao acaso) e a velocidade (1/8, 1/16, 1/16 tercina, 1/32), com 1 ou 2 oitavas. Cada acorde (notas que começam juntas) vira uma nota por vez até o fim da nota mais longa; nota solta e notas mudas ficam. Ctrl+Z volta o acorde. Pela IA: `pianoroll.transform` com `op: "arp"`, `mode`, `rate`, `octaves`, `gate` e `seed`.
     - **Quantizar com força** (10/12): puxa as notas para a grade de 1/16, 1/8 ou 1/16 tercina com 50 %, 75 % ou 100 % do caminho; com menos de 100 % o tempo aperta sem perder o balanço de quem tocou. "Início e fim" leva o fim das notas para a grade também. O **Alt+Q** continua encaixando o início de vez na grade da tela. Pela IA: `pianoroll.transform { op: "quantize", rate, amount, ends }`.
     - **Picotar** (1/8, 1/16, 1/16 tercina, 1/32, 1/32 tercina, e três "sumindo"): cada nota vira repetições da mesma tecla, do tamanho escolhido, até onde ela acabava. É o rolo de hi-hat do trap. Nas "sumindo", a força cai até 30 % na última. Nota menor que a repetição fica como está. Pela IA: `pianoroll.transform { op: "chop", rate, amount }`.
+    - **Note repeat** (12/12; 1/8, 1/16, 1/16 tercina, 1/32, 1/32 tercina, 1/64, ou Tirar): como o Picotar, mas a nota fica inteira no piano roll, com um risco em cada golpe, e toca em golpes no rate escolhido. Esticar a nota estica o rolo; trocar o rate não refaz nada. Vai no `.wnl`. Pela IA: `pianoroll.transform { op: "repeat", rate }` (`rate: "off"` tira).
     - **Flam** (curto, médio ou largo): uma nota da mesma tecla, com 60 % da força, 20, 40 ou 80 ticks antes de cada nota (o "tchá" do snare e do clap). Nota no começo do padrão anda para frente para caber o flam. Pela IA: `op: "flam"`.
     - **Espelhar: a grave vira a aguda** e **Espelhar no tempo** (08/12): nas teclas, cada nota troca de lugar em torno do meio entre a mais grave e a mais aguda (nenhuma sai da faixa); no tempo, a frase toca de trás para frente no mesmo trecho. Pela IA: `op: "flip", axis: "keys" | "time"`. As curvas de pitch e mod da nota não viram junto no espelho do tempo.
+    - **Meia velocidade** e **Dobro da velocidade** (12/12): o começo e a duração das notas (as escolhidas, ou todas) dobram ou caem pela metade a partir da primeira nota: o half-time do trap sem redesenhar a melodia. As curvas de pitch e mod esticam junto e o padrão cresce para caber. Pela IA: `op: "stretch", factor` de 0,25 a 4.
+    - **Duração igual: todas as notas com** 1/32, 1/16, 1/8, 1/4 ou 1/2 (12/12): as notas escolhidas, ou todas, passam a durar isso, sem mudar o começo: o staccato do pluck, o 808 de um tempo. Pela IA: `op: "lengths", rate` (1/32, 1/16t, 1/16, 1/8t, 1/8, 1/4, 1/2 ou 1 compasso).
+    - **Rarear: ficar com menos notas** (12/12): uma a cada 2, 3 ou 4 das notas escolhidas (ou de todas); as notas do mesmo começo, um acorde, contam como uma e saem ou ficam juntas. Para o hi-hat cheio demais ou o riff corrido. Pela IA: `op: "thin", every` (2 a 8) e `offset` (qual delas fica).
     - **Limitar a duas oitavas** (Dó2, Dó3 ou Dó4 até o Si duas oitavas acima): a nota fora da faixa muda de oitava até caber. Pela IA: `op: "limit", low, high` (a faixa precisa de pelo menos uma oitava).
     - **Gravar passo a passo**: com o som parado, cada nota que você toca no controlador MIDI ou no teclado-piano (Ctrl+T) entra no cursor laranja, com a força do toque e o tamanho da grade, e o cursor anda um passo. Teclas apertadas juntas viram acorde no mesmo passo. Começa no início do padrão; Ctrl+Z tira a última nota. Clique de novo no item para desligar. Pela IA: `pianoroll.stepRecord { on, channel, at, length }`.
     - **Forma da força** (subindo, descendo, onda em cada tempo, meio tempo ou compasso, e ao acaso): a força das notas segue a forma, a partir da nota mais forte, que fica como está. A onda de meio tempo no hi-hat de 1/16 dá o balanço forte-fraco. Feita de novo, dá o mesmo resultado (menos o ao acaso). Pela IA: `pianoroll.transform { op: "velocity", shape: "up" | "down" | "wave" | "random", amount, rate }`.
@@ -213,12 +287,14 @@ Para a IA: `channel.setSampler {channel, rootKey?, rootCents?, tune?, attackMs?,
     - **Carimbo de acorde**: escolha um acorde e cada clique do Desenhar põe o acorde inteiro, com o baixo na nota clicada. Os "da escala" usam as notas do tom (tríade, com 7ª, com 9ª); as formas fixas são maior, menor, quinta, sus2, sus4, 7ª e outras. **Esc** desliga. Enquanto o carimbo ou o encaixe estão ligados, um aviso fica no canto da grade.
 12. **Importar MIDI**: arraste um `.mid` tipo 0 ou 1 (pacote de acordes, melodia) para o piano roll, ou use Arquivo > Importar MIDI ou Editar > Importar MIDI no piano roll. Um cartão pergunta quais trilhas entram (todas ou uma; no tipo 0, uma por canal MIDI), se as notas trocam ou somam ao que o canal toca no padrão atual, e se começam no começo do padrão ou no compasso da agulha (no PAT, tocando ou pausado com Ctrl+Espaço). Enter importa e Esc cancela. Tom, força e duração vêm convertidos para 960 ticks por tempo; uma nota de força 0 no arquivo é o fim da nota anterior. Compassos vazios no começo do arquivo saem, o padrão cresce até 16 compassos, e o app avisa se o arquivo foi feito em outro BPM. Um Ctrl+Z desfaz tudo. Pela IA: `pianoroll.inspectMidi` lista as trilhas e `pianoroll.importMidi` aceita `track`, `replace` e `at`. O pitch bend e o mod wheel (CC1) do arquivo voltam como as curvas das notas (item 13).
     - **Exportar o MIDI só de um canal** (07/12): botão direito no nome do canal, no channel rack, > **Exportar o MIDI só deste canal...**. Sai um `.mid` com uma faixa só, a desse canal: o padrão atual no PAT, a música inteira no SONG (para mandar a melodia ou o 808 para outro produtor). Pela IA: `project.exportMidi` com `channels` (ids ou nomes); sem `channels`, todos os canais, como antes.
-13. **Pitch bend e mod wheel na nota**: a faixa de baixo tem três abas, à esquerda, embaixo do teclado: **Força**, **Pitch** e **Mod**.
+13. **Pitch bend e mod wheel na nota**: a faixa de baixo tem quatro abas, à esquerda, embaixo do teclado: **Força**, **Pitch**, **Mod** e **Pan** (12/12).
     - **Pitch**: desenhe a curva de cada nota, do começo ao fim dela. O meio da faixa é o tom da nota e as bordas são o alcance do instrumento (o número embaixo das abas, como ±2 st). O valor cai em semitons inteiros; com **Alt**, fica livre (em cents). Desenhar numa nota sem curva sai do tom dela e segura até onde o arrasto começou (clicar no fim da nota e puxar faz o bend só no fim). **Botão direito** apaga pontos (arrastando, apaga vários) e o **duplo clique** tira a curva da nota. Com notas selecionadas, só elas mudam.
     - **O alcance**: clique no ±2 st para trocar entre 2, 7, 12 e 24 semitons. No WHYNOT Synth é o parâmetro Pitch bend dele; no sampler e no WHYNOT Piano é o alcance do canal (eles também aceitam o RPN 0 de um MIDI que chega). Num instrumento VST3, deixe o mesmo valor que o plugin usa (o padrão dos plugins é 2).
     - **Mod**: a roda de modulação (CC1), de 0 embaixo até a roda toda em cima. O que ela faz depende do instrumento: no WHYNOT Synth, a fonte Mod wheel da matriz; no sampler e no WHYNOT Piano, um vibrato leve (5,5 Hz, até ±0,5 semitom com a roda toda).
     - O pitch wheel e o CC1 valem para o canal inteiro: quando duas notas soam juntas, manda a curva da que começou por último (num acorde que começa junto, a que tem curva). Toda nota manda o valor dela no começo, então a nota sem curva depois de um dive volta ao tom, inclusive na volta do loop; depois do fim de uma nota, o valor fica até a próxima (a cauda do release não pula de volta). Cortar uma nota leva a curva para o pedaço da direita; copiar e colar, esticar a seleção, juntar (Ctrl+G) e o strum levam a curva junto.
     - Tocar, renderizar e exportar mandam os mesmos eventos ao instrumento. Desde 27/10 o sampler e o WHYNOT Piano também dobram o tom: a leitura do sample acelera ou freia, numa rampa de 5 ms entre um valor e outro (sem clique), e a nota que começa já sai no valor dela. O glide do 808 continua o mesmo, e o bend soma por cima dele (o slide chega na nota mais o bend). No fatiador o bend muda o tom da fatia; no piano, o barulho do martelo (a zona que não segue a tecla) não dobra. Sem curva, o som é bit a bit o de antes.
+    - **Pan** (12/12): o pan de cada nota, para espalhar o hi-hat e a percussão. O meio da faixa é o centro, em cima a esquerda e embaixo a direita; perto do meio encaixa no centro. Arraste por cima das notas (com seleção, só as selecionadas). Toca no **sampler** (como o pan do passo); num synth ou VST3 fica guardado e não toca, porque o pan do MIDI moveria o instrumento inteiro. Vai no `.wnl`. Pela IA: `pan` (-100 a 100) no `pianoroll.addNotes` e no `pianoroll.updateNotes`.
+    - **Release da nota** (12/12): menu Editar → "Release da nota", de 20 ms a 4 s, ou "O do canal". É quanto a nota demora a sumir depois de solta, só nela: o 808 que segura a cauda numa nota e corta seco na outra. Toca no **sampler** que respeita o fim da nota (no one-shot o sample toca inteiro e o release não muda nada); num synth ou VST3 fica guardado e não toca. Vai no `.wnl`. Pela IA: `release` (ms, 5 a 5000, 0 = o do canal) nas notas, ou `pianoroll.transform { op: "release", ms }`.
     - Pela IA: `pianoroll.setNoteCurve` (`curve` "pitch" ou "mod", `points` [{ t, v }] desde o começo da nota, `unit` como nas notas) e `channel.setBendRange`. O `pianoroll.addNotes` e o `pianoroll.updateNotes` também aceitam `pitch` e `mod` em cada nota.
 
 ## 6b. WHYNOT Piano
@@ -284,6 +360,10 @@ Na setinha do cabeçalho de um bloco de áudio da playlist, **Virar MIDI**:
 
 Para testar sem instalar nada no Windows, o Surge XT tem uma versão portátil oficial (`surge-xt-win64-…-portable-install.zip`, em github.com/surge-synthesizer/releases-xt). Extraia numa pasta e adicione essa pasta em Pastas.
 
+**Voz pronta (12/12):** o botão **Gravar voz** cria a trilha "Voz" já com a cadeia de voz do estilo de mixagem do projeto
+(o aplicado no master; sem nenhum, a de trap): a primeira gravação já sai com EQ, compressor e de-esser. Detalhes em
+`docs/gravacao.md`; pela IA, `record.voice {chain: false}` cria a trilha crua.
+
 ## 7c. Exportar: WAV, MP3, MIDI e stems
 
 Um diálogo só, como o render do FL. **Ctrl+R** abre em WAV, **Ctrl+Shift+R** em MP3 e **Ctrl+Shift+M** em MIDI; o menu Arquivo tem os quatro.
@@ -318,6 +398,10 @@ Pelos comandos: `project.exportPack` (pasta, `wav`, `mp3`, `stems`, `zip`, `tag`
 
 Como usar:
 - **Clique** num som: ouve a prévia, por cima da música (as setas também).
+- **Arquivos MIDI** (.mid e .midi, 12/12) aparecem nas pastas com o ícone de nota. Clicar toca as notas num timbre
+  simples, no andamento do arquivo, para ouvir a ideia antes de usar. Enter, duplo clique ou "Abrir num canal synth novo"
+  (botão direito) cria um canal synth com o nome do arquivo e as notas no piano roll (um Ctrl+Z desfaz). A busca do
+  navegador continua só com áudio.
 - **Duplo clique** ou **Enter**: cria um canal.
 - **Arraste** para o channel rack: cria um canal, ou troca o sample se soltar no nome de um canal.
 - **Arraste** para a playlist: vira um clipe de áudio na raia e na posição soltas.
@@ -332,6 +416,8 @@ Como usar:
 - **Curva de ganho no bloco de áudio** (10/12): pontos de volume dentro de um bloco de áudio (abaixar uma respiração, subir uma palavra), sem abrir a automação. Pela IA: `audio.setGainCurve { item, points: [{ ms, db }] }`, com ms desde o começo do bloco e dB de -60 a +6. A linha aparece laranja sobre a onda; botão direito no bloco → "Tirar a curva de ganho".
   - Com o mouse: na setinha do bloco, "Curva de ganho" cria a linha reta em 0 dB. Clique na linha laranja põe um ponto, arrastar move (para baixo abaixa), duplo clique ou botão direito num ponto apaga. Ctrl+Z desfaz.
 - **Quantizar áudio** (10/12): botão direito num bloco de áudio → "Quantizar nas batidas (grade de 1/16)". O bloco vira um pedaço por batida e cada batida vai para a linha da grade mais perto; o pedaço de antes estica até a seguinte. Ctrl+Z volta o bloco inteiro. Pela IA: `audio.quantize { item, grid: "1/4" | "1/8" | "1/16" | "1/32", strength: 0-100 }`.
+- **Tirar o estouro** (declip, 12/12): botão direito num bloco de áudio → "Tirar o estouro (picos chapados da voz)". Os picos que ficaram chapados no teto (a voz gravada com o ganho no talo) são redesenhados numa curva que segue a onda de antes e de depois, num WAV ao lado do original ("Voz_sem-clip.wav"), e o bloco passa a tocar ele. O volume desce o necessário para o pico novo caber onde estava o antigo. O original não muda; Ctrl+Z volta a ele. Só conserta estouro digital (o teto chapado); a distorção do pré da placa ou do microfone não sai. Pela IA: `audio.declip { item }`.
+- **Tirar o eco do quarto** (deverb, 12/12): botão direito num bloco de áudio → "Tirar o eco do quarto (voz gravada em casa)". A cauda do quarto (o eco que fica soando depois de cada frase) cai num WAV ao lado do original ("Voz_sem-eco.wav"); o som direto e as primeiras reflexões, até 50 ms, ficam. O bloco passa a tocar o arquivo novo; o original não muda e o Ctrl+Z volta a ele. Muito forte deixa a voz com som de "água": o padrão é 80 de força para um eco de 0,6 s. Pela IA: `audio.deverb { item, amount: 0-100, room: 0,2-2 s }`.
 - **Comping de MIDI** (10/12): grave notas com o loop ligado; cada volta vira um take (o padrão soma todas, como antes). No piano roll, Editar → "Voltas gravadas em loop (comping)" troca o padrão por outra volta. Por compasso, pela IA: `pianoroll.compTake { take: 2, fromBar: 3, toBar: 4 }`; `pianoroll.loopTakes` lista as voltas.
 
 ## 7d2. Projetos (F11): ouvir sem abrir
@@ -377,7 +463,7 @@ Pela IA ou pelo terminal: `library.list`, `library.refresh`, `library.renderPrev
 - **Teclado-piano (Ctrl+T)**: a fileira Z S X D C V G B H N J M é uma oitava, e a vírgula dá o Dó seguinte. A de cima, Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P, vai do Dó central (Q, igual à vírgula) até o Mi 5 (P). Ligado, ele aparece aceso no pé da janela.
   - Os atalhos de uma tecla só (como o L do PAT/SONG) ficam desligados, como no FL. Espaço, as teclas F e os atalhos com Ctrl ou Alt continuam.
   - Num campo de texto (a busca, por exemplo) as letras escrevem, não tocam.
-- **Encaixar na escala ao tocar** (paleta Ctrl+Shift+P, "escala ao tocar", ou `live.setScaleSnap { on? }`; sem `on`, alterna): as notas do teclado-piano e do `live.note` caem na escala do projeto, na nota mais perto (empate: a de baixo). O som, a gravação e o Capture MIDI recebem a nota já encaixada, e a soltura vai para a nota que soou mesmo se o tom mudar no meio. Vale até fechar o app.
+- **Encaixar na escala ao tocar** (paleta Ctrl+Shift+P, "escala ao tocar", ou `live.setScaleSnap { on? }`; sem `on`, alterna): as notas do teclado-piano, do `live.note` e (12/12) do teclado MIDI físico caem na escala do projeto, na nota mais perto (empate: a de baixo). O som, a gravação e o Capture MIDI recebem a nota já encaixada, e a soltura vai para a nota que soou mesmo se o tom mudar no meio. Vale até fechar o app. Com o encaixe ligado, o teclado MIDI físico passa pela thread de mensagem em vez de tocar direto: some alguns ms de atraso; desligue para tocar sem atraso.
   - O teclado MIDI físico não encaixa: ele toca pelo motor direto, e encaixar ali atrasaria o som. Use o "Levar as notas para a escala do tom" do piano roll depois de gravar.
 
 ## 7f. Versões, autosave e recuperação
@@ -503,13 +589,14 @@ O autoteste é dividido por área, um arquivo por área em `src/app/selftest/`. 
 - PitchBend (26/10): as contas das curvas, os comandos e o desfazer, o `.wnl` igual nos dois escritores, o render medido (a nota com +2 st toca 123,47 Hz em vez de 110, igual à nota 2 st acima), o glide do 808 que sai como uma nota com pitch bend no MIDI, a curva que vai e volta pelo MIDI, e a raia desenhada com o mouse (capturas `pitch-raia.png` e `pitch-raia-mod.png`);
 - "Arquivos inválidos", sempre por último.
 
-O `ctest --test-dir build` roda 21 testes, todos sem JUCE e sem abrir o app (a lista está em `tests/CMakeLists.txt`):
+O `ctest --test-dir build` roda os testes, todos sem JUCE e sem abrir o app (a lista está em `tests/CMakeLists.txt`):
 - núcleo e som: `audio_core` (tempo real), `dsp` (efeitos da mixagem e o sobreamostrador), `pitch`, `notetune`,
   `synth`, `perf` e `rt_bench --check` (nenhuma alocação no `process`);
 - composição: `ideas`, `key`, `automation`, `record` (inclusive o conserto do take que ficou sem fechar);
 - formato e IA: `control` (a ponte, as pastas permitidas e a cobertura da tabela de risco), `params` (a conferência
   dos parâmetros dos comandos), `wnl_paths` (caminhos de um `.wnl` de terceiros);
-- app: `crash`, `autosave`, `sample_loads`, `ui_logic`, `palette`, `editors` (atalhos com contexto) e `lane_stack`.
+- app: `crash`, `autosave`, `sample_loads`, `ui_logic`, `palette`, `editors` (atalhos com contexto) e `lane_stack`;
+- autoteste: `selftest_pointers` (12/12) lê os `src/app/selftest/*.cpp` e acusa um ponteiro para dentro do projeto (`findItem`, `findChannel`, `currentPatternPtr`...) usado depois de um `app.run` que pode mover a lista (desfazer, projeto novo, ou um comando que acrescenta). Foi o que fez o autoteste do declip falhar às vezes. Pegue o valor antes do comando, ou o ponteiro de novo depois; quando o uso é seguro de propósito, ponha `ponteiro-ok` na linha.
 
 Um `cmake --build build` compila todos junto com o app.
 

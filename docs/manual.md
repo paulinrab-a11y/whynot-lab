@@ -75,7 +75,7 @@ Aperte **F10** (ou **Arquivo > Áudio e MIDI...**).
 - **Tom**: escolha a tônica e a escala do projeto; a grade marca as notas do tom.
 - O menu **Editar** tem humanizar, strum, arpejar os acordes, picotar (o rolo de hi-hat), flam, levar as notas para a
   escala, carimbo de acorde e **Capturar o que eu toquei agora**.
-- Embaixo, as abas **Força**, **Pitch** e **Mod** desenham a força e as curvas de cada nota.
+- Embaixo, as abas **Força**, **Pitch**, **Mod** e **Pan** desenham a força, as curvas e o pan de cada nota (o pan toca no sampler).
 - Arraste um `.mid` para o piano roll para importar.
 
 ![Piano roll com o 808 e o glide](screenshots/3.2-piano-roll-808.png)

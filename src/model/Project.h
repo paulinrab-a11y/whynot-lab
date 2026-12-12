@@ -109,7 +109,7 @@ struct Note
     int velocity = 100;
     bool slide = false;
     bool muted = false;   // mudo (Alt+M, como no FL): fica no piano roll, não toca nem sai no MIDI; campo opcional
-    int pan = 0;          // -100..100; por enquanto só vem dos passos (o pan do passo) e não vai para o .wnl
+    int pan = 0;          // -100..100: o pan do passo, ou o da nota no piano roll (12/12, raia Pan; vai no .wnl); toca no sampler
     int repeat = 0;       // note repeat (12/12): 0 = toca uma vez; > 0 = repete a cada tantos ticks enquanto dura; opcional
 
     // Pitch bend e mod wheel desenhados na nota (26/10): curvas opcionais, por t. Enquanto a nota toca, o canal recebe

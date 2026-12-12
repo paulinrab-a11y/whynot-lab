@@ -52,6 +52,8 @@ namespace
         if (n.repeat > 0)   // e o note repeat (12/12)
             o->setProperty ("repeat", n.repeat);
 
+        o->setProperty ("pan", n.pan);   // e o pan da nota (12/12); sempre, para a raia Pan poder voltar ao centro
+
         // e as curvas de pitch bend e mod wheel (26/10)
         if (! n.pitch.empty()) o->setProperty ("pitch", curveVar (n.pitch));
         if (! n.mod.empty())   o->setProperty ("mod", curveVar (n.mod));
@@ -1079,14 +1081,14 @@ void PianoRollGrid::paintVelocity (juce::Graphics& g)
     g.setColour (colour::line);
     g.fillRect (0, v.getY(), getWidth(), 1);
 
-    // as abas da raia (26/10): Força, Pitch e Mod, uma embaixo da outra; no Pitch, o alcance embaixo delas
+    // as abas da raia (26/10): Força, Pitch, Mod e Pan (12/12), uma embaixo da outra; no Pitch, o alcance embaixo delas
     {
-        const juce::String names[] = { "Força"_t, "Pitch", "Mod" };
+        const juce::String names[] = { "Força"_t, "Pitch", "Mod", "Pan" };
 
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 4; ++i)
         {
             const bool on = (int) laneMode == i;
-            const juce::Rectangle<int> tab (8, v.getY() + 6 + i * 20, keyboardWidth - 12, 18);
+            const juce::Rectangle<int> tab (8, v.getY() + laneTabTop + i * laneTabStep, keyboardWidth - 12, laneTabStep - 1);
 
             if (on)
             {
@@ -1104,12 +1106,38 @@ void PianoRollGrid::paintVelocity (juce::Graphics& g)
             g.setColour (colour::textDim);
             g.setFont (font (12.0f));
             g.drawText ("±"_t + juce::String (juce::roundToInt (bendRange)) + " st",
-                        juce::Rectangle<int> (8, v.getY() + 70, keyboardWidth - 12, 18), juce::Justification::centredLeft);
+                        juce::Rectangle<int> (8, v.getY() + laneTabTop + 4 * laneTabStep, keyboardWidth - 12, laneTabStep - 1),
+                        juce::Justification::centredLeft);
         }
     }
 
     juce::Graphics::ScopedSaveState state (g);
     g.reduceClipRegion (v);
+
+    if (laneMode == LaneMode::pan)
+    {
+        // o pan da nota (12/12): o meio é o centro, em cima a esquerda, embaixo a direita; só o sampler toca
+        const float mid = (float) v.getCentreY(), half = ((float) v.getHeight() - 16.0f) * 0.5f;
+        g.setColour (colour::line);
+        g.fillRect ((float) v.getX(), mid, (float) v.getWidth(), 1.0f);
+
+        auto panStem = [&] (const Note& n, juce::Colour c)
+        {
+            const float x = tickToX (n.start);
+
+            if (x < (float) v.getX() - 6.0f || x > (float) v.getRight() + 6.0f)
+                return;
+
+            const float y = mid + half * (float) n.pan / 100.0f;
+            g.setColour (c);
+            g.fillRect (x, juce::jmin (mid, y), 2.0f, std::abs (y - mid) + 1.0f);
+            g.fillEllipse (x - 2.5f, y - 3.5f, 7.0f, 7.0f);
+        };
+
+        for (auto& n : notes) if (selected.count (n.id) == 0) panStem (n, colour::signal);
+        for (auto& n : notes) if (selected.count (n.id) != 0) panStem (n, colour::text);
+        return;
+    }
 
     if (laneMode != LaneMode::velocity)
     {
@@ -1250,16 +1278,16 @@ void PianoRollGrid::paintCurves (juce::Graphics& g, juce::Rectangle<int> lane)
 void PianoRollGrid::clickLaneLabel (juce::Point<float> pos)
 {
     const auto label = laneLabelArea();
-    const int row = (int) std::floor ((pos.y - (float) label.getY() - 6.0f) / 20.0f);
+    const int row = (int) std::floor ((pos.y - (float) label.getY() - (float) laneTabTop) / (float) laneTabStep);
 
-    if (row >= 0 && row < 3)
+    if (row >= 0 && row < 4)
     {
         setLaneMode ((LaneMode) row);
         return;
     }
 
     // o alcance, no Pitch: 2, 7, 12 e 24 semitons, em volta
-    if (laneMode == LaneMode::pitch && row == 3)
+    if (laneMode == LaneMode::pitch && row == 4)
     {
         const int steps[] = { 2, 7, 12, 24 };
         int next = steps[0];
@@ -1664,6 +1692,35 @@ void PianoRollGrid::applyVelocity (float fromX, float toX, float y)
     updateNotes (changed);
 }
 
+void PianoRollGrid::applyPan (float fromX, float toX, float y)
+{
+    // a raia Pan (12/12): em cima a esquerda (-100), embaixo a direita (100); perto do meio encaixa no centro
+    const auto v = velocityArea().toFloat();
+    const float half = (v.getHeight() - 16.0f) * 0.5f;
+    int pan = juce::jlimit (-100, 100, juce::roundToInt ((y - v.getCentreY()) / half * 100.0f));
+
+    if (std::abs (pan) <= 4)
+        pan = 0;
+
+    const float lo = juce::jmin (fromX, toX) - 5.0f, hi = juce::jmax (fromX, toX) + 5.0f;
+    std::vector<Note> changed;
+
+    for (auto& n : notes)
+    {
+        if (! selected.empty() && selected.count (n.id) == 0)
+            continue;   // com seleção, só as selecionadas
+
+        if (const float x = tickToX (n.start); x >= lo && x <= hi && n.pan != pan)
+        {
+            auto c = n;
+            c.pan = pan;
+            changed.push_back (c);
+        }
+    }
+
+    updateNotes (changed);
+}
+
 void PianoRollGrid::nudgeSelection (int deltaTicks, int deltaKeys)
 {
     std::vector<Note> moved;
@@ -1977,6 +2034,15 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
+    if (velocityArea().toFloat().contains (pos) && laneMode == LaneMode::pan)
+    {
+        beginEdit ("Pan das notas"_t);
+        convertSteps();
+        drag = Drag::pan;
+        applyPan (pos.x, pos.x, pos.y);
+        return;
+    }
+
     if (velocityArea().toFloat().contains (pos) && laneMode != LaneMode::velocity)
     {
         // a raia Pitch ou Mod (26/10): desenhar com o botão esquerdo, apagar pontos com o direito; duplo clique tira a
@@ -2233,6 +2299,7 @@ void PianoRollGrid::mouseDrag (const juce::MouseEvent& e)
         }
 
         case Drag::velocity:   applyVelocity (lastDragPos.x, pos.x, pos.y); break;
+        case Drag::pan:        applyPan (lastDragPos.x, pos.x, pos.y); break;
         case Drag::curve:      applyCurve (lastDragPos.x, pos.x, pos.y, false, e.mods.isAltDown()); break;
         case Drag::curveErase: applyCurve (lastDragPos.x, pos.x, pos.y, true, false); break;
         case Drag::erase:      eraseAt (pos); break;
@@ -2502,8 +2569,12 @@ juce::String PianoRollGrid::getTooltip()
 
     if (laneLabelArea().toFloat().contains (hoverPos))
         return laneMode == LaneMode::pitch
-                   ? "Força, Pitch (pitch bend) ou Mod (mod wheel): o que a raia desenha. Clique no alcance para dobrar mais (2, 7, 12 ou 24 semitons)"_t
-                   : "Força, Pitch (pitch bend) ou Mod (mod wheel): o que a raia desenha"_t;
+                   ? "Força, Pitch (pitch bend), Mod (mod wheel) ou Pan: o que a raia desenha. Clique no alcance para dobrar mais (2, 7, 12 ou 24 semitons)"_t
+                   : "Força, Pitch (pitch bend), Mod (mod wheel) ou Pan: o que a raia desenha"_t;
+
+    if (velocityArea().toFloat().contains (hoverPos) && laneMode == LaneMode::pan)
+        return "Arraste para o pan das notas: em cima a esquerda, embaixo a direita, no meio o centro. Toca no sampler. "
+               "Com seleção, só nas selecionadas"_t;
 
     if (velocityArea().toFloat().contains (hoverPos) && laneMode == LaneMode::pitch)
         return "Desenhe o pitch bend da nota (em semitons; com Alt, livre). Botão direito apaga pontos, duplo clique tira a curva. "

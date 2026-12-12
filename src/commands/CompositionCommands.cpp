@@ -190,7 +190,8 @@ void registerCompositionCommands (CommandRegistry& r)
     // Piano roll
     r.add ({ "pianoroll.addNotes", "Adicionar notas",
              schema ({ { "channel", "string", true, "Id do canal" },
-                       { "notes", "array", true, "Lista de { t, len, key, vel?, slide?, muted?, pitch?, mod? }: início, duração, nota MIDI (60 = Dó central), força 1-127, slide do 808, nota muda, "
+                       { "notes", "array", true, "Lista de { t, len, key, vel?, slide?, muted?, pan?, repeat?, pitch?, mod? }: início, duração, nota MIDI (60 = Dó central), força 1-127, slide do 808, nota muda, "
+                                                    "pan -100 a 100 (só no sampler), note repeat em ticks, "
                                                     "curvas de pitch bend (semitons, -24 a 24) e de mod wheel (0 a 1) em [{ t, v }] desde o começo da nota"_t },
                        { "unit", "string", false, "Unidade de t e len: ticks (960 por tempo, padrão), steps, beats ou bars"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
@@ -220,6 +221,7 @@ void registerCompositionCommands (CommandRegistry& r)
                      n.slide = no.isObject() && no.hasProperty ("slide") && (bool) no["slide"];
                      n.muted = no.isObject() && no.hasProperty ("muted") && (bool) no["muted"];
                      n.repeat = juce::jlimit (0, ticksPerBeat * 4, (int) fieldNumber (no, "repeat", 0));   // note repeat (12/12), em ticks
+                     n.pan = juce::jlimit (-100, 100, (int) fieldNumber (no, "pan", 0));                   // pan da nota (12/12)
 
                      // pitch bend e mod wheel desenhados (26/10): opcionais, com t na unidade do comando
                      for (auto kind : { curves::Kind::pitch, curves::Kind::mod })
@@ -238,7 +240,7 @@ void registerCompositionCommands (CommandRegistry& r)
 
     r.add ({ "pianoroll.updateNotes", "Editar notas",
              schema ({ { "channel", "string", true, "Id do canal" },
-                       { "notes", "array", true, "Lista de { id, t?, len?, key?, vel?, slide?, muted?, pitch?, mod? } com só o que muda (pitch e mod trocam a curva inteira)"_t },
+                       { "notes", "array", true, "Lista de { id, t?, len?, key?, vel?, slide?, muted?, pan?, repeat?, pitch?, mod? } com só o que muda (pitch e mod trocam a curva inteira)"_t },
                        { "unit", "string", false, "Unidade de t e len: ticks (padrão), steps, beats ou bars"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
@@ -268,6 +270,7 @@ void registerCompositionCommands (CommandRegistry& r)
                      if (no.hasProperty ("slide")) it->slide = (bool) no["slide"];
                      if (no.hasProperty ("muted")) it->muted = (bool) no["muted"];
                      if (no.hasProperty ("repeat")) it->repeat = juce::jlimit (0, ticksPerBeat * 4, (int) fieldNumber (no, "repeat", 0));
+                     if (no.hasProperty ("pan"))    it->pan = juce::jlimit (-100, 100, (int) fieldNumber (no, "pan", 0));
 
                      for (auto kind : { curves::Kind::pitch, curves::Kind::mod })   // pitch bend e mod wheel (26/10)
                      {

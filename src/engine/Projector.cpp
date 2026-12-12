@@ -393,6 +393,9 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
         for (auto n : *notes)
             if (! n.muted)   // nota muda (Alt+M) não toca nem sai no MIDI
             {
+                if (channel.kind != "sampler")
+                    n.pan = 0;   // o pan da nota (12/12) só existe no sampler, como o do passo (o CC 10 viraria o pan do synth inteiro)
+
                 if (noteSwing > 0)
                 {
                     const int start = swingWarp (n.start, noteSwing), end = swingWarp (n.end(), noteSwing);

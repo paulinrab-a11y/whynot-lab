@@ -302,6 +302,26 @@ void runLoadSelfTest (SelfTestContext& ctx)
                "channel rack: atualizar "_t + ms (tRack.first) + ", pintar " + ms (tRack.second) + "; playlist: atualizar " + ms (tList.first)
                    + ", pintar " + ms (tList.second));
 
+    //--------------------------------------------------------------------------
+    // O áudio dá conta? (12/12) Sem placa de som no autoteste não há xrun para contar: o render do SONG inteiro, com
+    // os 100 canais e os 100 blocos, pelo mesmo grafo do Tracktion que toca ao vivo, diz quanto da CPU de um núcleo o
+    // projeto pede em média (tempo de render / duração do áudio, contando montar o Edit do render). O pior bloco ao
+    // vivo não aparece aqui; com placa, o medidor do app (audio.performance) conta as falhas de buffer.
+    {
+        juce::AudioBuffer<float> mix;
+        double rate = 0.0;
+        const auto start = nowMs();
+        const bool rendered = app.renderMix (model.get(), true, mix, rate);
+        const double renderMs = nowMs() - start;
+        const double audioMs = rendered && rate > 0.0 ? 1000.0 * mix.getNumSamples() / rate : 0.0;
+        const double load = audioMs > 0.0 ? renderMs / audioMs : 1.0;
+        const float peak = rendered ? mix.getMagnitude (0, mix.getNumSamples()) : 0.0f;
+
+        rep.check (rendered && peak > 0.01f && load < 0.5,
+                   "render do SONG inteiro: "_t + juce::String (audioMs / 1000.0, 1) + " s de áudio em " + ms (renderMs) + ", "
+                       + juce::String (100.0 * load, 1) + "% de um núcleo em média (pico " + juce::String (peak, 2) + ")");
+    }
+
     app.run ("project.new");
     pump (50);
 }

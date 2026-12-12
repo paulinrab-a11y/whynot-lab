@@ -21,7 +21,7 @@ class VocoderProcessor final : public Processor
 {
 public:
     enum Param { carrier, key, scale, follow, octave, bands, release, clarity, mix, count };
-    enum Carrier { note, chord, noise };
+    enum Carrier { note, chord, noise, sidechain };   // sidechain: a portadora vem de outra trilha (12/12)
 
     static constexpr int maxBands = 24;
     static constexpr double lowestHz = 100.0, highestHz = 8000.0;
@@ -52,7 +52,7 @@ private:
 
     void rebuildBands() noexcept;
     void rebuildCarrier() noexcept;
-    float nextCarrier() noexcept;
+    float nextCarrier (int mode) noexcept;
 
     double sampleRate = 48000.0;
     std::array<float, count> values {};

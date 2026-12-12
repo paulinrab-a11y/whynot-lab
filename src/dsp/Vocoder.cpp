@@ -9,7 +9,7 @@ namespace whynot::dsp
 
 namespace
 {
-    const char* const carrierNames[] = { "Nota no tom", "Acorde no tom", "Ruído (sussurro)" };
+    const char* const carrierNames[] = { "Nota no tom", "Acorde no tom", "Ruído (sussurro)", "Outra trilha (sidechain)" };
     const char* const keyNames[] = { "Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si" };
     // a mesma ordem das escalas do projeto e da afinação
     const char* const scaleNames[] = { "Menor", "Maior", "Menor harmônica", "Frígio", "Dórico", "Pentatônica menor", "Cromática",
@@ -18,8 +18,9 @@ namespace
     constexpr int bandChoices[] = { 8, 16, 24 };
 
     const ParamInfo vocoderParams[] = {
-        { "carrier", "Portadora", 0, 2, 0, "", ParamKind::choice, false, carrierNames,
-          "O som que vai falar: uma nota no tom (o robô do funk), o acorde do tom (coral de robôs) ou ruído (sussurro)." },
+        { "carrier", "Portadora", 0, 3, 0, "", ParamKind::choice, false, carrierNames,
+          "O som que vai falar: uma nota no tom (o robô do funk), o acorde do tom (coral de robôs), ruído (sussurro) ou "
+          "outra trilha ligada no sidechain (o synth tocando os acordes). Sem trilha ligada, vale a nota no tom." },
         { "key",     "Tom",       0, 11, 0, "", ParamKind::choice, false, keyNames,
           "Tônica da portadora. Ao entrar no mixer, o efeito pega o tom do projeto." },
         { "scale",   "Escala",    0, 7, 0, "", ParamKind::choice, false, scaleNames,
@@ -69,8 +70,9 @@ const FxInfo& VocoderProcessor::staticInfo()
 {
     static const FxInfo info { "vocoder", "Vocoder", "Vocod.", "Voz",
                                "A voz robô do funk e do phonk: a voz dá as palavras e uma nota (ou o acorde) no tom do projeto dá "
-                               "a altura. Também faz o sussurro, com ruído no lugar da nota.",
-                               vocoderParams };
+                               "a altura. Também faz o sussurro, com ruído no lugar da nota, e fala no som de outra trilha "
+                               "ligada no sidechain.",
+                               vocoderParams, true };
     return info;
 }
 
@@ -162,15 +164,15 @@ void VocoderProcessor::rebuildCarrier() noexcept
 {
     carrierDirty = false;
     double hz[3] {};
-    voices = carrierNotes ((int) values[carrier], (int) values[key], (int) values[scale], (int) std::lround (values[octave]), hz);
+    voices = carrierNotes ((int) values[carrier] == chord ? (int) chord : (int) note, (int) values[key], (int) values[scale], (int) std::lround (values[octave]), hz);
 
     for (int i = 0; i < voices; ++i)
         increment[(size_t) i] = hz[i] / sampleRate;
 }
 
-float VocoderProcessor::nextCarrier() noexcept
+float VocoderProcessor::nextCarrier (int mode) noexcept
 {
-    if ((int) values[carrier] == noise)
+    if (mode == noise)
     {
         noiseState ^= noiseState << 13;
         noiseState ^= noiseState >> 17;
@@ -207,12 +209,15 @@ void VocoderProcessor::process (AudioBlock& block) noexcept
 
     constexpr float floor = 1.0e-4f;   // o achatamento da portadora não divide por quase zero
     const int nb = activeBands;
+    // outra trilha: só com o sidechain ligado; sem ele, a nota no tom (o efeito nunca fica mudo por falta de ligação)
+    const bool external = (int) values[carrier] == sidechain && block.sideLeft != nullptr && block.sideRight != nullptr;
+    const int synthMode = (int) values[carrier] == sidechain ? (int) note : (int) values[carrier];
 
     for (int i = 0; i < block.numSamples; ++i)
     {
         const float dryL = block.left[i], dryR = block.right[i];
         const float voice = 0.5f * (dryL + dryR);
-        const float source = nextCarrier();
+        const float source = external ? 0.5f * (block.sideLeft[i] + block.sideRight[i]) : nextCarrier (synthMode);
         float robot = 0.0f;
 
         for (int b = 0; b < nb; ++b)

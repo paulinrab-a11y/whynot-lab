@@ -102,6 +102,10 @@ o resultado fala as palavras da voz com a altura da portadora.
 
 - **Portadora:** nota no tom (o robô do funk), acorde no tom (tônica, terça e quinta; menor nas escalas menores) ou
   ruído (o sussurro). O tom segue o do projeto, como na afinação; escolher o tom na janela desliga o seguir.
+- **Outra trilha (sidechain, 12/12):** a voz fala no som de outra trilha, como o synth tocando os acordes do refrão.
+  Escolha "Outra trilha" na portadora e ligue o sidechain do vocoder na trilha do synth (o mesmo seletor do
+  compressor). Sem trilha ligada, vale a nota no tom. Dica: deixe o synth mudo no master (envio só para o vocoder) se
+  não quiser ouvi-lo seco.
 - **Oitava:** de -2 a +1; 0 é a tônica a partir do Dó 3 (130 Hz).
 - **Bandas:** 8 soa mais robô e menos claro; 24 fala mais claro.
 - **Soltura:** quanto cada banda demora para cair (curto picota, longo arrasta).
@@ -109,7 +113,8 @@ o resultado fala as palavras da voz com a altura da portadora.
 - **Mistura:** quanto do robô entra.
 
 Presets: Robô do funk, Coral de robôs, Sussurro e Robô grave do phonk. Com a voz calada, ele não solta som.
-Para a IA: `mixer.addInsert {track, type: "vocoder", preset?}`; `carrier` 0 nota, 1 acorde, 2 ruído; `bands` 0 = 8,
+Para a IA: `mixer.addInsert {track, type: "vocoder", preset?}`; `carrier` 0 nota, 1 acorde, 2 ruído, 3 outra trilha
+(com `mixer.setInsertSidechain {track, insert, source}`); `bands` 0 = 8,
 1 = 16, 2 = 24; `octave`, `release` (ms), `clarity` e `mix` (%).
 
 ## Picote (efeito de 08/12)

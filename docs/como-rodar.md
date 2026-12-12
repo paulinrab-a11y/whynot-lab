@@ -185,6 +185,7 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    IA: `steps.transform {channel, mode: "humanize", amount?, seed?}` (amount de 1 a 60; a mesma seed repete o resultado).
    **Vocoder, a voz robô do funk (12/12):** no mixer, efeito **Vocoder** (categoria Voz) na trilha da voz, preset
    **Robô do funk**: a voz fala numa nota no tom do projeto. **Coral de robôs** usa o acorde; **Sussurro**, ruído.
+   Para a voz falar no som do synth: portadora **Outra trilha** e o sidechain do vocoder na trilha do synth.
    Detalhes em `docs/mixagem.md`.
    **Auto pan e tremolo no BPM (12/12):** no mixer, efeito **Picote** na trilha do hat (ou do pad), preset **Hat que
    passeia** (vai de um lado ao outro a cada 1/2 compasso) ou **Tremolo em colcheia**. Modo, grade e profundidade ficam na

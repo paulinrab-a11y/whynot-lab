@@ -229,8 +229,8 @@ Os itens já ordenados no `fl-x-whynot-2026-12.md` §3 (chop, forma da força, g
 2. **Efeito de stutter / tape stop / meia-velocidade em grade (feito, falta o merge).**
    FL (Gross Beat) e Ableton (Beat Repeat) têm. Já está no PR #20 (efeito Picote), aberto. Esta pesquisa só confirma que vale entrar.
 3. **Vocoder nativo (M, alto para funk e phonk). Feito em 12/12 (branch extra-vocoder),** com portadora própria (nota,
-   acorde ou ruído no tom do projeto); veja `docs/mixagem.md`. A portadora vinda de outra trilha (o synth pelo sidechain)
-   vem numa PR à parte.
+   acorde ou ruído no tom do projeto) e, na branch extra-vocoder-sidechain, a portadora vinda de outra trilha (o synth
+   pelo sidechain); veja `docs/mixagem.md`.
    Os dois concorrentes têm. Portador: o WHYNOT Synth pelo sidechain que já existe (`mixer.setInsertSidechain`). Bancos de filtro com o `Svf.h`.
 4. **Auto pan / tremolo / gate rítmico no BPM (P, alto).**
    Um efeito só, com o LFO sincronizado que já existe no synth. Barato e muito usado em hats, pads e vozes.

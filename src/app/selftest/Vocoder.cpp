@@ -3,7 +3,10 @@
 //   ela vai para o agudo (acima de 1,5 kHz), com pelo menos 15 dB de diferença nos dois sentidos;
 // - silêncio na voz, silêncio na saída (a portadora sozinha não vaza);
 // - a altura vem da portadora: com ruído no lugar da voz, a saída é periódica no Lá 3 (220 Hz), e o ruído seco não;
-// - pelo app: o preset "funk-robot" entra com o tom do projeto, e mudar o tom do projeto muda o do vocoder.
+// - portadora de outra trilha (sidechain): um seno de 440 Hz no sidechain faz a saída periódica em 440 Hz; sem o
+//   sidechain ligado, vale a nota no tom (Lá 3, 220 Hz);
+// - pelo app: o preset "funk-robot" entra com o tom do projeto, e mudar o tom do projeto muda o do vocoder; o sidechain
+//   liga na trilha de um synth.
 
 #include "SelfTestKit.h"
 #include "../../dsp/FxCatalog.h"
@@ -20,7 +23,8 @@ namespace
     constexpr double rate = 48000.0;
     using V = dsp::VocoderProcessor;
 
-    std::vector<float> runVocoder (const std::vector<float>& voice, std::initializer_list<std::pair<int, float>> params)
+    std::vector<float> runVocoder (const std::vector<float>& voice, std::initializer_list<std::pair<int, float>> params,
+                                   const std::vector<float>* side = nullptr)
     {
         auto proc = dsp::createProcessor ("vocoder");
         proc->prepare (rate, 512);
@@ -35,6 +39,10 @@ namespace
         {
             const int n = (int) juce::jmin ((size_t) 512, voice.size() - start);
             dsp::AudioBlock block { left.data() + start, right.data() + start, n };
+
+            if (side != nullptr)
+                block.sideLeft = block.sideRight = side->data() + start;
+
             proc->process (block);
         }
 
@@ -135,6 +143,31 @@ void runVocoderSelfTest (SelfTestContext& ctx)
                        + "; o ruído seco, " + juce::String (dry, 2) + "), volume de saída " + db (outDb - inDb) + " do de entrada");
     }
 
+    // portadora de outra trilha: o seno de 440 Hz do sidechain dá a altura; sem sidechain, a nota no tom (220 Hz)
+    {
+        juce::Random random (88);
+        std::vector<float> noise (2 * half), sine (2 * half);
+
+        for (size_t i = 0; i < noise.size(); ++i)
+        {
+            noise[i] = 0.2f * (random.nextFloat() * 2.0f - 1.0f);
+            sine[i] = 0.5f * (float) std::sin (2.0 * dsp::pi * 440.0 * (double) i / rate);
+        }
+
+        const std::initializer_list<std::pair<int, float>> params { { V::carrier, (float) V::sidechain }, { V::key, 9.0f }, { V::clarity, 0.0f } };
+        const auto linked = runVocoder (noise, params, &sine);
+        const auto alone = runVocoder (noise, params);
+        const int at440 = (int) std::lround (rate / 440.0), at220 = (int) std::lround (rate / 220.0);
+        // 440 Hz também repete em 2 x 109 amostras; o que separa é o meio período de 220 Hz (109): só o 440 repete ali
+        const double linked440 = autocorr (linked, half, 2 * half, at440);
+        const double alone440 = autocorr (alone, half, 2 * half, at440);
+        const double alone220 = autocorr (alone, half, 2 * half, at220);
+        rep.check (dsp::VocoderProcessor::staticInfo().sidechain && linked440 > 0.5 && alone220 > 0.5 && alone440 < 0.2,
+                   "portadora de outra trilha: o seno de 440 Hz no sidechain dá a altura (autocorrelação em 440 Hz "_t
+                       + juce::String (linked440, 2) + "); sem sidechain, a nota no tom (220 Hz: " + juce::String (alone220, 2)
+                       + "; em 440 Hz: " + juce::String (alone440, 2) + ")");
+    }
+
     // pelo app: o preset entra com o tom do projeto e segue quando o tom muda
     {
         app.run ("project.new");
@@ -154,6 +187,12 @@ void runVocoderSelfTest (SelfTestContext& ctx)
         rep.check (res.ok && before == 7.0f && after == 2.0f,
                    "mixer.addInsert com o preset \"funk-robot\": entra em Sol (tom "_t + juce::String (before)
                        + ") e vai para Ré com o projeto (tom " + juce::String (after) + ")" + (res.ok ? juce::String() : ": " + res.error));
+
+        // a portadora de outra trilha: o sidechain do vocoder liga na trilha de um segundo synth
+        const auto synth = app.run ("channel.addSynth");
+        const auto source = synth.ok ? synth.value["mixerTrack"].toString() : juce::String();
+        const auto linked = app.run ("mixer.setInsertSidechain", args ({ { "track", mx }, { "insert", id }, { "source", source } }));
+        rep.check (linked.ok, "mixer.setInsertSidechain liga o vocoder na trilha do synth"_t + (linked.ok ? juce::String() : ": " + linked.error));
         app.run ("project.new");
     }
 }

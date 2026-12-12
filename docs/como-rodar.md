@@ -129,6 +129,9 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    roll, chance, tom e pan junto) e **Inverter** liga os desligados e desliga os ligados (o contratempo do kick vira hat).
    Ctrl+Z volta. Pela IA: `steps.transform {channel, mode: "reverse" | "invert"}`.
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
+   **O play que não toca nada (12/12):** apertou play e nada vai tocar? O pé da tela diz por quê e o que fazer: o padrão
+   está vazio, os canais estão no mudo, ou o modo é SONG com a playlist vazia (aperte PAT ou arraste o padrão para a
+   playlist).
    **Dicas para começar (12/12):** menu **Ajuda > Dicas para começar...**: as 8 coisas que mais confundem na primeira
    hora (PAT e SONG, não ouvir nada, o exemplo, o channel rack, o piano roll, o Ideias, o Ctrl+Z e o Checar a mix), uma
    linha cada. **Ajuda > Mostrar o "Comece aqui"** traz de volta o cartão da primeira vez, mesmo depois do "Não mostrar

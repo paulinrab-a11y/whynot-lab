@@ -136,6 +136,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runCheckMixSelfTest (ctx);
     runExamplesSelfTest (ctx);
     runBeginnerTipsSelfTest (ctx);
+    runPlayHintSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

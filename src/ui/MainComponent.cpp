@@ -14,6 +14,7 @@
 #include "../app/Updater.h"
 #include "../library/Examples.h"
 #include "BeginnerTips.h"
+#include "PlayHint.h"
 #include "../library/Templates.h"
 
 namespace whynot
@@ -935,6 +936,9 @@ void MainComponent::timerCallback()
     if (playing && ! wasPlaying && app.getEngine().getDeviceManager().deviceManager.getCurrentAudioDevice() == nullptr)
         statusBar.showError ("Sem saída de som: a placa de som não abriu. Escolha a saída e teste o som em Áudio e MIDI."_t,
                              "Abrir Áudio e MIDI"_t, [this] { showAudioSettings(); });
+    else if (playing && ! wasPlaying)   // apertou play e nada vai tocar: diz por quê (12/12)
+        if (const auto hint = silentPlayHint (app.getModel().get()); hint.isNotEmpty())
+            statusBar.showNote (hint);
 
     wasPlaying = playing;
 

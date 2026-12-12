@@ -3,6 +3,7 @@
 #include "CommandRegistry.h"
 #include "../record/BlockFile.h"
 #include "../record/ReversedAudio.h"
+#include "../record/DeclipAudio.h"
 #include "../engine/SampleAnalysis.h"
 #include "../record/BeatTempo.h"
 #include "../record/RecordEngine.h"
@@ -837,6 +838,45 @@ void registerRecordCommands (CommandRegistry& r)
                  o->setProperty ("reversed", item->reversed);
                  o->setProperty ("channel", item->ref);
                  o->setProperty ("path", target.getFullPathName().replaceCharacter ('\\', '/'));
+                 return CommandResult::success (juce::var (o));
+             } });
+
+    // Declip (12/12): os picos achatados da voz que estourou são redesenhados num WAV ao lado ("Voz_sem-clip.wav"), e o
+    // bloco passa a tocar ele (PlaylistItem::file), sem canal novo. O original fica como estava; Ctrl+Z volta a ele.
+    r.add ({ "audio.declip", "Tirar o estouro do bloco"_t,
+             schema ({ { "item", "string", true, "Id do bloco de áudio que estourou (picos chapados no teto)"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* item = p.findItem (params::string (a, "item"));
+                 const auto* channel = item != nullptr ? p.findChannel (item->ref) : nullptr;
+
+                 if (item == nullptr || item->kind != "audio" || channel == nullptr)
+                     return CommandResult::fail ("Bloco de áudio não encontrado."_t);
+
+                 const auto source = blockfile::sourceOf (c.model, *channel, *item);
+                 auto target = declipfile::fileFor (source);
+
+                 if (! target.getParentDirectory().hasWriteAccess())
+                     target = c.app.recordingsFolder().getChildFile (target.getFileName());
+
+                 declipfile::Result done;
+
+                 if (const auto written = declipfile::write (source, target, done); written.failed())
+                     return CommandResult::fail (written.getErrorMessage());
+
+                 if (done.runs == 0)
+                     return CommandResult::fail ("Nenhum estouro achado neste bloco: os picos não estão chapados no teto."_t);
+
+                 // o WAV novo não tem o atraso do codificador que o motor pula no começo de um MP3: o corte anda junto
+                 item->offsetSeconds = roundToMicroseconds (item->offsetSeconds + mp3EncoderDelaySeconds (source));
+                 item->file = target.getFullPathName().replaceCharacter ('\\', '/');
+
+                 auto o = new juce::DynamicObject();
+                 o->setProperty ("runs", done.runs);
+                 o->setProperty ("samples", done.samples);
+                 o->setProperty ("gainDb", std::round (done.gainDb * 10.0f) / 10.0f);
+                 o->setProperty ("path", item->file);
                  return CommandResult::success (juce::var (o));
              } });
 

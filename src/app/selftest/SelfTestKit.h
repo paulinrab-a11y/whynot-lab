@@ -185,6 +185,7 @@ void runVocoderSelfTest (SelfTestContext&);          // vocoder, a voz robô do 
 void runMidiScaleSnapSelfTest (SelfTestContext&);    // teclado MIDI físico encaixando na escala (12/12)
 void runNoteRepeatSelfTest (SelfTestContext&);       // note repeat no piano roll (12/12)
 void runMidiPreviewSelfTest (SelfTestContext&);      // prévia de MIDI no navegador (12/12)
+void runDeclipSelfTest (SelfTestContext&);           // declip por clipe (12/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

@@ -143,7 +143,7 @@ namespace whynot::changescope
         // notetune::, blockfile::, o Ideias). Quem conferir pode trocar pela máscara certa em `exceptions`.
         "audio.toMidi", "audio.setNoteTune", "audio.editNotes", "audio.splitNote", "audio.mergeNotes",
         "audio.tuneToScale", "audio.clearNoteTune", "audio.removeSilence", "audio.setProperties", "audio.normalize",
-        "audio.reverse", "audio.matchBpm", "audio.warpToProject", "audio.extractGroove", "ideas.generate",
+        "audio.reverse", "audio.declip", "audio.matchBpm", "audio.warpToProject", "audio.extractGroove", "ideas.generate",
         "record.setMonitor", "record.voice", "record.captureMidi", "record.captureAudio", "takes.choose", "takes.cut",
         // arranjos alternativos (08/12): trocam a playlist inteira (e as raias que gravam numa trilha do mixer)
         "arrangement.add", "arrangement.select", "arrangement.rename", "arrangement.delete",

@@ -103,6 +103,7 @@ namespace
         Entry { "audio.cancelStems",          ok() },   // separação de stems (06/12)
         Entry { "audio.clearNoteTune",        ok() },   // afinação nota a nota (27/10)
         Entry { "audio.consolidate",          ok() },
+        Entry { "audio.declip",               ok() },   // 12/12: escreve um WAV ao lado, o original fica
         Entry { "audio.detectBpm",            ok() },
         Entry { "audio.detectKey",            reading ("path") },   // um WAV ou MP3 no lugar do canal
         Entry { "audio.devices",              ok() },

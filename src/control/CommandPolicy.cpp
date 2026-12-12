@@ -282,6 +282,7 @@ namespace
         Entry { "pianoroll.addNotes",         ok() },
         Entry { "pianoroll.clear",            ok() },
         Entry { "pianoroll.compTake",         ok() },   // comping de MIDI (10/12)
+        Entry { "pianoroll.followRhythm",     ok() },   // o 808 no ritmo do kick (12/12)
         Entry { "pianoroll.importMidi",       reading ("path") },
         Entry { "pianoroll.inspectMidi",      reading ("path") },
         Entry { "pianoroll.loopTakes",        ok() },   // comping de MIDI (10/12)

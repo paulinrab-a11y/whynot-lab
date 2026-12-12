@@ -1341,15 +1341,31 @@ void ChannelRack::showTapeMenu (int row)
     if (! r.isAudio)
         menu.addItem (14, "Exportar o MIDI só deste canal..."_t);
 
+    // o 808 no ritmo do kick (12/12): ids 9100 + linha do canal do ritmo
+    if (! r.isAudio && rows.size() > 1)
+    {
+        juce::PopupMenu rhythm;
+
+        for (size_t i = 0; i < rows.size(); ++i)
+            if ((int) i != row && ! rows[i].isAudio)
+                rhythm.addItem (9100 + (int) i, rows[i].name);
+
+        menu.addSubMenu ("Notas no ritmo de outro canal (o 808 seguindo o kick)"_t, rhythm);
+    }
+
     menu.addSeparator();
     menu.addItem (15, "Duplicar canal (com os passos e as notas)"_t);
     menu.addItem (3, "Remover canal");
 
     const auto id = rows[(size_t) row].id;
     const bool frozen = r.frozen;
+    std::vector<juce::String> rowIds;
+
+    for (auto& x : rows)
+        rowIds.push_back (x.id);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (tapeBounds (row))),
-                        [this, row, id, frozen] (int choice)
+                        [this, row, id, frozen, rowIds] (int choice)
                         {
                             if (choice == 10)
                             {
@@ -1401,6 +1417,15 @@ void ChannelRack::showTapeMenu (int row)
                             if (choice == 9) showSamplerPanel (row);
                             if (choice == 13) placeInPlaylist (id);
                             if (choice == 15) app.run ("channel.duplicate", args ({ { "channel", id } }));
+
+                            if (choice >= 9100 && choice < 9100 + (int) rowIds.size())
+                            {
+                                const auto result = app.run ("pianoroll.followRhythm", args ({ { "channel", id }, { "from", rowIds[(size_t) (choice - 9100)] } }));
+
+                                if (onStatus)
+                                    onStatus (result.ok ? juce::String ((int) result.value["notes"]) + " notas no ritmo do outro canal, no piano roll. Ctrl+Z volta."_t
+                                                        : result.error, ! result.ok);
+                            }
 
                             if (choice >= 50 && choice <= 58)
                                 app.run ("channel.setChoke", args ({ { "channel", id }, { "group", choice - 50 } }));

@@ -129,6 +129,10 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    roll, chance, tom e pan junto) e **Inverter** liga os desligados e desliga os ligados (o contratempo do kick vira hat).
    Ctrl+Z volta. Pela IA: `steps.transform {channel, mode: "reverse" | "invert"}`.
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
+   **O 808 no ritmo do kick (12/12):** botão direito no canal do 808, **Notas no ritmo de outro canal** e escolha o kick:
+   o 808 ganha uma nota em cada batida do kick (os passos ligados e as notas dele), cada uma até a próxima batida, com a
+   força da batida. As notas que o 808 tinha no padrão são trocadas. Depois é só subir ou descer as notas no piano roll.
+   Ctrl+Z desfaz. Pela IA: `pianoroll.followRhythm {channel, from, key?}`.
    **Humanizar a força dos passos (12/12):** botão direito no canal, **Preencher e girar passos > Humanizar a força**:
    cada passo ligado ganha ou perde até 20 de força, ao acaso, para o hat de trap não soar de máquina. Ctrl+Z desfaz. Pela
    IA: `steps.transform {channel, mode: "humanize", amount?, seed?}` (amount de 1 a 60; a mesma seed repete o resultado).

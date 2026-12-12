@@ -353,6 +353,61 @@ void registerCompositionCommands (CommandRegistry& r)
                  return CommandResult::success();
              } });
 
+    // o 808 no ritmo do kick (12/12): uma nota em cada batida do outro canal, cada uma até a próxima (o 808 do trap)
+    r.add ({ "pianoroll.followRhythm", "Notas no ritmo de outro canal"_t,
+             schema ({ { "channel", "string", true, "Id do canal que ganha as notas (o 808)"_t },
+                       { "from", "string", true, "Id do canal de onde vem o ritmo (o kick): os passos ligados e as notas dele"_t },
+                       { "key", "integer", false, "Tecla das notas; padrão = a nota do canal"_t },
+                       { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 auto* pat = targetPattern (p, a);
+                 const auto channel = params::string (a, "channel");
+                 const auto from = params::string (a, "from");
+                 const auto* ch = p.findChannel (channel);
+
+                 if (pat == nullptr || ch == nullptr || p.findChannel (from) == nullptr)
+                     return CommandResult::fail ("Canal ou padrão não encontrado."_t);
+
+                 if (from == channel)
+                     return CommandResult::fail ("Escolha outro canal para o ritmo."_t);
+
+                 // as batidas do outro canal: o começo de cada passo ligado e de cada nota (sem repetir), com a força
+                 std::map<int, int> hits;
+
+                 if (auto it = pat->steps.find (from); it != pat->steps.end())
+                     for (size_t i = 0; i < it->second.size(); ++i)
+                         if (it->second[i].on)
+                             hits.emplace ((int) i * pat->stepTicksFor (from), it->second[i].velocity);
+
+                 if (const auto* source = pat->notesFor (from))
+                     for (const auto& n : *source)
+                         if (! n.muted && n.start < pat->lengthTicks())
+                             hits.emplace (n.start, n.velocity);
+
+                 if (hits.empty())
+                     return CommandResult::fail ("O canal do ritmo não tem nenhuma batida neste padrão."_t);
+
+                 const int key = juce::jlimit (0, 127, (int) params::number (a, "key", ch->rootKey));
+                 std::vector<Note> notes;
+
+                 for (auto it = hits.begin(); it != hits.end(); ++it)
+                 {
+                     const auto next = std::next (it);
+                     Note n;
+                     n.id = (int) notes.size() + 1;
+                     n.start = it->first;
+                     n.length = juce::jmax (1, (next == hits.end() ? pat->lengthTicks() : next->first) - it->first);
+                     n.key = key;
+                     n.velocity = it->second;
+                     notes.push_back (n);
+                 }
+
+                 pat->notes[channel] = notes;   // troca as notas do canal no padrão (Ctrl+Z volta)
+                 return CommandResult::success (object ({ { "notes", (int) notes.size() } }));
+             } });
+
     // As ferramentas do piano roll que o FL tem (bloco 1, 22/10): src/model/NoteTools.h
     r.add ({ "pianoroll.transform", "Ferramenta do piano roll"_t,
              schema ({ { "channel", "string", true, "Id do canal" },

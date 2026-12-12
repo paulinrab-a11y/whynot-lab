@@ -221,6 +221,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Finishing.cpp
     src/app/selftest/FlacExport.cpp
     src/app/selftest/Fluidity.cpp
+    src/app/selftest/FollowRhythm.cpp
     src/app/selftest/GainReduction.cpp
     src/app/selftest/Groove.cpp
     src/app/selftest/Groups.cpp

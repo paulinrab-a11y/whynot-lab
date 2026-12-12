@@ -168,6 +168,7 @@ void runNoteThinSelfTest (SelfTestContext&);        // rarear notas (12/12)
 void runChannelDuplicateSelfTest (SelfTestContext&); // duplicar canal (12/12)
 void runPatternDoubleSelfTest (SelfTestContext&);    // dobrar o padrão repetindo (12/12)
 void runStepHumanizeSelfTest (SelfTestContext&);     // humanizar a força dos passos (12/12)
+void runFollowRhythmSelfTest (SelfTestContext&);     // o 808 no ritmo do kick (12/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

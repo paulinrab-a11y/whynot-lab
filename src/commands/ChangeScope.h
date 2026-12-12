@@ -110,7 +110,7 @@ namespace whynot::changescope
     /** Conferidos: mexem só no domínio do prefixo. */
     inline constexpr std::string_view byPrefix[] = {
         "pianoroll.addNotes", "pianoroll.updateNotes", "pianoroll.removeNotes", "pianoroll.clear",
-        "pianoroll.stepsToNotes", "pianoroll.transform", "pianoroll.importMidi", "pianoroll.setNoteCurve",
+        "pianoroll.stepsToNotes", "pianoroll.followRhythm", "pianoroll.transform", "pianoroll.importMidi", "pianoroll.setNoteCurve",
         "pianoroll.compTake",   // comping de MIDI (10/12): troca as notas do padrão pelas de uma volta
         "steps.set", "steps.setGrid", "steps.setResolution", "steps.clear", "steps.fill", "steps.ramp", "steps.shift", "steps.transform", "pattern.rename", "pattern.setLength", "playlist.updateItem",
         "playlist.splitByChannel", "playlist.stretchItem", "playlist.splitItem", "playlist.removeItem",

@@ -644,7 +644,7 @@ void AppController::projectChanged (const ProjectModel&)
 void AppController::syncProjector()
 {
     syncPending = false;
-    projector->sync (model.get(), model.projectFolder());
+    projector->sync (model.get(), model.projectFolder(), std::exchange (pendingSync, change::Mask (0)));
     applyTransportLoop();
     syncMonitoring();
     requestBeatKeys();

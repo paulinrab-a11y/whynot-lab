@@ -359,6 +359,7 @@ private:
     struct DeferredSync;
 
     void projectChanged (const ProjectModel&) override;
+    void projectChangedMasked (const ProjectModel& m, change::Mask what) override   { pendingSync |= change::normalised (what); projectChanged (m); }
     void syncProjector();
     void installPluginLoader();
     void recoverFromPluginCrash();
@@ -448,6 +449,7 @@ private:
     std::unique_ptr<piano::Prefetch> pianoPrefetch; // carga do WHYNOT Piano ao abrir (só com janela)
     std::unique_ptr<AutomationRecording> automationRecording;   // (26/10) gravar automação; sai antes do motor
     bool syncPending = false;
+    change::Mask pendingSync = 0;   // o que mudou desde o último sync do motor (somado no gesto); 0 = tudo
     juce::Range<int> timeSelection;
     int needleTicks = 0;                            // a agulha: o play do modo SONG começa aqui e o stop volta para cá
     int patternStartTicks = 0;                      // (29/10) o começo do play no PAT, dentro do padrão patternStartFor

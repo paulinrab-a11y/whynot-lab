@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "../model/Project.h"
+#include "../model/ProjectChange.h"
 #include "PluginHost.h"
 #include "SampleCache.h"
 #include "WhynotFx.h"
@@ -51,7 +52,10 @@ public:
     Projector (te::Edit&, SampleCache&, Mode = Mode::followProject, int loops = 1, const PluginCatalog* = nullptr);
     ~Projector();
 
-    void sync (const Project&, const juce::File& projectFolder);
+    /** `what` diz o que mudou desde o último sync (change::Mask; 0 = tudo). Sem canal, padrão, playlist nem transporte
+        mudados (um fader, um efeito), os canais não são reconciliados: no projeto de 100 canais era a etapa que
+        pesava (carga, 12/12). */
+    void sync (const Project&, const juce::File& projectFolder, change::Mask what = change::all);
 
     /** O tempo de cada etapa do último sync, em ms, na ordem (o teste de carga mostra onde pesa, 12/12). */
     std::vector<std::pair<const char*, double>> lastSyncTimes;

@@ -476,7 +476,7 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
 }
 
 //==============================================================================
-void Projector::sync (const Project& p, const juce::File& projectFolder)
+void Projector::sync (const Project& p, const juce::File& projectFolder, change::Mask what)
 {
     const juce::ScopedValueSetter<bool> applying (applyingParameters, true);   // gravar automação: não é a pessoa
     songMode = mode == Mode::song || (mode == Mode::followProject && p.songMode);
@@ -493,7 +493,15 @@ void Projector::sync (const Project& p, const juce::File& projectFolder)
     syncTempo (p);                      timed ("tempo");
     planSolo (p);       // antes da saída e dos envios: a fonte de sidechain calada pelo solo vai para a trilha escondida
     syncMixer (p);                      timed ("mixer");
-    syncChannels (p, projectFolder);    timed ("canais");
+    // os canais leem os canais, os padrões, a playlist (SONG) e o transporte (BPM, padrão atual, SONG/PAT); o mixer
+    // eles não leem (as rotas, os envios e os inserts vêm depois). Canal que o motor ainda não tem: reconcilia sempre.
+    const auto mask = change::normalised (what);
+
+    if ((mask & (change::channels | change::patterns | change::playlist | change::transport)) != 0 || channels.size() != p.channels.size())
+    {
+        syncChannels (p, projectFolder);
+        timed ("canais");
+    }
     syncRouting (p);                    timed ("rotas");
     syncSends (p);      // antes dos inserts: o retorno de envio fica no começo da trilha
     syncInserts (p);                    timed ("envios e inserts");

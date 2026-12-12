@@ -199,6 +199,22 @@ void runLoadSelfTest (SelfTestContext& ctx)
 
     rep.check (true, "o motor reconciliando sem mudança, por etapa: "_t + syncParts.dropLastCharacters (2));
 
+    // aviso por parte (12/12): mexer só no mixer não reconcilia os 100 canais; mexer num padrão, sim
+    {
+        const auto hasChannels = [&]
+        {
+            const auto& times = app.getProjector().lastSyncTimes;
+            return std::any_of (times.begin(), times.end(), [] (const auto& t) { return juce::String::fromUTF8 (t.first) == "canais"; });
+        };
+
+        app.run ("mixer.setVolume", args ({ { "track", track }, { "db", -4.5 } }));
+        const bool mixerSkips = ! hasChannels();
+        app.run ("steps.set", args ({ { "channel", kick }, { "index", 7 }, { "on", true } }));
+        const bool patternSyncs = hasChannels();
+        app.run ("edit.undo");
+        rep.check (mixerSkips && patternSyncs, "o volume não reconcilia os canais; o passo, sim"_t);
+    }
+
     // as fotos do desfazer: o texto dos padrões que não mudaram sai do guardado (12/12)
     {
         // o duplicar e o desfazer de canal acima trocaram o rack: o primeiro comando escreve os 50 padrões de novo

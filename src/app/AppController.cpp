@@ -2001,6 +2001,30 @@ void AppController::stopAudition()
         setAudition (false, 0.0f);
 }
 
+bool AppController::renderMix (const Project& p, bool song, juce::AudioBuffer<float>& out, double& sampleRate)
+{
+    capturePluginStates();
+    const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-check", ".wav", false);
+    bool ok = false;
+
+    if (renderToWav (engine, cache, p, model.projectFolder(), song, 1, wav, catalog.get(), 48000.0, 32, RenderAudition {}).wasOk())
+    {
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+
+        if (std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (wav)); reader != nullptr && reader->lengthInSamples > 0)
+        {
+            out.setSize (2, (int) reader->lengthInSamples);
+            reader->read (&out, 0, out.getNumSamples(), 0, true, true);   // mono vira os dois lados
+            sampleRate = reader->sampleRate;
+            ok = true;
+        }
+    }
+
+    wav.deleteFile();
+    return ok;
+}
+
 float AppController::renderLoudness (const Project& p, bool song, bool bypassInserts, float trimDb)
 {
     capturePluginStates();

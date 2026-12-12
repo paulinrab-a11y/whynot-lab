@@ -143,6 +143,7 @@ public:
     juce::String soloedInsert() const override   { return soloInsertId; }
     bool isAuditioning() const override         { return auditionOn; }
     float renderLoudness (const Project&, bool song, bool bypassInserts, float trimDb) override;
+    bool renderMix (const Project&, bool song, juce::AudioBuffer<float>& out, double& sampleRate) override;
 
     // AppServices: gravação (3.5). Com o REC ligado, o play grava e o stop guarda o take.
     RecordEngine* recorder() override           { return recording.get(); }

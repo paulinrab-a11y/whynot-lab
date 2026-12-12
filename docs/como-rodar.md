@@ -129,6 +129,10 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    roll, chance, tom e pan junto) e **Inverter** liga os desligados e desliga os ligados (o contratempo do kick vira hat).
    Ctrl+Z volta. Pela IA: `steps.transform {channel, mode: "reverse" | "invert"}`.
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
+   **Checar o volume (12/12):** `project.checkLoudness {target?, song?}` renderiza a música como ela sai no export e mede
+   o LUFS integrado, o trecho mais alto e o pico real, contra o alvo do streaming (-14 LUFS por padrão). Devolve o
+   veredito (baixo, no alvo ou alto), quantos dB faltam ou sobram e o que fazer no limitador do master, em palavras de
+   iniciante; avisa quando o pico passa de -1 dBTP. Não muda o projeto.
    **Cortar sobreposições (12/12):** no piano roll, menu **Editar > Cortar sobreposições**: a nota que passa do começo da
    seguinte termina nele, e as curtas ficam como estão (o legato esticaria todas). Limpa o 808 gravado ao vivo, uma nota
    por vez; as notas de um acorde vão juntas. Ctrl+Z desfaz. Pela IA: `pianoroll.transform {channel, op: "trim", ids?}`.

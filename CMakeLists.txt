@@ -208,6 +208,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BpmLive.cpp
     src/app/selftest/ChannelDuplicate.cpp
+    src/app/selftest/CheckLoudness.cpp
     src/app/selftest/CommandParams.cpp
     src/app/selftest/Cleanup.cpp
     src/app/selftest/ChannelColour.cpp

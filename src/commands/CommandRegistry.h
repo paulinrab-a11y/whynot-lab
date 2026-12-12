@@ -230,6 +230,9 @@ struct AppServices
     /** LUFS integrado de um render do projeto (1 passada), com a audição dada; -100 = sem som ou erro. */
     virtual float renderLoudness (const Project&, bool /*song*/, bool /*bypassInserts*/, float /*trimDb*/)   { return -100.0f; }
 
+    /** Checar a mix (12/12): o render do projeto como ele sai no export (1 passada), em `out`; false = sem som ou erro. */
+    virtual bool renderMix (const Project&, bool /*song*/, juce::AudioBuffer<float>& /*out*/, double& /*sampleRate*/)   { return false; }
+
     // Gravação (entrega 3.5). Sem gravador (nullptr), os comandos record.* recusam.
     virtual RecordEngine* recorder()   { return nullptr; }
 

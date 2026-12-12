@@ -1,6 +1,7 @@
 #include "CommandRegistry.h"
 #include "../automation/Macros.h"
 #include "../dsp/FxCatalog.h"
+#include "../dsp/MixCheck.h"
 #include "../engine/UserMix.h"
 
 #include <optional>
@@ -494,6 +495,63 @@ namespace
 
 void registerMixCommands (CommandRegistry& r)
 {
+    // checar o volume (12/12): a música inteira medida como sai no export, contra o alvo do streaming, com o que fazer
+    r.add ({ "project.checkLoudness", "Checar o volume da música"_t,
+             schema ({ { "target", "number", false, "Alvo em LUFS, -24 a -6 (padrão -14, o das plataformas de streaming)"_t },
+                       { "song", "boolean", false, "Medir a playlist; padrão = o modo PAT/SONG atual"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 const float target = (float) params::number (a, "target", -14.0);
+
+                 if (target < -24.0f || target > -6.0f)
+                     return CommandResult::fail ("O alvo vai de -24 a -6 LUFS."_t);
+
+                 const auto& p = c.model.get();
+                 juce::AudioBuffer<float> audio;
+                 double rate = 0.0;
+
+                 if (! c.app.renderMix (p, params::boolean (a, "song", p.songMode), audio, rate))
+                     return CommandResult::fail ("Não deu para renderizar a música."_t);
+
+                 const auto m = dsp::measureLoudness (audio, rate);
+
+                 if (m.integrated <= -70.0f)
+                     return CommandResult::fail ("Não há som para medir: ponha notas no padrão ou blocos na playlist."_t);
+
+                 auto round1 = [] (float v) { return juce::roundToInt (v * 10.0f) / 10.0; };
+                 const float diff = target - m.integrated;   // + = falta volume
+                 const auto db = juce::String (std::abs (diff), 1) + " dB";
+                 juce::String verdict, advice;
+
+                 if (std::abs (diff) <= 1.0f)
+                 {
+                     verdict = "no alvo";
+                     advice = "O volume está no alvo do streaming. Não precisa mexer."_t;
+                 }
+                 else if (diff > 0.0f)
+                 {
+                     verdict = "baixo";
+                     advice = "Está "_t + db + " abaixo do alvo: o streaming não sobe a música, ela vai soar mais baixa que as outras. "
+                              "Suba o ganho do limitador do master em uns "_t + db + "."_t;
+                 }
+                 else
+                 {
+                     verdict = "alto";
+                     advice = "Está "_t + db + " acima do alvo: o streaming vai baixar a música "_t + db + " e o volume extra só tira "
+                              "a força das batidas. Pode baixar o ganho do limitador do master."_t;
+                 }
+
+                 const bool peakHigh = m.truePeak > -1.0f;
+
+                 if (peakHigh)
+                     advice << " " << "O pico passa de -1 dBTP: ponha o teto do limitador em -1 dB para não distorcer no MP3 e no streaming."_t;
+
+                 return CommandResult::success (object ({ { "integrated", round1 (m.integrated) }, { "shortTermMax", round1 (m.shortTermMax) },
+                                                          { "truePeak", round1 (m.truePeak) }, { "target", round1 (target) },
+                                                          { "diffDb", round1 (diff) }, { "verdict", verdict }, { "peakHigh", peakHigh },
+                                                          { "advice", advice } }));
+             } });
+
     r.add ({ "mixer.compare", "Comparar sem efeitos"_t,
              schema ({ { "mode", "string", true,
                          "off = normal; bypass = todos os inserts em bypass e envios desligados; "

@@ -147,6 +147,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runMidiPreviewSelfTest (ctx);
     runDeclipSelfTest (ctx);
     runNotePanSelfTest (ctx);
+    runNoteReleaseSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

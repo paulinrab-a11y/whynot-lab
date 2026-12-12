@@ -187,6 +187,7 @@ void runNoteRepeatSelfTest (SelfTestContext&);       // note repeat no piano rol
 void runMidiPreviewSelfTest (SelfTestContext&);      // prévia de MIDI no navegador (12/12)
 void runDeclipSelfTest (SelfTestContext&);           // declip por clipe (12/12)
 void runNotePanSelfTest (SelfTestContext&);          // pan por nota no piano roll (12/12)
+void runNoteReleaseSelfTest (SelfTestContext&);      // release por nota (12/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

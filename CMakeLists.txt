@@ -312,6 +312,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/MidiPreview.cpp
     src/app/selftest/Declip.cpp
     src/app/selftest/NotePan.cpp
+    src/app/selftest/NoteRelease.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp

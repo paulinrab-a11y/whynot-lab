@@ -5,6 +5,7 @@
 #include "../record/NoteTuneFiles.h"
 #include "../automation/AutomationTarget.h"
 #include "../model/NoteCurves.h"
+#include "../model/NoteRelease.h"
 #include "../model/WnlFormat.h"
 #include "../plugins/PluginCatalog.h"
 #include "../dsp/Master.h"
@@ -394,7 +395,10 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
             if (! n.muted)   // nota muda (Alt+M) não toca nem sai no MIDI
             {
                 if (channel.kind != "sampler")
-                    n.pan = 0;   // o pan da nota (12/12) só existe no sampler, como o do passo (o CC 10 viraria o pan do synth inteiro)
+                {
+                    n.pan = 0;       // o pan da nota (12/12) só existe no sampler, como o do passo (o CC 10 viraria o pan do synth inteiro)
+                    n.release = 0;   // o release da nota (12/12) também (o CC 72 mudaria o synth inteiro)
+                }
 
                 if (noteSwing > 0)
                 {
@@ -1538,6 +1542,12 @@ void Projector::writeMidi (te::MidiClip& clip, const MidiSpec& spec)
             seq.addControllerEvent (te::BeatPosition::fromBeats (n.start / (double) ticksPerBeat), 10,
                                     juce::jlimit (0, 127, 64 + juce::roundToInt (n.pan * 0.63)) << 7,   // o MidiList guarda 14 bits
                                     nullptr);
+
+    // Release por nota (12/12): o mesmo caminho do pan, pelo CC 72; num canal que usa, toda nota leva o seu (0 = o do canal)
+    if (std::any_of (spec.notes.begin(), spec.notes.end(), [] (const Note& n) { return n.release > 0; }))
+        for (auto& n : spec.notes)
+            seq.addControllerEvent (te::BeatPosition::fromBeats (n.start / (double) ticksPerBeat), noterelease::controller,
+                                    noterelease::toController (n.release) << 7, nullptr);
 
     for (auto& n : spec.notes)
         seq.addNote (n.key,

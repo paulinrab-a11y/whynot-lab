@@ -90,7 +90,7 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 | Destaque de escala e snap na escala | tem | `project.setKey`, PianoRoll.cpp | — | alto |
 | Snap da **entrada MIDI** na escala (24.1) | **feito em 12/12**: `live.setScaleSnap` vale para o teclado do computador, o `live.note` e o teclado MIDI físico | AppController.cpp (entrada MIDI ao vivo, ~2456) | P | médio |
 | Note repeat no piano roll (24.1) | **feito em 12/12**: `pianoroll.transform op=repeat` (a nota fica inteira e toca em golpes no rate; menu Ferramentas do piano roll) | NoteTools.h | P | médio |
-| Pitch bend, mod e pan por nota; release por nota | parcial (pitch e mod: tem; **pan por nota feito em 12/12**, raia Pan, toca no sampler; release falta) | Project.h `Note`; `pianoroll.setNoteCurve` | P | baixo |
+| Pitch bend, mod e pan por nota; release por nota | feito (pitch e mod: tem; **pan e release por nota feitos em 12/12**: raia Pan e menu "Release da nota", tocam no sampler) | Project.h `Note`; `pianoroll.setNoteCurve` | P | baixo |
 | Mudo de nota | tem | `pianoroll.transform op=mute` | — | baixo |
 | Importar e exportar MIDI | tem, inclusive o MIDI de um canal só (botão direito no canal do rack) | `pianoroll.importMidi`, `project.exportMidi` | — | alto |
 | Gravação passo a passo (step edit) | and. | — | — | médio |
@@ -208,7 +208,7 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 ## 3. O que falta e vale mais
 
 **O que de fato ainda falta, conferido em 12/12:** o compasso que muda ao longo da música,
-deverb por clipe, release por nota, nome de nota personalizável,
+deverb por clipe, nome de nota personalizável,
 event editor, controladores de fórmula e de pico (envelope como modulador),
 performance mode e CLAP. A lista numerada abaixo é a de 07/12; os itens marcados como feitos ficam para o histórico.
 

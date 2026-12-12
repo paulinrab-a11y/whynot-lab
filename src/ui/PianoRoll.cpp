@@ -54,6 +54,9 @@ namespace
 
         o->setProperty ("pan", n.pan);   // e o pan da nota (12/12); sempre, para a raia Pan poder voltar ao centro
 
+        if (n.release > 0)               // e o release da nota (12/12)
+            o->setProperty ("release", n.release);
+
         // e as curvas de pitch bend e mod wheel (26/10)
         if (! n.pitch.empty()) o->setProperty ("pitch", curveVar (n.pitch));
         if (! n.mod.empty())   o->setProperty ("mod", curveVar (n.mod));
@@ -1479,7 +1482,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     static const std::map<juce::String, juce::String> titles {
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
         { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
-        { "chop", "Picotar" }, { "repeat", "Note repeat" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" },
+        { "chop", "Picotar" }, { "repeat", "Note repeat" }, { "release", "Release da nota" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" },
         { "quantize", "Quantizar com força" }, { "stretch", "Esticar no tempo" }, { "lengths", "Duração igual" }, { "thin", "Rarear" }, { "shuffle", "Embaralhar as teclas" }, { "trim", "Cortar sobreposições" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
@@ -1539,6 +1542,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
                                          + juce::String (changed - result.value["removed"].size()) + " notas de arpejo. Ctrl+Z desfaz."_t;
     else if (op == "chop")     message = count (" repetição nova (picotar)", " repetições novas (picotar)");
     else if (op == "flam")     message = count (" flam antes da nota", " flams antes das notas");
+    else if (op == "release")  message = count (" nota com o release novo (toca no sampler)", " notas com o release novo (tocam no sampler)");
     else if (op == "repeat")   message = count (" nota com o note repeat novo (fica inteira, toca em golpes)", " notas com o note repeat novo (ficam inteiras, tocam em golpes)");
     else if (op == "velocity") message = count (" nota com a força nova (veja na raia Força)", " notas com a força nova (veja na raia Força)");
     else if (op == "quantize") message = count (" nota puxada para a grade", " notas puxadas para a grade") + ". Ctrl+Z desfaz."_t;
@@ -2879,7 +2883,7 @@ void PianoRoll::setIdeasVisible (bool on)
 juce::PopupMenu PianoRoll::makeEditMenu()
 {
     // vale nas notas selecionadas; sem seleção, em todas (como no FL)
-    juce::PopupMenu menu, humanize, strum, chop, repeatMenu, flam, shape, quant;
+    juce::PopupMenu menu, humanize, strum, chop, repeatMenu, releaseMenu, flam, shape, quant;
     juce::Component::SafePointer<PianoRoll> safe (this);
     auto tool = [safe] (const char* op, double amount = 0.5)
     {
@@ -2928,6 +2932,17 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     repeatMenu.addSeparator();
     addAction (repeatMenu, repeatId, "Tirar"_t, [safe] { if (safe != nullptr) safe->grid.runTransform ("repeat", 0.0, args ({ { "rate", "off" } })); });
     menu.addSubMenu ("Note repeat: a nota toca em golpes, sem picotar"_t, repeatMenu);
+
+    // release por nota (12/12): a cauda do 808 numa nota, o corte seco na outra (toca no sampler)
+    int releaseId = 220;
+
+    for (int ms : { 20, 80, 250, 600, 1500, 4000 })
+        addAction (releaseMenu, releaseId++, ms < 1000 ? juce::String (ms) + " ms" : juce::String (ms / 1000.0, 1) + " s",
+                   [safe, ms] { if (safe != nullptr) safe->grid.runTransform ("release", 0.0, args ({ { "ms", ms } })); });
+
+    releaseMenu.addSeparator();
+    addAction (releaseMenu, releaseId, "O do canal"_t, [safe] { if (safe != nullptr) safe->grid.runTransform ("release", 0.0, args ({ { "ms", 0 } })); });
+    menu.addSubMenu ("Release da nota: quanto ela demora a sumir (sampler)"_t, releaseMenu);
     addAction (flam, 50, "Curto"_t, tool ("flam", 0.25));
     addAction (flam, 51, "Médio"_t, tool ("flam", 0.5));
     addAction (flam, 52, "Largo"_t, tool ("flam", 1.0));

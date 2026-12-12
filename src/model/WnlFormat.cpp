@@ -1435,6 +1435,9 @@ juce::String toJsonReference (const Project& p)
                     if (n.pan != 0)   // pan da nota (12/12): opcional
                         set (no, "pan", n.pan);
 
+                    if (n.release > 0)   // release da nota (12/12): opcional
+                        set (no, "release", n.release);
+
                     // pitch bend e mod wheel desenhados (26/10): opcionais, só quando há curva
                     for (auto [curveKey, kind] : { std::pair { "pitch", curves::Kind::pitch }, std::pair { "mod", curves::Kind::mod } })
                     {
@@ -2399,6 +2402,9 @@ juce::String toJson (const Project& p, PatternJsonCache* cache)
                     if (n.pan != 0)   // pan da nota (12/12): opcional, igual ao toJsonReference
                         w.member ("pan", n.pan);
 
+                    if (n.release > 0)   // release da nota (12/12): opcional, igual ao toJsonReference
+                        w.member ("release", n.release);
+
                     // pitch bend e mod wheel desenhados (26/10): opcionais, igual ao toJsonReference
                     for (auto [curveKey, kind] : { std::pair { "pitch", curves::Kind::pitch }, std::pair { "mod", curves::Kind::mod } })
                     {
@@ -3156,6 +3162,7 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                             n.muted = getBool (no, "muted", false);
                             n.repeat = juce::jlimit (0, ticksPerBeat * 4, getInt (no, "repeat", 0));   // note repeat (12/12)
                             n.pan = juce::jlimit (-100, 100, getInt (no, "pan", 0));                   // pan da nota (12/12)
+                            n.release = juce::jlimit (0, 5000, getInt (no, "release", 0));             // release da nota (12/12)
 
                             // pitch bend e mod wheel (26/10): opcionais; o normalise arruma os pontos
                             for (auto [curveKey, kind] : { std::pair { "pitch", curves::Kind::pitch }, std::pair { "mod", curves::Kind::mod } })

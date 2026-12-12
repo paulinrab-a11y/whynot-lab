@@ -1,4 +1,5 @@
 #include "WhynotSampler.h"
+#include "../model/NoteRelease.h"
 
 namespace whynot
 {
@@ -221,6 +222,7 @@ void WhynotSamplerPlugin::applyToBuffer (const te::PluginRenderContext& fc)
         {
             releaseAll();
             pendingCount = 0;
+            releaseCount = 0;
             pitch.reset();   // transporte parou ou pulou: o tom volta ao meio (a nota seguinte manda o dela)
         }
 
@@ -235,22 +237,22 @@ void WhynotSamplerPlugin::applyToBuffer (const te::PluginRenderContext& fc)
             if (m.isNoteOn())
             {
                 const float pan = takePan (sampleClock + when);   // também sem sample, para a fila andar junto
+                const float release = takePending (pendingReleases, releaseCount, sampleClock + when, -1.0f);
 
                 if (playable)
-                    noteOn (m.getNoteNumber(), m.getFloatVelocity(), *ref, pan);
+                    noteOn (m.getNoteNumber(), m.getFloatVelocity(), *ref, pan, release);
             }
             else if (m.isNoteOff())
                 noteOff (m.getNoteNumber(), playable ? ref : nullptr);
             else if (m.isController() && m.getControllerNumber() == 10)
             {
-                // o pan da nota que vem neste instante (passo, 26/10); fila cheia: o mais velho sai
-                if (pendingCount == (int) pendingPans.size())
-                {
-                    std::move (pendingPans.begin() + 1, pendingPans.end(), pendingPans.begin());
-                    --pendingCount;
-                }
-
-                pendingPans[(size_t) pendingCount++] = { sampleClock + when, juce::jlimit (-1.0f, 1.0f, (m.getControllerValue() - 64) / 63.0f) };
+                // o pan da nota que vem neste instante (passo, 26/10)
+                pushPending (pendingPans, pendingCount, sampleClock + when, juce::jlimit (-1.0f, 1.0f, (m.getControllerValue() - 64) / 63.0f));
+            }
+            else if (m.isController() && m.getControllerNumber() == noterelease::controller)
+            {
+                // o release da nota que vem neste instante (12/12)
+                pushPending (pendingReleases, releaseCount, sampleClock + when, noterelease::fromController (m.getControllerValue()));
             }
             else if (m.isPitchWheel())
                 pitch.pitchWheel (m.getPitchWheelValue());
@@ -401,33 +403,47 @@ void WhynotSamplerPlugin::removeHeld (int key) noexcept
     }
 }
 
-float WhynotSamplerPlugin::takePan (std::int64_t now) noexcept
+void WhynotSamplerPlugin::pushPending (PendingQueue& queue, int& count, std::int64_t at, float value) noexcept
+{
+    if (count == (int) queue.size())   // fila cheia: o mais velho sai
+    {
+        std::move (queue.begin() + 1, queue.end(), queue.begin());
+        --count;
+    }
+
+    queue[(size_t) count++] = { at, value };
+}
+
+float WhynotSamplerPlugin::takePending (PendingQueue& queue, int& count, std::int64_t now, float fallback) noexcept
 {
     // Joga fora o que chegou antes deste instante (um CC sem nota, o "último valor" do começo do play);
     // o da frente vale se chegou junto com esta nota.
     int drop = 0;
 
-    while (drop < pendingCount && pendingPans[(size_t) drop].at < now - 8)
+    while (drop < count && queue[(size_t) drop].at < now - 8)
         ++drop;
 
-    float pan = 0.0f;
+    float value = fallback;
 
-    if (drop < pendingCount && pendingPans[(size_t) drop].at <= now)
-        pan = pendingPans[(size_t) drop++].pan;
+    if (drop < count && queue[(size_t) drop].at <= now)
+        value = queue[(size_t) drop++].pan;
 
     if (drop > 0)
     {
-        std::move (pendingPans.begin() + drop, pendingPans.begin() + pendingCount, pendingPans.begin());
-        pendingCount -= drop;
+        std::move (queue.begin() + drop, queue.begin() + count, queue.begin());
+        count -= drop;
     }
 
-    return pan;
+    return value;
 }
 
-void WhynotSamplerPlugin::noteOn (int key, float velocity, const SampleRef& ref, float pan) noexcept
+void WhynotSamplerPlugin::noteOn (int key, float velocity, const SampleRef& ref, float pan, float releaseMs) noexcept
 {
     auto params = voiceParams();
     params.pan = pan;   // o CC 10 que chegou junto com esta nota vale só para ela
+
+    if (releaseMs > 0.0f && ! oneShot.load())
+        params.releaseMs = releaseMs;   // o CC 72 também (12/12); o one-shot segue com a saída curta do parar
     const auto& data = *ref.data;
 
     // Fatiador: cada tecla toca uma fatia, no tom original do sample, até a fatia seguinte.

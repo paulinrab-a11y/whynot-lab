@@ -321,7 +321,7 @@ void runCommunitySelfTest (SelfTestContext& ctx)
         // o getNumItems não conta os separadores: Editar tem 20 itens (8 submenus; o strum e o Capture MIDI vieram no
         // bloco 3, o Arpejar, o Picotar, o Flam, o Passo a passo e a Forma da força em 07/12, o Espelhar e o Limitar em 08/12,
         // o Quantizar com força em 10/12, a meia velocidade, o dobro, a duração igual, o rarear, o embaralhar, o cortar sobreposições e o Note repeat em 12/12), o carimbo 13 acordes, o desligado e 2 títulos
-        rep.check (roll.makeEditMenu().getNumItems() == 27 && roll.makeChordMenu().getNumItems() == 16,
+        rep.check (roll.makeEditMenu().getNumItems() == 28 && roll.makeChordMenu().getNumItems() == 16,
                    "o menu Editar e o submenu do carimbo montam (todas as ferramentas e os 13 acordes)"_t);
 
         const auto ctrlL = juce::KeyPress ('l', juce::ModifierKeys::commandModifier, 0);

@@ -190,8 +190,8 @@ void registerCompositionCommands (CommandRegistry& r)
     // Piano roll
     r.add ({ "pianoroll.addNotes", "Adicionar notas",
              schema ({ { "channel", "string", true, "Id do canal" },
-                       { "notes", "array", true, "Lista de { t, len, key, vel?, slide?, muted?, pan?, repeat?, pitch?, mod? }: início, duração, nota MIDI (60 = Dó central), força 1-127, slide do 808, nota muda, "
-                                                    "pan -100 a 100 (só no sampler), note repeat em ticks, "
+                       { "notes", "array", true, "Lista de { t, len, key, vel?, slide?, muted?, pan?, release?, repeat?, pitch?, mod? }: início, duração, nota MIDI (60 = Dó central), força 1-127, slide do 808, nota muda, "
+                                                    "pan -100 a 100 e release em ms, 5 a 5000, 0 = o do canal (os dois só no sampler), note repeat em ticks, "
                                                     "curvas de pitch bend (semitons, -24 a 24) e de mod wheel (0 a 1) em [{ t, v }] desde o começo da nota"_t },
                        { "unit", "string", false, "Unidade de t e len: ticks (960 por tempo, padrão), steps, beats ou bars"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
@@ -222,6 +222,7 @@ void registerCompositionCommands (CommandRegistry& r)
                      n.muted = no.isObject() && no.hasProperty ("muted") && (bool) no["muted"];
                      n.repeat = juce::jlimit (0, ticksPerBeat * 4, (int) fieldNumber (no, "repeat", 0));   // note repeat (12/12), em ticks
                      n.pan = juce::jlimit (-100, 100, (int) fieldNumber (no, "pan", 0));                   // pan da nota (12/12)
+                     n.release = juce::jlimit (0, 5000, (int) fieldNumber (no, "release", 0));             // release da nota (12/12), em ms
 
                      // pitch bend e mod wheel desenhados (26/10): opcionais, com t na unidade do comando
                      for (auto kind : { curves::Kind::pitch, curves::Kind::mod })
@@ -240,7 +241,7 @@ void registerCompositionCommands (CommandRegistry& r)
 
     r.add ({ "pianoroll.updateNotes", "Editar notas",
              schema ({ { "channel", "string", true, "Id do canal" },
-                       { "notes", "array", true, "Lista de { id, t?, len?, key?, vel?, slide?, muted?, pan?, repeat?, pitch?, mod? } com só o que muda (pitch e mod trocam a curva inteira)"_t },
+                       { "notes", "array", true, "Lista de { id, t?, len?, key?, vel?, slide?, muted?, pan?, release?, repeat?, pitch?, mod? } com só o que muda (pitch e mod trocam a curva inteira)"_t },
                        { "unit", "string", false, "Unidade de t e len: ticks (padrão), steps, beats ou bars"_t },
                        { "pattern", "string", false, "Id do padrão; padrão = atual"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
@@ -271,6 +272,7 @@ void registerCompositionCommands (CommandRegistry& r)
                      if (no.hasProperty ("muted")) it->muted = (bool) no["muted"];
                      if (no.hasProperty ("repeat")) it->repeat = juce::jlimit (0, ticksPerBeat * 4, (int) fieldNumber (no, "repeat", 0));
                      if (no.hasProperty ("pan"))    it->pan = juce::jlimit (-100, 100, (int) fieldNumber (no, "pan", 0));
+                     if (no.hasProperty ("release")) it->release = juce::jlimit (0, 5000, (int) fieldNumber (no, "release", 0));
 
                      for (auto kind : { curves::Kind::pitch, curves::Kind::mod })   // pitch bend e mod wheel (26/10)
                      {
@@ -419,7 +421,7 @@ void registerCompositionCommands (CommandRegistry& r)
                        { "op", "string", true, "legato (cada nota até a próxima), glue (junta notas da mesma tecla que se encostam), "
                                                 "mute, unmute, humanize (tempo e força ao acaso), toScale (leva para a escala do projeto) "
                                                 "strum (dedilha os acordes, da grave para a aguda), arp (arpeja os acordes), chop (picota cada nota "
-                                                "em repetições no rate), repeat (note repeat: a nota fica inteira e toca em golpes no rate; rate off tira), flam (uma nota mais fraca logo antes de cada nota), flip (espelha: axis keys = a grave vira a aguda, "
+                                                "em repetições no rate), repeat (note repeat: a nota fica inteira e toca em golpes no rate; rate off tira), release (o tempo de sumir depois de solta, em ms: 5 a 5000, 0 = o do canal; toca no sampler), flam (uma nota mais fraca logo antes de cada nota), flip (espelha: axis keys = a grave vira a aguda, "
                                                 "time = de trás para frente), limit (dobra as notas de oitava em oitava para dentro de low..high), velocity (forma da força: shape), "
                                                 "stretch (estica no tempo pelo factor: 2 = meia velocidade, 0,5 = dobro), "
                                                 "lengths (todas com a duração do rate: 1/32 a 1, o staccato), "
@@ -438,6 +440,7 @@ void registerCompositionCommands (CommandRegistry& r)
                        { "rate", "string", false, "arp: 1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t ou 1/32; chop: o tamanho de cada repetição: "
                                                   "1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t, 1/32 ou 1/32t; repeat: off ou as do chop e 1/64; quantize: a grade, com as mesmas opções do chop; velocity wave: o período, 1/8, 1/4 (padrão), 1/2 ou 1 (compasso)"_t },
                        { "octaves", "integer", false, "arp: 1 a 4 oitavas (padrão 1)"_t },
+                       { "ms", "number", false, "release: o tempo de sumir, de 5 a 5000 ms; 0 = o do canal"_t },
                        { "gate", "number", false, "arp: quanto do passo cada nota soa, de 0,1 a 1 (padrão 0,8)"_t },
                        { "axis", "string", false, "flip: keys (padrão) ou time"_t },
                        { "ends", "boolean", false, "quantize: o fim das notas vai para a grade também (padrão false: a duração fica)"_t },
@@ -500,6 +503,21 @@ void registerCompositionCommands (CommandRegistry& r)
                          if ((ids.empty() || ids.count (n.id) != 0) && n.repeat != it->second)
                          {
                              n.repeat = it->second;
+                             ++changed;
+                         }
+                 }
+                 else if (op == "release")
+                 {
+                     // release por nota (12/12): a cauda do 808 numa nota, o corte seco na outra
+                     const int ms = juce::roundToInt (params::number (a, "ms", 0.0));
+
+                     if (ms != 0 && (ms < 5 || ms > 5000))
+                         return CommandResult::fail ("O release vai de 5 a 5000 ms (0 = o do canal)."_t);
+
+                     for (auto& n : notes)
+                         if ((ids.empty() || ids.count (n.id) != 0) && n.release != ms)
+                         {
+                             n.release = ms;
                              ++changed;
                          }
                  }

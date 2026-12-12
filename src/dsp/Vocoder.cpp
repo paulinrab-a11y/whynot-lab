@@ -37,6 +37,8 @@ namespace
           "Quanto do agudo da voz (acima de 5 kHz) volta por cima: o \"s\" e o \"t\" continuam entendidos." },
         { "mix",     "Mistura",   0, 100, 100, "%", ParamKind::continuous, false, {},
           "Quanto do robô entra; o resto é a voz original." },
+        { "autoGain", "Volume automático", 0, 1, 1, "", ParamKind::toggle, false, {},
+          "Ligado: o robô sai no mesmo volume da voz que entra (de -12 a +18 dB de correção). Com a voz calada, fica onde estava." },
     };
 
     static_assert (std::size (vocoderParams) == VocoderProcessor::count);
@@ -100,6 +102,8 @@ void VocoderProcessor::prepare (double rate, int)
     clarityCoeffs = SvfCoeffs::make (FilterType::highpass, 5000.0, 0.707, 0.0, rate);
     wet.prepare (rate, 20.0f);
     clarityGain.prepare (rate, 20.0f);
+    powerCoeff = onePoleCoeff (200.0f, rate);
+    gainCoeff = onePoleCoeff (50.0f, rate);
     snapToTargets();
     rebuildBands();
     rebuildCarrier();
@@ -118,6 +122,8 @@ void VocoderProcessor::reset() noexcept
     }
 
     clarityFilter.reset();
+    voicePower = robotPower = 0.0f;
+    makeup = 1.0f;
     phase = {};
     noiseState = 0x9E3779B9u;
 }
@@ -235,6 +241,25 @@ void VocoderProcessor::process (AudioBlock& block) noexcept
         }
 
         robot += clarityGain.next() * clarityFilter.process (voice, clarityCoeffs);
+
+        // volume automático: o ganho que iguala o robô à voz, só andando com a voz soando (acima de -60 dB)
+        voicePower = voice * voice + (voicePower - voice * voice) * powerCoeff;
+        robotPower = robot * robot + (robotPower - robot * robot) * powerCoeff;
+
+        if (values[autoGain] >= 0.5f)
+        {
+            if (voicePower > 1.0e-6f && robotPower > 1.0e-12f)
+            {
+                const float target = std::clamp (std::sqrt (voicePower / robotPower), 0.25f, 8.0f);
+                makeup = target + (makeup - target) * gainCoeff;
+            }
+        }
+        else
+        {
+            makeup = 1.0f + (makeup - 1.0f) * gainCoeff;
+        }
+
+        robot *= makeup;
 
         const float w = wet.next();
         block.left[i] = dryL + (robot - dryL) * w;

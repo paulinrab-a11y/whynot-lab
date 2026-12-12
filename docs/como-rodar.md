@@ -186,6 +186,7 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    **Vocoder, a voz robô do funk (12/12):** no mixer, efeito **Vocoder** (categoria Voz) na trilha da voz, preset
    **Robô do funk**: a voz fala numa nota no tom do projeto. **Coral de robôs** usa o acorde; **Sussurro**, ruído.
    Para a voz falar no som do synth: portadora **Outra trilha** e o sidechain do vocoder na trilha do synth.
+   O **Volume automático** (ligado) deixa o robô no mesmo volume da voz que entra.
    Detalhes em `docs/mixagem.md`.
    **Auto pan e tremolo no BPM (12/12):** no mixer, efeito **Picote** na trilha do hat (ou do pad), preset **Hat que
    passeia** (vai de um lado ao outro a cada 1/2 compasso) ou **Tremolo em colcheia**. Modo, grade e profundidade ficam na

@@ -111,11 +111,13 @@ o resultado fala as palavras da voz com a altura da portadora.
 - **Soltura:** quanto cada banda demora para cair (curto picota, longo arrasta).
 - **Clareza:** quanto do agudo da voz (acima de 5 kHz) volta por cima, para o "s" e o "t" serem entendidos.
 - **Mistura:** quanto do robô entra.
+- **Volume automático (12/12, ligado por padrão):** o robô sai no mesmo volume da voz que entra (corrige de -12 a +18
+  dB, em ~200 ms). Com a voz calada, o ganho fica onde estava. Desligado, o robô sai uns 10 dB abaixo da voz.
 
 Presets: Robô do funk, Coral de robôs, Sussurro e Robô grave do phonk. Com a voz calada, ele não solta som.
 Para a IA: `mixer.addInsert {track, type: "vocoder", preset?}`; `carrier` 0 nota, 1 acorde, 2 ruído, 3 outra trilha
 (com `mixer.setInsertSidechain {track, insert, source}`); `bands` 0 = 8,
-1 = 16, 2 = 24; `octave`, `release` (ms), `clarity` e `mix` (%).
+1 = 16, 2 = 24; `octave`, `release` (ms), `clarity` e `mix` (%), `autoGain` (1 liga o volume automático).
 
 ## Picote (efeito de 08/12)
 

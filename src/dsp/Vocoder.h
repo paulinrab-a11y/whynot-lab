@@ -20,7 +20,7 @@ namespace whynot::dsp
 class VocoderProcessor final : public Processor
 {
 public:
-    enum Param { carrier, key, scale, follow, octave, bands, release, clarity, mix, count };
+    enum Param { carrier, key, scale, follow, octave, bands, release, clarity, mix, autoGain, count };   // autoGain: 12/12
     enum Carrier { note, chord, noise, sidechain };   // sidechain: a portadora vem de outra trilha (12/12)
 
     static constexpr int maxBands = 24;
@@ -65,6 +65,9 @@ private:
     Svf clarityFilter;
     Ballistics voiceBallistics, carrierBallistics;
     Smoothed wet, clarityGain;
+
+    // volume automático: a média do quadrado da voz e do robô (~200 ms) e o ganho que iguala os dois
+    float voicePower = 0.0f, robotPower = 0.0f, powerCoeff = 0.0f, gainCoeff = 0.0f, makeup = 1.0f;
 
     // portadora: até 3 serras com PolyBLEP (sem o chiado do aliasing) e um ruído xorshift
     std::array<double, 3> phase {}, increment {};

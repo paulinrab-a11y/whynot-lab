@@ -138,9 +138,15 @@ void runVocoderSelfTest (SelfTestContext& ctx)
         const double dry = autocorr (noise, half, 2 * half, lag);
         const double inDb = bandDb (noise, half, 2 * half, dsp::FilterType::allpass, 1000.0);
         const double outDb = bandDb (out, half, 2 * half, dsp::FilterType::allpass, 1000.0);
-        rep.check (robot > 0.5 && std::abs (dry) < 0.1 && std::abs (outDb - inDb) < 15.0,
+        rep.check (robot > 0.5 && std::abs (dry) < 0.1,
                    "a altura vem da portadora: ruído na voz sai periódico em 220 Hz (autocorrelação "_t + juce::String (robot, 2)
-                       + "; o ruído seco, " + juce::String (dry, 2) + "), volume de saída " + db (outDb - inDb) + " do de entrada");
+                       + "; o ruído seco, " + juce::String (dry, 2) + ")");
+
+        // volume automático (12/12): ligado, o robô sai no volume da voz; desligado, fica uns 10 dB abaixo
+        const auto manual = runVocoder (noise, { { V::carrier, (float) V::note }, { V::key, 9.0f }, { V::clarity, 0.0f }, { V::autoGain, 0.0f } });
+        const double manualDb = bandDb (manual, half, 2 * half, dsp::FilterType::allpass, 1000.0);
+        rep.check (std::abs (outDb - inDb) < 1.5 && manualDb - inDb < -5.0,
+                   "volume automático: o robô sai a "_t + db (outDb - inDb) + " da voz (desligado, " + db (manualDb - inDb) + ")");
     }
 
     // portadora de outra trilha: o seno de 440 Hz do sidechain dá a altura; sem sidechain, a nota no tom (220 Hz)

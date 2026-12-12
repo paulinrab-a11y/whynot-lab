@@ -333,7 +333,7 @@ void FxEditor::refresh()
         {
             const std::string_view id (info.params[i].id);
 
-            if ((std::string_view (info.type) == "tune" || std::string_view (info.type) == "harmony")
+            if ((std::string_view (info.type) == "tune" || std::string_view (info.type) == "harmony" || std::string_view (info.type) == "vocoder")
                 && (id == "key" || id == "scale" || id == "follow" || id.starts_with ("note_")))
                 reference[i] = values[i];
         }

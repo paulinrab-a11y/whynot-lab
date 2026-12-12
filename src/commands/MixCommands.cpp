@@ -54,7 +54,7 @@ namespace
     }
 
     /** Os efeitos que levam o tom e a escala do projeto: a afinação e a harmonia. */
-    bool usesProjectKey (const juce::String& type)   { return type == "tune" || type == "harmony"; }
+    bool usesProjectKey (const juce::String& type)   { return type == "tune" || type == "harmony" || type == "vocoder"; }
 
     /** A afinação e a harmonia usam o tom e a escala do projeto (mesma ordem de escalas do Project). */
     void useProjectKey (const Project& p, Insert& ins)

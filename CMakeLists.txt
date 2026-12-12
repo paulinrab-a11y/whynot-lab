@@ -306,6 +306,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Update.cpp
     src/app/selftest/UxReview.cpp
     src/app/selftest/VelocityShape.cpp
+    src/app/selftest/Vocoder.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp
@@ -370,6 +371,7 @@ set(WHYNOT_SOURCES
     src/dsp/Tune.cpp
     src/dsp/Vintage.cpp
     src/dsp/Vocal.cpp
+    src/dsp/Vocoder.cpp
     src/dsp/VoicePitch.cpp
     src/ideas/Analysis.cpp
     src/ideas/Generator.cpp

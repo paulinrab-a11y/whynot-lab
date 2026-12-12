@@ -16,6 +16,7 @@
 #include "Space.h"
 #include "Tune.h"
 #include "Vintage.h"
+#include "Vocoder.h"
 #include "Vocal.h"
 #include "VoicePitch.h"
 
@@ -36,6 +37,7 @@ std::span<const FxInfo* const> allEffects()
         &TuneProcessor::staticInfo(),
         &VoicePitchProcessor::staticInfo(),
         &HarmonyProcessor::staticInfo(),
+        &VocoderProcessor::staticInfo(),
         &DenoiseProcessor::staticInfo(),
         &LevelerProcessor::staticInfo(),
         &ConsoleProcessor::staticInfo(),
@@ -111,6 +113,7 @@ std::unique_ptr<Processor> createProcessor (std::string_view type)
     if (type == "flanger")   return std::make_unique<FlangerProcessor>();
     if (type == "phaser")    return std::make_unique<PhaserProcessor>();
     if (type == "picote")    return std::make_unique<RhythmProcessor>();
+    if (type == "vocoder")   return std::make_unique<VocoderProcessor>();
     return nullptr;
 }
 
@@ -653,6 +656,15 @@ std::span<const Preset> allPresets()
           WHYNOT_VALUES ({ "mode", 0 }, { "division", 0 }, { "amount", 50 }) },
         { "picote", "pump-gate", "Gate em colcheia", "Três quartos de cada 1/8 aberto: corta o 808 longo no ritmo.",
           WHYNOT_VALUES ({ "mode", 0 }, { "division", 1 }, { "amount", 75 }) },
+        // Vocoder (12/12): portadora 0 nota, 1 acorde, 2 ruído; bandas 0 = 8, 1 = 16, 2 = 24
+        { "vocoder", "funk-robot", "Robô do funk", "Uma nota no tom, uma oitava abaixo, 16 bandas: a voz robô do funk.",
+          WHYNOT_VALUES ({ "carrier", 0 }, { "octave", -1 }, { "bands", 1 }, { "release", 25 }, { "clarity", 25 }) },
+        { "vocoder", "robot-choir", "Coral de robôs", "O acorde do tom em 24 bandas: o refrão cantado por máquinas.",
+          WHYNOT_VALUES ({ "carrier", 1 }, { "octave", 0 }, { "bands", 2 }, { "release", 40 }, { "clarity", 30 }) },
+        { "vocoder", "whisper", "Sussurro", "Ruído no lugar da nota: a voz vira sussurro, para intro e ponte.",
+          WHYNOT_VALUES ({ "carrier", 2 }, { "bands", 2 }, { "release", 30 }, { "clarity", 40 }) },
+        { "vocoder", "phonk-low", "Robô grave do phonk", "Duas oitavas abaixo, 8 bandas, soltura longa: o robô arrastado do phonk.",
+          WHYNOT_VALUES ({ "carrier", 0 }, { "octave", -2 }, { "bands", 0 }, { "release", 80 }, { "clarity", 15 }) },
         // auto pan e tremolo (12/12): modo 4 e 5; amount é a profundidade
         { "picote", "hat-pan", "Hat que passeia", "Vai de um lado ao outro e volta a cada 1/2 compasso: o hi-hat que anda no estéreo.",
           WHYNOT_VALUES ({ "mode", 4 }, { "division", 3 }, { "amount", 70 }) },

@@ -114,7 +114,7 @@ Nomes do FL no [manual de plugins](https://www.image-line.com/fl-studio-learning
 
 | Tipo | FL | Ableton | LAB | Prior. | Esforço | Nota |
 |---|---|---|---|---|---|---|
-| Vocoder | Vocodex | Vocoder | **falta** | A | M | Voz robô do funk e do phonk; hoje só o preset "Robô grosso" |
+| Vocoder | Vocodex | Vocoder | **feito em 12/12** (extra-vocoder; `src/dsp/Vocoder.cpp`) | A | M | Voz robô do funk e do phonk |
 | Stutter, tape stop, meia-velocidade em grade | Gross Beat | Beat Repeat | **em PR** (#20, efeito Picote, aberto) | A | — | Item 5 do doc do FL; falta só o merge do #20 |
 | Auto pan / tremolo | Fruity Panomatic, Fruity Stereo Shaper | Auto Pan-Tremolo (12.3) | **falta** (o LFO de pan só existe dentro do synth) | A | P | Barato: o LFO no BPM já existe no synth |
 | Gate rítmico (trance gate) | Transporter, Gross Beat | Gated Delay, Auto Pan-Tremolo | parcial (gate com sidechain) | M | P | Sai junto do item de tremolo |
@@ -228,7 +228,9 @@ Os itens já ordenados no `fl-x-whynot-2026-12.md` §3 (chop, forma da força, g
    Fecha o buraco de granular, amp, modular e synths extras sem escrever DSP. Zero risco de licença: só links.
 2. **Efeito de stutter / tape stop / meia-velocidade em grade (feito, falta o merge).**
    FL (Gross Beat) e Ableton (Beat Repeat) têm. Já está no PR #20 (efeito Picote), aberto. Esta pesquisa só confirma que vale entrar.
-3. **Vocoder nativo (M, alto para funk e phonk).**
+3. **Vocoder nativo (M, alto para funk e phonk). Feito em 12/12 (branch extra-vocoder),** com portadora própria (nota,
+   acorde ou ruído no tom do projeto); veja `docs/mixagem.md`. A portadora vinda de outra trilha (o synth pelo sidechain)
+   vem numa PR à parte.
    Os dois concorrentes têm. Portador: o WHYNOT Synth pelo sidechain que já existe (`mixer.setInsertSidechain`). Bancos de filtro com o `Svf.h`.
 4. **Auto pan / tremolo / gate rítmico no BPM (P, alto).**
    Um efeito só, com o LFO sincronizado que já existe no synth. Barato e muito usado em hats, pads e vozes.

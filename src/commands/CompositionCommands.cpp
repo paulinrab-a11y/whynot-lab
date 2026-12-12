@@ -758,7 +758,7 @@ void registerCompositionCommands (CommandRegistry& r)
                  // mudam junto, no mesmo passo de desfazer. Quem escolheu o tom na mão fica como está.
                  for (auto& m : c.model.data().mixer)
                      for (auto& ins : m.inserts)
-                         if (ins.type == "tune" || ins.type == "harmony")
+                         if (ins.type == "tune" || ins.type == "harmony" || ins.type == "vocoder")   // vocoder: 12/12
                              if (auto follow = ins.params.find ("follow"); follow == ins.params.end() || follow->second >= 0.5f)
                              {
                                  ins.params["key"] = (float) root;

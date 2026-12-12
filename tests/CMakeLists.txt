@@ -32,6 +32,7 @@ add_executable(whynot_dsp_tests
     ../src/dsp/Space.cpp
     ../src/dsp/Tune.cpp
     ../src/dsp/Vintage.cpp
+    ../src/dsp/Vocoder.cpp
     ../src/dsp/Vocal.cpp
     ../src/dsp/VoicePitch.cpp)
 target_compile_features(whynot_dsp_tests PRIVATE cxx_std_20)
@@ -215,6 +216,7 @@ add_executable(whynot_rt_bench
     ../src/dsp/Space.cpp
     ../src/dsp/Tune.cpp
     ../src/dsp/Vintage.cpp
+    ../src/dsp/Vocoder.cpp
     ../src/dsp/Vocal.cpp
     ../src/dsp/VoicePitch.cpp
     ../src/synth/Presets3Osc.cpp
@@ -438,6 +440,7 @@ add_executable(whynot_template_tests
     ../src/dsp/Space.cpp
     ../src/dsp/Tune.cpp
     ../src/dsp/Vintage.cpp
+    ../src/dsp/Vocoder.cpp
     ../src/dsp/Vocal.cpp
     ../src/dsp/VoicePitch.cpp)
 target_compile_features(whynot_template_tests PRIVATE cxx_std_20)

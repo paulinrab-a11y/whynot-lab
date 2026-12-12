@@ -25,7 +25,7 @@ pensados a partir de práticas de mixagem conhecidas; o ouvido decide o resto.
 
 ![Mixer com o estilo trap: resumo da cadeia em cada faixa e o painel de efeitos do 808](screenshots/3.3-mixer-trap.png)
 
-## Os 31 efeitos
+## Os 32 efeitos
 
 No menu do slot eles vêm por categoria: Voz, Equalização, Dinâmica, Cor, Modulação, Ritmo, Espaço, Imagem e Master. Os doze marcados
 com "(novo)" entraram em 21/10 e estão explicados em [Voz gravada em casa e beat pronto](#voz-gravada-em-casa-e-beat-pronto-efeitos-de-2110).
@@ -35,6 +35,7 @@ Os seis marcados com "(26/10)" vieram do pedido de 26/10 e estão em [Clipper, l
 |---|---|---|
 | **Afinação** | Voz afinada: do natural ao efeito robô | Tom e escala que seguem o projeto, velocidade de 0 a 400 ms, força, **humanizar**, faixa da voz, mistura; mostra a nota que sai e quanto está corrigindo |
 | **Tom da voz** (novo) | Ad-lib grosso, fino, uma oitava abaixo | Tom em semitons e formante à parte (PSOLA): a voz muda de nota sem virar fita acelerada |
+| **Vocoder** (12/12) | A voz robô do funk e do phonk, coral de robôs, sussurro | A voz dá as palavras; uma nota ou o acorde no tom do projeto (ou ruído) dá a altura; veja [Vocoder](#vocoder-efeito-de-1212) |
 | **Harmonia** (novo) | Refrão e ad-lib com coro | 1 ou 2 vozes em terças, quintas ou oitava, na escala do projeto, já afinadas, com formante e largura |
 | **Limpa-voz** (novo) | Tirar o ruído de fundo da voz gravada em casa | Aprende o ruído sozinho; redução, sensibilidade, suavidade, ouvir o ruído; 21 ms de latência compensada |
 | **Nivelador de voz** (novo) | A voz sempre na frente, sem mexer no fader | Alvo, faixa, velocidade e sensibilidade (não sobe o ruído nas pausas) |
@@ -92,6 +93,24 @@ Detalhes técnicos que importam no uso:
   comparação com a versão antiga: `tests/dsp` ("nova contra a antiga").
 - **Disparo de outra trilha (sidechain):** no compressor, nos comps óptico e FET, no gate, na multibanda e no EQ dinâmico.
 - **Render igual ao que se ouve:** os valores entram sem rampa no começo do export.
+
+## Vocoder (efeito de 12/12)
+
+A voz robô do funk e do phonk, escrita do zero. A voz passa por um banco de 8, 16 ou 24 filtros (de 100 Hz a 8 kHz), e
+cada banda mede quanto de voz tem ali. A **portadora** passa por um banco igual e sai com o volume da voz em cada banda:
+o resultado fala as palavras da voz com a altura da portadora.
+
+- **Portadora:** nota no tom (o robô do funk), acorde no tom (tônica, terça e quinta; menor nas escalas menores) ou
+  ruído (o sussurro). O tom segue o do projeto, como na afinação; escolher o tom na janela desliga o seguir.
+- **Oitava:** de -2 a +1; 0 é a tônica a partir do Dó 3 (130 Hz).
+- **Bandas:** 8 soa mais robô e menos claro; 24 fala mais claro.
+- **Soltura:** quanto cada banda demora para cair (curto picota, longo arrasta).
+- **Clareza:** quanto do agudo da voz (acima de 5 kHz) volta por cima, para o "s" e o "t" serem entendidos.
+- **Mistura:** quanto do robô entra.
+
+Presets: Robô do funk, Coral de robôs, Sussurro e Robô grave do phonk. Com a voz calada, ele não solta som.
+Para a IA: `mixer.addInsert {track, type: "vocoder", preset?}`; `carrier` 0 nota, 1 acorde, 2 ruído; `bands` 0 = 8,
+1 = 16, 2 = 24; `octave`, `release` (ms), `clarity` e `mix` (%).
 
 ## Picote (efeito de 08/12)
 

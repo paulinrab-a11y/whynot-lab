@@ -151,6 +151,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runDeverbSelfTest (ctx);
     runEnvFilterSelfTest (ctx);
     runNoteNamesSelfTest (ctx);
+    runTimingKitSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

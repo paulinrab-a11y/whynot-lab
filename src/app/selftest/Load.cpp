@@ -8,6 +8,7 @@
 // Os números vão para o relatório; os limites são os de "não trava" para quem clica.
 
 #include "SelfTestKit.h"
+#include "TimingKit.h"
 #include "../../library/SystemMemory.h"
 #include "../../model/WnlFormat.h"
 #include "../../ui/ChannelRack.h"
@@ -190,7 +191,6 @@ void runLoadSelfTest (SelfTestContext& ctx)
     const double tUndo = medianMs (3, [&] (int) { app.run ("edit.undo"); pump (0); });
     // um comando que não muda nada (trocar para o padrão que já está aberto) não tira foto nenhuma (12/12)
     const auto current = model.get().currentPattern;
-    const double tSame = medianMs (11, [&] (int) { app.run ("pattern.select", args ({ { "pattern", current } })); });
     const double tSync = medianMs (5, [&] (int) { app.getProjector().sync (model.get(), model.projectFolder()); });
     juce::String syncParts;
 
@@ -225,10 +225,12 @@ void runLoadSelfTest (SelfTestContext& ctx)
         const auto counts1 = app.getCommands().patternJsonCount();
         wnl::PatternJsonCache cache;
         (void) wnl::toJson (model.get(), &cache);
-        const double tCached = medianMs (5, [&] (int) { (void) wnl::toJson (model.get(), &cache); });
+        // guardada e inteira intercaladas na mesma rodada: a carga da máquina pesa nas duas (TimingKit.h)
+        const auto cached = medianRatio (9, [&] (int) { (void) wnl::toJson (model.get(), &cache); }, [&] (int) { (void) wnl::toJson (model.get()); });
         const bool same = wnl::toJson (model.get(), &cache) == wnl::toJson (model.get());
-        rep.check (same && counts1.second - counts0.second <= 2 && tCached < 0.75 * tJson,
-                   "foto com o texto guardado dos padrões "_t + ms (tCached) + " (inteira " + ms (tJson) + "), igual byte a byte; em 2 passos, "
+        rep.check (same && counts1.second - counts0.second <= 2 && cached.ratio < 0.75,
+                   "foto com o texto guardado dos padrões "_t + ms (cached.a) + " (inteira " + ms (cached.b) + ", razão "
+                       + juce::String (cached.ratio, 2) + " na mesma rodada), igual byte a byte; em 2 passos, "
                        + juce::String (counts1.first - counts0.first) + " padrões do guardado e " + juce::String (counts1.second - counts0.second)
                        + " escritos");
     }
@@ -239,19 +241,31 @@ void runLoadSelfTest (SelfTestContext& ctx)
     rep.check (tStep < 100.0 && tNote < 100.0 && tSelect < 100.0 && tVolume < 100.0,
                "passo "_t + ms (tStep) + ", nota " + ms (tNote) + ", trocar de padrão " + ms (tSelect) + ", volume " + ms (tVolume));
     // de onde vem o tempo de um comando: as fotos do desfazer, o normalise e quem escuta o modelo
-    const double tNormalise = medianMs (5, [&] (int) { wnl::normalise (model.data()); });
     const double tCopy = medianMs (5, [&] (int) { Project c = model.get(); (void) (c == model.get()); });
     const double tNotifyMixer = medianMs (5, [&] (int) { model.changed (change::mixer); });
     const double tNotifyPatterns = medianMs (5, [&] (int) { model.changed (change::patterns); });
     const double tNotifyAll = medianMs (3, [&] (int) { model.changed(); });
     // o normalise procurava o canal varrendo a lista em cada raia de cada padrão: custava o mesmo que uma foto (12/12);
-    // hoje custa ~metade. O limite tem folga para a variação do toJson entre rodadas
-    rep.check (tNormalise < 0.75 * tJson, "por comando: 2 fotos toJson "_t + ms (2 * tJson) + ", normalise " + ms (tNormalise) + ", copiar e comparar o projeto "
+    // hoje custa ~metade (razão abaixo de 0,75, medida com as duas intercaladas)
+    // normalise e foto intercalados na mesma rodada (TimingKit.h): a razão não sente a carga da máquina
+    const auto normaliseVsJson = medianRatio (9, [&] (int) { wnl::normalise (model.data()); }, [&] (int) { (void) wnl::toJson (model.get()); });
+    rep.check (normaliseVsJson.ratio < 0.75, "por comando: 2 fotos toJson "_t + ms (2 * normaliseVsJson.b) + ", normalise " + ms (normaliseVsJson.a)
+                         + " (razão " + juce::String (normaliseVsJson.ratio, 2) + " na mesma rodada), copiar e comparar o projeto "
                          + ms (tCopy) + "; avisar quem escuta: mixer " + ms (tNotifyMixer) + ", padrões " + ms (tNotifyPatterns) + ", tudo "
                          + ms (tNotifyAll));
 
-    rep.check (tSame < tJson && tDup < 1000.0 && tUndo < 1000.0 && model.get().channels.size() == p.channels.size(),
-               "comando que não muda nada "_t + ms (tSame) + ", duplicar canal " + ms (tDup) + ", desfazer " + ms (tUndo) + "; o motor reconciliando tudo sem mudança " + ms (tSync));
+    // "não tira foto" se prova pelos contadores, não pelo tempo: o normalise e a cópia com a comparação já custam perto de
+    // uma foto, e a razão dos tempos oscilava em volta de 1 (0,8 a 1,2 na mesma rodada, 12/12)
+    const auto shots0 = app.getCommands().snapshotReuseCount();
+    const auto json0 = app.getCommands().patternJsonCount();
+    const auto sameVsJson = medianRatio (9, [&] (int) { app.run ("pattern.select", args ({ { "pattern", current } })); },
+                                         [&] (int) { (void) wnl::toJson (model.get()); });
+    const auto shots1 = app.getCommands().snapshotReuseCount();
+    const auto json1 = app.getCommands().patternJsonCount();
+    const bool noShots = shots1 == shots0 && json1 == json0;
+    rep.check (noShots && tDup < 1000.0 && tUndo < 1000.0 && model.get().channels.size() == p.channels.size(),
+               "comando que não muda nada: "_t + (noShots ? "nenhuma foto e nenhum padrão escrito em 9 vezes" : "tirou foto") + ", "
+                   + ms (sameVsJson.a) + " (razão " + juce::String (sameVsJson.ratio, 2) + " de uma foto, só informativo)" + ", duplicar canal " + ms (tDup) + ", desfazer " + ms (tUndo) + "; o motor reconciliando tudo sem mudança " + ms (tSync));
 
     // a foto reaproveitada não pode ser velha: o projeto mudou por fora de um comando (o motor, uma tela) e o desfazer
     // do comando seguinte volta para o projeto mudado, não para o de antes dele

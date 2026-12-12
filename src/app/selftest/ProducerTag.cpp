@@ -6,6 +6,7 @@
 // - a aba MP3 do Exportar com a tag, numa captura sem janela (tag-mp3-dialogo.png).
 
 #include "SelfTestKit.h"
+#include "ExportWait.h"
 #include "../../engine/Mp3Encoder.h"
 #include "../../ui/ExportDialogs.h"
 #include "../../ui/Theme.h"
@@ -36,20 +37,8 @@ namespace
 
     float dbIn (const Audio& a, double t0, double t1)   { return juce::Decibels::gainToDecibels (peakIn (a, t0, t1), -200.0f); }
 
-    juce::var waitExport (AppController& app, double maxSeconds)
-    {
-        const auto start = juce::Time::getMillisecondCounterHiRes();
-        juce::var st;
-
-        do
-        {
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
-            st = app.run ("export.status").value;
-        }
-        while (! (bool) st["finished"] && juce::Time::getMillisecondCounterHiRes() - start < maxSeconds * 1000.0);
-
-        return st;
-    }
+    // o prazo conta só o tempo parado, e estourar fica dito no status (ExportWait.h)
+    juce::var waitExport (AppController& app, double maxSeconds)   { return waitBackgroundExport (app, maxSeconds); }
 }
 
 void runProducerTagSelfTest (SelfTestContext& ctx)

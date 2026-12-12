@@ -7,6 +7,7 @@
 // Os números vão para o relatório e para docs/desempenho-ui.md. Dono: frente Fluidez.
 
 #include "SelfTestKit.h"
+#include "TimingKit.h"
 #include "../../engine/PreviewPlayer.h"
 #include "../../model/WnlFormat.h"
 #include "../../synth/SynthParams.h"
@@ -684,10 +685,10 @@ void runFluiditySelfTest (SelfTestContext& ctx)
         rep.check (files >= 1 && equal == files, juce::String (equal) + " de " + juce::String (files) + " projetos do autoteste iguais "
                                                      + different.joinIntoString ("; "));
 
-        const double tReference = medianMs (3, [&] (int) { (void) wnl::toJsonReference (big); });
-        const double tFast = medianMs (9, [&] (int) { (void) wnl::toJson (big); });
-        rep.check (tFast < tReference, "toJson do projeto grande: antes "_t + ms (tReference) + ", agora " + ms (tFast)
-                                           + " (" + juce::String (tReference / juce::jmax (0.001, tFast), 1) + " vezes mais rápido)");
+        // os dois escritores intercalados na mesma rodada (TimingKit.h)
+        const auto fastVsReference = medianRatio (3, [&] (int) { (void) wnl::toJson (big); }, [&] (int) { (void) wnl::toJsonReference (big); });
+        rep.check (fastVsReference.ratio < 1.0, "toJson do projeto grande: antes "_t + ms (fastVsReference.b) + ", agora " + ms (fastVsReference.a)
+                                                    + " (" + juce::String (fastVsReference.b / juce::jmax (0.001, fastVsReference.a), 1) + " vezes mais rápido, na mesma rodada)");
     }
 
     //--------------------------------------------------------------------------

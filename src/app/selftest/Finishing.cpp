@@ -1,6 +1,7 @@
 // Autoteste da entrega 3.4: MP3, MIDI, stems, versões e autosave, queda, atalhos, desfazer do FL, placa de som e prévia.
 
 #include "SelfTestKit.h"
+#include "ExportWait.h"
 #include "../../app/KeyMap.h"
 #include "../../app/Session.h"
 #include "../../engine/PreviewPlayer.h"
@@ -288,20 +289,7 @@ void runFinishingSelfTest (SelfTestContext& ctx)
     // trabalho; a janela acompanha pelo export.status e o Parar usa o export.cancel.
     rep.section ("Exportar em segundo plano"_t);
     {
-        auto waitExport = [&app] (double maxSeconds)
-        {
-            const auto start = juce::Time::getMillisecondCounterHiRes();
-            juce::var st;
-
-            do
-            {
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
-                st = app.run ("export.status").value;
-            }
-            while (! (bool) st["finished"] && juce::Time::getMillisecondCounterHiRes() - start < maxSeconds * 1000.0);
-
-            return st;
-        };
+        auto waitExport = [&app] (double maxSeconds) { return waitBackgroundExport (app, maxSeconds); };   // ExportWait.h
 
         const auto syncFile = workFolder.getChildFile ("fundo_sincrono.wav");
         const auto bgFile = workFolder.getChildFile ("fundo.wav");

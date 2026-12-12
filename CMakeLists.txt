@@ -316,6 +316,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Deverb.cpp
     src/app/selftest/EnvFilter.cpp
     src/app/selftest/NoteNames.cpp
+    src/app/selftest/TimingKit.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp

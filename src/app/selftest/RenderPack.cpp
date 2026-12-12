@@ -6,6 +6,7 @@
 // - a aba "Para vender" do diálogo de exportação, numa captura sem janela (pacote-*.png).
 
 #include "SelfTestKit.h"
+#include "ExportWait.h"
 #include "../../engine/Exporter.h"
 #include "../../ui/ExportDialogs.h"
 #include "../../ui/Theme.h"
@@ -15,22 +16,9 @@ namespace whynot::selftest
 
 namespace
 {
-    double nowMs()   { return juce::Time::getMillisecondCounterHiRes(); }
 
-    juce::var waitExport (AppController& app, double maxSeconds)
-    {
-        const auto start = nowMs();
-        juce::var st;
-
-        do
-        {
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
-            st = app.run ("export.status").value;
-        }
-        while (! (bool) st["finished"] && nowMs() - start < maxSeconds * 1000.0);
-
-        return st;
-    }
+    // o prazo conta só o tempo parado, e estourar fica dito no status (ExportWait.h)
+    juce::var waitExport (AppController& app, double maxSeconds)   { return waitBackgroundExport (app, maxSeconds); }
 
     bool savePng (juce::Component& c, const juce::File& file)
     {
@@ -227,12 +215,12 @@ void runRenderPackSelfTest (SelfTestContext& ctx)
             const auto& demo = model.get();
             const auto title = (demo.name.isEmpty() || demo.name == "Sem título"_t) ? model.file.getFileNameWithoutExtension() : demo.name;
             rep.check (started.ok && (bool) st["ok"] && base == packBaseName (demo, title) && base.contains ("bpm"),
-                       "o pacote sai numa pasta com o BPM e o tom: \""_t + base + "\"" + (started.ok ? juce::String() : ": " + started.error));
+                       "o pacote sai numa pasta com o BPM e o tom: \""_t + base + "\"" + (started.ok ? exportReport (st) : ": " + started.error));
             rep.check (wav.valid && juce::approximatelyEqual (wav.sampleRate, 44100.0) && peakDb (wav) > -20.0f && mp3.existsAsFile()
                            && mp3.getSize() > 10000,
-                       "o WAV limpo (44,1 kHz) e o MP3 com a tag"_t);
+                       "o WAV limpo (44,1 kHz) e o MP3 com a tag"_t + exportReport (st));
             rep.check (stems.size() >= 2 && zipFile.existsAsFile() && zip.getNumEntries() == packFiles,
-                       juce::String ((int) stems.size()) + " stems, e o zip com os "_t + juce::String (packFiles) + " arquivos da pasta"_t);
+                       juce::String ((int) stems.size()) + " stems, e o zip com os "_t + juce::String (packFiles) + " arquivos da pasta"_t + exportReport (st));
         }
         else
         {

@@ -1,0 +1,77 @@
+// Autoteste do TimingKit.h (12/12): a razão medida com as duas cargas intercaladas aguenta a máquina ocupada.
+// Duas contas de tamanho conhecido (uma com o dobro de voltas da outra) são medidas com todos os núcleos ocupados por
+// threads que giram à toa; a razão tem que dar perto de 2, como com a máquina parada.
+
+#include "SelfTestKit.h"
+#include "TimingKit.h"
+#include "ExportWait.h"
+
+#include <atomic>
+#include <thread>
+
+namespace whynot::selftest
+{
+
+namespace
+{
+    volatile int loopScale = 1;   // volatile: o compilador não pode fazer a conta uma vez só nem jogá-la fora
+
+    double busyWork (int loops)
+    {
+        double x = 0.0;
+        const int n = loops * loopScale;
+
+        for (int i = 0; i < n; ++i)
+            x += std::sqrt ((double) i + x * 1.0e-9);
+
+        return x;
+    }
+}
+
+void runTimingKitSelfTest (SelfTestContext& ctx)
+{
+    auto& rep = ctx.rep;
+    rep.section ("Medidas de tempo sob carga (12/12)"_t);
+
+    volatile double sink = 0.0;
+    const auto measure = [&] { return medianRatio (9, [&] (int) { sink = sink + busyWork (400000); }, [&] (int) { sink = sink + busyWork (200000); }); };
+    const auto calm = measure();
+
+    std::atomic<bool> stop { false };
+    std::vector<std::thread> hogs;
+
+    for (unsigned i = 0; i < std::max (2u, std::thread::hardware_concurrency()); ++i)
+        hogs.emplace_back ([&stop] { volatile double y = 0.0; while (! stop.load (std::memory_order_relaxed)) y = y + busyWork (1000); });
+
+    const auto loaded = measure();
+    stop = true;
+
+    for (auto& t : hogs)
+        t.join();
+
+    rep.check (calm.ratio > 1.6 && calm.ratio < 2.5 && loaded.ratio > 1.6 && loaded.ratio < 2.5,
+               "o dobro de conta dá o dobro do tempo, medido intercalado: "_t + juce::String (calm.ratio, 2) + " com a máquina parada e "
+                   + juce::String (loaded.ratio, 2) + " com todos os núcleos ocupados (a conta menor: " + juce::String (calm.b, 2) + " ms parada, "
+                   + juce::String (loaded.b, 2) + " ms ocupada)");
+
+    // o prazo da exportação (ExportWait.h): com um prazo minúsculo, ela é cancelada e o relatório diz onde parou
+    {
+        auto& app = ctx.app;
+        app.run ("project.new");
+        app.run ("pattern.add");
+        app.run ("playlist.addItem", args ({ { "track", 1 }, { "start", 0 }, { "length", 8 }, { "unit", "bars" } }));
+        const auto file = ctx.work.getChildFile ("prazo.wav");
+        const auto started = app.run ("project.exportWav", args ({ { "path", file.getFullPathName() }, { "background", true } }));
+        const auto st = started.ok ? waitBackgroundExport (app, 0.001) : juce::var();
+        const auto report = exportReport (st);
+        const auto after = app.run ("export.status").value;
+        const auto again = app.run ("project.exportWav", args ({ { "path", file.getFullPathName() }, { "background", true } }));
+        const auto st2 = again.ok ? waitBackgroundExport (app, 60.0) : juce::var();
+        rep.check (started.ok && (bool) st["timedOut"] && report.contains ("prazo estourado") && (bool) after["finished"] && again.ok
+                       && (bool) st2["ok"] && exportReport (st2).isEmpty(),
+                   "prazo minúsculo: a exportação é cancelada e a checagem diz"_t + report + "; a seguinte começa e termina bem"
+                       + exportReport (st2));
+    }
+}
+
+} // namespace whynot::selftest

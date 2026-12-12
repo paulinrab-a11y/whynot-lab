@@ -3,6 +3,7 @@
 // O roteiro com cada caso está em C:\Users\<usuário>\dev\revisoes\roteiro-bugs-produtor-2026-10-21.md.
 
 #include "SelfTestKit.h"
+#include "ExportWait.h"
 #include "../../engine/Exporter.h"
 #include "../../engine/Mp3Encoder.h"
 #include "../../engine/PianoLibrary.h"
@@ -291,20 +292,8 @@ namespace
         return -1.0;
     }
 
-    juce::var waitExport (AppController& app, double maxSeconds)
-    {
-        const auto start = nowMs();
-        juce::var st;
-
-        do
-        {
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
-            st = app.run ("export.status").value;
-        }
-        while (! (bool) st["finished"] && nowMs() - start < maxSeconds * 1000.0);
-
-        return st;
-    }
+    // o prazo conta só o tempo parado, e estourar fica dito no status (ExportWait.h)
+    juce::var waitExport (AppController& app, double maxSeconds)   { return waitBackgroundExport (app, maxSeconds); }
 
     void pump (int ms)   { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
 }

@@ -235,6 +235,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/ItemChannel.cpp
     src/app/selftest/Isolated.cpp
     src/app/selftest/Library.cpp
+    src/app/selftest/Load.cpp
     src/app/selftest/MidiChannel.cpp
     src/app/selftest/Mixing.cpp
     src/app/selftest/NoteChop.cpp

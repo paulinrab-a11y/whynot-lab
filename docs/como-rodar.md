@@ -129,6 +129,11 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    roll, chance, tom e pan junto) e **Inverter** liga os desligados e desliga os ligados (o contratempo do kick vira hat).
    Ctrl+Z volta. Pela IA: `steps.transform {channel, mode: "reverse" | "invert"}`.
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
+   **Teste de carga (12/12):** o autoteste monta um projeto de 100 canais e 50 padrões (4600 passos, 3200 notas, 100
+   blocos) e mede: montar, toJson, salvar, abrir com outro projeto aberto antes, os comandos do dia a dia (passo, nota,
+   trocar de padrão, volume, duplicar canal, desfazer) com o motor, de onde vem o tempo de um comando, o channel rack e a
+   playlist em 1920x1080 e a memória do processo depois de abrir e fechar o projeto 6 vezes (vazamento). Os números
+   ficam na seção "Carga" do relatório.
    **O play que não toca nada (12/12):** apertou play e nada vai tocar? O pé da tela diz por quê e o que fazer: o padrão
    está vazio, os canais estão no mudo, ou o modo é SONG com a playlist vazia (aperte PAT ou arraste o padrão para a
    playlist).

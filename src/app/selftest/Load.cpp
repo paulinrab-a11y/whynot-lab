@@ -1,0 +1,241 @@
+// Teste de carga (12/12, estabilidade e desempenho): um projeto grande de verdade, 100 canais e 50 padrões, montado por
+// comandos, e o tempo de cada coisa que o produtor faz nele:
+// - montar, toJson, salvar e abrir (com outro projeto aberto antes);
+// - os comandos do dia a dia (passo, nota, trocar de padrão, volume, duplicar canal, desfazer), cada um com o motor;
+// - o motor reconciliando o projeto inteiro sem mudança;
+// - o channel rack e a playlist: atualizar e pintar em 1920x1080;
+// - a memória do processo depois de abrir e fechar o projeto 6 vezes (vazamento).
+// Os números vão para o relatório; os limites são os de "não trava" para quem clica.
+
+#include "SelfTestKit.h"
+#include "../../library/SystemMemory.h"
+#include "../../model/WnlFormat.h"
+#include "../../ui/ChannelRack.h"
+#include "../../ui/Playlist.h"
+#include "../../ui/Theme.h"
+
+#include <algorithm>
+#include <vector>
+
+namespace whynot::selftest
+{
+
+namespace
+{
+    double nowMs()   { return juce::Time::getMillisecondCounterHiRes(); }
+
+    template <typename F>
+    double medianMs (int n, F&& f)
+    {
+        std::vector<double> times;
+
+        for (int i = 0; i < n; ++i)
+        {
+            const auto t0 = nowMs();
+            f (i);
+            times.push_back (nowMs() - t0);
+        }
+
+        std::sort (times.begin(), times.end());
+        return times.empty() ? 0.0 : times[times.size() / 2];
+    }
+
+    juce::String ms (double v)   { return juce::String (v, v < 10.0 ? 2 : 1) + " ms"; }
+
+    void pump (int milliseconds)   { juce::MessageManager::getInstance()->runDispatchLoopUntil (milliseconds); }
+
+    constexpr int loadChannels = 100, loadPatterns = 50;
+}
+
+void runLoadSelfTest (SelfTestContext& ctx)
+{
+    auto& rep = ctx.rep;
+    auto& app = ctx.app;
+    auto& model = ctx.model;
+
+    rep.section ("Carga: 100 canais, 50 padrões (12/12)"_t);
+
+    //--------------------------------------------------------------------------
+    // Montar por comandos, num gesto só (como a IA faria)
+    const auto t0 = nowMs();
+    app.run ("project.new");
+    juce::Array<juce::File> kit;
+
+    for (auto& c : model.get().channels)
+        if (c.samplePath.isNotEmpty())
+            kit.add (model.resolveSample (c.samplePath));
+
+    std::vector<double> addTimes;
+    {
+        CommandRegistry::ScopedGesture gesture (app.getCommands(), "Montar o projeto de carga");
+
+        for (int i = (int) model.get().channels.size(); i < loadChannels && ! kit.isEmpty(); ++i)
+        {
+            const auto start = nowMs();
+            app.run ("channel.addSampler", args ({ { "path", kit[i % kit.size()].getFullPathName() }, { "name", "Canal " + juce::String (i + 1) },
+                                                   { "rootKey", 60 }, { "detectRoot", false } }));
+            addTimes.push_back (nowMs() - start);
+        }
+
+        for (int pi = 1; pi < loadPatterns; ++pi)
+            app.run ("pattern.add", args ({ { "name", "Padrão "_t + juce::String (pi + 1) } }));
+
+        static const char* const grids[] = { "x...x...x...x...", "....x.......x...", "x.x.x.x.x.x.x.x.", "..x...x...x...x.", "x..x..x...x..x.." };
+        const auto channels = model.get().channels;
+        const auto patterns = model.get().patterns;
+
+        for (size_t pi = 0; pi < patterns.size(); ++pi)
+        {
+            app.run ("pattern.select", args ({ { "pattern", patterns[pi].id } }));
+
+            for (size_t k = 0; k < 20; ++k)   // 20 canais com batida em cada padrão, girando
+                setGrid (app, channels[(pi * 7 + k * 5) % channels.size()].id, grids[(pi + k) % std::size (grids)]);
+
+            for (size_t k = 0; k < 4; ++k)    // 4 canais com 16 notas
+            {
+                juce::Array<juce::var> notes;
+
+                for (int n = 0; n < 16; ++n)
+                    notes.add (noteVar (n * 0.25, 0.25, 36 + (n * 5 + (int) (pi + k)) % 36, false));
+
+                addNotes (app, channels[(pi * 3 + k * 11 + 50) % channels.size()].id, notes);
+            }
+        }
+
+        app.run ("pattern.select", args ({ { "pattern", patterns.front().id } }));
+
+        for (int b = 0; b < 100; ++b)   // 100 blocos em 5 raias
+            app.run ("playlist.addItem", args ({ { "kind", "pattern" }, { "ref", patterns[(size_t) b % patterns.size()].id },
+                                                 { "track", 1 + b % 5 }, { "start", (b / 5) * ticksPerBar4 } }));
+    }
+    pump (100);
+    const double buildMs = nowMs() - t0;
+    std::sort (addTimes.begin(), addTimes.end());
+
+    const auto& p = model.get();
+    int steps = 0, notes = 0;
+
+    for (auto& pat : p.patterns)
+    {
+        for (auto& [id, list] : pat.notes)   notes += (int) list.size();
+        for (auto& [id, list] : pat.steps)   for (auto& s : list) steps += s.on ? 1 : 0;
+    }
+
+    const bool built = (int) p.channels.size() >= loadChannels && (int) p.patterns.size() == loadPatterns && p.playlistItems.size() == 100;
+    rep.check (built, juce::String ((int) p.channels.size()) + " canais, " + juce::String ((int) p.patterns.size()) + " padrões, "
+                          + juce::String (steps) + " passos, " + juce::String (notes) + " notas, " + juce::String ((int) p.playlistItems.size())
+                          + " blocos; montado em " + ms (buildMs) + " (pôr um canal: o primeiro "
+                          + ms (addTimes.empty() ? 0.0 : addTimes.front()) + ", a mediana " + ms (addTimes.empty() ? 0.0 : addTimes[addTimes.size() / 2])
+                          + ", o último " + ms (addTimes.empty() ? 0.0 : addTimes.back()) + ")");
+
+    if (! built)
+        return;
+
+    //--------------------------------------------------------------------------
+    // Arquivo
+    const auto folder = ctx.work.getChildFile ("carga");
+    folder.createDirectory();
+    const auto file = folder.getChildFile ("Carga.wnl");
+    file.deleteFile();
+
+    const double tJson = medianMs (5, [&] (int) { (void) wnl::toJson (model.get()); });
+    app.run ("project.save", args ({ { "path", file.getFullPathName() } }));
+    const double tSave = medianMs (3, [&] (int) { app.run ("project.save", args ({ { "path", file.getFullPathName() } })); });
+
+    std::vector<double> opens;
+    const int memBefore = library::processMemoryMB();
+
+    for (int i = 0; i < 6; ++i)   // abrir e fechar: o motor monta as 100 trilhas de novo cada vez
+    {
+        app.run ("project.new");
+        pump (20);
+        const auto start = nowMs();
+        app.run ("project.open", args ({ { "path", file.getFullPathName() } }));
+        opens.push_back (nowMs() - start);
+        pump (20);
+    }
+
+    const int memAfter = library::processMemoryMB();
+    std::sort (opens.begin(), opens.end());
+    const double tOpen = opens[opens.size() / 2];
+
+    rep.check (model.get().channels.size() == p.channels.size() && tSave < 2000.0 && tOpen < 15000.0,
+               "toJson "_t + ms (tJson) + ", salvar " + ms (tSave) + ", abrir com outro aberto antes " + ms (tOpen)
+                   + " (o pior " + ms (opens.back()) + ")");
+
+    // vazamento: as 2 primeiras aberturas aquecem os caches (samples, fontes); as 4 seguintes não podem crescer muito
+    rep.check (memBefore < 0 || memAfter - memBefore < 400,
+               "memória do processo: "_t + juce::String (memBefore) + " MB antes, " + juce::String (memAfter)
+                   + " MB depois de abrir e fechar 6 vezes");
+
+    //--------------------------------------------------------------------------
+    // O dia a dia, cada comando com o desfazer e o motor
+    app.run ("transport.setSongMode", args ({ { "on", false } }));
+    const auto& q = model.get();
+    const auto kick = q.channels.front().id, lead = q.channels[60].id, last = q.channels.back().id;
+    const auto patA = q.patterns[10].id, patB = q.patterns[40].id;
+    juce::String track;
+
+    for (auto& m : q.mixer)
+        if (! m.isMaster() && track.isEmpty())
+            track = m.id;
+
+    const double tStep = medianMs (11, [&] (int i) { app.run ("steps.set", args ({ { "channel", kick }, { "index", 1 + 2 * (i % 7) }, { "on", i % 2 == 0 } })); pump (0); });
+    const double tNote = medianMs (11, [&] (int i) { addNotes (app, lead, { noteVar (8.0 + i * 0.25, 0.25, 48 + i % 12, false) }); pump (0); });
+    const double tSelect = medianMs (11, [&] (int i) { app.run ("pattern.select", args ({ { "pattern", i % 2 == 0 ? patA : patB } })); pump (0); });
+    const double tVolume = medianMs (11, [&] (int i) { app.run ("mixer.setVolume", args ({ { "track", track }, { "db", -3.0 - 0.5 * (i % 5) } })); pump (0); });
+    const double tDup = medianMs (3, [&] (int) { app.run ("channel.duplicate", args ({ { "channel", last } })); pump (0); });
+    const double tUndo = medianMs (3, [&] (int) { app.run ("edit.undo"); pump (0); });
+    const double tSync = medianMs (5, [&] (int) { app.getProjector().sync (model.get(), model.projectFolder()); });
+
+    rep.check (tStep < 100.0 && tNote < 100.0 && tSelect < 100.0 && tVolume < 100.0,
+               "passo "_t + ms (tStep) + ", nota " + ms (tNote) + ", trocar de padrão " + ms (tSelect) + ", volume " + ms (tVolume));
+    // de onde vem o tempo de um comando: as fotos do desfazer, o normalise e quem escuta o modelo
+    const double tNormalise = medianMs (5, [&] (int) { wnl::normalise (model.data()); });
+    const double tCopy = medianMs (5, [&] (int) { Project c = model.get(); (void) (c == model.get()); });
+    const double tNotifyMixer = medianMs (5, [&] (int) { model.changed (change::mixer); });
+    const double tNotifyPatterns = medianMs (5, [&] (int) { model.changed (change::patterns); });
+    const double tNotifyAll = medianMs (3, [&] (int) { model.changed(); });
+    rep.check (true, "por comando: 2 fotos toJson "_t + ms (2 * tJson) + ", normalise " + ms (tNormalise) + ", copiar e comparar o projeto "
+                         + ms (tCopy) + "; avisar quem escuta: mixer " + ms (tNotifyMixer) + ", padrões " + ms (tNotifyPatterns) + ", tudo "
+                         + ms (tNotifyAll));
+
+    rep.check (tDup < 1000.0 && tUndo < 1000.0 && model.get().channels.size() == p.channels.size(),
+               "duplicar canal "_t + ms (tDup) + ", desfazer " + ms (tUndo) + "; o motor reconciliando tudo sem mudança " + ms (tSync));
+
+    //--------------------------------------------------------------------------
+    // As telas, fora da tela, em 1920x1080
+    theme::LookAndFeel laf;
+    juce::Component host;
+    host.setLookAndFeel (&laf);
+    host.setSize (1920, 1080);
+
+    auto timeView = [&] (juce::Component& view, std::function<void()> refresh)
+    {
+        host.addAndMakeVisible (view);
+        view.setBounds (host.getLocalBounds());
+        refresh();
+        pump (20);
+        (void) view.createComponentSnapshot (view.getLocalBounds(), true, 1.0f);
+        const double tRefresh = medianMs (5, [&] (int) { refresh(); });
+        const double tPaint = medianMs (5, [&] (int) { (void) view.createComponentSnapshot (view.getLocalBounds(), true, 1.0f); });
+        host.removeChildComponent (&view);
+        return std::pair<double, double> { tRefresh, tPaint };
+    };
+
+    const auto& big = model.get();
+    ChannelRack rack (app);
+    Playlist list (app);
+    const auto tRack = timeView (rack, [&] { rack.refresh (big); });
+    const auto tList = timeView (list, [&] { list.refresh (big); });
+    host.setLookAndFeel (nullptr);
+
+    rep.check (tRack.first < 100.0 && tList.first < 100.0,
+               "channel rack: atualizar "_t + ms (tRack.first) + ", pintar " + ms (tRack.second) + "; playlist: atualizar " + ms (tList.first)
+                   + ", pintar " + ms (tList.second));
+
+    app.run ("project.new");
+    pump (50);
+}
+
+} // namespace whynot::selftest

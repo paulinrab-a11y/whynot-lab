@@ -177,6 +177,7 @@ void runCheckMixSelfTest (SelfTestContext&);         // checar a mix (12/12)
 void runExamplesSelfTest (SelfTestContext&);         // projetos de exemplo (12/12)
 void runBeginnerTipsSelfTest (SelfTestContext&);     // dicas para começar (12/12)
 void runPlayHintSelfTest (SelfTestContext&);         // o play que não toca nada (12/12)
+void runLoadSelfTest (SelfTestContext&);             // carga: 100 canais, 50 padrões (12/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

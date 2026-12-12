@@ -342,7 +342,8 @@ void registerRecordCommands (CommandRegistry& r)
     // se estava desligada e o REC. O play vem depois, pela tela (transport.play): ele pode passar para o SONG, que é
     // outro comando.
     r.add ({ "record.voice", "Gravar voz"_t,
-             schema ({ { "track", "string", false, "Trilha do mixer da voz (ausente = a armada, a \"Voz\" ou uma nova)"_t } }), true,
+             schema ({ { "track", "string", false, "Trilha do mixer da voz (ausente = a armada, a \"Voz\" ou uma nova)"_t },
+                       { "chain", "boolean", false, "Trilha nova: já com a cadeia de voz do estilo do projeto (padrão: sim)"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  auto* rec = c.app.recorder();
@@ -373,6 +374,7 @@ void registerRecordCommands (CommandRegistry& r)
                          voice = &m;
 
                  const bool created = voice == nullptr;
+                 juce::String chainStyle;
 
                  if (created)
                  {
@@ -381,6 +383,11 @@ void registerRecordCommands (CommandRegistry& r)
                      m.name = "Voz";
                      m.colour = channelColourForIndex ((int) p.mixer.size());
                      m.role = "vocal";
+
+                     // voz pronta (12/12): a primeira gravação já soa com EQ, compressor e de-esser, não crua
+                     if (params::boolean (a, "chain", true))
+                         m.inserts = vocalChainFor (p, chainStyle);
+
                      p.mixer.push_back (m);
                      voice = &p.mixer.back();
                  }
@@ -398,6 +405,7 @@ void registerRecordCommands (CommandRegistry& r)
                  auto o = new juce::DynamicObject();
                  o->setProperty ("track", voice->id);
                  o->setProperty ("created", created);
+                 o->setProperty ("chain", chainStyle);   // o estilo da cadeia posta na trilha nova (vazio = nenhuma)
                  o->setProperty ("countInBars", rec->settings().countInBars);
 
                  if (const auto opened = rec->ensureInputOpen(); opened.failed())

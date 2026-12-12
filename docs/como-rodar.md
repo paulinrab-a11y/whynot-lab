@@ -352,6 +352,10 @@ Na setinha do cabeçalho de um bloco de áudio da playlist, **Virar MIDI**:
 
 Para testar sem instalar nada no Windows, o Surge XT tem uma versão portátil oficial (`surge-xt-win64-…-portable-install.zip`, em github.com/surge-synthesizer/releases-xt). Extraia numa pasta e adicione essa pasta em Pastas.
 
+**Voz pronta (12/12):** o botão **Gravar voz** cria a trilha "Voz" já com a cadeia de voz do estilo de mixagem do projeto
+(o aplicado no master; sem nenhum, a de trap): a primeira gravação já sai com EQ, compressor e de-esser. Detalhes em
+`docs/gravacao.md`; pela IA, `record.voice {chain: false}` cria a trilha crua.
+
 ## 7c. Exportar: WAV, MP3, MIDI e stems
 
 Um diálogo só, como o render do FL. **Ctrl+R** abre em WAV, **Ctrl+Shift+R** em MP3 e **Ctrl+Shift+M** em MIDI; o menu Arquivo tem os quatro.

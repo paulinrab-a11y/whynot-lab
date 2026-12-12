@@ -180,6 +180,7 @@ void runPlayHintSelfTest (SelfTestContext&);         // o play que não toca nad
 void runLoadSelfTest (SelfTestContext&);             // carga: 100 canais, 50 padrões (12/12)
 void runSidechainDuckSelfTest (SelfTestContext&);    // sidechain em um clique (12/12)
 void runAutoPanSelfTest (SelfTestContext&);          // auto pan e tremolo no Picote (12/12)
+void runVoiceChainSelfTest (SelfTestContext&);       // voz pronta: a trilha da gravação com a cadeia de voz (12/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

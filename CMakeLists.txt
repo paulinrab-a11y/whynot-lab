@@ -307,6 +307,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/UxReview.cpp
     src/app/selftest/VelocityShape.cpp
     src/app/selftest/Voice.cpp
+    src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp
     src/app/selftest/WarpCapture.cpp
     src/app/selftest/WnlFuzz.cpp

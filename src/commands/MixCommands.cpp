@@ -553,6 +553,42 @@ juce::var monoVerdict (const dsp::MonoReport& m)
 }
 }
 
+std::vector<Insert> vocalChainFor (const Project& p, juce::String& styleId)
+{
+    const auto* master = p.findMixer (masterTrackId);
+    const dsp::MixStyle* chosen = nullptr;
+
+    // o estilo aplicado: a cadeia do master igual à dele, efeito por efeito e preset por preset
+    for (auto& s : dsp::allStyles())
+    {
+        if (master == nullptr || master->inserts.size() != s.master.size())
+            continue;
+
+        bool same = true;
+
+        for (size_t i = 0; i < s.master.size() && same; ++i)
+            same = master->inserts[i].type == s.master[i].type
+                   && master->inserts[i].preset == juce::String (s.master[i].preset != nullptr ? s.master[i].preset : "");
+
+        if (same)
+        {
+            chosen = &s;
+            break;
+        }
+    }
+
+    if (chosen == nullptr)
+        chosen = dsp::findStyle ("trap");
+
+    const auto* recipe = chosen != nullptr ? chosen->recipeFor ("vocal") : nullptr;
+
+    if (recipe == nullptr)
+        return {};
+
+    styleId = chosen->id;
+    return buildChain (p, recipe->chain);
+}
+
 void registerMixCommands (CommandRegistry& r)
 {
     // checar o mono (12/12): a mix somada num lado só (celular, caixa de som), com o que fazer

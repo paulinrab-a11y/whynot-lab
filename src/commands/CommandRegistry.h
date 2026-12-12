@@ -462,6 +462,10 @@ void registerPluginCommands (CommandRegistry&);
 /** Efeitos nativos nos inserts, envios, papéis das trilhas e estilos de mixagem (entrega 3.3). */
 void registerMixCommands (CommandRegistry&);
 
+/** Voz pronta (12/12): a cadeia de voz principal do estilo de mixagem do projeto, com ids novos. O estilo é o que o
+    master tem aplicado; sem nenhum, o de trap. `style` recebe o id do estilo usado. */
+std::vector<Insert> vocalChainFor (const Project&, juce::String& style);
+
 /** MP3, MIDI, stems, versões e autosave (entrega 3.4). */
 void registerExportCommands (CommandRegistry&);
 

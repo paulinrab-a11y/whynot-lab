@@ -182,6 +182,7 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Prévia de MIDI no navegador (26.2) | falta | SampleBrowser.cpp | P | baixo |
 | "Find similar" (sons parecidos, 24.2/25.2) | **feito em 08/12** (extra-parecidos) | SoundInfo.cpp, SampleAnalysis.cpp | M | médio |
 | Gravar áudio com takes em loop, punch, contagem | tem | `record.*`, `takes.*` | — | alto |
+| Voz gravada já com a cadeia de voz (a primeira gravação não sai crua) | **feito em 12/12** (extra-voz-pronta): a trilha "Voz" nova do Gravar voz nasce com a receita vocal do estilo do projeto | `record.voice`, `vocalChainFor` (MixCommands.cpp) | P | alto |
 | Capturar o MIDI tocado sem gravar | tem | `record.captureMidi` | — | médio |
 | **Audio logger** (26.1: a entrada da placa gravada o tempo todo, para recuperar o que passou) | **falta** | RecordEngine.cpp, InputRecorder.cpp | P-M | alto (freestyle de rap) |
 | Mapa de andamento em tempo real ao gravar MIDI (26.1) | falta | — | M | baixo |

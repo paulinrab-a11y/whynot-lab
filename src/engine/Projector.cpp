@@ -400,6 +400,23 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
                     n.length = juce::jmax (1, end - start);
                 }
 
+                // note repeat (12/12): a nota vira golpes no rate até o fim dela; o swing já valeu na nota inteira
+                if (n.repeat > 0 && n.length > n.repeat)
+                {
+                    const int end = n.end();
+
+                    for (int t = n.start, k = 0; t < end; t += n.repeat, ++k)
+                    {
+                        auto hit = n;
+                        hit.start = t;
+                        hit.length = juce::jmin (n.repeat, end - t);
+                        base.push_back (hit);
+                        origin.push_back ({ -1, k, 100 });   // k: o humanizar sorteia cada golpe à parte
+                    }
+
+                    continue;
+                }
+
                 base.push_back (n);
                 origin.push_back ({});
             }
@@ -437,7 +454,7 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
             {
                 int dt = 0, dv = 0;
                 // a chave é o passo (e a repetição do roll) ou o id da nota: mexer numa nota não sorteia as outras de novo
-                const int key = b < stepNotes ? origin[b].step * 8 + origin[b].roll : 0x100000 + base[b].id;
+                const int key = b < stepNotes ? origin[b].step * 8 + origin[b].roll : 0x100000 + base[b].id + (origin[b].roll << 22);
                 humanizeOffsets (channel.humanize, seed, channel.id, key, loop, dt, dv);
                 n.start = juce::jmax (0, n.start + dt);
                 n.velocity = juce::jlimit (1, 127, n.velocity + dv);

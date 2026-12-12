@@ -219,6 +219,7 @@ void registerCompositionCommands (CommandRegistry& r)
                      n.velocity = juce::jlimit (1, 127, (int) fieldNumber (no, "vel", 100));
                      n.slide = no.isObject() && no.hasProperty ("slide") && (bool) no["slide"];
                      n.muted = no.isObject() && no.hasProperty ("muted") && (bool) no["muted"];
+                     n.repeat = juce::jlimit (0, ticksPerBeat * 4, (int) fieldNumber (no, "repeat", 0));   // note repeat (12/12), em ticks
 
                      // pitch bend e mod wheel desenhados (26/10): opcionais, com t na unidade do comando
                      for (auto kind : { curves::Kind::pitch, curves::Kind::mod })
@@ -266,6 +267,7 @@ void registerCompositionCommands (CommandRegistry& r)
                      if (no.hasProperty ("vel"))   it->velocity = juce::jlimit (1, 127, (int) fieldNumber (no, "vel", it->velocity));
                      if (no.hasProperty ("slide")) it->slide = (bool) no["slide"];
                      if (no.hasProperty ("muted")) it->muted = (bool) no["muted"];
+                     if (no.hasProperty ("repeat")) it->repeat = juce::jlimit (0, ticksPerBeat * 4, (int) fieldNumber (no, "repeat", 0));
 
                      for (auto kind : { curves::Kind::pitch, curves::Kind::mod })   // pitch bend e mod wheel (26/10)
                      {
@@ -414,7 +416,7 @@ void registerCompositionCommands (CommandRegistry& r)
                        { "op", "string", true, "legato (cada nota até a próxima), glue (junta notas da mesma tecla que se encostam), "
                                                 "mute, unmute, humanize (tempo e força ao acaso), toScale (leva para a escala do projeto) "
                                                 "strum (dedilha os acordes, da grave para a aguda), arp (arpeja os acordes), chop (picota cada nota "
-                                                "em repetições no rate), flam (uma nota mais fraca logo antes de cada nota), flip (espelha: axis keys = a grave vira a aguda, "
+                                                "em repetições no rate), repeat (note repeat: a nota fica inteira e toca em golpes no rate; rate off tira), flam (uma nota mais fraca logo antes de cada nota), flip (espelha: axis keys = a grave vira a aguda, "
                                                 "time = de trás para frente), limit (dobra as notas de oitava em oitava para dentro de low..high), velocity (forma da força: shape), "
                                                 "stretch (estica no tempo pelo factor: 2 = meia velocidade, 0,5 = dobro), "
                                                 "lengths (todas com a duração do rate: 1/32 a 1, o staccato), "
@@ -431,7 +433,7 @@ void registerCompositionCommands (CommandRegistry& r)
                        { "seed", "integer", false, "humanize, shuffle, arp random e velocity random: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
                        { "mode", "string", false, "arp: up (padrão), down, upDown ou random"_t },
                        { "rate", "string", false, "arp: 1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t ou 1/32; chop: o tamanho de cada repetição: "
-                                                  "1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t, 1/32 ou 1/32t; quantize: a grade, com as mesmas opções do chop; velocity wave: o período, 1/8, 1/4 (padrão), 1/2 ou 1 (compasso)"_t },
+                                                  "1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t, 1/32 ou 1/32t; repeat: off ou as do chop e 1/64; quantize: a grade, com as mesmas opções do chop; velocity wave: o período, 1/8, 1/4 (padrão), 1/2 ou 1 (compasso)"_t },
                        { "octaves", "integer", false, "arp: 1 a 4 oitavas (padrão 1)"_t },
                        { "gate", "number", false, "arp: quanto do passo cada nota soa, de 0,1 a 1 (padrão 0,8)"_t },
                        { "axis", "string", false, "flip: keys (padrão) ou time"_t },
@@ -479,6 +481,24 @@ void registerCompositionCommands (CommandRegistry& r)
                          return CommandResult::fail ("Rate desconhecido: "_t + rate + ". Use 1/4, 1/8, 1/8t, 1/16, 1/16t, 1/32 ou 1/32t."_t);
 
                      changed = notetools::chop (notes, ids, it->second, (float) juce::jlimit (0.0, 1.0, params::number (a, "amount", 0.0)));
+                 }
+                 else if (op == "repeat")
+                 {
+                     // note repeat (12/12): a nota fica inteira no piano roll e toca em golpes no rate (o rolo de hi-hat)
+                     const auto rate = params::string (a, "rate").isEmpty() ? juce::String ("1/16") : params::string (a, "rate");
+                     const std::map<juce::String, int> rates { { "off", 0 }, { "1/4", 960 }, { "1/8", 480 }, { "1/8t", 320 }, { "1/16", 240 },
+                                                               { "1/16t", 160 }, { "1/32", 120 }, { "1/32t", 80 }, { "1/64", 60 } };
+                     const auto it = rates.find (rate);
+
+                     if (it == rates.end())
+                         return CommandResult::fail ("Rate desconhecido: "_t + rate + ". Use off, 1/4, 1/8, 1/8t, 1/16, 1/16t, 1/32, 1/32t ou 1/64."_t);
+
+                     for (auto& n : notes)
+                         if ((ids.empty() || ids.count (n.id) != 0) && n.repeat != it->second)
+                         {
+                             n.repeat = it->second;
+                             ++changed;
+                         }
                  }
                  else if (op == "flam")
                  {

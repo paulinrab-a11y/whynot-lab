@@ -49,6 +49,9 @@ namespace
         if (n.muted)   // copiar, colar e duplicar levam o mudo junto
             o->setProperty ("muted", true);
 
+        if (n.repeat > 0)   // e o note repeat (12/12)
+            o->setProperty ("repeat", n.repeat);
+
         // e as curvas de pitch bend e mod wheel (26/10)
         if (! n.pitch.empty()) o->setProperty ("pitch", curveVar (n.pitch));
         if (! n.mod.empty())   o->setProperty ("mod", curveVar (n.mod));
@@ -813,6 +816,15 @@ void PianoRollGrid::paintNotes (juce::Graphics& g, juce::Rectangle<int> area)
             g.drawRoundedRectangle (r.reduced (0.75f), 3.0f, 1.5f);
         }
 
+        // note repeat (12/12): um risco em cada golpe depois do primeiro
+        if (n.repeat > 0 && (float) n.repeat * pxPerTick >= 3.0f)
+        {
+            g.setColour (colour::onSignal.withAlpha (0.6f));
+
+            for (int t = n.start + n.repeat; t < n.end(); t += n.repeat)
+                g.fillRect (juce::Rectangle<float> (tickToX (t) - 0.5f, r.getY() + 2.0f, 1.0f, r.getHeight() - 4.0f));
+        }
+
         // slide: rampa preta no começo da nota
         const float h = r.getHeight();
 
@@ -1439,7 +1451,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     static const std::map<juce::String, juce::String> titles {
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
         { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
-        { "chop", "Picotar" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" },
+        { "chop", "Picotar" }, { "repeat", "Note repeat" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" },
         { "quantize", "Quantizar com força" }, { "stretch", "Esticar no tempo" }, { "lengths", "Duração igual" }, { "thin", "Rarear" }, { "shuffle", "Embaralhar as teclas" }, { "trim", "Cortar sobreposições" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
@@ -1499,6 +1511,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
                                          + juce::String (changed - result.value["removed"].size()) + " notas de arpejo. Ctrl+Z desfaz."_t;
     else if (op == "chop")     message = count (" repetição nova (picotar)", " repetições novas (picotar)");
     else if (op == "flam")     message = count (" flam antes da nota", " flams antes das notas");
+    else if (op == "repeat")   message = count (" nota com o note repeat novo (fica inteira, toca em golpes)", " notas com o note repeat novo (ficam inteiras, tocam em golpes)");
     else if (op == "velocity") message = count (" nota com a força nova (veja na raia Força)", " notas com a força nova (veja na raia Força)");
     else if (op == "quantize") message = count (" nota puxada para a grade", " notas puxadas para a grade") + ". Ctrl+Z desfaz."_t;
 
@@ -2795,7 +2808,7 @@ void PianoRoll::setIdeasVisible (bool on)
 juce::PopupMenu PianoRoll::makeEditMenu()
 {
     // vale nas notas selecionadas; sem seleção, em todas (como no FL)
-    juce::PopupMenu menu, humanize, strum, chop, flam, shape, quant;
+    juce::PopupMenu menu, humanize, strum, chop, repeatMenu, flam, shape, quant;
     juce::Component::SafePointer<PianoRoll> safe (this);
     auto tool = [safe] (const char* op, double amount = 0.5)
     {
@@ -2834,6 +2847,16 @@ juce::PopupMenu PianoRoll::makeEditMenu()
         addAction (chop, chopId++, juce::String (rate) + " sumindo"_t, chopTool (rate, 0.7));
 
     menu.addSubMenu ("Picotar: cada nota vira repetições (rolo de hi-hat)"_t, chop);
+
+    // note repeat (12/12): como o picotar, mas a nota fica inteira (dá para esticar e trocar o rate depois)
+    int repeatId = 200;
+
+    for (auto* rate : { "1/8", "1/16", "1/16t", "1/32", "1/32t", "1/64" })
+        addAction (repeatMenu, repeatId++, juce::String (rate), [safe, rate] { if (safe != nullptr) safe->grid.runTransform ("repeat", 0.0, args ({ { "rate", rate } })); });
+
+    repeatMenu.addSeparator();
+    addAction (repeatMenu, repeatId, "Tirar"_t, [safe] { if (safe != nullptr) safe->grid.runTransform ("repeat", 0.0, args ({ { "rate", "off" } })); });
+    menu.addSubMenu ("Note repeat: a nota toca em golpes, sem picotar"_t, repeatMenu);
     addAction (flam, 50, "Curto"_t, tool ("flam", 0.25));
     addAction (flam, 51, "Médio"_t, tool ("flam", 0.5));
     addAction (flam, 52, "Largo"_t, tool ("flam", 1.0));

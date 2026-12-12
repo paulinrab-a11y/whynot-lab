@@ -1429,6 +1429,9 @@ juce::String toJsonReference (const Project& p)
                     if (n.muted)   // nota muda (bloco 1, 22/10): opcional
                         set (no, "muted", true);
 
+                    if (n.repeat > 0)   // note repeat (12/12): opcional
+                        set (no, "repeat", n.repeat);
+
                     // pitch bend e mod wheel desenhados (26/10): opcionais, só quando há curva
                     for (auto [curveKey, kind] : { std::pair { "pitch", curves::Kind::pitch }, std::pair { "mod", curves::Kind::mod } })
                     {
@@ -2387,6 +2390,9 @@ juce::String toJson (const Project& p, PatternJsonCache* cache)
                     if (n.muted)   // nota muda (bloco 1, 22/10): opcional, igual ao toJsonReference
                         w.member ("muted", true);
 
+                    if (n.repeat > 0)   // note repeat (12/12): opcional, igual ao toJsonReference
+                        w.member ("repeat", n.repeat);
+
                     // pitch bend e mod wheel desenhados (26/10): opcionais, igual ao toJsonReference
                     for (auto [curveKey, kind] : { std::pair { "pitch", curves::Kind::pitch }, std::pair { "mod", curves::Kind::mod } })
                     {
@@ -3142,6 +3148,7 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                             n.velocity = getInt (no, "vel", 100);
                             n.slide = getBool (no, "slide", false);
                             n.muted = getBool (no, "muted", false);
+                            n.repeat = juce::jlimit (0, ticksPerBeat * 4, getInt (no, "repeat", 0));   // note repeat (12/12)
 
                             // pitch bend e mod wheel (26/10): opcionais; o normalise arruma os pontos
                             for (auto [curveKey, kind] : { std::pair { "pitch", curves::Kind::pitch }, std::pair { "mod", curves::Kind::mod } })

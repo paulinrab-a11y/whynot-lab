@@ -884,7 +884,7 @@ void registerRecordCommands (CommandRegistry& r)
     // Deverb por bloco (12/12): o eco do quarto da voz gravada em casa sai num WAV ao lado; o bloco toca ele, Ctrl+Z volta
     r.add ({ "audio.deverb", "Tirar o eco do bloco"_t,
              schema ({ { "item", "string", true, "Id do bloco de áudio com eco do quarto"_t },
-                       { "amount", "number", false, "Força, de 0 a 100 (padrão 80)"_t },
+                       { "amount", "number", false, "Força, de 0 a 100 (padrão 70, o ponto seguro contra o som de água)"_t },
                        { "room", "number", false, "Tamanho do eco: o tempo que ele leva para sumir, de 0,2 a 2 s (padrão 0,6; quarto pequeno 0,3)"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
@@ -895,7 +895,7 @@ void registerRecordCommands (CommandRegistry& r)
                  if (item == nullptr || item->kind != "audio" || channel == nullptr)
                      return CommandResult::fail ("Bloco de áudio não encontrado."_t);
 
-                 const double amount = params::number (a, "amount", 80.0), room = params::number (a, "room", 0.6);
+                 const double amount = params::number (a, "amount", 70.0), room = params::number (a, "room", 0.6);
 
                  if (amount < 0.0 || amount > 100.0 || room < 0.2 || room > 2.0)
                      return CommandResult::fail ("A força vai de 0 a 100 e o tamanho do eco de 0,2 a 2 s."_t);

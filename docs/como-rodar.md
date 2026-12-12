@@ -133,7 +133,8 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    blocos) e mede: montar, toJson, salvar, abrir com outro projeto aberto antes, os comandos do dia a dia (passo, nota,
    trocar de padrão, volume, duplicar canal, desfazer) com o motor, de onde vem o tempo de um comando, o channel rack e a
    playlist em 1920x1080 e a memória do processo depois de abrir e fechar o projeto 6 vezes (vazamento). Os números
-   ficam na seção "Carga" do relatório.
+   ficam na seção "Carga" do relatório. O autoteste falha se o normalise (que roda em todo comando) voltar a custar
+   metade de uma foto do desfazer.
    **O play que não toca nada (12/12):** apertou play e nada vai tocar? O pé da tela diz por quê e o que fazer: o padrão
    está vazio, os canais estão no mudo, ou o modo é SONG com a playlist vazia (aperte PAT ou arraste o padrão para a
    playlist).

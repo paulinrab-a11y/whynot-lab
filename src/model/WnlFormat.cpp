@@ -454,17 +454,26 @@ static void normaliseActive (Project& p)
         p.patterns.push_back (pat);
     }
 
+    // Os ids dos canais, uma vez: cada padrão tem uma raia por canal, e procurar o canal varrendo a lista em cada raia
+    // custava 100 x 100 x 50 comparações num projeto de 100 canais e 50 padrões, ~5 ms em todo comando (carga, 12/12).
+    std::set<juce::String> channelIds;
+
+    for (auto& c : p.channels)
+        channelIds.insert (c.id);
+
+    const auto channelExists = [&channelIds] (const juce::String& id) { return channelIds.count (id) > 0; };
+
     for (auto& pat : p.patterns)
     {
         pat.lengthSteps = juce::jlimit (1, 256, pat.lengthSteps);
 
         // remove raias de canais que não existem mais
         for (auto it = pat.steps.begin(); it != pat.steps.end();)
-            it = p.findChannel (it->first) == nullptr ? pat.steps.erase (it) : std::next (it);
+            it = ! channelExists (it->first) ? pat.steps.erase (it) : std::next (it);
 
         // a grade em tercina (07/12): só de canais que existem e só os valores conhecidos; 1/16 é o padrão (sai do mapa)
         for (auto it = pat.stepGrid.begin(); it != pat.stepGrid.end();)
-            it = p.findChannel (it->first) == nullptr || ! Pattern::isStepGrid (it->second) || it->second == ticksPerStep
+            it = ! channelExists (it->first) || ! Pattern::isStepGrid (it->second) || it->second == ticksPerStep
                    ? pat.stepGrid.erase (it) : std::next (it);
 
         for (auto& c : p.channels)
@@ -500,7 +509,7 @@ static void normaliseActive (Project& p)
         // notas: só de canais que existem, valores válidos, ordenadas, ids únicos na raia
         for (auto it = pat.notes.begin(); it != pat.notes.end();)
         {
-            if (p.findChannel (it->first) == nullptr || it->second.empty())
+            if (! channelExists (it->first) || it->second.empty())
             {
                 it = pat.notes.erase (it);
                 continue;

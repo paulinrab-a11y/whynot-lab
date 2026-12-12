@@ -7,6 +7,7 @@
 #include "../dsp/Master.h"
 #include "../engine/Exporter.h"
 #include "../engine/KitGenerator.h"
+#include "../engine/MidiPreview.h"
 #include "../engine/Mp3Encoder.h"
 #include "../engine/FlacExport.h"
 #include "../engine/PianoLibrary.h"
@@ -3584,6 +3585,10 @@ bool AppController::previewFile (const juce::File& file)
 {
     if (headless || engine.getDeviceManager().deviceManager.getCurrentAudioDevice() == nullptr)
         return false;
+
+    // .mid (12/12): as notas num timbre simples, no andamento do arquivo (sem andamento: o do projeto)
+    if (midipreview::isMidiFile (file))
+        return preview.play (midipreview::render (file, 48000.0, model.get().bpm), 48000.0);
 
     return preview.play (file, engine.getAudioFileFormatManager().readFormatManager);
 }

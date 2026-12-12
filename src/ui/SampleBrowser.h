@@ -40,6 +40,7 @@ public:
 
     /** Extensões que o navegador mostra e que o rack e a playlist aceitam. */
     static constexpr const char* audioWildcard = "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3";
+    static constexpr const char* treeWildcard = "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.mid;*.midi";   // a árvore mostra o MIDI (12/12)
 
     /** A pasta onde o usuário põe os sons dele (criada na primeira vez). */
     juce::File getLibraryFolder() const;

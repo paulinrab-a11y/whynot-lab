@@ -396,6 +396,10 @@ Pelos comandos: `project.exportPack` (pasta, `wav`, `mp3`, `stems`, `zip`, `tag`
 
 Como usar:
 - **Clique** num som: ouve a prévia, por cima da música (as setas também).
+- **Arquivos MIDI** (.mid e .midi, 12/12) aparecem nas pastas com o ícone de nota. Clicar toca as notas num timbre
+  simples, no andamento do arquivo, para ouvir a ideia antes de usar. Enter, duplo clique ou "Abrir num canal synth novo"
+  (botão direito) cria um canal synth com o nome do arquivo e as notas no piano roll (um Ctrl+Z desfaz). A busca do
+  navegador continua só com áudio.
 - **Duplo clique** ou **Enter**: cria um canal.
 - **Arraste** para o channel rack: cria um canal, ou troca o sample se soltar no nome de um canal.
 - **Arraste** para a playlist: vira um clipe de áudio na raia e na posição soltas.

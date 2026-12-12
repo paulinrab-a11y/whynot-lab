@@ -179,7 +179,7 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 | Recurso do FL | WHYNOT | Onde no código | Tam. | Valor |
 |---|---|---|---|---|
 | Navegador de samples com prévia, busca e favoritos | tem (com BPM, tom e filtro "combina com o projeto") | SampleBrowser.cpp, `browser.find` | — | alto |
-| Prévia de MIDI no navegador (26.2) | falta | SampleBrowser.cpp | P | baixo |
+| Prévia de MIDI no navegador (26.2) | **feito em 12/12**: o .mid aparece nas pastas, toca a prévia ao clicar e abre num canal synth novo | SampleBrowser.cpp | P | baixo |
 | "Find similar" (sons parecidos, 24.2/25.2) | **feito em 08/12** (extra-parecidos) | SoundInfo.cpp, SampleAnalysis.cpp | M | médio |
 | Gravar áudio com takes em loop, punch, contagem | tem | `record.*`, `takes.*` | — | alto |
 | Voz gravada já com a cadeia de voz (a primeira gravação não sai crua) | **feito em 12/12** (extra-voz-pronta): a trilha "Voz" nova do Gravar voz nasce com a receita vocal do estilo do projeto | `record.voice`, `vocalChainFor` (MixCommands.cpp) | P | alto |
@@ -207,8 +207,8 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 
 ## 3. O que falta e vale mais
 
-**O que de fato ainda falta, conferido em 12/12:** o compasso que muda ao longo da música, a prévia de MIDI no
-navegador, deverb e declip por clipe, release e pan por nota, nome de nota personalizável,
+**O que de fato ainda falta, conferido em 12/12:** o compasso que muda ao longo da música,
+deverb e declip por clipe, release e pan por nota, nome de nota personalizável,
 event editor, controladores de fórmula e de pico (envelope como modulador),
 performance mode e CLAP. A lista numerada abaixo é a de 07/12; os itens marcados como feitos ficam para o histórico.
 

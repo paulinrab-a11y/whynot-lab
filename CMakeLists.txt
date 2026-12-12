@@ -309,6 +309,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Vocoder.cpp
     src/app/selftest/MidiScaleSnap.cpp
     src/app/selftest/NoteRepeat.cpp
+    src/app/selftest/MidiPreview.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp
@@ -398,6 +399,7 @@ set(WHYNOT_SOURCES
     src/engine/KitGenerator.cpp
     src/engine/MidiExport.cpp
     src/engine/MidiImport.cpp
+    src/engine/MidiPreview.cpp
     src/engine/Mp3Encoder.cpp
     src/engine/PianoLibrary.cpp
     src/engine/PluginHost.cpp

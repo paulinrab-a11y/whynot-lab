@@ -1,5 +1,6 @@
 #include "SampleBrowser.h"
 #include "StemsUi.h"
+#include "../engine/MidiPreview.h"
 #include "Theme.h"
 #include "fx/FxWidgets.h"
 #include "../app/AppController.h"
@@ -382,7 +383,7 @@ void SampleBrowser::rebuildRows()
 void SampleBrowser::appendChildren (const juce::File& folder, int depth)
 {
     auto folders = folder.findChildFiles (juce::File::findDirectories, false);
-    auto files = folder.findChildFiles (juce::File::findFiles, false, audioWildcard);
+    auto files = folder.findChildFiles (juce::File::findFiles, false, treeWildcard);
     std::sort (folders.begin(), folders.end(), byName);
     std::sort (files.begin(), files.end(), byName);
 
@@ -905,6 +906,24 @@ void SampleBrowser::timerCallback()
 
 void SampleBrowser::addToRack (const juce::File& file)
 {
+    // .mid (12/12): um canal synth novo com as notas do arquivo no padrão atual
+    if (midipreview::isMidiFile (file))
+    {
+        CommandRegistry::ScopedGesture gesture (app.getCommands(), "Abrir MIDI"_t);   // um Ctrl+Z desfaz tudo
+        const auto ch = app.run ("channel.addSynth");
+        const auto id = ch.value["channel"].toString();
+        const auto imported = ch.ok ? app.run ("pianoroll.importMidi", args ({ { "channel", id }, { "path", file.getFullPathName() } }))
+                                    : ch;
+
+        if (imported.ok)
+            app.run ("channel.rename", args ({ { "channel", id }, { "name", file.getFileNameWithoutExtension() } }));
+
+        if (onStatus)
+            onStatus (imported.ok ? file.getFileNameWithoutExtension() + " num canal synth novo, no piano roll"_t : imported.error, ! imported.ok);
+
+        return;
+    }
+
     const auto result = app.run ("channel.addSampler", args ({ { "path", file.getFullPathName() } }));
 
     const bool is808 = result.ok && result.value["role"].toString() == "808";
@@ -975,7 +994,13 @@ void SampleBrowser::showRowMenu (int row)
     const auto node = rows[(size_t) row];
     juce::PopupMenu menu;
 
-    if (node.kind == Kind::file)
+    if (node.kind == Kind::file && midipreview::isMidiFile (node.file))
+    {
+        menu.addItem (1, "Ouvir");
+        menu.addItem (2, "Abrir num canal synth novo (piano roll)"_t);
+        menu.addItem (3, "Mostrar no Explorer");
+    }
+    else if (node.kind == Kind::file)
     {
         menu.addItem (1, "Ouvir");
         menu.addItem (2, "Adicionar ao channel rack");
@@ -1153,13 +1178,13 @@ void SampleBrowser::paintListBoxItem (int row, juce::Graphics& g, int width, int
     // o som que está tocando na prévia acende em laranja
     const bool sounding = n.kind == Kind::file && previewing && n.file.getFullPathName() == previewPath;
     const auto ink = sounding ? colour::signal : (selected ? colour::text : colour::textDim);
-    icons::draw (g, isFolder ? Icon::folder : Icon::wave, area.removeFromLeft (16).toFloat().withSizeKeepingCentre (16.0f, 16.0f), ink);
+    icons::draw (g, isFolder ? Icon::folder : midipreview::isMidiFile (n.file) ? Icon::note : Icon::wave, area.removeFromLeft (16).toFloat().withSizeKeepingCentre (16.0f, 16.0f), ink);
     area.removeFromLeft (8);
 
     // o BPM e o tom (bloco 4b), pelo nome ou pela leitura em segundo plano; sem eles, a extensão ou a pasta
     auto detail = n.detail;
 
-    if (n.kind == Kind::file)
+    if (n.kind == Kind::file && ! midipreview::isMidiFile (n.file))   // o .mid não passa pela leitura de BPM e tom
     {
         if (auto* cache = app.soundInfo())
         {
@@ -1259,7 +1284,8 @@ juce::var SampleBrowser::getDragSourceDescription (const juce::SparseSet<int>& s
 
     // um som, ou uma pasta (o kit inteiro vai para o channel rack)
     if (! juce::isPositiveAndBelow (row, (int) rows.size())
-        || (rows[(size_t) row].kind != Kind::file && rows[(size_t) row].kind != Kind::folder))
+        || (rows[(size_t) row].kind != Kind::file && rows[(size_t) row].kind != Kind::folder)
+        || midipreview::isMidiFile (rows[(size_t) row].file))   // o .mid abre com Enter ou duplo clique, não arrastando
         return {};
 
     return juce::String (dragPrefix) + rows[(size_t) row].file.getFullPathName();
@@ -1279,7 +1305,9 @@ juce::String SampleBrowser::getTooltipForRow (int row)
             // a pasta e o que se sabe do som (o BPM e o tom: de onde vieram)
             juce::String about;
 
-            if (auto* cache = app.soundInfo())
+            if (midipreview::isMidiFile (n.file))
+                about << "MIDI: clique para ouvir; Enter ou duplo clique abre num canal novo"_t << "\n";
+            else if (auto* cache = app.soundInfo())
             {
                 const auto info = cache->get (n.file);
 

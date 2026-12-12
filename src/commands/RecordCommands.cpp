@@ -404,13 +404,24 @@ void registerRecordCommands (CommandRegistry& r)
 
                  rec->setRecordMode (true);
 
+                 const auto opened = rec->ensureInputOpen();
+
+                #if JUCE_ANDROID
+                 // sem microfone (a permissão ainda não veio) o play só tocaria o beat: para aqui e mostra o porquê
+                 if (opened.failed())
+                 {
+                     rec->setRecordMode (false);
+                     return CommandResult::fail (opened.getErrorMessage());
+                 }
+                #endif
+
                  auto o = new juce::DynamicObject();
                  o->setProperty ("track", voice->id);
                  o->setProperty ("created", created);
                  o->setProperty ("chain", chainStyle);   // o estilo da cadeia posta na trilha nova (vazio = nenhuma)
                  o->setProperty ("countInBars", rec->settings().countInBars);
 
-                 if (const auto opened = rec->ensureInputOpen(); opened.failed())
+                 if (opened.failed())
                      o->setProperty ("warning", opened.getErrorMessage());
 
                  return CommandResult::success (juce::var (o));

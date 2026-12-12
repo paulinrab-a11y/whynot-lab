@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- gravar voz (marco 3): o app pede na hora de gravar, e sem ela só toca -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <!-- controlador MIDI pelo Bluetooth (marco 5): o app pede só ao tocar em "Bluetooth" em Áudio e MIDI -->
+  <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
+  <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+  <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+  <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30"/>
+  <uses-feature android:name="android.software.midi" android:required="false"/>
+  <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
+  <application android:label="@string/app_name" android:name="com.rmsl.juce.JuceApp" android:hardwareAccelerated="false">
+    <activity android:name=".MainActivity"
+              android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+              android:configChanges="keyboard|keyboardHidden|orientation|screenSize|navigation|smallestScreenSize|screenLayout|uiMode"
+              android:screenOrientation="sensorLandscape" android:launchMode="singleTask"
+              android:hardwareAccelerated="true" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+    <!-- o Compartilhar do WAV exportado (marco 4): o JUCE entrega o arquivo por content:// -->
+    <provider android:name="com.rmsl.juce.JuceSharingContentProvider"
+              android:authorities="com.whynot.lab.sharingcontentprovider"
+              android:grantUriPermissions="true" android:exported="false"/>
+  </application>
+</manifest>

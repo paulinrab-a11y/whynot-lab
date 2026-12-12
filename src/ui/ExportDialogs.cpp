@@ -1,4 +1,5 @@
 #include "ExportDialogs.h"
+#include "../common/ChosenFile.h"
 #include "Theme.h"
 #include "../app/AppController.h"
 #include "../engine/Exporter.h"
@@ -189,6 +190,20 @@ ExportDialog::ExportDialog (AppController& a, Format initial) : app (a)
     {
         if (finished)
         {
+           #if JUCE_ANDROID
+            // pronto: o arquivo sai pelo Compartilhar do Android (WhatsApp, Drive...); a pasta dos stems manda os arquivos dela.
+            // O pedido fica vivo depois que o diálogo fecha (a folha do Android é do sistema).
+            static juce::ScopedMessageBox sharing;
+            juce::Array<juce::URL> urls;
+
+            for (const auto& f : doneFile.isDirectory() ? doneFile.findChildFiles (juce::File::findFiles, true) : juce::Array<juce::File> { doneFile })
+                urls.add (juce::URL (f));
+
+            sharing = juce::ContentSharer::shareFilesScoped (urls, [] (bool, const juce::String&) {});
+            close();
+            return;
+           #endif
+
             // pronto: mostra o arquivo no Explorer (os stems são uma pasta: abre a própria pasta)
             if (doneFile.isDirectory())
                 doneFile.startAsProcess();
@@ -537,6 +552,16 @@ void ExportDialog::startExport()
     folder.createDirectory();
     juce::Component::SafePointer<ExportDialog> safe (this);
 
+   #if JUCE_ANDROID
+    // O seletor do Android não grava na pasta do app: o arquivo nasce nela e, no fim, sai pelo Compartilhar.
+    if (f == Format::stems || f == Format::pack)
+        runExport (folder.getChildFile (f == Format::pack ? "Para vender" : "Stems").getNonexistentSibling (false));
+    else
+        runExport (folder.getChildFile (safeFileName (app.projectTitle()) + extensionFor (f)).getNonexistentSibling (false));
+
+    return;
+   #endif
+
     if (f == Format::stems || f == Format::pack)
     {
         chooser = std::make_unique<juce::FileChooser> (f == Format::pack ? "Pasta do pacote para vender"_t : juce::String ("Pasta dos stems"), folder);
@@ -751,10 +776,12 @@ void ExportDialog::chooseTag()
 
     tagChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc)
     {
-        if (safe == nullptr || fc.getResult() == juce::File())
+        const auto file = chosenFile (fc);
+
+        if (safe == nullptr || file == juce::File())
             return;
 
-        const auto result = safe->app.run ("export.setProducerTag", args ({ { "path", fc.getResult().getFullPathName() } }));
+        const auto result = safe->app.run ("export.setProducerTag", args ({ { "path", file.getFullPathName() } }));
 
         if (! result.ok)
         {
@@ -762,7 +789,7 @@ void ExportDialog::chooseTag()
             return;
         }
 
-        safe->tagFile = fc.getResult();
+        safe->tagFile = file;
         safe->updateTagButton();
     });
 }
@@ -864,9 +891,15 @@ void ExportDialog::showFinished()
                                 (juce::Component*) &packWav, (juce::Component*) &packMp3, (juce::Component*) &packStems, (juce::Component*) &packZip })
         c->setEnabled (false);
 
+   #if JUCE_ANDROID
+    exportButton.setLabel ("Compartilhar");
+    exportButton.setIcon (Icon::none);
+    exportButton.setTooltip ("Manda o arquivo para o WhatsApp, o Drive ou outro app"_t);
+   #else
     exportButton.setLabel ("Abrir a pasta");
     exportButton.setIcon (Icon::folder);
     exportButton.setTooltip ("Mostra o arquivo exportado no Explorer"_t);
+   #endif
     exportButton.setEnabled (true);
     cancelButton.setLabel ("Fechar");
     resized();

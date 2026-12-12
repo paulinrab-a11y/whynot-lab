@@ -7,6 +7,8 @@
 #include "../../automation/Macros.h"
 #include "../MidiLearnMenu.h"
 #include "../../dsp/FxCatalog.h"
+#include "../../common/ProKey.h"
+#include "../ProDialog.h"
 #include "../../engine/UserMix.h"
 
 namespace whynot
@@ -678,6 +680,9 @@ void InsertPanel::addFxMenuItems (juce::PopupMenu& menu, std::vector<std::functi
     {
         return [this, slot, type, preset]
         {
+            if (pro::locked() && pro::isProEffect (type.toStdString()))
+                return showProDialog (this);   // Android sem a Pro: mostra o que ela libera
+
             if (preset.isEmpty())
                 run ("mixer.addInsert", args ({ { "track", trackId }, { "type", type }, { "slot", slot } }));
             else
@@ -792,7 +797,8 @@ void InsertPanel::addFxMenuItems (juce::PopupMenu& menu, std::vector<std::functi
                 presets->addItem (push (addEffect (type, user.id)), user.name);
         }
 
-        menu.addItem (favui::menuItem (push (addEffect (type, {})), fxui::utf8 (e->name), Kind::effect, type, false, std::move (presets)));
+        const auto label = fxui::utf8 (e->name) + (pro::locked() && pro::isProEffect (e->type) ? " (Pro)" : "");
+        menu.addItem (favui::menuItem (push (addEffect (type, {})), label, Kind::effect, type, false, std::move (presets)));
     }
 
     juce::PopupMenu vst;

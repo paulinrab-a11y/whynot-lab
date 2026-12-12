@@ -243,6 +243,41 @@ DeviceSettings::DeviceSettings (AppController& a, std::function<bool()> isOn, st
     };
     addAndMakeVisible (rescanButton);
 
+   #if JUCE_ANDROID
+    // O Android só entrega o MIDI Bluetooth depois de parear pelo app; a janela do JUCE exige a permissão antes.
+    bluetoothButton.setTooltip ("Parear um controlador MIDI Bluetooth"_t);
+    bluetoothButton.onClick = [this]
+    {
+        juce::Component::SafePointer<DeviceSettings> safe (this);
+
+        juce::RuntimePermissions::request (juce::RuntimePermissions::bluetoothMidi, [safe] (bool granted)
+        {
+            if (safe == nullptr)
+                return;
+
+            if (! granted)
+            {
+                juce::NativeMessageBox::showAsync (juce::MessageBoxOptions()
+                                                       .withTitle ("MIDI Bluetooth"_t)
+                                                       .withMessage ("Sem a permissão de Bluetooth, o app não acha o controlador. "
+                                                                     "Ligue em Configurações > Apps > WHYNOT LAB > Permissões."_t)
+                                                       .withButton ("OK"),
+                                                   nullptr);
+                return;
+            }
+
+            juce::BluetoothMidiDevicePairingDialogue::open (juce::ModalCallbackFunction::create ([safe] (int)
+            {
+                if (safe != nullptr)
+                    safe->rescanButton.onClick();   // o pareado entra na lista
+            }));
+        });
+    };
+
+    if (juce::BluetoothMidiDevicePairingDialogue::isAvailable())
+        addAndMakeVisible (bluetoothButton);
+   #endif
+
     typing.setToggleState (typingIsOn && typingIsOn(), juce::dontSendNotification);
     typing.onClick = [this] { if (setTyping) setTyping (typing.getToggleState()); };
     addAndMakeVisible (typing);
@@ -445,7 +480,12 @@ void DeviceSettings::rebuildMicDevices()
         return;
     }
 
-    micDevice.addItem ("O padrão do Windows"_t + (d.defaultName.isNotEmpty() ? " (" + d.defaultName + ")" : juce::String()), 1);
+   #if JUCE_ANDROID
+    const auto systemDefault = "O padrão do celular"_t;
+   #else
+    const auto systemDefault = "O padrão do Windows"_t;
+   #endif
+    micDevice.addItem (systemDefault + (d.defaultName.isNotEmpty() ? " (" + d.defaultName + ")" : juce::String()), 1);
 
     for (int i = 0; i < d.names.size(); ++i)
         micDevice.addItem (d.names[i], i + 2);
@@ -569,6 +609,13 @@ void DeviceSettings::resized()
     auto header = content.removeFromTop (48);
     rescanButton.setBounds (header.removeFromRight (rescanButton.getIdealWidth (metric::control)).withSizeKeepingCentre (
         rescanButton.getIdealWidth (metric::control), metric::control));
+
+    if (bluetoothButton.isVisible())
+    {
+        header.removeFromRight (8);
+        bluetoothButton.setBounds (header.removeFromRight (bluetoothButton.getIdealWidth (metric::control)).withSizeKeepingCentre (
+            bluetoothButton.getIdealWidth (metric::control), metric::control));
+    }
 
     auto list = content.removeFromTop (juce::jmax (1, (int) midiToggles.size()) * rowHeight);
 

@@ -1,4 +1,5 @@
 #include "ProjectsView.h"
+#include "../common/ChosenFile.h"
 
 #include "ImportDialog.h"
 #include "../model/Project.h"
@@ -352,11 +353,13 @@ private:
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [safe] (const juce::FileChooser& fc)
                               {
-                                  if (safe == nullptr || safe->view.lib == nullptr || fc.getResult() == juce::File())
+                                  const auto file = chosenFile (fc);
+
+                                  if (safe == nullptr || safe->view.lib == nullptr || file == juce::File())
                                       return;
 
-                                  const auto r = safe->view.lib->loadDeck (1, fc.getResult());
-                                  safe->view.status (r.wasOk() ? "Referência no deck B: "_t + fc.getResult().getFileName() + ". Tab troca entre A e B."
+                                  const auto r = safe->view.lib->loadDeck (1, file);
+                                  safe->view.status (r.wasOk() ? "Referência no deck B: "_t + file.getFileName() + ". Tab troca entre A e B."
                                                                : r.getErrorMessage(), r.failed());
                                   safe->refresh();
                               });
@@ -721,10 +724,12 @@ private:
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                               [safe] (const juce::FileChooser& fc)
                               {
-                                  if (safe != nullptr && safe->view.lib != nullptr && fc.getResult().isDirectory())
+                                  const auto folder = chosenFolder (fc);
+
+                                  if (safe != nullptr && safe->view.lib != nullptr && folder.isDirectory())
                                   {
-                                      safe->view.lib->addFolder (fc.getResult());
-                                      safe->view.status ("Pasta acrescentada: "_t + fc.getResult().getFullPathName());
+                                      safe->view.lib->addFolder (folder);
+                                      safe->view.status ("Pasta acrescentada: "_t + folder.getFullPathName());
                                   }
                               });
     }
@@ -1199,7 +1204,9 @@ void ProjectsView::showRowMenu (int row)
     menu.addItem ("Abrir o projeto"_t, item->entry.error.isEmpty(), false, [safe, row] { if (safe != nullptr) safe->openRow (row); });
     menu.addItem ("Importar daqui..."_t, item->entry.error.isEmpty() && ! item->reference && onCommand != nullptr, false,
                   [safe, file] { if (safe != nullptr) safe->importFrom (file); });
+   #if ! JUCE_ANDROID   // sem explorador de arquivos no Android
     menu.addItem ("Mostrar na pasta"_t, [file] { file.revealToUser(); });
+   #endif
 
     menu.showMenuAsync (juce::PopupMenu::Options().withMinimumWidth (220), [safe, file] (int result)
     {

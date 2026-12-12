@@ -7,6 +7,7 @@
 #include "Updater.h"
 #include "WindowsPower.h"
 #include "../common/Log.h"
+#include "../common/ProKey.h"
 #include "../control/ControlServer.h"
 #include "../plugins/IsolatedPlugin.h"
 #include "../ui/MainComponent.h"
@@ -65,6 +66,8 @@ public:
 
     void initialise (const juce::String& commandLine) override
     {
+        whynot::pro::load();   // antes do motor: a trava dos efeitos lê só um atomic
+
         auto args = juce::StringArray::fromTokens (commandLine, true);
         juce::String themeArg;
         int waitPid = 0;
@@ -144,6 +147,7 @@ public:
         // Minimizado ou atrás de outra janela, o app continua nos núcleos rápidos (ver WindowsPower.h).
         keepFullCpuSpeed();
 
+       #if ! JUCE_ANDROID   // o autoteste gira o loop de mensagens por dentro, o que o Android não tem
         if (args[0] == "--self-test")
         {
             const juce::File report (arg (1));
@@ -153,6 +157,7 @@ public:
             quit();
             return;
         }
+       #endif
 
         if (args[0] == "--render")
         {
@@ -360,6 +365,12 @@ public:
         splash = nullptr;
         parentWatch = nullptr;
         controlServer = nullptr;   // a ponte sai antes da janela e do motor
+
+        // janelas soltas (Áudio e MIDI, exportar) ouvem o motor: saem antes dele, senão caem no fechar (Android, Voltar)
+        for (int i = juce::Desktop::getInstance().getNumComponents(); --i >= 0;)
+            if (auto* dialog = dynamic_cast<juce::DialogWindow*> (juce::Desktop::getInstance().getComponent (i)))
+                delete dialog;
+
         mainWindow = nullptr;
         controller = nullptr;
 
@@ -368,6 +379,18 @@ public:
         juce::Logger::setCurrentLogger (nullptr);
         logBridge = nullptr;
         sessionlog::stop();
+    }
+
+    // Android: Voltar fecha a janela ou o menu da frente; sem nada aberto, vale o padrão do sistema
+    bool backButtonPressed() override
+    {
+        auto* modal = juce::ModalComponentManager::getInstance();
+
+        if (modal->getNumModalComponents() == 0)
+            return false;
+
+        modal->getModalComponent (0)->exitModalState (0);
+        return true;
     }
 
     void systemRequestedQuit() override

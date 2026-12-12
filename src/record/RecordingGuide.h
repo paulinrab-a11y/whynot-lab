@@ -153,6 +153,14 @@ inline Advice advise (const Device& d, Mic mic, bool appMonitoring)
 {
     Advice a;
 
+   #if defined (__ANDROID__)
+    // No celular não há ASIO nem WASAPI: a voz vem do microfone do aparelho, do fone com fio ou de um USB-C.
+    a.preferAsio = false;
+    a.steps.push_back (d.kind == Kind::usbInterface || d.kind == Kind::usbMic
+                           ? "Placa ou microfone USB: ligue pelo USB-C (ou por um adaptador OTG) e escolha ele em \"Microfone (aparelho)\", aqui na Gravação."
+                           : "Microfone do celular ou do fone com fio: dá para gravar. Com fone, o beat não vaza na voz; fone Bluetooth atrasa demais para gravar.");
+    a.steps.push_back ("Buffer: o menor que tocar sem estalar (em Áudio e MIDI, no alto). Se estalar, suba.");
+   #else
     switch (d.kind)
     {
         case Kind::usbInterface:
@@ -179,6 +187,7 @@ inline Advice advise (const Device& d, Mic mic, bool appMonitoring)
 
     if (mic == Mic::usb && d.kind != Kind::usbMic)
         a.steps.push_back ("Microfone USB: ele aparece como um aparelho à parte. No Windows Audio, escolha ele em \"Microfone (aparelho)\", aqui na Gravação.");
+   #endif
 
     if (mic == Mic::condenserXlr)
     {

@@ -309,11 +309,15 @@ bool NoteTuneEditor::waitForAnalysis (int timeoutMs)
 {
     const auto until = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
 
+   #if JUCE_MODAL_LOOPS_PERMITTED   // o Android não tem loop aninhado; lá isto só serve ao autoteste, que é do Windows
     while (analysing && juce::Time::getMillisecondCounter() < until)
     {
         // a resposta chega pela fila de mensagens
         juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
     }
+   #else
+    juce::ignoreUnused (until);
+   #endif
 
     return analysis != nullptr;
 }

@@ -191,6 +191,10 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    **Auto pan e tremolo no BPM (12/12):** no mixer, efeito **Picote** na trilha do hat (ou do pad), preset **Hat que
    passeia** (vai de um lado ao outro a cada 1/2 compasso) ou **Tremolo em colcheia**. Modo, grade e profundidade ficam na
    janela do efeito; o movimento segue a música e só anda com ela tocando. Detalhes em `docs/mixagem.md`.
+   **Filtro que segue (12/12):** no mixer, efeito **Filtro que segue** (categoria Cor). Preset **Auto-wah do funk** na
+   guitarra ou no baixo: a palhetada abre o filtro. Preset **Kick fecha o 808** na trilha do 808, com o sidechain ligado na
+   trilha do kick: cada batida fecha o agudo do 808, que reabre na soltura. O autoteste mede o corte subindo quase 3 oitavas
+   com o som e o agudo de 2 kHz caindo 27 dB enquanto o kick bate.
    **Dobrar o padrão repetindo (12/12):** no menu do tamanho do padrão (canto direito do rack), **Dobrar, repetindo o que
    já tem**: o padrão fica com o dobro de passos e a segunda metade sai igual à primeira (passos com força e tudo, a grade
    de tercina e as notas do piano roll). É o loop de 1 compasso que vira 2 para variar o fim. Ctrl+Z desfaz. Pela IA:

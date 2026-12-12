@@ -712,7 +712,7 @@ void registerMixCommands (CommandRegistry& r)
     r.add ({ "mixer.addInsert", "Adicionar efeito",
              schema ({ { "track", "string", true, "Id da trilha de mixer (mx_master = master)" },
                        { "type", "string", true, "Efeito (ver fx.list): tune, denoise, leveler, console, doubler, eq, vintageEq, gate, comp, opto, "
-                                                 "fet, multiband, deesser, transient, sat, bassplus, filter, reverb, delay, stereo, limiter, meter, picote" },
+                                                 "fet, multiband, deesser, transient, sat, bassplus, filter, envfilter, reverb, delay, stereo, limiter, meter, picote" },
                        { "preset", "string", false, "Id de um preset do efeito, ou \"user:...\" de um preset salvo (ver fx.list)"_t },
                        { "slot", "integer", false, "Posição 0 a 7 (ausente = no fim)"_t } }), true,
              [] (CommandContext& c, const juce::var& a)

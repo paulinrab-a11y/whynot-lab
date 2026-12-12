@@ -59,6 +59,9 @@ namespace
             return { { "FORMA", { "attack", "sustain" } }, { "SAÍDA", { "output", "mix" } } };
         if (type == "filter")
             return { { "CORTE", { "mode", "cutoff", "resonance", "slope" } }, { "SAÍDA", { "drive", "mix" } } };
+        if (type == "envfilter")   // filtro que segue (12/12)
+            return { { "FONTE", { "source", "sensitivity", "attack", "release" } }, { "FILTRO", { "mode", "base", "depth", "resonance" } },
+                     { "SAÍDA", { "mix" } } };
         if (type == "meter")
             return { { "REFERÊNCIA", { "target" } } };
         if (type == "tune")

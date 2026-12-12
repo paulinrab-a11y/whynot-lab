@@ -172,7 +172,7 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 | [Event editor](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/automation_eventeditor.htm) | falta (as raias cobrem o uso) | — | M | baixo |
 | **Automação de BPM e de compasso** | **BPM feito em 08/12** (o alvo `tempo` da automação); o compasso ainda não | AutomationTarget.h | M | médio-alto |
 | [Formula Controller](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Formula%20Controller.htm) | falta | — | M | baixo |
-| [Peak Controller](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Peak%20Controller.htm) / [Envelope Controller](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Envelope%20Controller.htm) (o nível de uma trilha move um parâmetro) | falta | — | M | médio |
+| [Peak Controller](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Peak%20Controller.htm) / [Envelope Controller](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Envelope%20Controller.htm) (o nível de uma trilha move um parâmetro) | parcial: **o envelope move um filtro feito em 12/12** (efeito "Filtro que segue", com sidechain: o auto-wah e o kick que fecha o 808); mover qualquer parâmetro de outro efeito ainda falta | Color.cpp `EnvFilterProcessor` | M | médio |
 
 ### 2.7 Navegador, gravação e exportação ([M/browser.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/browser.htm), [M/recording.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/recording.htm), [M/fformats_save.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/fformats_save.htm))
 
@@ -209,7 +209,7 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 
 **O que de fato ainda falta, conferido em 12/12:** o compasso que muda ao longo da música,
 nome de nota personalizável,
-event editor, controladores de fórmula e de pico (envelope como modulador),
+event editor, controlador de fórmula, o de pico movendo qualquer parâmetro (o envelope já move um filtro, 12/12),
 performance mode e CLAP. A lista numerada abaixo é a de 07/12; os itens marcados como feitos ficam para o histórico.
 
 Ordenado pelo valor para trap/funk/phonk/rap dividido pelo tamanho. Ficam de fora o que já está em PR ou em andamento.

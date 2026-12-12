@@ -87,7 +87,7 @@ void runDeclipSelfTest (SelfTestContext& ctx)
                           .value["item"].toString();
     const auto originalBytes = clippedFile.getSize();
     const auto done = app.run ("audio.declip", args ({ { "item", item } }));
-    const auto* it = model.get().findItem (item);
+    const auto* it = model.get().findItem (item);   // usado só até o próximo comando
     const auto played = it != nullptr ? readWav (juce::File (it->file)) : Audio();
     // o arquivo desceu gainDb para o pico novo caber no antigo: a referência desce junto
     const double playedError = played.valid ? errorDb (played.buffer, full, juce::Decibels::decibelsToGain ((double) done.value["gainDb"])) : 0.0;
@@ -99,13 +99,14 @@ void runDeclipSelfTest (SelfTestContext& ctx)
 
     app.run ("edit.undo");
     const auto* back = model.get().findItem (item);
+    const bool backToOriginal = back != nullptr && back->file.isEmpty();   // lido já: o addItem abaixo pode mover a lista
     const auto cleanFile = folder.getChildFile ("voz-limpa.wav");
     write16 (cleanFile, sine (200.0, 0.5, 0.5, 2.0f));
     const auto cleanItem = app.run ("playlist.addItem", args ({ { "kind", "audio" }, { "path", cleanFile.getFullPathName() }, { "track", 2 }, { "start", 0 } }))
                                .value["item"].toString();
     const auto none = app.run ("audio.declip", args ({ { "item", cleanItem } }));
     const auto* untouched = model.get().findItem (cleanItem);
-    rep.check (back != nullptr && back->file.isEmpty() && ! none.ok && untouched != nullptr && untouched->file.isEmpty()
+    rep.check (backToOriginal && ! none.ok && untouched != nullptr && untouched->file.isEmpty()
                    && ! cleanFile.getSiblingFile ("voz-limpa_sem-clip.wav").existsAsFile(),
                "Ctrl+Z volta ao original; num bloco sem estouro, erro e nada muda ("_t + none.error + ")");
 }

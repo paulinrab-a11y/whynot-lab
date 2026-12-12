@@ -62,6 +62,7 @@ std::span<const FxInfo* const> allEffects()
         &FlangerProcessor::staticInfo(),
         &PhaserProcessor::staticInfo(),
         &RhythmProcessor::staticInfo(),
+        &PeakControllerProcessor::staticInfo(),
         &ReverbProcessor::staticInfo(),
         &DelayProcessor::staticInfo(),
         &StereoProcessor::staticInfo(),
@@ -91,6 +92,7 @@ std::unique_ptr<Processor> createProcessor (std::string_view type)
     if (type == "sat")       return std::make_unique<SaturatorProcessor>();
     if (type == "filter")    return std::make_unique<FilterProcessor>();
     if (type == "envfilter") return std::make_unique<EnvFilterProcessor>();
+    if (type == "peak")      return std::make_unique<PeakControllerProcessor>();
     if (type == "reverb")    return std::make_unique<ReverbProcessor>();
     if (type == "delay")     return std::make_unique<DelayProcessor>();
     if (type == "stereo")    return std::make_unique<StereoProcessor>();

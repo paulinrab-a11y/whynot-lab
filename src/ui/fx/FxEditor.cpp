@@ -59,6 +59,8 @@ namespace
             return { { "FORMA", { "attack", "sustain" } }, { "SAÍDA", { "output", "mix" } } };
         if (type == "filter")
             return { { "CORTE", { "mode", "cutoff", "resonance", "slope" } }, { "SAÍDA", { "drive", "mix" } } };
+        if (type == "peak")   // controlador de pico (12/12)
+            return { { "FONTE", { "source", "sensitivity" } }, { "TEMPO", { "attack", "release" } }, { "FORMA", { "curve", "invert" } } };
         if (type == "envfilter")   // filtro que segue (12/12)
             return { { "FONTE", { "source", "sensitivity", "attack", "release" } }, { "FILTRO", { "mode", "base", "depth", "resonance" } },
                      { "SAÍDA", { "mix" } } };
@@ -467,6 +469,33 @@ void FxEditor::showParamMenu (int index)
     }
 
     menu.addSubMenu ("Ligar ao macro"_t, macroMenu);
+
+    // controlador de pico (12/12): os "peak" desta trilha; marcado = este parâmetro já segue aquele
+    juce::PopupMenu peakMenu;
+
+    for (int i = 0; i < (int) m->inserts.size(); ++i)
+    {
+        const auto& other = m->inserts[(size_t) i];
+
+        if (other.kind != "whynot" || other.type != "peak" || other.id == insertId)
+            continue;
+
+        const bool linked = std::any_of (other.targets.begin(), other.targets.end(),
+                                         [&] (const MacroLink& l) { return l.insert == insertId && l.param == paramId; });
+        peakMenu.addItem (add ([safe, paramId, controller = other.id, linked]
+                               {
+                                   if (safe != nullptr)
+                                       safe->app.run ("mixer.linkController", args ({ { "track", safe->trackId }, { "controller", controller },
+                                                                                      { "insert", safe->insertId }, { "param", paramId },
+                                                                                      { "remove", linked } }));
+                               }),
+                          "Controlador de pico (slot "_t + juce::String (i + 1) + ")", true, linked);
+    }
+
+    if (peakMenu.getNumItems() == 0)
+        peakMenu.addItem (add ([] {}), "Ponha um Controlador de pico nesta trilha"_t, false);
+
+    menu.addSubMenu ("Ligar ao controlador de pico"_t, peakMenu);
 
     // o controlador (bloco 4d): aprender, trocar ou esquecer o knob que move este parâmetro
     menu.addSeparator();

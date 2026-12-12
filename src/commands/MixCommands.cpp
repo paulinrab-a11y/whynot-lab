@@ -712,7 +712,7 @@ void registerMixCommands (CommandRegistry& r)
     r.add ({ "mixer.addInsert", "Adicionar efeito",
              schema ({ { "track", "string", true, "Id da trilha de mixer (mx_master = master)" },
                        { "type", "string", true, "Efeito (ver fx.list): tune, denoise, leveler, console, doubler, eq, vintageEq, gate, comp, opto, "
-                                                 "fet, multiband, deesser, transient, sat, bassplus, filter, envfilter, reverb, delay, stereo, limiter, meter, picote" },
+                                                 "fet, multiband, deesser, transient, sat, bassplus, filter, envfilter, peak, reverb, delay, stereo, limiter, meter, picote" },
                        { "preset", "string", false, "Id de um preset do efeito, ou \"user:...\" de um preset salvo (ver fx.list)"_t },
                        { "slot", "integer", false, "Posição 0 a 7 (ausente = no fim)"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
@@ -1470,6 +1470,82 @@ void registerMixCommands (CommandRegistry& r)
                      macros::apply (*t.track, index);
 
                  return CommandResult::success (macroToVar (*t.track, index));
+             } });
+
+    r.add ({ "mixer.linkController", "Ligar ao controlador de pico"_t,   // controlador de pico (12/12)
+             schema ({ { "track", "string", true, "Id da trilha" },
+                       { "controller", "string", true, "Id do controlador de pico (efeito \"peak\") na trilha"_t },
+                       { "insert", "string", true, "Id do efeito nativo que vai ser movido, na mesma trilha"_t },
+                       { "param", "string", true, "Id do parâmetro (ver fx.list)"_t },
+                       { "min", "number", false, "Valor do parâmetro com o envelope em 0 (padrão: o de agora)"_t },
+                       { "max", "number", false, "Valor com o envelope em 1 (padrão: o máximo do parâmetro; se ele já está no máximo, o mínimo)"_t },
+                       { "remove", "boolean", false, "true = desliga esta ligação"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto t = findTarget (c.model.data(), a);
+
+                 if (t.insert == nullptr)
+                     return CommandResult::fail (t.error);
+
+                 auto* controller = t.track->findInsert (params::string (a, "controller"));
+
+                 if (controller == nullptr || controller->kind != "whynot" || controller->type != "peak")
+                     return CommandResult::fail ("Controlador de pico não encontrado nesta trilha."_t);
+
+                 if (controller == t.insert)
+                     return CommandResult::fail ("O controlador não move a si mesmo."_t);
+
+                 if (t.insert->kind != "whynot" || t.info == nullptr)
+                     return CommandResult::fail ("O controlador move só os efeitos nativos da WHYNOT; um VST3 fica de fora."_t);
+
+                 const auto paramId = params::string (a, "param");
+                 const int pi = t.info->indexOf (paramId.toRawUTF8());
+
+                 if (pi < 0 || t.info->params[(size_t) pi].hidden)
+                     return CommandResult::fail ("Parâmetro desconhecido em "_t + utf8 (t.info->name) + ": " + paramId);
+
+                 auto& targets = controller->targets;
+                 auto found = std::find_if (targets.begin(), targets.end(),
+                                            [&] (const MacroLink& l) { return l.insert == t.insert->id && l.param == paramId; });
+
+                 if (params::boolean (a, "remove", false))
+                 {
+                     if (found == targets.end())
+                         return CommandResult::fail ("Este parâmetro não está ligado ao controlador."_t);
+
+                     targets.erase (found);
+                     return CommandResult::success (object ({ { "targets", (int) targets.size() } }));
+                 }
+
+                 const auto& param = t.info->params[(size_t) pi];
+                 const auto range = automation::rangeOf (param);
+                 const auto it = t.insert->params.find (paramId);
+                 const float now = macros::rounded4 (range.toNormalised (it != t.insert->params.end() ? it->second : param.def));
+                 const bool isNew = found == targets.end();
+                 MacroLink link = isNew ? MacroLink { t.insert->id, paramId, now, now < 0.9999f ? 1.0f : 0.0f } : *found;
+
+                 if (isNew && (int) targets.size() >= macros::maxControllerTargets)
+                     return CommandResult::fail ("Este controlador já move "_t + juce::String (macros::maxControllerTargets) + " parâmetros."_t);
+
+                 for (auto [key, end] : { std::pair<const char*, float*> { "min", &link.min }, { "max", &link.max } })
+                 {
+                     if (! params::has (a, key))
+                         continue;
+
+                     float v = 0.0f;
+
+                     if (! parseValue (param, a[key], v))
+                         return CommandResult::fail ("Valor inválido para "_t + key + ": " + a[key].toString());
+
+                     *end = macros::rounded4 (range.toNormalised (param.clamp (v)));
+                 }
+
+                 if (isNew)
+                     targets.push_back (link);
+                 else
+                     *found = link;
+
+                 return CommandResult::success (object ({ { "targets", (int) targets.size() }, { "min", link.min }, { "max", link.max } }));
              } });
 
     r.add ({ "mixer.unmapMacro", "Desligar do macro",

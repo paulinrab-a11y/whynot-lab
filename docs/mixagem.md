@@ -56,6 +56,7 @@ Os seis marcados com "(26/10)" vieram do pedido de 26/10 e estão em [Clipper, l
 | **Grave+** (novo) | O 808 aparecer no celular | 2º e 3º harmônicos só do grave, cor, sub original |
 | **Filtro** | Telefone, lo-fi, intro abafada | Passa-baixas/altas/banda/rejeita, 12/24 dB, ressonância, drive |
 | **Filtro que segue** (12/12) | Auto-wah do funk na guitarra e no baixo; o kick que fecha o 808 | O nível do próprio som ou da trilha do sidechain move o corte: base, profundidade em oitavas (positiva abre, negativa fecha), sensibilidade, ataque, soltura, ressonância. Presets "Auto-wah do funk" e "Kick fecha o 808" (ligue o sidechain na trilha do kick) |
+| **Controlador de pico** (12/12) | O kick que abaixa o reverb ou abre o filtro do pad; a voz que move a mistura do delay | Não muda o som: mede o nível do próprio som ou do sidechain e move qualquer parâmetro dos outros efeitos nativos da trilha. Botão direito num knob de outro efeito, **Ligar ao controlador de pico**; a faixa começa no valor de agora e vai até o máximo (pela IA, `mixer.linkController` com `min` e `max`). Sensibilidade, ataque, soltura, curva e inverter |
 | **Lo-fi** (26/10) | Som gasto de fita e de sampler velho | Bits, taxa (serrilhado), fita oscilando, brilho, chiado que segue o som, mistura |
 | **Chorus** (26/10) | Pad, guitarra e backing mais gordos e largos | 2 ou 4 cópias, velocidade, profundidade, atraso, largura, brilho das cópias |
 | **Flanger** (26/10) | O "avião passando" em hat, pad e transição | Atraso de 0,1 a 10 ms, varredura, realimentação positiva ou negativa, estéreo |

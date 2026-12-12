@@ -114,4 +114,31 @@ private:
     SvfCascade filters;
 };
 
+/** Controlador de pico (12/12): não muda o som; mede o nível do próprio som ou do sidechain e publica um envelope de
+    0 a 1 no medidor 0, que o motor usa para mover parâmetros de outros efeitos da trilha (Insert::targets).
+    - Detector igual ao do filtro que segue: sobe num polo (o ataque) e desce em dB reto, os 48 dB no tempo da soltura.
+    - Envelope = nível de -48 a 0 dBFS (deslocado pela sensibilidade) levado a 0..1, com a curva (expoente: 1 = reta).
+    - Inverter: o som alto leva o envelope a 0 (o kick que abaixa algo). */
+class PeakControllerProcessor final : public Processor
+{
+public:
+    enum Param { source, sensitivity, attack, release, curve, invert, count };
+
+    static const FxInfo& staticInfo();
+    const FxInfo& info() const noexcept override   { return staticInfo(); }
+
+    void prepare (double sampleRate, int maxBlockSize) override;
+    void reset() noexcept override;
+    void setParam (int index, float value) noexcept override;
+    void process (AudioBlock&) noexcept override;
+
+    /** O envelope (0 a 1) de um nível de pico, com estes valores (para o teste e a interface). */
+    static float envelopeFor (float peak, float sensitivityDb, float curve, bool invert) noexcept;
+
+private:
+    double sampleRate = 48000.0;
+    std::array<float, count> values {};
+    float env = 0.0f, attackCoeff = 0.0f, releaseStep = 1.0f;
+};
+
 } // namespace whynot::dsp

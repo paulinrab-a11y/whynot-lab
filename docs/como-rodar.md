@@ -195,6 +195,11 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    guitarra ou no baixo: a palhetada abre o filtro. Preset **Kick fecha o 808** na trilha do 808, com o sidechain ligado na
    trilha do kick: cada batida fecha o agudo do 808, que reabre na soltura. O autoteste mede o corte subindo quase 3 oitavas
    com o som e o agudo de 2 kHz caindo 27 dB enquanto o kick bate.
+   **Controlador de pico (12/12):** ponha o efeito **Controlador de pico** (categoria Controle) na trilha; para o kick
+   mandar, ligue o sidechain dele na trilha do kick e escolha a fonte Sidechain. Depois, botão direito em qualquer knob de
+   outro efeito da mesma trilha, **Ligar ao controlador de pico**: o knob passa a andar com o nível, do valor de agora até o
+   máximo (Inverter troca o sentido). O autoteste prova no render: ligado ao corte de um filtro, o ruído alto sai mais de 3
+   vezes mais brilhante que o baixo; desligado, os dois saem iguais.
    **Nomes de nota (12/12):** no piano roll, botão direito numa tecla do teclado abre "Nome da tecla": escreva Kick, Caixa,
    Hat... O nome aparece no teclado e nas notas daquele canal (nome vazio volta ao Dó, Ré...) e vai no `.wnl`. Pela IA:
    `channel.setNoteName {channel, key, name}`.

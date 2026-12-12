@@ -1,5 +1,7 @@
 #include "WhynotFx.h"
 
+#include "../automation/AutomationTarget.h"
+
 #include "../audio/BlockSlices.h"
 
 namespace whynot
@@ -122,8 +124,8 @@ void WhynotFxPlugin::applyInsert (const Insert& ins, double projectBpm)
         if (i < maxAutomated)
             modelValues[(size_t) i].store (param.clamp (value), std::memory_order_relaxed);
 
-        // com curva de automação, quem manda é ela; este valor volta quando a curva sair
-        if (isAutomated (i))
+        // com curva de automação ou controlador de pico, quem manda é ele; este valor volta quando ele sair
+        if (isAutomated (i) || isModulated (i))
             continue;
 
         if (host.getParam (i) != param.clamp (value))
@@ -149,6 +151,7 @@ void WhynotFxPlugin::applyToBuffer (const te::PluginRenderContext& fc)
         return;
 
     applyAutomation();
+    applyModulation();
     host.setTransport (fc.editTime.getStart().inSeconds(), fc.isPlaying);   // o Picote anda na grade da música
 
     if (channels == 1)
@@ -206,6 +209,75 @@ void WhynotFxPlugin::applyAutomation() noexcept
             host.setParam (ap.index, modelValues[i].load (std::memory_order_relaxed));   // a curva saiu: volta o valor do Insert
 
         wasAutomated[i] = active;
+    }
+}
+
+void WhynotFxPlugin::setModulations (const std::vector<Modulation>& list)
+{
+    const auto& fx = host.info();
+    modKeepPrevious = std::move (modKeep);   // as fontes de antes ficam vivas até o próximo sync
+    modKeep.clear();
+    int n = 0;
+
+    for (auto& m : list)
+    {
+        auto* src = dynamic_cast<WhynotFxPlugin*> (m.source.get());
+
+        if (n >= maxModulations || src == nullptr || src == this || ! juce::isPositiveAndBelow (m.index, juce::jmin ((int) fx.params.size(), maxAutomated)))
+            continue;
+
+        auto& slot = modSlots[(size_t) n++];
+        slot.index.store (m.index, std::memory_order_relaxed);
+        slot.min.store (m.min, std::memory_order_relaxed);
+        slot.max.store (m.max, std::memory_order_relaxed);
+        slot.source.store (src, std::memory_order_release);
+        modKeep.push_back (m.source);
+    }
+
+    modCount.store (n, std::memory_order_release);
+}
+
+bool WhynotFxPlugin::isModulated (int index) const noexcept
+{
+    const int n = modCount.load (std::memory_order_acquire);
+
+    for (int i = 0; i < n; ++i)
+        if (modSlots[(size_t) i].index.load (std::memory_order_relaxed) == index)
+            return true;
+
+    return false;
+}
+
+void WhynotFxPlugin::applyModulation() noexcept
+{
+    // Thread de áudio, depois da automação: a curva ganha do controlador (o parâmetro com curva fica com ela).
+    const auto& fx = host.info();
+    std::array<bool, maxAutomated> now {};
+    const int n = modCount.load (std::memory_order_acquire);
+
+    for (int i = 0; i < n; ++i)
+    {
+        auto& slot = modSlots[(size_t) i];
+        auto* src = slot.source.load (std::memory_order_acquire);
+        const int index = slot.index.load (std::memory_order_relaxed);
+
+        if (src == nullptr || ! juce::isPositiveAndBelow (index, juce::jmin ((int) fx.params.size(), maxAutomated)) || isAutomated (index))
+            continue;
+
+        // controlador em bypass: envelope 0 (o parâmetro fica no começo da faixa, como sem som)
+        const float env = src->host.isBypassed() ? 0.0f : juce::jlimit (0.0f, 1.0f, src->host.processor().meter (0));
+        const float lo = slot.min.load (std::memory_order_relaxed), hi = slot.max.load (std::memory_order_relaxed);
+        const auto& param = fx.params[(size_t) index];
+        host.setParam (index, param.clamp (automation::rangeOf (param).fromNormalised (lo + (hi - lo) * env)));
+        now[(size_t) index] = true;
+    }
+
+    for (size_t i = 0; i < now.size(); ++i)
+    {
+        if (wasModulated[i] && ! now[i] && ! isAutomated ((int) i))
+            host.setParam ((int) i, modelValues[i].load (std::memory_order_relaxed));   // a ligação saiu: volta o valor do Insert
+
+        wasModulated[i] = now[i];
     }
 }
 

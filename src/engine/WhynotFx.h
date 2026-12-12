@@ -78,6 +78,18 @@ public:
     /** Automação (3.5): o parâmetro (pela posição no FxInfo) está seguindo uma curva agora? */
     bool isAutomated (int paramIndex) const noexcept;
 
+    /** Controlador de pico (12/12): um parâmetro deste efeito que segue o envelope de outro (o medidor 0 de um "peak"). */
+    struct Modulation
+    {
+        te::Plugin::Ptr source;   // um WhynotFxPlugin do tipo "peak" na mesma trilha
+        int index = 0;            // parâmetro deste efeito, no FxInfo
+        float min = 0.0f, max = 1.0f;   // posição do knob com o envelope em 0 e em 1
+    };
+
+    /** Thread de mensagem (o Projector, a cada sync): troca a lista inteira. */
+    void setModulations (const std::vector<Modulation>&);
+    bool isModulated (int paramIndex) const noexcept;
+
 private:
     static constexpr int maxAutomated = 64;   // o mesmo teto de parâmetros do FxHost
 
@@ -89,6 +101,24 @@ private:
     };
 
     void applyAutomation() noexcept;
+    void applyModulation() noexcept;
+
+    // Controlador de pico: cada campo é atômico, então a thread de áudio nunca lê pela metade de um jeito perigoso (no
+    // pior caso, um bloco com a faixa nova e a fonte velha). A fonte fica viva pelas referências guardadas: as da lista
+    // anterior só saem no sync seguinte, depois de a thread de áudio ter largado o ponteiro velho.
+    // shortcut: a referência velha vale um sync a mais, não um bloco contado; trocar por uma fila se um dia houver
+    // syncs seguidos em menos de um bloco de áudio.
+    static constexpr int maxModulations = 8;
+    struct ModSlot
+    {
+        std::atomic<WhynotFxPlugin*> source { nullptr };
+        std::atomic<int> index { -1 };
+        std::atomic<float> min { 0.0f }, max { 1.0f };
+    };
+    std::array<ModSlot, maxModulations> modSlots;
+    std::atomic<int> modCount { 0 };
+    std::vector<te::Plugin::Ptr> modKeep, modKeepPrevious;   // só a thread de mensagem
+    std::array<bool, maxAutomated> wasModulated {};          // só a thread de áudio
 
     const juce::String fxType, pluginType;
     juce::String ownerTrack, ownerInsert;

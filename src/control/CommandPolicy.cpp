@@ -246,6 +246,7 @@ namespace
         Entry { "mixer.deleteInsertPreset",   confirm (userPresets) },
         Entry { "mixer.duck",                 ok() },   // sidechain em um clique (12/12)
         Entry { "mixer.group",                ok() },   // grupos (04/12)
+        Entry { "mixer.linkController",       ok() },   // controlador de pico (12/12): só o projeto
         Entry { "mixer.listChains",           ok() },
         Entry { "mixer.loadChain",            ok() },
         Entry { "mixer.loadInsertPreset",     ok() },

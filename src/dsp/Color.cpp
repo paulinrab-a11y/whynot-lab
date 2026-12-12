@@ -605,4 +605,85 @@ void EnvFilterProcessor::process (AudioBlock& block) noexcept
     setMeter (0, freq);
 }
 
+//==============================================================================
+namespace
+{
+    const char* const peakSources[] = { "O próprio som", "Sidechain" };
+
+    const ParamInfo peakParams[] = {
+        { "source",      "Fonte",          0, 1, 0,       "",   ParamKind::choice,     false, peakSources,
+          "O que o controlador mede: o som desta trilha ou o da trilha ligada no sidechain." },
+        { "sensitivity", "Sensibilidade",  -24, 24, 0,    "dB", ParamKind::continuous, false, {}, "Mais: um som mais baixo já leva o envelope ao topo." },
+        { "attack",      "Ataque",         1, 200, 5,     "ms", ParamKind::continuous, true },
+        { "release",     "Soltura",        10, 2000, 200, "ms", ParamKind::continuous, true },
+        { "curve",       "Curva",          0.25f, 4, 1,   "",   ParamKind::continuous, true, {},
+          "1 = reta; menos de 1 sobe rápido no começo; mais de 1 só reage ao que é bem alto." },
+        { "invert",      "Inverter",       0, 1, 0,       "",   ParamKind::toggle,     false, {}, "O som alto leva o envelope a zero." },
+    };
+
+    static_assert (std::size (peakParams) == PeakControllerProcessor::count);
+}
+
+const FxInfo& PeakControllerProcessor::staticInfo()
+{
+    static const FxInfo info { "peak", "Controlador de pico", "Pico", "Controle",
+                               "Não muda o som: o nível dele (ou do sidechain) move qualquer parâmetro dos outros efeitos da trilha. "
+                               "Clique com o botão direito num knob de outro efeito e ligue ao controlador.",
+                               peakParams, true };
+    return info;
+}
+
+float PeakControllerProcessor::envelopeFor (float peak, float sensitivityDb, float curve, bool invert) noexcept
+{
+    const float level = std::clamp ((gainToDb (peak) + sensitivityDb + 48.0f) / 48.0f, 0.0f, 1.0f);
+    const float shaped = std::pow (level, std::clamp (curve, 0.25f, 4.0f));
+    return invert ? 1.0f - shaped : shaped;
+}
+
+void PeakControllerProcessor::prepare (double rate, int)
+{
+    sampleRate = rate;
+
+    for (int i = 0; i < count; ++i)
+        setParam (i, peakParams[i].def);
+
+    reset();
+}
+
+void PeakControllerProcessor::reset() noexcept
+{
+    env = 0.0f;
+    setMeter (0, envelopeFor (0.0f, values[sensitivity], values[curve], values[invert] >= 0.5f));
+}
+
+void PeakControllerProcessor::setParam (int index, float value) noexcept
+{
+    if (index < 0 || index >= count)
+        return;
+
+    values[(size_t) index] = value;
+
+    if (index == attack)
+        attackCoeff = onePoleCoeff (value, sampleRate);
+    else if (index == release)
+        releaseStep = (float) std::pow (10.0, -48.0 / (20.0 * std::max (1.0, (double) value * 0.001 * sampleRate)));
+}
+
+void PeakControllerProcessor::process (AudioBlock& block) noexcept
+{
+    const bool fromSide = values[source] >= 0.5f && block.sideLeft != nullptr;
+
+    for (int i = 0; i < block.numSamples; ++i)
+    {
+        const float key = fromSide ? std::max (std::abs (block.sideLeft[i]), std::abs (block.sideRight != nullptr ? block.sideRight[i] : block.sideLeft[i]))
+                                   : std::max (std::abs (block.left[i]), std::abs (block.right[i]));
+        env = key > env ? key + (env - key) * attackCoeff : std::max (key, env * releaseStep);
+    }
+
+    if (! std::isfinite (env))
+        env = 0.0f;
+
+    setMeter (0, envelopeFor (env, values[sensitivity], values[curve], values[invert] >= 0.5f));
+}
+
 } // namespace whynot::dsp

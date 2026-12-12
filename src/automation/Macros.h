@@ -90,8 +90,44 @@ inline float rounded4 (float v) noexcept
 /** Limpa o rack da trilha: no máximo maxMacros, o valor e as faixas entre 0 e 1, o nome sem espaços nas pontas e até
     24 letras, e só os links para efeitos nativos da trilha (um por parâmetro em cada macro, até maxMacroLinks). Os
     macros do fim sem nada (sem nome, em 0, sem links) saem. */
+/** Controlador de pico (12/12): quantos parâmetros um controlador move. */
+constexpr int maxControllerTargets = 8;
+
+/** As ligações dos controladores de pico da trilha: só no efeito "peak" nativo, para um parâmetro de outro efeito nativo
+    da trilha que existe, sem repetir, até maxControllerTargets, com a faixa de 0 a 1 (como os links do macro). */
+inline void tidyControllers (MixerTrack& track)
+{
+    for (auto& ins : track.inserts)
+    {
+        if (ins.kind != "whynot" || ins.type != "peak")
+        {
+            ins.targets.clear();
+            continue;
+        }
+
+        std::vector<MacroLink> clean;
+
+        for (auto link : ins.targets)
+        {
+            if ((int) clean.size() >= maxControllerTargets || link.insert == ins.id || paramOf (track, link) == nullptr)
+                continue;
+
+            if (std::any_of (clean.begin(), clean.end(), [&link] (const MacroLink& l) { return l.insert == link.insert && l.param == link.param; }))
+                continue;
+
+            link.min = rounded4 (std::clamp (std::isfinite (link.min) ? link.min : 0.0f, 0.0f, 1.0f));
+            link.max = rounded4 (std::clamp (std::isfinite (link.max) ? link.max : 1.0f, 0.0f, 1.0f));
+            clean.push_back (link);
+        }
+
+        ins.targets = std::move (clean);
+    }
+}
+
 inline void tidy (MixerTrack& track)
 {
+    tidyControllers (track);   // controlador de pico (12/12)
+
     if ((int) track.macros.size() > maxMacros)
         track.macros.resize ((size_t) maxMacros);
 

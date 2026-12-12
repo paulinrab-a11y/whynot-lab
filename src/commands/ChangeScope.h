@@ -121,7 +121,7 @@ namespace whynot::changescope
         "mixer.setMute", "mixer.setSolo", "mixer.setOutput", "mixer.rename", "mixer.addInsert", "mixer.moveInsert",
         "mixer.setInsertParam", "mixer.setInsertBypass", "mixer.loadInsertPreset", "mixer.setInsertSidechain", "mixer.duck",
         "mixer.setSend", "mixer.removeSend", "mixer.setRole", "mixer.addTrack", "mixer.setMacro", "mixer.mapMacro",
-        "mixer.unmapMacro", "mixer.setFrozen", "mixer.addPluginInsert", "channel.setMono", "channel.setOneShot",
+        "mixer.unmapMacro", "mixer.linkController", "mixer.setFrozen", "mixer.addPluginInsert", "channel.setMono", "channel.setOneShot",
         "channel.setChoke", "channel.setSwing", "channel.setGlide", "channel.setSampler", "channel.detectRoot",
         "channel.setSample", "channel.setMute", "channel.setCutItself", "channel.setGroove", "channel.addLayer",
         "channel.setLayer", "channel.removeLayer", "channel.setBendRange", "channel.setNoteName", "synth.loadPreset", "synth.setParam",

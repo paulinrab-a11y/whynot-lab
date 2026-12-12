@@ -317,6 +317,17 @@ struct Pattern
 
 /** Um efeito num dos slots (maxInserts) de uma trilha de mixer.
     kind "whynot" = efeito nativo (type: "eq", "comp", "sat"...; ver dsp::allEffects()). */
+/** Um parâmetro que um macro move (bloco 4c, 23/10): um efeito nativo da mesma trilha e a faixa, em posição do knob
+    do parâmetro (de 0 a 1, a mesma curva da automação). min maior que max inverte: o macro sobe, o parâmetro desce. */
+struct MacroLink
+{
+    juce::String insert;            // id do efeito ("fx_...") na mesma trilha
+    juce::String param;             // id do parâmetro nativo
+    float min = 0.0f, max = 1.0f;
+
+    bool operator== (const MacroLink&) const = default;
+};
+
 struct Insert
 {
     juce::String id;                        // "fx_" + sufixo único no projeto
@@ -327,6 +338,10 @@ struct Insert
     juce::String preset;                    // último preset carregado (só informativo)
     juce::String sidechain;                 // trilha de mixer que dispara o efeito (ex.: kick no compressor do 808)
     PluginRef plugin;                       // kind "vst3": qual plugin e o estado dele (type = nome, só para mostrar)
+    // Controlador de pico (12/12): o envelope deste efeito ("peak") move estes parâmetros de outros efeitos nativos da
+    // mesma trilha, cada um na sua faixa (a mesma conta do macro: envelope 0 = min, 1 = max). Campo opcional
+    // ("targets"; não sobe o esquema). Em qualquer outro efeito fica vazio.
+    std::vector<MacroLink> targets;
 
     bool operator== (const Insert&) const = default;
 };
@@ -343,17 +358,6 @@ struct Send
 };
 
 constexpr int maxInserts = 10;   // 10 por trilha, como no FL (eram 8 até 22/10)
-
-/** Um parâmetro que um macro move (bloco 4c, 23/10): um efeito nativo da mesma trilha e a faixa, em posição do knob
-    do parâmetro (de 0 a 1, a mesma curva da automação). min maior que max inverte: o macro sobe, o parâmetro desce. */
-struct MacroLink
-{
-    juce::String insert;            // id do efeito ("fx_...") na mesma trilha
-    juce::String param;             // id do parâmetro nativo
-    float min = 0.0f, max = 1.0f;
-
-    bool operator== (const MacroLink&) const = default;
-};
 
 /** Um dos 8 macros do rack da trilha: um knob que move vários parâmetros dos efeitos dela de uma vez
     (as contas ficam em automation/Macros.h). */

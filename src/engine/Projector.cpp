@@ -2708,6 +2708,31 @@ void Projector::syncInsertList (MixerBinding& b, te::PluginList& list, const Mix
                 ib.plugin->guessSidechainRouting();
         }
     }
+
+    // 5) Controlador de pico (12/12): cada efeito nativo recebe a lista dos parâmetros dele que seguem um controlador.
+    //    O normalise (macros::tidyControllers) já deixou só ligações para parâmetros que existem na trilha.
+    std::map<WhynotFxPlugin*, std::vector<WhynotFxPlugin::Modulation>> modulations;
+
+    for (auto& ib : b.inserts)
+        if (auto* fx = dynamic_cast<WhynotFxPlugin*> (ib.plugin.get()))
+            modulations[fx];   // todos entram, para a lista vazia desligar o que saiu
+
+    for (auto& ib : b.inserts)
+    {
+        const auto* ins = m.findInsert (ib.id);
+
+        if (ins == nullptr || ins->targets.empty() || dynamic_cast<WhynotFxPlugin*> (ib.plugin.get()) == nullptr)
+            continue;
+
+        for (auto& link : ins->targets)
+            for (auto& tb : b.inserts)
+                if (auto* target = dynamic_cast<WhynotFxPlugin*> (tb.plugin.get()); target != nullptr && tb.id == link.insert)
+                    if (const int index = target->getInfo().indexOf (link.param.toRawUTF8()); index >= 0)
+                        modulations[target].push_back ({ ib.plugin, index, link.min, link.max });
+    }
+
+    for (auto& [fx, list] : modulations)
+        fx->setModulations (list);
 }
 
 } // namespace whynot

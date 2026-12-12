@@ -152,6 +152,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runEnvFilterSelfTest (ctx);
     runNoteNamesSelfTest (ctx);
     runTimingKitSelfTest (ctx);
+    runPeakControllerSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

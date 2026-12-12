@@ -1665,6 +1665,23 @@ juce::String toJsonReference (const Project& p)
             if (ins.sidechain.isNotEmpty())
                 set (io, "sidechain", ins.sidechain);
 
+            if (! ins.targets.empty())   // controlador de pico (12/12): opcional, igual ao toJsonReference
+            {
+                juce::Array<juce::var> targets;
+
+                for (auto& link : ins.targets)
+                {
+                    auto lo = obj();
+                    set (lo, "insert", link.insert);
+                    set (lo, "param", link.param);
+                    set (lo, "min", roundTo (link.min, 4));
+                    set (lo, "max", roundTo (link.max, 4));
+                    targets.add (lo);
+                }
+
+                set (io, "targets", targets);
+            }
+
             if (ins.kind == "vst3")
                 set (io, "plugin", pluginToJson (ins.plugin));
 
@@ -2681,6 +2698,23 @@ juce::String toJson (const Project& p, PatternJsonCache* cache)
             if (ins.sidechain.isNotEmpty())
                 w.member ("sidechain", ins.sidechain);
 
+            if (! ins.targets.empty())   // controlador de pico (12/12): opcional, igual ao toJson
+            {
+                w.key ("targets").beginArray();
+
+                for (auto& link : ins.targets)
+                {
+                    w.item().beginObject();
+                    w.member ("insert", link.insert);
+                    w.member ("param", link.param);
+                    w.member ("min", rounded (link.min, 4));
+                    w.member ("max", rounded (link.max, 4));
+                    w.endObject();
+                }
+
+                w.endArray();
+            }
+
             if (ins.kind == "vst3")
             {
                 w.key ("plugin");
@@ -3055,6 +3089,16 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                     ins.bypass = getBool (io, "bypass", false);
                     ins.preset = getString (io, "preset");
                     ins.sidechain = getString (io, "sidechain");
+
+                    if (auto* targets = io["targets"].getArray())   // controlador de pico (12/12); o normalise confere
+                    {
+                        if (! fits (targets, limits::smallList, "ligações num controlador"))
+                            return problem;
+
+                        for (auto& lo : *targets)
+                            ins.targets.push_back ({ getString (lo, "insert"), getString (lo, "param"),
+                                                     (float) getDouble (lo, "min", 0.0), (float) getDouble (lo, "max", 1.0) });
+                    }
                     ins.plugin = pluginFromJson (io["plugin"], external);
 
                     if (auto* params = io["params"].getDynamicObject())

@@ -151,7 +151,9 @@ private:
     void newProject();
     juce::PopupMenu templateMenu();                    // templates (16/11): "Novo a partir de template"
     void newFromTemplate (const juce::String& name);
-    void openExample (const juce::String& id);   // Arquivo > Abrir exemplo: um beat de trap ou de funk que já toca (12/12)
+    void openExample (const juce::String& id);
+    void showBeginnerTips();   // Ajuda > Dicas para começar (12/12)
+    void showWelcomeCard();    // Ajuda > Mostrar o "Comece aqui": volta o cartão e esquece o "Não mostrar de novo"   // Arquivo > Abrir exemplo: um beat de trap ou de funk que já toca (12/12)
     void saveTemplateDialog();
     void openProject();
     void openAutosave();
@@ -210,6 +212,7 @@ private:
     juce::String selectedChannel;
     StatusBar statusBar;           // o pé: mensagem, erro que fica até fechar, teclado-piano e escala (Design)
     WelcomeCard welcome;           // "Comece aqui": só num projeto novo, até fechar (Design)
+    bool welcomeAsked = false;     // aberto pelo Ajuda: não some ao abrir um projeto do disco (12/12)
     CommandPalette palette { app }; // a busca de ações (ação view.commandPalette do KeyMap), por cima das telas
     bool wasPlaying = false;       // para avisar "sem saída de som" quando o play começa
     refreshplan::Screens pendingScreens = 0;   // telas escondidas que esperam o refresh (ui-atualizacao, 10/11)

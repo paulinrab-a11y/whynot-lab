@@ -206,6 +206,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/AutosaveGuard.cpp
     src/app/selftest/AutomationShapes.cpp
     src/app/selftest/BeatKey.cpp
+    src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp
     src/app/selftest/ChannelDuplicate.cpp
     src/app/selftest/CheckLoudness.cpp

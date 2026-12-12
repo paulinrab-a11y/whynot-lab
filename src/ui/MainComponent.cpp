@@ -13,6 +13,7 @@
 #include "../app/CrashReport.h"
 #include "../app/Updater.h"
 #include "../library/Examples.h"
+#include "BeginnerTips.h"
 #include "../library/Templates.h"
 
 namespace whynot
@@ -334,6 +335,7 @@ MainComponent::MainComponent (AppController& a)
     welcome.onClose = [this] (bool forever)
     {
         welcome.setVisible (false);
+        welcomeAsked = false;
 
         if (forever)
             settings->setValue ("welcomeHidden", true);
@@ -937,7 +939,7 @@ void MainComponent::timerCallback()
     wasPlaying = playing;
 
     // abriu um projeto do disco (ou a recuperação abriu): o "Comece aqui" sai
-    if (welcome.isVisible() && app.getModel().file != juce::File())
+    if (welcome.isVisible() && app.getModel().file != juce::File() && ! welcomeAsked)
         welcome.setVisible (false);
 
     // (avisos-tela) o que o abrir e o salvar tiveram para contar (projeto de versão mais nova, caminhos recusados,
@@ -1638,6 +1640,9 @@ void MainComponent::showFileMenu()
     menu.addSeparator();
 
     juce::PopupMenu help;
+    help.addItem ("Dicas para começar..."_t, [this] { showBeginnerTips(); });   // 12/12
+    help.addItem ("Mostrar o \"Comece aqui\""_t, [this] { showWelcomeCard(); });   // volta mesmo depois do "Não mostrar de novo"
+    help.addSeparator();
     help.addItem ("Procurar atualização..."_t, [this] { checkForUpdate (true); });
     help.addItem ("Sobre a WHYNOT LAB...", [this] { showAbout(); });
     menu.addSubMenu ("Ajuda", help);
@@ -1991,6 +1996,20 @@ juce::PopupMenu MainComponent::templateMenu()
     }
 
     return menu;
+}
+
+void MainComponent::showBeginnerTips()
+{
+    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Dicas para começar"_t, tips::beginnerTipsText(), "Ok", this);
+}
+
+void MainComponent::showWelcomeCard()
+{
+    settings->setValue ("welcomeHidden", false);
+    welcomeAsked = true;   // pedido no menu: fica mesmo com um projeto do disco aberto, até fechar no ×
+    welcome.setCollapsed (false);
+    welcome.setVisible (true);
+    resized();
 }
 
 void MainComponent::openExample (const juce::String& id)

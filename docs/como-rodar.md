@@ -129,6 +129,10 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    roll, chance, tom e pan junto) e **Inverter** liga os desligados e desliga os ligados (o contratempo do kick vira hat).
    Ctrl+Z volta. Pela IA: `steps.transform {channel, mode: "reverse" | "invert"}`.
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
+   **Dicas para começar (12/12):** menu **Ajuda > Dicas para começar...**: as 8 coisas que mais confundem na primeira
+   hora (PAT e SONG, não ouvir nada, o exemplo, o channel rack, o piano roll, o Ideias, o Ctrl+Z e o Checar a mix), uma
+   linha cada. **Ajuda > Mostrar o "Comece aqui"** traz de volta o cartão da primeira vez, mesmo depois do "Não mostrar
+   de novo".
    **Projetos de exemplo (12/12):** menu **Arquivo > Abrir exemplo**, Trap ou Funk: um beat de 4 compassos que já toca
    (bateria, 808 e melodia do WHYNOT Ideias, a partir do template do gênero, com o BPM e a mixagem dele). Aperte espaço
    para ouvir e mexa à vontade; o exemplo é sempre o mesmo. Abrir troca o projeto aberto (o app pergunta se quer salvar).

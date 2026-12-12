@@ -195,6 +195,9 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    guitarra ou no baixo: a palhetada abre o filtro. Preset **Kick fecha o 808** na trilha do 808, com o sidechain ligado na
    trilha do kick: cada batida fecha o agudo do 808, que reabre na soltura. O autoteste mede o corte subindo quase 3 oitavas
    com o som e o agudo de 2 kHz caindo 27 dB enquanto o kick bate.
+   **Nomes de nota (12/12):** no piano roll, botão direito numa tecla do teclado abre "Nome da tecla": escreva Kick, Caixa,
+   Hat... O nome aparece no teclado e nas notas daquele canal (nome vazio volta ao Dó, Ré...) e vai no `.wnl`. Pela IA:
+   `channel.setNoteName {channel, key, name}`.
    **Dobrar o padrão repetindo (12/12):** no menu do tamanho do padrão (canto direito do rack), **Dobrar, repetindo o que
    já tem**: o padrão fica com o dobro de passos e a segunda metade sai igual à primeira (passos com força e tudo, a grade
    de tercina e as notas do piano roll). É o loop de 1 compasso que vira 2 para variar o fim. Ctrl+Z desfaz. Pela IA:

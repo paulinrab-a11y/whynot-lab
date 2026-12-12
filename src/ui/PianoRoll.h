@@ -9,6 +9,7 @@
 #include "TimelineFollow.h"
 #include "../engine/BeatKey.h"
 #include "../model/Project.h"
+#include "NoteNames.h"
 
 #include <set>
 
@@ -186,6 +187,10 @@ private:
 
     AppController& app;
     juce::String channel, channelName;
+    std::map<int, juce::String> keyNames;   // nomes de nota do canal (12/12)
+    std::unique_ptr<juce::AlertWindow> noteNameDialog;   // botão direito numa tecla: dar nome a ela
+    void askNoteName (int key);
+    juce::String keyLabel (int key) const   { const auto it = keyNames.find (key); return it != keyNames.end() ? it->second : noteNamePt (key); }
     bool channelOk = false, channelMono = false;
     int channelRootKey = 60;
     std::vector<Note> notes;

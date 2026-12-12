@@ -153,6 +153,7 @@ void PianoRollGrid::refresh (const Project& p, const juce::String& newChannel)
     channelMono = ch != nullptr && ch->mono;
     channelRootKey = ch != nullptr ? ch->rootKey : 60;
     channelName = ch != nullptr ? ch->name : juce::String();
+    keyNames = ch != nullptr ? ch->noteNames : std::map<int, juce::String> {};
     patternTicks = pat != nullptr ? pat->lengthTicks() : ticksPerBar4;
     keyRoot = p.keyRoot;
     degrees = Project::scaleDegrees (p.scale);
@@ -847,7 +848,7 @@ void PianoRollGrid::paintNotes (juce::Graphics& g, juce::Rectangle<int> area)
         {
             g.setColour (n.muted ? colour::textDim : colour::onSignal);
             g.setFont (font (juce::jmin (13.0f, rowHeight - 3.0f), Weight::semibold));
-            g.drawText (noteNamePt (n.key), r.withTrimmedLeft (n.slide ? h + 6.0f : 5.0f), juce::Justification::centredLeft, false);
+            g.drawText (keyLabel (n.key), r.withTrimmedLeft (n.slide ? h + 6.0f : 5.0f), juce::Justification::centredLeft, false);
         }
     };
 
@@ -1063,11 +1064,11 @@ void PianoRollGrid::paintKeyboard (juce::Graphics& g)
             }
         }
 
-        if (key % 12 == 0 && rowHeight >= 10.0f)
+        if ((key % 12 == 0 || keyNames.count (key) > 0) && rowHeight >= 10.0f)   // os Dós e as teclas com nome (12/12)
         {
             g.setColour (colour::keys::label);
             g.setFont (font (juce::jmin (12.0f, rowHeight - 2.0f), Weight::semibold));
-            g.drawText (noteNamePt (key), row.withTrimmedRight (6.0f), juce::Justification::centredRight, false);
+            g.drawText (keyLabel (key), row.withTrimmedRight (6.0f), juce::Justification::centredRight, true);
         }
     }
 
@@ -2013,6 +2014,33 @@ void PianoRollGrid::mouseExit (const juce::MouseEvent&)
     repaint (keyboardArea());
 }
 
+void PianoRollGrid::askNoteName (int key)
+{
+    if (key < 0 || key > 127)
+        return;
+
+    noteNameDialog = std::make_unique<juce::AlertWindow> ("Nome da tecla "_t + noteNamePt (key) + " (" + Project::keyName (key) + ")",
+                                                          "Aparece no teclado e nas notas deste canal (ex.: Kick, Caixa, Hat). Vazio volta ao nome da nota."_t,
+                                                          juce::MessageBoxIconType::NoIcon, this);
+    const auto it = keyNames.find (key);
+    noteNameDialog->addTextEditor ("name", it != keyNames.end() ? it->second : juce::String(), "Nome"_t);
+    noteNameDialog->addButton ("Salvar", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    noteNameDialog->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<PianoRollGrid> safe (this);
+    noteNameDialog->enterModalState (true, juce::ModalCallbackFunction::create ([safe, key, ch = channel] (int choice)
+    {
+        if (safe == nullptr)
+            return;
+
+        const auto name = safe->noteNameDialog != nullptr ? safe->noteNameDialog->getTextEditorContents ("name") : juce::String();
+        juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->noteNameDialog.reset(); });   // fora do aviso dele
+
+        if (choice == 1)
+            safe->app.run ("channel.setNoteName", args ({ { "channel", ch }, { "key", key }, { "name", name } }));
+    }), false);
+}
+
 void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
 {
     grabKeyboardFocus();
@@ -2024,6 +2052,12 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
 
     if (! channelOk)
         return;
+
+    if (keyboardArea().toFloat().contains (pos) && e.mods.isPopupMenu())   // nomes de nota (12/12)
+    {
+        askNoteName (yToKey (pos.y));
+        return;
+    }
 
     if (keyboardArea().toFloat().contains (pos))
     {
@@ -2569,7 +2603,7 @@ juce::String PianoRollGrid::getTooltip()
         return {};
 
     if (keyboardArea().toFloat().contains (hoverPos))
-        return "Clique para ouvir " + noteNamePt (yToKey (hoverPos.y)) + " (" + Project::keyName (yToKey (hoverPos.y)) + ")";
+        return "Clique para ouvir " + keyLabel (yToKey (hoverPos.y)) + " (" + Project::keyName (yToKey (hoverPos.y)) + "); botão direito dá um nome à tecla"_t;
 
     if (laneLabelArea().toFloat().contains (hoverPos))
         return laneMode == LaneMode::pitch

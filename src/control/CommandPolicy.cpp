@@ -173,6 +173,7 @@ namespace
         Entry { "channel.setLayer",           reading ("path") },
         Entry { "channel.setMono",            ok() },
         Entry { "channel.setMute",            ok() },
+        Entry { "channel.setNoteName",        ok() },   // nomes de nota (12/12): só o projeto
         Entry { "channel.setOneShot",         ok() },
         Entry { "channel.setOutput",          ok() },
         Entry { "channel.setSample",          reading ("path") },

@@ -94,7 +94,7 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 | Mudo de nota | tem | `pianoroll.transform op=mute` | — | baixo |
 | Importar e exportar MIDI | tem, inclusive o MIDI de um canal só (botão direito no canal do rack) | `pianoroll.importMidi`, `project.exportMidi` | — | alto |
 | Gravação passo a passo (step edit) | and. | — | — | médio |
-| Nome de nota personalizável (26.1) | falta | NoteNames.h | P | baixo |
+| Nome de nota personalizável (26.1) | **feito em 12/12**: botão direito numa tecla do piano roll dá o nome (Kick, Caixa); aparece no teclado e nas notas, por canal, e vai no .wnl | `Channel::noteNames`, `channel.setNoteName` | P | baixo |
 
 ### 2.3 Playlist ([M/playlist.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm))
 
@@ -208,7 +208,6 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 ## 3. O que falta e vale mais
 
 **O que de fato ainda falta, conferido em 12/12:** o compasso que muda ao longo da música,
-nome de nota personalizável,
 event editor, controlador de fórmula, o de pico movendo qualquer parâmetro (o envelope já move um filtro, 12/12),
 performance mode e CLAP. A lista numerada abaixo é a de 07/12; os itens marcados como feitos ficam para o histórico.
 

@@ -368,6 +368,8 @@ public:
         estragada; fora dele, não troque. */
     std::function<juce::Result (const juce::String& json, Project& out)> readSnapshot;
     bool canUndo() const               { return undoManager.canUndo(); }
+    /** Quantas vezes a foto do antes saiu da do comando anterior, e quantas precisou do toJson (teste de carga). */
+    std::pair<int, int> snapshotReuseCount() const noexcept   { return { snapshotReuses, snapshotMisses }; }
     bool canRedo() const               { return undoManager.canRedo(); }
     juce::String undoDescription() const   { return undoManager.getUndoDescription(); }
     juce::String redoDescription() const   { return undoManager.getRedoDescription(); }
@@ -436,6 +438,12 @@ private:
     int batchDepth = 0;   // > 0 dentro de um runBatch: o run() não empilha desfazer (o lote empilha um só)
     juce::String historyError;         // a foto que não abriu no undo() ou redo() em andamento
     bool replayingHistory = false;     // devolvendo um passo ao lugar depois da falha: as fotos não são aplicadas
+
+    // A foto do depois do último comando e o projeto dela (carga, 12/12): se ninguém mexeu no projeto entre um comando
+    // e o seguinte (o == confere), a foto do antes do seguinte é esta, sem outro toJson.
+    std::optional<Project> lastSnapshotProject;
+    juce::String lastSnapshotJson;
+    int snapshotReuses = 0, snapshotMisses = 0;
 };
 
 /** Registra todos os comandos da entrega 3.1. */

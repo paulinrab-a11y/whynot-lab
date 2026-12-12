@@ -413,47 +413,48 @@ CommandResult CommandRegistry::run (const juce::String& id, const juce::var& p)
         return result;
     }
 
-    const auto before = wnl::toJson (model.get());
-    std::optional<Project> previous;
-
-    if (vetoChange)
-        previous = model.get();
+    // Carga (12/12): as duas fotos em JSON custavam ~10 ms por comando num projeto de 100 canais e 50 padrões.
+    // Agora o antes é uma cópia do projeto (~0,5 ms): sem mudança, não sai foto nenhuma; com mudança, a foto do
+    // antes é a do depois do último comando quando o projeto continua igual a ela (o == confere tudo), e só o
+    // depois passa pelo toJson.
+    Project previous = model.get();
 
     auto result = cmd->run (ctx, p);
     wnl::normalise (model.data());
-    const auto after = wnl::toJson (model.get());
+    const bool changed = ! (model.get() == previous);
 
-    if (result.ok && previous.has_value() && before != after)
-        if (const auto why = vetoChange (*previous, model.get()); why.isNotEmpty())
+    if (result.ok && changed && vetoChange)
+        if (const auto why = vetoChange (previous, model.get()); why.isNotEmpty())
             result = CommandResult::fail (why);
 
     if (! result.ok)
     {
-        // Comando falhou no meio: volta ao estado anterior. A foto acabou de sair do toJson; se mesmo assim não
-        // abrir, vale a cópia (quando há) e, sem ela, o erro diz que o projeto ficou pela metade.
-        if (before != after)
-            if (const auto back = applySnapshot (before); back.failed())
-            {
-                if (previous.has_value())
-                    model.replace (std::move (*previous));
-                else
-                    result.error += " (e o projeto não voltou ao estado de antes: "_t + back.getErrorMessage() + ")";
-            }
+        if (changed)   // comando falhou no meio: volta ao estado anterior
+            model.replace (std::move (previous));
 
         return result;
     }
 
+    if (! changed)
+        return result;
+
+    if (batchDepth > 0)   // dentro de um lote (runBatch) o passo de desfazer é um só, com as fotos do lote inteiro
+    {
+        model.changed (entry->scope);
+        return result;
+    }
+
+    const bool reuse = lastSnapshotProject.has_value() && *lastSnapshotProject == previous;
+    ++(reuse ? snapshotReuses : snapshotMisses);
+    const auto before = reuse ? lastSnapshotJson : wnl::toJson (previous);
+    const auto after = wnl::toJson (model.get());
+    lastSnapshotProject = model.get();
+    lastSnapshotJson = after;
+
     if (before != after)
     {
-        // dentro de um lote (runBatch), o passo de desfazer é um só, o do lote inteiro
-        if (batchDepth == 0)
-        {
-            if (gestureDepth == 0)
-                undoManager.beginNewTransaction (cmd->title);
-
-            undoManager.perform (new SnapshotAction (*this, before, after, true));
-        }
-
+        undoManager.beginNewTransaction (cmd->title);   // fora de gesto e de lote (os dois saem antes)
+        undoManager.perform (new SnapshotAction (*this, before, after, true));
         model.changed (entry->scope);   // o domínio do comando (ChangeScope.h): as outras telas não se refazem
     }
 

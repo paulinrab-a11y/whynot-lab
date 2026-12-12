@@ -180,14 +180,22 @@ void runLoadSelfTest (SelfTestContext& ctx)
         if (! m.isMaster() && track.isEmpty())
             track = m.id;
 
+    const auto reuse0 = app.getCommands().snapshotReuseCount();
     const double tStep = medianMs (11, [&] (int i) { app.run ("steps.set", args ({ { "channel", kick }, { "index", 1 + 2 * (i % 7) }, { "on", i % 2 == 0 } })); pump (0); });
     const double tNote = medianMs (11, [&] (int i) { addNotes (app, lead, { noteVar (8.0 + i * 0.25, 0.25, 48 + i % 12, false) }); pump (0); });
+    const auto reuse1 = app.getCommands().snapshotReuseCount();
     const double tSelect = medianMs (11, [&] (int i) { app.run ("pattern.select", args ({ { "pattern", i % 2 == 0 ? patA : patB } })); pump (0); });
     const double tVolume = medianMs (11, [&] (int i) { app.run ("mixer.setVolume", args ({ { "track", track }, { "db", -3.0 - 0.5 * (i % 5) } })); pump (0); });
     const double tDup = medianMs (3, [&] (int) { app.run ("channel.duplicate", args ({ { "channel", last } })); pump (0); });
     const double tUndo = medianMs (3, [&] (int) { app.run ("edit.undo"); pump (0); });
+    // um comando que não muda nada (trocar para o padrão que já está aberto) não tira foto nenhuma (12/12)
+    const auto current = model.get().currentPattern;
+    const double tSame = medianMs (11, [&] (int) { app.run ("pattern.select", args ({ { "pattern", current } })); });
     const double tSync = medianMs (5, [&] (int) { app.getProjector().sync (model.get(), model.projectFolder()); });
 
+    const int reused = reuse1.first - reuse0.first, missed = reuse1.second - reuse0.second;
+    rep.check (reused >= 18, "a foto do antes reaproveitada da do comando anterior: "_t + juce::String (reused) + " vezes, "
+                                 + juce::String (missed) + " com toJson, em 22 passos e notas");
     rep.check (tStep < 100.0 && tNote < 100.0 && tSelect < 100.0 && tVolume < 100.0,
                "passo "_t + ms (tStep) + ", nota " + ms (tNote) + ", trocar de padrão " + ms (tSelect) + ", volume " + ms (tVolume));
     // de onde vem o tempo de um comando: as fotos do desfazer, o normalise e quem escuta o modelo
@@ -202,8 +210,26 @@ void runLoadSelfTest (SelfTestContext& ctx)
                          + ms (tCopy) + "; avisar quem escuta: mixer " + ms (tNotifyMixer) + ", padrões " + ms (tNotifyPatterns) + ", tudo "
                          + ms (tNotifyAll));
 
-    rep.check (tDup < 1000.0 && tUndo < 1000.0 && model.get().channels.size() == p.channels.size(),
-               "duplicar canal "_t + ms (tDup) + ", desfazer " + ms (tUndo) + "; o motor reconciliando tudo sem mudança " + ms (tSync));
+    rep.check (tSame < tJson && tDup < 1000.0 && tUndo < 1000.0 && model.get().channels.size() == p.channels.size(),
+               "comando que não muda nada "_t + ms (tSame) + ", duplicar canal " + ms (tDup) + ", desfazer " + ms (tUndo) + "; o motor reconciliando tudo sem mudança " + ms (tSync));
+
+    // a foto reaproveitada não pode ser velha: o projeto mudou por fora de um comando (o motor, uma tela) e o desfazer
+    // do comando seguinte volta para o projeto mudado, não para o de antes dele
+    {
+        app.run ("steps.set", args ({ { "channel", kick }, { "index", 3 }, { "on", false } }));
+        const double bpmBefore = model.get().bpm;
+        model.data().bpm = bpmBefore + 7.0;
+        model.changed (change::transport);
+        app.run ("steps.set", args ({ { "channel", kick }, { "index", 3 }, { "on", true } }));
+        app.run ("edit.undo");
+        const auto* pat = model.get().currentPatternPtr();
+        const auto it = pat->steps.find (kick);
+        const bool stepBack = it != pat->steps.end() && it->second.size() > 3 && ! it->second[3].on;
+        rep.check (stepBack && std::abs (model.get().bpm - (bpmBefore + 7.0)) < 0.001,
+                   "desfazer depois de uma mudança por fora do comando volta só o comando (BPM "_t + juce::String (model.get().bpm, 1) + ")");
+        model.data().bpm = bpmBefore;
+        model.changed (change::transport);
+    }
 
     //--------------------------------------------------------------------------
     // As telas, fora da tela, em 1920x1080

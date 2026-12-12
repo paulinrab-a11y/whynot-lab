@@ -1440,7 +1440,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
         { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
         { "chop", "Picotar" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" },
-        { "quantize", "Quantizar com força" }, { "stretch", "Esticar no tempo" }, { "lengths", "Duração igual" }, { "thin", "Rarear" } };
+        { "quantize", "Quantizar com força" }, { "stretch", "Esticar no tempo" }, { "lengths", "Duração igual" }, { "thin", "Rarear" }, { "shuffle", "Embaralhar as teclas" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
     auto a = args ({ { "channel", channel }, { "op", op }, { "amount", amount } });
@@ -2903,6 +2903,8 @@ juce::PopupMenu PianoRoll::makeEditMenu()
         addAction (thin, thinId++, "Uma a cada "_t + juce::String (every), extraTool ("thin", args ({ { "every", every } })));
 
     menu.addSubMenu ("Rarear: ficar com menos notas (o acorde conta como uma)"_t, thin);
+    // embaralhar (12/12): as fatias do beat trocam de ordem, o flip do sample
+    addAction (menu, 86, "Embaralhar as teclas (as fatias trocam de ordem)"_t, extraTool ("shuffle", juce::var()));
     int limitId = 72;
 
     for (int low : { 36, 48, 60 })

@@ -236,6 +236,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/NoteFlip.cpp
     src/app/selftest/NoteLengths.cpp
     src/app/selftest/NoteQuantize.cpp
+    src/app/selftest/NoteShuffle.cpp
     src/app/selftest/NoteStretch.cpp
     src/app/selftest/NoteThin.cpp
     src/app/selftest/NoteTune.cpp

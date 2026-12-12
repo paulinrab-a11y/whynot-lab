@@ -526,6 +526,38 @@ inline std::vector<int> thin (std::vector<Note>& notes, const std::set<int>& ids
     return removed;
 }
 
+/** Embaralhar as teclas (12/12): as notas escolhidas trocam de tecla entre si, ao acaso, sem sair do lugar no tempo
+    (as fatias de um beat trocam de ordem: o flip do sample no trap e no funk). A força e a duração ficam com a nota.
+    Com duas teclas diferentes ou mais, nunca devolve a mesma ordem. Devolve quantas mudaram de tecla. */
+inline int shuffleKeys (std::vector<Note>& notes, const std::set<int>& ids, juce::Random& random)
+{
+    std::vector<Note*> chosen;
+    std::vector<int> keys;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+        {
+            chosen.push_back (&n);
+            keys.push_back (n.key);
+        }
+
+    auto shuffled = keys;
+
+    for (int attempt = 0; attempt < 16 && shuffled == keys; ++attempt)   // a mesma ordem não conta como embaralhar
+        for (size_t i = shuffled.size(); i > 1; --i)
+            std::swap (shuffled[i - 1], shuffled[(size_t) random.nextInt ((int) i)]);
+
+    int changed = 0;
+
+    for (size_t i = 0; i < chosen.size(); ++i)
+    {
+        changed += chosen[i]->key != shuffled[i] ? 1 : 0;
+        chosen[i]->key = shuffled[i];
+    }
+
+    return changed;
+}
+
 /** Duração igual (12/12): cada nota escolhida passa a durar `length` ticks (o staccato do pluck, o 808 de um tempo).
     O começo não muda. Devolve quantas mudaram. */
 inline int setLengths (std::vector<Note>& notes, const std::set<int>& ids, int length)

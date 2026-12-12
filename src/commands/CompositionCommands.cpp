@@ -418,7 +418,8 @@ void registerCompositionCommands (CommandRegistry& r)
                                                 "time = de trás para frente), limit (dobra as notas de oitava em oitava para dentro de low..high), velocity (forma da força: shape), "
                                                 "stretch (estica no tempo pelo factor: 2 = meia velocidade, 0,5 = dobro), "
                                                 "lengths (todas com a duração do rate: 1/32 a 1, o staccato), "
-                                                "thin (rareia: fica um começo a cada every, a partir de offset; o acorde conta como um) "
+                                                "thin (rareia: fica um começo a cada every, a partir de offset; o acorde conta como um), "
+                                                "shuffle (as notas trocam de tecla entre si, ao acaso, sem sair do lugar: as fatias trocam de ordem; seed repete) "
                                                 "ou quantize (puxa as notas para a grade do rate, com força amount e o fim junto com ends)"_t },
                        { "ids", "array", false, "Ids das notas; ausente = todas as notas do canal no padrão"_t },
                        { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas); "
@@ -426,7 +427,7 @@ void registerCompositionCommands (CommandRegistry& r)
                                                     "velocity: quanto a força cai abaixo da nota mais forte, de 0 a 1 (padrão 0,6); "
                                                     "quantize: a força, de 0 a 1 (padrão 1 = encaixa de vez; 0,5 = metade do caminho)"_t },
                        { "shape", "string", false, "velocity: up (crescendo), down, wave (onda no período do rate) ou random"_t },
-                       { "seed", "integer", false, "humanize, arp random e velocity random: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
+                       { "seed", "integer", false, "humanize, shuffle, arp random e velocity random: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
                        { "mode", "string", false, "arp: up (padrão), down, upDown ou random"_t },
                        { "rate", "string", false, "arp: 1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t ou 1/32; chop: o tamanho de cada repetição: "
                                                   "1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t, 1/32 ou 1/32t; quantize: a grade, com as mesmas opções do chop; velocity wave: o período, 1/8, 1/4 (padrão), 1/2 ou 1 (compasso)"_t },
@@ -511,6 +512,15 @@ void registerCompositionCommands (CommandRegistry& r)
                          return CommandResult::fail ("Eixo desconhecido: "_t + axis + ". Use keys ou time."_t);
 
                      changed = axis == "keys" ? notetools::flipKeys (notes, ids) : notetools::flipTime (notes, ids);
+                 }
+                 else if (op == "shuffle")
+                 {
+                     juce::Random rng;
+
+                     if (params::has (a, "seed"))
+                         rng.setSeed ((juce::int64) params::number (a, "seed", 0));
+
+                     changed = notetools::shuffleKeys (notes, ids, rng);
                  }
                  else if (op == "thin")
                  {

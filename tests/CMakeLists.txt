@@ -465,3 +465,17 @@ else()
 endif()
 
 add_test(NAME sound_tags COMMAND whynot_sound_tags_tests)
+# Ponteiro velho no autoteste (leva 17, 12/12): lê src/app/selftest/*.cpp e acusa o ponteiro para dentro do projeto
+# usado depois de um comando que pode mover a lista (o bug intermitente do autoteste do declip). Só texto, sem JUCE.
+add_executable(whynot_selftest_pointers_tests
+    app/test_selftest_pointers.cpp)
+target_compile_features(whynot_selftest_pointers_tests PRIVATE cxx_std_20)
+target_compile_definitions(whynot_selftest_pointers_tests PRIVATE WHYNOT_SELFTEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../src/app/selftest")
+
+if(MSVC)
+    target_compile_options(whynot_selftest_pointers_tests PRIVATE /W4 /utf-8 /O2)
+else()
+    target_compile_options(whynot_selftest_pointers_tests PRIVATE -Wall -Wextra -O2)
+endif()
+
+add_test(NAME selftest_pointers COMMAND whynot_selftest_pointers_tests)

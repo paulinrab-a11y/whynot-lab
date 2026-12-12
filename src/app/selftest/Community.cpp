@@ -467,8 +467,9 @@ void runCommunitySelfTest (SelfTestContext& ctx)
                 ++added;
 
         const auto* mt = model.get().findMixer (track);
+        const int inserts = mt != nullptr ? (int) mt->inserts.size() : -1;   // lido antes do comando (leva 17)
         const auto refused = app.run ("mixer.addInsert", args ({ { "track", track }, { "type", "eq" } }));
-        rep.check (mt != nullptr && (int) mt->inserts.size() == maxInserts && maxInserts == 10 && ! refused.ok && refused.error.contains ("10"),
+        rep.check (inserts == maxInserts && maxInserts == 10 && ! refused.ok && refused.error.contains ("10"),
                    "10 efeitos por trilha; o 11º é recusado com o número certo ("_t + juce::String (added) + " entraram)");
 
         // depois do Medidor ainda pode vir o ajuste de volume do Comparar (criado no teste da mixagem)

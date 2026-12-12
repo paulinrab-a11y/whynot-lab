@@ -133,6 +133,10 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    o LUFS integrado, o trecho mais alto e o pico real, contra o alvo do streaming (-14 LUFS por padrão). Devolve o
    veredito (baixo, no alvo ou alto), quantos dB faltam ou sobram e o que fazer no limitador do master, em palavras de
    iniciante; avisa quando o pico passa de -1 dBTP. Não muda o projeto.
+   **Checar o mono e a fase (12/12):** `project.checkMono {song?}` renderiza a música e mede a correlação entre os lados
+   (-1 = fase invertida, 1 = mono), a do grave abaixo de 150 Hz e quanto o volume cai somando os lados (o celular, a
+   caixa de som). Devolve ok e o que fazer: fase invertida, mais de 3 dB de queda em mono ou o grave aberto em estéreo
+   (o 808 e o kick fora do centro). Não muda o projeto. Para ouvir em mono, use o botão Mono do master.
    **Cortar sobreposições (12/12):** no piano roll, menu **Editar > Cortar sobreposições**: a nota que passa do começo da
    seguinte termina nele, e as curtas ficam como estão (o legato esticaria todas). Limpa o 808 gravado ao vivo, uma nota
    por vez; as notas de um acorde vão juntas. Ctrl+Z desfaz. Pela IA: `pianoroll.transform {channel, op: "trim", ids?}`.

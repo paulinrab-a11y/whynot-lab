@@ -132,6 +132,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runNoteShuffleSelfTest (ctx);
     runNoteTrimSelfTest (ctx);
     runCheckLoudnessSelfTest (ctx);
+    runCheckMonoSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

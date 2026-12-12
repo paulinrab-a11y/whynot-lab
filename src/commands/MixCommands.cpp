@@ -495,6 +495,44 @@ namespace
 
 void registerMixCommands (CommandRegistry& r)
 {
+    // checar o mono (12/12): a mix somada num lado só (celular, caixa de som), com o que fazer
+    r.add ({ "project.checkMono", "Checar o mono e a fase"_t,
+             schema ({ { "song", "boolean", false, "Medir a playlist; padrão = o modo PAT/SONG atual"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 const auto& p = c.model.get();
+                 juce::AudioBuffer<float> audio;
+                 double rate = 0.0;
+
+                 if (! c.app.renderMix (p, params::boolean (a, "song", p.songMode), audio, rate))
+                     return CommandResult::fail ("Não deu para renderizar a música."_t);
+
+                 if (audio.getMagnitude (0, audio.getNumSamples()) < 1.0e-4f)
+                     return CommandResult::fail ("Não há som para medir: ponha notas no padrão ou blocos na playlist."_t);
+
+                 const auto m = dsp::measureMono (audio, rate);
+                 auto round2 = [] (float v) { return juce::roundToInt (v * 100.0f) / 100.0; };
+                 juce::StringArray problems;
+
+                 if (m.correlation < 0.0f)
+                     problems.add ("A fase está invertida entre os lados (correlação "_t + juce::String (m.correlation, 2)
+                                   + "): em mono, partes da música somem. Procure o efeito de estéreo largo ou o sample com a fase trocada."_t);
+
+                 if (m.monoLossDb > 3.0f)
+                     problems.add ("Em mono a música cai "_t + juce::String (m.monoLossDb, 1)
+                                   + " dB: no celular vai soar fraca. Diminua o estéreo dos efeitos de alargar."_t);
+
+                 if (m.lowCorrelation < 0.8f)
+                     problems.add ("O grave está aberto em estéreo (correlação "_t + juce::String (m.lowCorrelation, 2)
+                                   + " abaixo de 150 Hz): deixe o 808 e o kick no centro, sem efeito de estéreo."_t);
+
+                 const auto advice = problems.isEmpty() ? juce::String ("A mix funciona em mono: nada some quando os lados se somam."_t)
+                                                        : problems.joinIntoString (" ");
+                 return CommandResult::success (object ({ { "correlation", round2 (m.correlation) }, { "lowCorrelation", round2 (m.lowCorrelation) },
+                                                          { "monoLossDb", round2 (m.monoLossDb) }, { "ok", problems.isEmpty() },
+                                                          { "advice", advice } }));
+             } });
+
     // checar o volume (12/12): a música inteira medida como sai no export, contra o alvo do streaming, com o que fazer
     r.add ({ "project.checkLoudness", "Checar o volume da música"_t,
              schema ({ { "target", "number", false, "Alvo em LUFS, -24 a -6 (padrão -14, o das plataformas de streaming)"_t },

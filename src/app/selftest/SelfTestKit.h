@@ -172,6 +172,7 @@ void runFollowRhythmSelfTest (SelfTestContext&);     // o 808 no ritmo do kick (
 void runNoteShuffleSelfTest (SelfTestContext&);      // embaralhar as teclas (12/12)
 void runNoteTrimSelfTest (SelfTestContext&);         // cortar sobreposições (12/12)
 void runCheckLoudnessSelfTest (SelfTestContext&);    // checar o volume (12/12)
+void runCheckMonoSelfTest (SelfTestContext&);        // checar o mono e a fase (12/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

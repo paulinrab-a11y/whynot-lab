@@ -7,8 +7,12 @@
 //   primeiras reflexões ficam), decaída pelo tempo de reverberação: P_cauda(t) = e^(-2·δ·Td) · P(t - Nd), com
 //   δ = 3·ln(10) / T60;
 // - P é a potência de cada faixa alisada no tempo (sem isso a razão oscila e o ganho fica em 1 em boa parte das faixas);
-// - o ganho de cada faixa é 1 - força · P_cauda / P, com piso de -20 dB (sem buraco nem "água" demais), alisado no
-//   tempo para o ganho não tremer de quadro em quadro.
+// - o ganho de cada faixa é 1 - força · P_cauda / P, alisado entre as faixas vizinhas (9 faixas, uns 200 Hz), com piso
+//   de -14 dB, e alisado no tempo para não tremer de quadro em quadro.
+// O "som de água" (ruído musical: faixas isoladas que piscam nos vãos) vem do ganho que muda de uma faixa para a outra e
+// do piso fundo. Medido pelo LKR (log da razão da curtose do espectro nos vãos, depois/antes; 0 = nada novo): com piso
+// de -20 dB e sem alisar entre faixas dava 0,8 na força 80; com o alisamento e o piso de -14 dB, uns 0,2 em qualquer
+// força (o autoteste mede, leva 18).
 // O que já é som direto (P bem acima da cauda) passa quase igual; nos vãos entre as frases a cauda cai.
 
 #include <JuceHeader.h>
@@ -19,13 +23,20 @@
 namespace whynot::dsp::deverb
 {
 
+/** Os dois freios do "som de água". O padrão é o seguro; o autoteste usa o antigo (-20 dB, 1 faixa) para comparar. */
+struct Shape
+{
+    double floorDb = -14.0;
+    int smoothBins = 9;   // ímpar: o ganho de cada faixa é a média dele com as vizinhas
+};
+
 struct Stats
 {
     float reductionDb = 0.0f;   // quanto a energia do arquivo caiu
 };
 
 /** Tira a cauda de `x` (n amostras) no lugar. `t60` em segundos (0,2 a 2), `strength` de 0 a 1. */
-inline Stats process (float* x, int n, double sampleRate, double t60 = 0.6, double strength = 0.8)
+inline Stats process (float* x, int n, double sampleRate, double t60 = 0.6, double strength = 0.7, Shape shape = {})
 {
     constexpr int order = 11, size = 1 << order, hop = size / 4;
     Stats st;
@@ -38,7 +49,8 @@ inline Stats process (float* x, int n, double sampleRate, double t60 = 0.6, doub
     const int delayFrames = juce::jmax (1, (int) std::lround (0.05 * sampleRate / hop));
     const double delta = 3.0 * std::log (10.0) / t60;
     const double decay = std::exp (-2.0 * delta * delayFrames * hop / sampleRate);
-    const double floorGain = std::pow (10.0, -20.0 / 20.0), smooth = 0.5;
+    const double floorGain = std::pow (10.0, juce::jlimit (-40.0, 0.0, shape.floorDb) / 20.0), smooth = 0.5;
+    const int half = juce::jlimit (0, 32, shape.smoothBins / 2);
 
     juce::dsp::FFT fft (order);
     std::vector<float> window ((size_t) size);
@@ -52,6 +64,7 @@ inline Stats process (float* x, int n, double sampleRate, double t60 = 0.6, doub
     const int ring = delayFrames + 1;
     std::vector<float> power ((size_t) (ring * bins), 0.0f);
     std::vector<float> buffer ((size_t) size * 2), gains ((size_t) bins, 1.0f), out ((size_t) n, 0.0f), smoothed ((size_t) bins, 0.0f);
+    std::vector<double> targets ((size_t) bins, 1.0), sums ((size_t) bins + 1, 0.0);
     double before = 0.0, after = 0.0;
 
     for (int i = 0; i < n; ++i)
@@ -76,10 +89,20 @@ inline Stats process (float* x, int n, double sampleRate, double t60 = 0.6, doub
             const float p = smoothed[(size_t) k] = 0.6f * smoothed[(size_t) k] + 0.4f * (re * re + im * im);
             const double tail = f >= delayFrames ? decay * power[(size_t) (((f - delayFrames) % ring) * bins + k)] : 0.0;
             power[(size_t) ((f % ring) * bins + k)] = p;
-            const double target = p > 1.0e-20f ? juce::jlimit (floorGain, 1.0, 1.0 - strength * tail / p) : floorGain;
+            targets[(size_t) k] = p > 1.0e-20f ? juce::jlimit (floorGain, 1.0, 1.0 - strength * tail / p) : floorGain;
+        }
+
+        // a média do ganho com as vizinhas (soma acumulada; na borda, a janela encolhe)
+        for (int k = 0; k < bins; ++k)
+            sums[(size_t) k + 1] = sums[(size_t) k] + targets[(size_t) k];
+
+        for (int k = 0; k < bins; ++k)
+        {
+            const int lo = juce::jmax (0, k - half), hi = juce::jmin (bins - 1, k + half);
+            const double target = (sums[(size_t) hi + 1] - sums[(size_t) lo]) / (hi - lo + 1);
             gains[(size_t) k] = (float) (smooth * gains[(size_t) k] + (1.0 - smooth) * target);
-            buffer[(size_t) (2 * k)] = re * gains[(size_t) k];
-            buffer[(size_t) (2 * k + 1)] = im * gains[(size_t) k];
+            buffer[(size_t) (2 * k)] *= gains[(size_t) k];
+            buffer[(size_t) (2 * k + 1)] *= gains[(size_t) k];
         }
 
         fft.performRealOnlyInverseTransform (buffer.data());

@@ -238,6 +238,11 @@ struct Channel
     // no modelo e a grade continua a mesma. Campos opcionais ("noteSwing" e "humanize"; não sobem o esquema).
     float noteSwing = 0.0f;       // 0 a 100 %: as notas no contratempo dos 16 avos atrasam como os passos com swing
     float humanize = 0.0f;        // 0 a 100 %: tempo (até 40 ticks) e força (até 20) ao acaso, com semente fixa, nos passos e nas notas
+
+    // Nomes de nota (12/12): "Kick" na tecla 36, "Caixa" na 38. Aparecem no teclado e nas notas do piano roll.
+    // Campo opcional ("noteNames", um objeto tecla -> nome; não sobe o esquema). Teclas 0 a 127, nome de até 32 letras.
+    std::map<int, juce::String> noteNames;
+    static constexpr int maxNoteNameLength = 32;
     // kind "synth": o WHYNOT Synth (src/synth). Valores por id de parâmetro (synth::allParams);
     // ausente = padrão. Mono e glide do synth são os campos mono e glideMs acima.
     std::map<juce::String, float> synthParams;

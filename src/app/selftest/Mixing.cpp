@@ -30,8 +30,8 @@ void runMixingSelfTest (SelfTestContext& ctx)
         // Entrega 3.3: efeitos nativos e estilos de mixagem, em cima da música de demonstração.
         rep.section ("Mixagem: efeitos nativos");
         const auto listed = app.run ("fx.list");
-        rep.check (listed.ok && listed.value["effects"].size() == 32 && listed.value["styles"].size() == 10,
-                   "fx.list descreve 32 efeitos e 10 estilos ("_t + juce::String (listed.value["effects"].size()) + " / "
+        rep.check (listed.ok && listed.value["effects"].size() == 33 && listed.value["styles"].size() == 10,
+                   "fx.list descreve 33 efeitos e 10 estilos ("_t + juce::String (listed.value["effects"].size()) + " / "
                        + juce::String (listed.value["styles"].size()) + ")");
 
         auto trackOf = [&model] (const juce::String& name)

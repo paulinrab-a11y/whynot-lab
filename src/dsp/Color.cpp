@@ -481,4 +481,128 @@ void FilterProcessor::process (AudioBlock& block) noexcept
     }
 }
 
+//==============================================================================
+namespace
+{
+    const char* const envSources[] = { "O próprio som", "Sidechain" };
+    const char* const envModes[] = { "Passa-baixas", "Passa-banda", "Passa-altas" };
+
+    const ParamInfo envFilterParams[] = {
+        { "source",      "Fonte",          0, 1, 0,          "",    ParamKind::choice,     false, envSources,
+          "O que move o filtro: o nível do próprio som ou o da trilha ligada no sidechain." },
+        { "mode",        "Tipo",           0, 2, 1,          "",    ParamKind::choice,     false, envModes },
+        { "base",        "Corte base",     40, 12000, 400,   "Hz",  ParamKind::continuous, true, {}, "O corte quando a fonte está em silêncio." },
+        { "depth",       "Profundidade",   -6, 6, 3,         "oit", ParamKind::continuous, false, {},
+          "Quantas oitavas o corte anda com a fonte no talo: positivo abre, negativo fecha." },
+        { "sensitivity", "Sensibilidade",  -24, 24, 0,       "dB",  ParamKind::continuous, false, {}, "Mais: o filtro reage a um som mais baixo." },
+        { "attack",      "Ataque",         1, 200, 5,        "ms",  ParamKind::continuous, true },
+        { "release",     "Soltura",        10, 1000, 150,    "ms",  ParamKind::continuous, true },
+        { "resonance",   "Ressonância",    0, 100, 40,       "%",   ParamKind::continuous, false, {}, "Realça a região do corte (o \"uá\")." },
+        { "mix",         "Mistura",        0, 100, 100,      "%" },
+    };
+
+    static_assert (std::size (envFilterParams) == EnvFilterProcessor::count);
+}
+
+const FxInfo& EnvFilterProcessor::staticInfo()
+{
+    static const FxInfo info { "envfilter", "Filtro que segue", "Segue", "Cor",
+                               "O nível de um som abre ou fecha o filtro: o auto-wah do funk, ou o kick que fecha o 808 pelo sidechain.",
+                               envFilterParams, true };
+    return info;
+}
+
+void EnvFilterProcessor::prepare (double rate, int)
+{
+    sampleRate = rate;
+
+    for (int i = 0; i < count; ++i)
+        values[(size_t) i] = envFilterParams[i].def;
+
+    logBase.prepare (rate, 30.0f);
+    octaves.prepare (rate, 30.0f);
+    q.prepare (rate, 30.0f);
+    wet.prepare (rate, 20.0f);
+    filters.prepare (rate);
+    filters.setSections (1);
+
+    for (int i = 0; i < count; ++i)
+        setParam (i, values[(size_t) i]);
+
+    snapToTargets();
+    reset();
+}
+
+void EnvFilterProcessor::snapToTargets() noexcept
+{
+    for (auto* s : { &logBase, &octaves, &q, &wet })
+        s->snap (s->getTarget());
+
+    filters.finishFade();
+}
+
+void EnvFilterProcessor::reset() noexcept
+{
+    env = 0.0f;
+    filters.reset();
+}
+
+void EnvFilterProcessor::setParam (int index, float value) noexcept
+{
+    if (index < 0 || index >= count)
+        return;
+
+    values[(size_t) index] = value;
+
+    switch (index)
+    {
+        case base:      logBase.setTarget (std::log2 (value)); break;
+        case depth:     octaves.setTarget (value); break;
+        case resonance: q.setTarget (0.5f * std::pow (16.0f, value * 0.01f)); break;
+        case mix:       wet.setTarget (value * 0.01f); break;
+        case attack:    attackCoeff = onePoleCoeff (value, sampleRate); break;
+        case release:   releaseStep = (float) std::pow (10.0, -48.0 / (20.0 * std::max (1.0, (double) value * 0.001 * sampleRate))); break;
+        default:        break;
+    }
+}
+
+void EnvFilterProcessor::process (AudioBlock& block) noexcept
+{
+    const DenormalGuard guard;
+    const bool fromSide = values[source] >= 0.5f && block.sideLeft != nullptr;
+    const auto type = (int) values[mode] == 0 ? FilterType::lowpass : (int) values[mode] == 2 ? FilterType::highpass : FilterType::bandpass;
+    const float shift = values[sensitivity];
+    float freq = 0.0f;
+
+    for (int start = 0; start < block.numSamples; start += subBlock)
+    {
+        const int n = std::min (subBlock, block.numSamples - start);
+
+        // o detector anda amostra a amostra; o corte é refeito uma vez por sub-bloco
+        for (int i = start; i < start + n; ++i)
+        {
+            const float key = fromSide ? std::max (std::abs (block.sideLeft[i]), std::abs (block.sideRight != nullptr ? block.sideRight[i] : block.sideLeft[i]))
+                                       : std::max (std::abs (block.left[i]), std::abs (block.right[i]));
+            env = key > env ? key + (env - key) * attackCoeff : std::max (key, env * releaseStep);
+        }
+
+        const float level = std::clamp ((gainToDb (env) + shift + 48.0f) / 48.0f, 0.0f, 1.0f);
+        const float lb = logBase.skip (n), oct = octaves.skip (n), res = q.skip (n);
+        freq = std::clamp (std::exp2 (lb + oct * level), 20.0f, (float) (0.45 * sampleRate));
+        filters.setCoeffs (0, SvfCoeffs::make (type, freq, res, 0.0, sampleRate));
+
+        for (int i = start; i < start + n; ++i)
+        {
+            const float w = wet.next();
+            const float l = block.left[i], r = block.right[i];
+            float fl = l, fr = r;
+            filters.process (fl, fr);
+            block.left[i] = l + w * (fl - l);
+            block.right[i] = r + w * (fr - r);
+        }
+    }
+
+    setMeter (0, freq);
+}
+
 } // namespace whynot::dsp

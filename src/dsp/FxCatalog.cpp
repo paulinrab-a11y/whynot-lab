@@ -56,6 +56,7 @@ std::span<const FxInfo* const> allEffects()
         &SaturatorProcessor::staticInfo(),
         &BassEnhancerProcessor::staticInfo(),
         &FilterProcessor::staticInfo(),
+        &EnvFilterProcessor::staticInfo(),
         &LofiProcessor::staticInfo(),
         &ChorusProcessor::staticInfo(),
         &FlangerProcessor::staticInfo(),
@@ -89,6 +90,7 @@ std::unique_ptr<Processor> createProcessor (std::string_view type)
     if (type == "transient") return std::make_unique<TransientProcessor>();
     if (type == "sat")       return std::make_unique<SaturatorProcessor>();
     if (type == "filter")    return std::make_unique<FilterProcessor>();
+    if (type == "envfilter") return std::make_unique<EnvFilterProcessor>();
     if (type == "reverb")    return std::make_unique<ReverbProcessor>();
     if (type == "delay")     return std::make_unique<DelayProcessor>();
     if (type == "stereo")    return std::make_unique<StereoProcessor>();
@@ -670,6 +672,11 @@ std::span<const Preset> allPresets()
           WHYNOT_VALUES ({ "mode", 4 }, { "division", 3 }, { "amount", 70 }) },
         { "picote", "tremolo-8", "Tremolo em colcheia", "O volume desce e sobe a cada 1/8: pad, guitarra e voz pulsando no beat.",
           WHYNOT_VALUES ({ "mode", 5 }, { "division", 1 }, { "amount", 60 }) },
+        // filtro que segue (12/12)
+        { "envfilter", "auto-wah", "Auto-wah do funk", "A palhetada abre o filtro e ele fecha na soltura: a guitarra e o baixo do funk.",
+          WHYNOT_VALUES ({ "mode", 1 }, { "base", 350 }, { "depth", 3 }, { "resonance", 55 }) },
+        { "envfilter", "kick-fecha-808", "Kick fecha o 808", "O kick (no sidechain) fecha o filtro do 808 e ele reabre logo depois: o grave que respira.",
+          WHYNOT_VALUES ({ "source", 1 }, { "mode", 0 }, { "base", 2500 }, { "depth", -3 }, { "release", 120 }, { "resonance", 10 }) },
     };
 
     return presets;

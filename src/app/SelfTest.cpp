@@ -149,6 +149,8 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runNotePanSelfTest (ctx);
     runNoteReleaseSelfTest (ctx);
     runDeverbSelfTest (ctx);
+    runEnvFilterSelfTest (ctx);
+    runNoteNamesSelfTest (ctx);
     runProSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 

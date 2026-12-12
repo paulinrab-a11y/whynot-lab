@@ -477,6 +477,39 @@ void registerCoreCommands (CommandRegistry& r)
              } });
 
     // Cor do canal (07/12, docs/pesquisa-comunidade-2026-12.md): a borda da placa, os blocos e a trilha automática dele.
+    r.add ({ "channel.setNoteName", "Nome de nota"_t,   // nomes de nota (12/12): "Kick" na tecla 36 do canal de bateria
+             schema ({ { "channel", "string", true, "Id do canal" },
+                       { "key", "integer", true, "Tecla MIDI, de 0 a 127 (60 = Dó4)"_t },
+                       { "name", "string", true, "Nome que aparece no teclado e nas notas do piano roll (até 32 letras; vazio = volta ao nome da nota)"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto* ch = c.model.data().findChannel (params::string (a, "channel"));
+
+                 if (ch == nullptr)
+                     return CommandResult::fail ("Canal não encontrado."_t);
+
+                 if (ch->isAudio())
+                     return CommandResult::fail ("Canal de áudio não tem teclas para nomear."_t);
+
+                 const int key = params::integer (a, "key", -1);
+
+                 if (key < 0 || key > 127)
+                     return CommandResult::fail ("Tecla inválida: use de 0 a 127."_t);
+
+                 const auto name = params::string (a, "name").trim().substring (0, Channel::maxNoteNameLength).trim();
+
+                 if (name.isEmpty())
+                     ch->noteNames.erase (key);
+                 else
+                     ch->noteNames[key] = name;
+
+                 auto o = new juce::DynamicObject();
+                 o->setProperty ("key", key);
+                 o->setProperty ("name", name);
+                 o->setProperty ("names", (int) ch->noteNames.size());
+                 return CommandResult::success (juce::var (o));
+             } });
+
     r.add ({ "channel.setColour", "Cor do canal"_t,
              schema ({ { "channel", "string", true, "Id do canal" },
                        { "colour", "string", true, "\"#RRGGBB\", ou \"auto\" para a cor da paleta pela posição do canal"_t } }), true,

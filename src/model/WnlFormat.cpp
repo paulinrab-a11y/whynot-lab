@@ -619,6 +619,13 @@ static void normaliseActive (Project& p)
         c.noteSwing = percent (c.noteSwing);
         c.humanize = percent (c.humanize);
 
+        // nomes de nota (12/12): teclas do MIDI, nome sem espaço nas pontas e sem vazio
+        for (auto it = c.noteNames.begin(); it != c.noteNames.end();)
+        {
+            it->second = it->second.trim().substring (0, Channel::maxNoteNameLength).trim();
+            it = (it->first < 0 || it->first > 127 || it->second.isEmpty()) ? c.noteNames.erase (it) : std::next (it);
+        }
+
         // afinação nota a nota (27/10): só no canal de áudio; faixas, ordem e a precisão do arquivo
         if (! c.isAudio())
         {
@@ -1289,6 +1296,16 @@ juce::String toJsonReference (const Project& p)
 
         if (c.humanize != 0.0f)
             set (ch, "humanize", roundTo (c.humanize, 1));
+
+        if (! c.noteNames.empty())   // nomes de nota (12/12): opcional, igual ao toJsonReference
+        {
+            auto names = obj();
+
+            for (auto& [key, name] : c.noteNames)
+                set (names, juce::String (key).toRawUTF8(), name);
+
+            set (ch, "noteNames", names);
+        }
 
         if (! c.tunedNotes.empty())   // afinação nota a nota (27/10): opcional, igual ao toJsonReference
         {
@@ -2229,6 +2246,16 @@ juce::String toJson (const Project& p, PatternJsonCache* cache)
         if (c.humanize != 0.0f)
             w.member ("humanize", rounded (c.humanize, 1));
 
+        if (! c.noteNames.empty())   // nomes de nota (12/12): opcional, igual ao toJson
+        {
+            w.key ("noteNames").beginObject();
+
+            for (auto& [key, name] : c.noteNames)
+                w.member (juce::String (key).toRawUTF8(), name);
+
+            w.endObject();
+        }
+
         if (! c.tunedNotes.empty())   // afinação nota a nota (27/10): opcional, igual ao toJson
         {
             w.key ("noteTune").beginObject();
@@ -2952,6 +2979,11 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
             c.swing = (float) getDouble (co, "swing", 0.0);
             c.noteSwing = (float) getDouble (co, "noteSwing", 0.0);   // groove das notas (29/10): opcionais
             c.humanize = (float) getDouble (co, "humanize", 0.0);
+
+            if (auto* names = co["noteNames"].getDynamicObject())   // nomes de nota (12/12): opcional; o normalise confere
+                for (auto& nv : names->getProperties())
+                    if (nv.name.toString().containsOnly ("0123456789") && nv.value.isString() && nv.name.toString().length() <= 3)
+                        c.noteNames[nv.name.toString().getIntValue()] = nv.value.toString();
 
             if (auto* notes = co["noteTune"]["notes"].getArray())   // afinação nota a nota (27/10): opcional; o normalise confere
             {

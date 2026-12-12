@@ -85,4 +85,33 @@ private:
     SvfCascade filters;
 };
 
+/** Filtro que segue (12/12): o nível de um som abre ou fecha um filtro, como o controlador de pico ligado num corte.
+    - Fonte: o próprio som (o auto-wah do funk na guitarra e no baixo) ou o sidechain (o kick que fecha o 808).
+    - Detector de pico: sobe num polo (o ataque) e desce em dB reto, atravessando os 48 dB no tempo da soltura; o nível de -48 a 0 dBFS (deslocado pela sensibilidade) vira 0 a 1.
+    - Corte = base · 2^(profundidade · nível), em oitavas: profundidade positiva abre com o som, negativa fecha.
+    - Filtro de estado (12 dB/oit) com os coeficientes refeitos a cada 8 amostras. O medidor 0 é o corte atual em Hz. */
+class EnvFilterProcessor final : public Processor
+{
+public:
+    enum Param { source, mode, base, depth, sensitivity, attack, release, resonance, mix, count };
+
+    static const FxInfo& staticInfo();
+    const FxInfo& info() const noexcept override   { return staticInfo(); }
+
+    void prepare (double sampleRate, int maxBlockSize) override;
+    void reset() noexcept override;
+    void setParam (int index, float value) noexcept override;
+    void snapToTargets() noexcept override;
+    void process (AudioBlock&) noexcept override;
+
+private:
+    static constexpr int subBlock = 8;
+
+    double sampleRate = 48000.0;
+    std::array<float, count> values {};
+    float env = 0.0f, attackCoeff = 0.0f, releaseStep = 1.0f;   // a soltura desce em dB reto: a faixa toda (48 dB) no tempo dela
+    Smoothed logBase, octaves, q, wet;
+    SvfCascade filters;
+};
+
 } // namespace whynot::dsp

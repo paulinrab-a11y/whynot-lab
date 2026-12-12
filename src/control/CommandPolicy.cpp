@@ -241,6 +241,7 @@ namespace
         Entry { "mixer.compare",              ok() },
         Entry { "mixer.deleteChain",          confirm (userPresets) },
         Entry { "mixer.deleteInsertPreset",   confirm (userPresets) },
+        Entry { "mixer.duck",                 ok() },   // sidechain em um clique (12/12)
         Entry { "mixer.group",                ok() },   // grupos (04/12)
         Entry { "mixer.listChains",           ok() },
         Entry { "mixer.loadChain",            ok() },

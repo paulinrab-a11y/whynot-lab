@@ -1117,6 +1117,80 @@ void registerMixCommands (CommandRegistry& r)
                  return CommandResult::success();
              } });
 
+    // Sidechain em um clique (12/12): o compressor com o preset de sidechain na trilha do canal, disparado pela trilha
+    // do kick. Rodar de novo troca a força ou o disparo do mesmo compressor, em vez de pôr outro.
+    r.add ({ "mixer.duck", "Sidechain em um clique"_t,
+             schema ({ { "channel", "string", true, "Canal que abaixa (o 808, o baixo, a melodia)"_t },
+                       { "source", "string", false, "Canal que dispara; padrão = o canal com \"kick\" no nome"_t },
+                       { "strength", "string", false, "forte (padrão: o 808 abre espaço a cada batida) ou leve (discreto)"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto& p = c.model.data();
+                 const auto* ch = p.findChannel (params::string (a, "channel"));
+
+                 if (ch == nullptr)
+                     return CommandResult::fail ("Canal não encontrado."_t);
+
+                 auto sourceId = params::string (a, "source");
+
+                 if (sourceId.isEmpty())
+                     for (auto& other : p.channels)
+                         if (other.id != ch->id && ! other.isAudio() && other.name.containsIgnoreCase ("kick"))
+                         {
+                             sourceId = other.id;
+                             break;
+                         }
+
+                 const auto* source = p.findChannel (sourceId);
+
+                 if (source == nullptr)
+                     return CommandResult::fail ("Não achei o kick: diga qual canal dispara."_t);
+
+                 auto* track = p.findMixer (ch->output);
+                 const auto* trigger = p.findMixer (source->output);
+
+                 if (track == nullptr || track->isMaster())
+                     return CommandResult::fail ("O canal "_t + ch->name + " sai direto no master: dê a ele uma trilha do mixer antes.");
+
+                 if (trigger == nullptr || trigger->isMaster())
+                     return CommandResult::fail ("O canal "_t + source->name + " sai direto no master: dê a ele uma trilha do mixer antes.");
+
+                 if (trigger->id == track->id || p.reaches (track->id, trigger->id))
+                     return CommandResult::fail ("Os dois canais saem pela mesma trilha (ou uma recebe a outra): o sidechain não tem como abaixar só um."_t);
+
+                 const auto strength = params::string (a, "strength", "forte");
+
+                 if (strength != "forte" && strength != "leve")
+                     return CommandResult::fail ("Força: forte ou leve."_t);
+
+                 const auto* info = dsp::findEffect ("comp");
+                 const auto* preset = dsp::findPreset ("comp", strength == "leve" ? "sidechain-soft" : "sidechain-duck");
+
+                 if (info == nullptr || preset == nullptr)
+                     return CommandResult::fail ("O compressor de sidechain não está no catálogo."_t);
+
+                 auto it = std::find_if (track->inserts.begin(), track->inserts.end(),
+                                         [] (const Insert& i) { return i.type == "comp" && i.preset.startsWith ("sidechain-"); });
+
+                 if (it == track->inserts.end())
+                 {
+                     if ((int) track->inserts.size() >= maxInserts)
+                         return CommandResult::fail ("A trilha do "_t + ch->name + " já tem os " + juce::String (maxInserts) + " efeitos. Remova um antes.");
+
+                     track->inserts.push_back (makeInsert (p, *info, preset));
+                     it = std::prev (track->inserts.end());
+                 }
+                 else
+                 {
+                     it->params = valuesFor (*info, preset);
+                     it->preset = preset->id;
+                     it->bypass = false;
+                 }
+
+                 it->sidechain = trigger->id;
+                 return CommandResult::success (object ({ { "track", track->id }, { "insert", it->id }, { "source", trigger->id } }));
+             } });
+
     //==========================================================================
     // Envios, papéis e trilhas de bus
 

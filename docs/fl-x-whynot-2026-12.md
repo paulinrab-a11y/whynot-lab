@@ -126,6 +126,7 @@ Feito em 07/12/2026. Código lido em `C:\Users\paulin\dev\wnl-formas` (branch ex
 | Trilhas dinâmicas (até 500), roteamento absoluto | tem (rota por id) | `mixer.addTrack`, `mixer.setOutput` | — | alto |
 | Envios pré e pós-fader ([Fruity Send](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Send.htm)) | tem | `mixer.setSend` (preFader) | — | alto |
 | Sidechain | tem (escolhido no slot) | `mixer.setInsertSidechain` | — | alto |
+| Sidechain em um clique (o 808 abaixa no kick, sem abrir o mixer) | **feito em 12/12** (extra-sidechain-clique): menu do canal no rack | `mixer.duck`, ChannelRack.cpp | P | alto |
 | 10 slots por trilha; slots dinâmicos (26.1.99) | tem (10) | Project.h `maxInserts` | — | médio |
 | PDC | tem (Tracktion Engine) | — | — | médio |
 | Exportar stems / split mixer tracks | tem | `project.exportStems` | — | alto |

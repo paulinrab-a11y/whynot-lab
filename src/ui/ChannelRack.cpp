@@ -1353,6 +1353,24 @@ void ChannelRack::showTapeMenu (int row)
         menu.addSubMenu ("Notas no ritmo de outro canal (o 808 seguindo o kick)"_t, rhythm);
     }
 
+    // sidechain em um clique (12/12): ids 9300 + linha (forte) e 9500 + linha (leve) do canal que dispara; o kick primeiro
+    if (rows.size() > 1)
+    {
+        juce::PopupMenu duck, soft;
+
+        for (int pass = 0; pass < 2; ++pass)   // os que têm "kick" no nome primeiro
+            for (size_t i = 0; i < rows.size(); ++i)
+                if ((int) i != row && rows[i].name.containsIgnoreCase ("kick") == (pass == 0))
+                {
+                    duck.addItem (9300 + (int) i, rows[i].name);
+                    soft.addItem (9500 + (int) i, rows[i].name);
+                }
+
+        duck.addSeparator();
+        duck.addSubMenu ("Leve (discreto)"_t, soft);
+        menu.addSubMenu ("Sidechain: abaixar quando outro canal toca"_t, duck);
+    }
+
     menu.addSeparator();
     menu.addItem (15, "Duplicar canal (com os passos e as notas)"_t);
     menu.addItem (3, "Remover canal");
@@ -1417,6 +1435,18 @@ void ChannelRack::showTapeMenu (int row)
                             if (choice == 9) showSamplerPanel (row);
                             if (choice == 13) placeInPlaylist (id);
                             if (choice == 15) app.run ("channel.duplicate", args ({ { "channel", id } }));
+
+                            if ((choice >= 9300 && choice < 9300 + (int) rowIds.size()) || (choice >= 9500 && choice < 9500 + (int) rowIds.size()))
+                            {
+                                const bool soft = choice >= 9500;
+                                const auto source = rowIds[(size_t) (choice - (soft ? 9500 : 9300))];
+                                const auto result = app.run ("mixer.duck", args ({ { "channel", id }, { "source", source },
+                                                                                   { "strength", soft ? "leve" : "forte" } }));
+
+                                if (onStatus)
+                                    onStatus (result.ok ? "Sidechain ligado: o canal abaixa a cada batida do outro (compressor na trilha dele, no mixer). Ctrl+Z volta."_t
+                                                        : result.error, ! result.ok);
+                            }
 
                             if (choice >= 9100 && choice < 9100 + (int) rowIds.size())
                             {

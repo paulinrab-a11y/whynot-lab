@@ -175,6 +175,11 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    o 808 ganha uma nota em cada batida do kick (os passos ligados e as notas dele), cada uma até a próxima batida, com a
    força da batida. As notas que o 808 tinha no padrão são trocadas. Depois é só subir ou descer as notas no piano roll.
    Ctrl+Z desfaz. Pela IA: `pianoroll.followRhythm {channel, from, key?}`.
+   **Sidechain em um clique (12/12):** botão direito no canal do 808, **Sidechain: abaixar quando outro canal toca** e
+   escolha o kick (os canais com "kick" no nome vêm primeiro; **Leve** dá o discreto). O compressor de sidechain entra na
+   trilha do mixer do 808, já disparado pela trilha do kick. Repetir troca a força do mesmo compressor, sem pôr outro.
+   Os dois canais precisam de trilhas próprias no mixer (as que o app cria sozinho servem). Ctrl+Z desfaz. Pela IA:
+   `mixer.duck {channel, source?, strength?}` (sem source, o canal com "kick" no nome; strength forte ou leve).
    **Humanizar a força dos passos (12/12):** botão direito no canal, **Preencher e girar passos > Humanizar a força**:
    cada passo ligado ganha ou perde até 20 de força, ao acaso, para o hat de trap não soar de máquina. Ctrl+Z desfaz. Pela
    IA: `steps.transform {channel, mode: "humanize", amount?, seed?}` (amount de 1 a 60; a mesma seed repete o resultado).

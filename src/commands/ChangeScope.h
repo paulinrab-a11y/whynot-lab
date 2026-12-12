@@ -119,7 +119,7 @@ namespace whynot::changescope
         "playlist.cutAt", "playlist.removeSpace", "playlist.insertSpace", "playlist.chopItem", "automation.addLane", "automation.shape",
         "automation.setPoints", "automation.removeLane", "automation.setTension", "mixer.setVolume", "mixer.setPan",
         "mixer.setMute", "mixer.setSolo", "mixer.setOutput", "mixer.rename", "mixer.addInsert", "mixer.moveInsert",
-        "mixer.setInsertParam", "mixer.setInsertBypass", "mixer.loadInsertPreset", "mixer.setInsertSidechain",
+        "mixer.setInsertParam", "mixer.setInsertBypass", "mixer.loadInsertPreset", "mixer.setInsertSidechain", "mixer.duck",
         "mixer.setSend", "mixer.removeSend", "mixer.setRole", "mixer.addTrack", "mixer.setMacro", "mixer.mapMacro",
         "mixer.unmapMacro", "mixer.setFrozen", "mixer.addPluginInsert", "channel.setMono", "channel.setOneShot",
         "channel.setChoke", "channel.setSwing", "channel.setGlide", "channel.setSampler", "channel.detectRoot",

@@ -178,6 +178,7 @@ void runExamplesSelfTest (SelfTestContext&);         // projetos de exemplo (12/
 void runBeginnerTipsSelfTest (SelfTestContext&);     // dicas para começar (12/12)
 void runPlayHintSelfTest (SelfTestContext&);         // o play que não toca nada (12/12)
 void runLoadSelfTest (SelfTestContext&);             // carga: 100 canais, 50 padrões (12/12)
+void runSidechainDuckSelfTest (SelfTestContext&);    // sidechain em um clique (12/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

@@ -47,6 +47,37 @@ inline int legato (std::vector<Note>& notes, const std::set<int>& ids)
     return changed;
 }
 
+/** Cortar sobreposições (12/12): como o legato, só que nunca estica: a nota que passa do começo da seguinte termina
+    nele, e a mais curta fica como está (o 808 gravado ao vivo, uma nota por vez). As notas de um acorde vão juntas.
+    Devolve quantas foram cortadas. */
+inline int trimOverlaps (std::vector<Note>& notes, const std::set<int>& ids)
+{
+    std::vector<int> starts;
+
+    for (auto& n : notes)
+        if (picked (ids, n))
+            starts.push_back (n.start);
+
+    std::sort (starts.begin(), starts.end());
+    int changed = 0;
+
+    for (auto& n : notes)
+    {
+        if (! picked (ids, n))
+            continue;
+
+        const auto next = std::upper_bound (starts.begin(), starts.end(), n.start);
+
+        if (next != starts.end() && n.start + n.length > *next)
+        {
+            n.length = *next - n.start;
+            ++changed;
+        }
+    }
+
+    return changed;
+}
+
 /** Juntar (Ctrl+G): notas da mesma tecla que se encostam ou se cruzam viram uma só, com o começo, a força
     e o slide da primeira. Devolve os ids das notas que saíram. */
 inline std::vector<int> glue (std::vector<Note>& notes, const std::set<int>& ids)

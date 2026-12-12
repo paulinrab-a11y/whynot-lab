@@ -419,7 +419,8 @@ void registerCompositionCommands (CommandRegistry& r)
                                                 "stretch (estica no tempo pelo factor: 2 = meia velocidade, 0,5 = dobro), "
                                                 "lengths (todas com a duração do rate: 1/32 a 1, o staccato), "
                                                 "thin (rareia: fica um começo a cada every, a partir de offset; o acorde conta como um), "
-                                                "shuffle (as notas trocam de tecla entre si, ao acaso, sem sair do lugar: as fatias trocam de ordem; seed repete) "
+                                                "shuffle (as notas trocam de tecla entre si, ao acaso, sem sair do lugar: as fatias trocam de ordem; seed repete), "
+                                                "trim (corta as sobreposições: a nota termina no começo da seguinte, sem esticar as curtas) "
                                                 "ou quantize (puxa as notas para a grade do rate, com força amount e o fim junto com ends)"_t },
                        { "ids", "array", false, "Ids das notas; ausente = todas as notas do canal no padrão"_t },
                        { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas); "
@@ -512,6 +513,10 @@ void registerCompositionCommands (CommandRegistry& r)
                          return CommandResult::fail ("Eixo desconhecido: "_t + axis + ". Use keys ou time."_t);
 
                      changed = axis == "keys" ? notetools::flipKeys (notes, ids) : notetools::flipTime (notes, ids);
+                 }
+                 else if (op == "trim")
+                 {
+                     changed = notetools::trimOverlaps (notes, ids);
                  }
                  else if (op == "shuffle")
                  {

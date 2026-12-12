@@ -239,6 +239,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/NoteShuffle.cpp
     src/app/selftest/NoteStretch.cpp
     src/app/selftest/NoteThin.cpp
+    src/app/selftest/NoteTrim.cpp
     src/app/selftest/NoteTune.cpp
     src/app/selftest/OggExport.cpp
     src/app/selftest/Palette.cpp

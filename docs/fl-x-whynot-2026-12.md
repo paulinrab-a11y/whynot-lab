@@ -114,7 +114,7 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 | Grupos e pastas de faixas | tem (04/12: `playlist.groupLanes`, `playlist.setLaneFolder`, `mixer.group`) | — | — | médio |
 | Split by channel (um padrão vira um bloco por canal) | tem: `playlist.splitByChannel` | — | P | médio |
 | Stem separation ([M/playlist_stemseparation.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist_stemseparation.htm)), com 6 stems na 26.1.99 | tem (`audio.separateStems`, separação local) | — | — | alto |
-| Deverb e declip por clipe (25.1, 26.1.99) | parcial: **declip feito em 12/12** (`audio.declip`, menu do bloco); deverb falta (há denoise de ventilador, chiado e rua) | src/dsp/Denoise.cpp | M | médio |
+| Deverb e declip por clipe (25.1, 26.1.99) | **feito em 12/12**: declip (`audio.declip`) e deverb (`audio.deverb`), os dois no menu do bloco (há também o denoise de ventilador, chiado e rua) | src/dsp/Denoise.cpp | M | médio |
 | Áudio → MIDI | tem | `audio.toMidi` | — | médio |
 | Fatiar o clipe por ataque | tem | `playlist.chopItem` | — | alto |
 | Detecção do tom da música | tem | `audio.detectKey` | — | alto |
@@ -208,7 +208,7 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 ## 3. O que falta e vale mais
 
 **O que de fato ainda falta, conferido em 12/12:** o compasso que muda ao longo da música,
-deverb por clipe, nome de nota personalizável,
+nome de nota personalizável,
 event editor, controladores de fórmula e de pico (envelope como modulador),
 performance mode e CLAP. A lista numerada abaixo é a de 07/12; os itens marcados como feitos ficam para o histórico.
 

@@ -106,6 +106,7 @@ namespace
         Entry { "audio.declip",               ok() },   // 12/12: escreve um WAV ao lado, o original fica
         Entry { "audio.detectBpm",            ok() },
         Entry { "audio.detectKey",            reading ("path") },   // um WAV ou MP3 no lugar do canal
+        Entry { "audio.deverb",               ok() },   // 12/12: escreve um WAV ao lado, o original fica
         Entry { "audio.devices",              ok() },
         Entry { "audio.downloadStemsModel",   confirm (stemsModel) },   // separação de stems (06/12)
         Entry { "audio.editNotes",            ok() },   // afinação nota a nota (27/10)

@@ -915,6 +915,7 @@ void PlaylistGrid::showBlockMenu (const juce::String& id)
         menu.addItem (30, "Tirar a curva de ganho"_t, ! item->gainCurve.empty());   // a curva (10/12) vem do audio.setGainCurve
         menu.addItem (31, "Quantizar nas batidas (grade de 1/16)"_t, ! item->locked);   // quantizar áudio (10/12)
         menu.addItem (33, "Tirar o estouro (picos chapados da voz)"_t, ! item->locked);   // declip (12/12)
+        menu.addItem (34, "Tirar o eco do quarto (voz gravada em casa)"_t, ! item->locked);   // deverb (12/12)
         menu.addSeparator();
         menu.addItem (25, "Acertar o BPM do projeto por este áudio"_t);
         menu.addItem (26, "BPM do projeto em dobro (o beat estava no meio tempo)"_t);
@@ -1071,6 +1072,14 @@ void PlaylistGrid::showBlockMenu (const juce::String& id)
             if (result.ok && safe->onStatus)
                 safe->onStatus (juce::String ((int) result.value["runs"]) + " picos estourados redesenhados, num WAV ao lado do original (Ctrl+Z volta)."_t,
                                 false);
+        }
+        else if (choice == 34)
+        {
+            result = safe->app.run ("audio.deverb", args ({ { "item", id } }));
+
+            if (result.ok && safe->onStatus)
+                safe->onStatus ("Eco do quarto tirado ("_t + juce::String ((double) result.value["reductionDb"], 1)
+                                    + " dB de cauda), num WAV ao lado do original (Ctrl+Z volta)."_t, false);
         }
         else if (choice == 31)
         {

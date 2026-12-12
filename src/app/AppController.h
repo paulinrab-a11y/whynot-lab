@@ -120,7 +120,7 @@ public:
     void setLiveChannel (const juce::String&) override;
     juce::String liveChannel() const override   { return liveChannelId; }
     bool liveNote (const juce::String& channel, int key, int velocity, bool on) override;
-    void setLiveScaleSnap (bool on) override   { scaleSnap = on; }
+    void setLiveScaleSnap (bool on) override;
     bool liveScaleSnap() const override        { return scaleSnap; }
     StepRecord stepRecord() const override                 { return stepRec; }
     void setStepRecord (const StepRecord& s) override      { stepRec = s; stepHeld.clear(); }

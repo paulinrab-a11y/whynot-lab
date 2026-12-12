@@ -181,6 +181,16 @@ public:
         mensagem, por um Timer próprio, sem esperar o service). Numa rajada, só o último valor de cada CC. */
     std::function<void (int channel, int cc, int value)> onLiveControl;
 
+    /** Encaixar na escala com o teclado MIDI físico (12/12): ligado, as notas do controlador deixam de tocar direto
+        pelo Tracktion e chegam aqui, na thread de mensagem, logo que chegam (sem esperar o service), para o app
+        encaixar e tocar. Custa o atraso da fila de mensagens (alguns ms). */
+    void setDirectNotes (bool on) noexcept          { directNotes.store (on, std::memory_order_relaxed); }
+    bool directNotesOn() const noexcept             { return directNotes.load (std::memory_order_relaxed); }
+    std::function<void (int key, int velocity, bool on)> onDirectNote;
+
+    /** Teste: uma nota do controlador pelo caminho direto, como se tivesse chegado de um aparelho. */
+    void simulateControllerNote (int key, int velocity, bool on)   { if (directNotesOn() && onDirectNote) onDirectNote (key, velocity, on); }
+
     /** A entrada de áudio: a placa (com janela) ou o autoteste chamam pushInput. */
     record::InputRecorder& input() noexcept          { return recorder; }
 
@@ -238,6 +248,7 @@ private:
     std::vector<std::unique_ptr<MidiTap>> midiTaps;   // um por controlador MIDI ligado
     juce::String liveChannelId;                 // o canal que os controladores tocam (vem do service)
     int midiDroppedTotal = 0;                   // desde que o app abriu (record.state)
+    std::atomic<bool> directNotes { false };    // as notas do controlador vão para o onDirectNote (encaixe na escala)
 
     int deviceRestartCount() const noexcept;
     te::InputDeviceInstance* monitorInput (bool fixLayout);

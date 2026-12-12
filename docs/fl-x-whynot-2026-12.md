@@ -88,7 +88,7 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 | Acordes a partir da seleção (26.1.99) | parcial (`ideas.detectChords` lê os acordes) | IdeasCommands.cpp | P | baixo |
 | Nome do acorde ao vivo enquanto toca (26.1) | **feito em 10/12**: o nome do acorde das teclas apertadas, no visor (`liveChordName`) | `audio.detectKey`, BeatKey.cpp | P | baixo |
 | Destaque de escala e snap na escala | tem | `project.setKey`, PianoRoll.cpp | — | alto |
-| Snap da **entrada MIDI** na escala (24.1) | parcial (`live.setScaleSnap`: o teclado do computador e o `live.note` encaixam na escala; o teclado MIDI físico ainda toca direto pelo motor) | AppController.cpp (entrada MIDI ao vivo, ~2456) | P | médio |
+| Snap da **entrada MIDI** na escala (24.1) | **feito em 12/12**: `live.setScaleSnap` vale para o teclado do computador, o `live.note` e o teclado MIDI físico | AppController.cpp (entrada MIDI ao vivo, ~2456) | P | médio |
 | Note repeat no piano roll (24.1) | parcial (roll só no passo) | NoteTools.h | P | médio |
 | Pitch bend, mod e pan por nota; release por nota | parcial (pitch e mod: tem; pan só vem do passo; release falta) | Project.h `Note`; `pianoroll.setNoteCurve` | P | baixo |
 | Mudo de nota | tem | `pianoroll.transform op=mute` | — | baixo |
@@ -208,8 +208,8 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 ## 3. O que falta e vale mais
 
 **O que de fato ainda falta, conferido em 12/12:** o compasso que muda ao longo da música, a prévia de MIDI no
-navegador, deverb e declip por clipe, note repeat no piano roll, release e pan por nota, nome de nota personalizável, o
-teclado MIDI físico encaixando na escala, event editor, controladores de fórmula e de pico (envelope como modulador),
+navegador, deverb e declip por clipe, note repeat no piano roll, release e pan por nota, nome de nota personalizável,
+event editor, controladores de fórmula e de pico (envelope como modulador),
 performance mode e CLAP. A lista numerada abaixo é a de 07/12; os itens marcados como feitos ficam para o histórico.
 
 Ordenado pelo valor para trap/funk/phonk/rap dividido pelo tamanho. Ficam de fora o que já está em PR ou em andamento.

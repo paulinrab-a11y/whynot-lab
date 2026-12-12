@@ -142,6 +142,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runAutoPanSelfTest (ctx);
     runVoiceChainSelfTest (ctx);
     runVocoderSelfTest (ctx);
+    runMidiScaleSnapSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

@@ -62,7 +62,7 @@ struct RecordEngine::DeviceInput : juce::AudioIODeviceCallback
 /** As notas de um controlador MIDI ligado (thread do MIDI do aparelho). O Tracktion entrega cada
     mensagem já carimbada no relógio da placa, mais a latência de saída; a fila sem trava leva a nota
     para a thread de mensagem. Um aparelho por fila: um produtor só. */
-struct RecordEngine::MidiTap : te::InputDeviceInstance::Consumer
+struct RecordEngine::MidiTap : te::InputDeviceInstance::Consumer, private juce::AsyncUpdater
 {
     struct Event
     {
@@ -82,18 +82,35 @@ struct RecordEngine::MidiTap : te::InputDeviceInstance::Consumer
     std::array<std::atomic<int>, 16 * 120> latest {};
     std::atomic<bool> anyControl { false };
 
-    explicit MidiTap (te::InputDeviceInstance& i) : instance (&i)   { i.addConsumer (this); }
+    MidiTap (te::InputDeviceInstance& i, RecordEngine& o) : instance (&i), owner (o)   { i.addConsumer (this); }
 
     ~MidiTap() override
     {
         if (auto* i = instance.get())
             i->removeConsumer (this);
+
+        cancelPendingUpdate();
     }
 
     void handleIncomingMidiMessage (const juce::MidiMessage& m, te::MPESourceID) override
     {
-        if (m.isNoteOnOrOff() && ! events.push ({ m.getTimeStamp(), m.getNoteNumber(), m.getVelocity(), m.isNoteOn() }))
-            dropped.fetch_add (1, std::memory_order_relaxed);   // fila cheia: conta, para o aviso
+        if (m.isNoteOnOrOff())
+        {
+            const Event e { m.getTimeStamp(), m.getNoteNumber(), m.getVelocity(), m.isNoteOn() };
+
+            // encaixe na escala: a nota vai já para a thread de mensagem (um PostMessage por nota, não por CC)
+            if (owner.directNotes.load (std::memory_order_relaxed))
+            {
+                if (direct.push (e))
+                    triggerAsyncUpdate();
+                else
+                    dropped.fetch_add (1, std::memory_order_relaxed);
+            }
+            else if (! events.push (e))
+            {
+                dropped.fetch_add (1, std::memory_order_relaxed);   // fila cheia: conta, para o aviso
+            }
+        }
 
         // o CC vai para o MIDI learn; os de modo (120 a 127: all notes off, reset...) não são knobs
         if (m.isController() && m.getControllerNumber() < 120 && m.getChannel() >= 1 && m.getChannel() <= 16)
@@ -105,8 +122,17 @@ struct RecordEngine::MidiTap : te::InputDeviceInstance::Consumer
         }
     }
 
+    void handleAsyncUpdate() override
+    {
+        for (Event e {}; direct.pop (e);)
+            if (owner.onDirectNote)
+                owner.onDirectNote (e.key, e.velocity, e.on);
+    }
+
     juce::WeakReference<te::InputDeviceInstance> instance;
+    RecordEngine& owner;
     audio::SpscQueue<Event, 512> events;
+    audio::SpscQueue<Event, 512> direct;   // as do encaixe na escala
     std::atomic<int> dropped { 0 };
 };
 
@@ -691,7 +717,7 @@ void RecordEngine::syncMidiTaps()
 
     for (auto* in : physical)
         if (std::none_of (midiTaps.begin(), midiTaps.end(), [in] (const std::unique_ptr<MidiTap>& t) { return t->instance.get() == in; }))
-            midiTaps.push_back (std::make_unique<MidiTap> (*in));
+            midiTaps.push_back (std::make_unique<MidiTap> (*in, *this));
 
     // o Timer dos CCs só anda com algum controlador ligado
     if (midiTaps.empty())

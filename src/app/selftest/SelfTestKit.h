@@ -182,6 +182,7 @@ void runSidechainDuckSelfTest (SelfTestContext&);    // sidechain em um clique (
 void runAutoPanSelfTest (SelfTestContext&);          // auto pan e tremolo no Picote (12/12)
 void runVoiceChainSelfTest (SelfTestContext&);       // voz pronta: a trilha da gravação com a cadeia de voz (12/12)
 void runVocoderSelfTest (SelfTestContext&);          // vocoder, a voz robô do funk (12/12)
+void runMidiScaleSnapSelfTest (SelfTestContext&);    // teclado MIDI físico encaixando na escala (12/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

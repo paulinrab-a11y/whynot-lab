@@ -454,7 +454,7 @@ Pela IA ou pelo terminal: `library.list`, `library.refresh`, `library.renderPrev
 - **Teclado-piano (Ctrl+T)**: a fileira Z S X D C V G B H N J M é uma oitava, e a vírgula dá o Dó seguinte. A de cima, Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P, vai do Dó central (Q, igual à vírgula) até o Mi 5 (P). Ligado, ele aparece aceso no pé da janela.
   - Os atalhos de uma tecla só (como o L do PAT/SONG) ficam desligados, como no FL. Espaço, as teclas F e os atalhos com Ctrl ou Alt continuam.
   - Num campo de texto (a busca, por exemplo) as letras escrevem, não tocam.
-- **Encaixar na escala ao tocar** (paleta Ctrl+Shift+P, "escala ao tocar", ou `live.setScaleSnap { on? }`; sem `on`, alterna): as notas do teclado-piano e do `live.note` caem na escala do projeto, na nota mais perto (empate: a de baixo). O som, a gravação e o Capture MIDI recebem a nota já encaixada, e a soltura vai para a nota que soou mesmo se o tom mudar no meio. Vale até fechar o app.
+- **Encaixar na escala ao tocar** (paleta Ctrl+Shift+P, "escala ao tocar", ou `live.setScaleSnap { on? }`; sem `on`, alterna): as notas do teclado-piano, do `live.note` e (12/12) do teclado MIDI físico caem na escala do projeto, na nota mais perto (empate: a de baixo). O som, a gravação e o Capture MIDI recebem a nota já encaixada, e a soltura vai para a nota que soou mesmo se o tom mudar no meio. Vale até fechar o app. Com o encaixe ligado, o teclado MIDI físico passa pela thread de mensagem em vez de tocar direto: some alguns ms de atraso; desligue para tocar sem atraso.
   - O teclado MIDI físico não encaixa: ele toca pelo motor direto, e encaixar ali atrasaria o som. Use o "Levar as notas para a escala do tom" do piano roll depois de gravar.
 
 ## 7f. Versões, autosave e recuperação

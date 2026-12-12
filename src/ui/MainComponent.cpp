@@ -1589,6 +1589,7 @@ void MainComponent::showFileMenu()
         menu.addSubMenu ("Apagar template"_t, remove, remove.getNumItems() > 0);
     }
     menu.addItem ("Limpar o projeto (tirar o que não é usado)..."_t, [this] { cleanupProject(); });
+    menu.addItem ("Checar a mix (volume e mono)..."_t, [this] { checkMix(); });   // 12/12: para o iniciante, antes de exportar
     menu.addSeparator();
     add ("export.wav", "Exportar WAV...", [this] { showExport (ExportDialog::Format::wav); });
     add ("export.mp3", "Exportar MP3...", [this] { showExport (ExportDialog::Format::mp3); });
@@ -1813,6 +1814,22 @@ void MainComponent::saveNewVersion()
 
     const auto result = app.run ("project.saveNewVersion");
     showStatus (result.ok ? "Versão nova salva: "_t + juce::File (result.value["path"].toString()).getFileName() : result.error, ! result.ok);
+}
+
+void MainComponent::checkMix()
+{
+    // renderiza a música (a playlist no modo SONG, o padrão no PAT) e mostra o que está bom e o que fazer
+    showStatus ("Checando a mix: renderizando a música..."_t, false);
+    const auto result = app.run ("project.checkMix");
+
+    if (! result.ok)
+    {
+        showStatus (result.error, true);
+        return;
+    }
+
+    showStatus ("Mix checada."_t, false);
+    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Checar a mix"_t, result.value["report"].toString(), "Ok", this);
 }
 
 void MainComponent::cleanupProject()

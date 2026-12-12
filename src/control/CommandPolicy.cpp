@@ -330,6 +330,7 @@ namespace
         Entry { "plugins.unblock",            blocked ("libera um plugin que já travou ou derrubou o app") },
         Entry { "project.autosave",           ok() },
         Entry { "project.checkLoudness",      ok() },   // checar o volume (12/12): só renderiza num arquivo temporário e mede
+        Entry { "project.checkMix",           ok() },   // checar a mix (12/12): o volume e o mono num render só
         Entry { "project.checkMono",          ok() },   // checar o mono (12/12): idem
         Entry { "project.cleanup",            ok() },   // limpar o projeto (07/12): um passo de desfazer
         Entry { "project.exportFlac",         writing ("path", ".flac") },   // FLAC (10/12)

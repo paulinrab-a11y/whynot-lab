@@ -2,6 +2,7 @@
 #include "../automation/Macros.h"
 #include "../dsp/FxCatalog.h"
 #include "../dsp/MixCheck.h"
+#include "MixReport.h"
 #include "../engine/UserMix.h"
 
 #include <optional>
@@ -491,6 +492,65 @@ namespace
 
         return object ({ { "macro", index + 1 }, { "name", macros::displayName (mac, index) }, { "value", mac.value }, { "links", links } });
     }
+
+    // Checar a mix (12/12): o veredito do volume e do mono em palavras de iniciante
+    juce::var loudnessVerdict (const dsp::LoudnessReport& m, float target)
+{
+    auto round1 = [] (float v) { return juce::roundToInt (v * 10.0f) / 10.0; };
+    const float diff = target - m.integrated;   // + = falta volume
+    const auto db = juce::String (std::abs (diff), 1) + " dB";
+    juce::String verdict, advice;
+
+    if (std::abs (diff) <= 1.0f)
+    {
+        verdict = "no alvo";
+        advice = "O volume está no alvo do streaming. Não precisa mexer."_t;
+    }
+    else if (diff > 0.0f)
+    {
+        verdict = "baixo";
+        advice = "Está "_t + db + " abaixo do alvo: o streaming não sobe a música, ela vai soar mais baixa que as outras. "
+                 "Suba o ganho do limitador do master em uns "_t + db + "."_t;
+    }
+    else
+    {
+        verdict = "alto";
+        advice = "Está "_t + db + " acima do alvo: o streaming vai baixar a música "_t + db + " e o volume extra só tira "
+                 "a força das batidas. Pode baixar o ganho do limitador do master."_t;
+    }
+
+    const bool peakHigh = m.truePeak > -1.0f;
+
+    if (peakHigh)
+        advice << " " << "O pico passa de -1 dBTP: ponha o teto do limitador em -1 dB para não distorcer no MP3 e no streaming."_t;
+
+    return object ({ { "integrated", round1 (m.integrated) }, { "shortTermMax", round1 (m.shortTermMax) },
+                     { "truePeak", round1 (m.truePeak) }, { "target", round1 (target) },
+                     { "diffDb", round1 (diff) }, { "verdict", verdict }, { "peakHigh", peakHigh }, { "advice", advice } });
+}
+
+juce::var monoVerdict (const dsp::MonoReport& m)
+{
+    auto round2 = [] (float v) { return juce::roundToInt (v * 100.0f) / 100.0; };
+    juce::StringArray problems;
+
+    if (m.correlation < 0.0f)
+        problems.add ("A fase está invertida entre os lados (correlação "_t + juce::String (m.correlation, 2)
+                      + "): em mono, partes da música somem. Procure o efeito de estéreo largo ou o sample com a fase trocada."_t);
+
+    if (m.monoLossDb > 3.0f)
+        problems.add ("Em mono a música cai "_t + juce::String (m.monoLossDb, 1)
+                      + " dB: no celular vai soar fraca. Diminua o estéreo dos efeitos de alargar."_t);
+
+    if (m.lowCorrelation < 0.8f)
+        problems.add ("O grave está aberto em estéreo (correlação "_t + juce::String (m.lowCorrelation, 2)
+                      + " abaixo de 150 Hz): deixe o 808 e o kick no centro, sem efeito de estéreo."_t);
+
+    const auto advice = problems.isEmpty() ? juce::String ("A mix funciona em mono: nada some quando os lados se somam."_t)
+                                           : problems.joinIntoString (" ");
+    return object ({ { "correlation", round2 (m.correlation) }, { "lowCorrelation", round2 (m.lowCorrelation) },
+                     { "monoLossDb", round2 (m.monoLossDb) }, { "ok", problems.isEmpty() }, { "advice", advice } });
+}
 }
 
 void registerMixCommands (CommandRegistry& r)
@@ -510,27 +570,7 @@ void registerMixCommands (CommandRegistry& r)
                  if (audio.getMagnitude (0, audio.getNumSamples()) < 1.0e-4f)
                      return CommandResult::fail ("Não há som para medir: ponha notas no padrão ou blocos na playlist."_t);
 
-                 const auto m = dsp::measureMono (audio, rate);
-                 auto round2 = [] (float v) { return juce::roundToInt (v * 100.0f) / 100.0; };
-                 juce::StringArray problems;
-
-                 if (m.correlation < 0.0f)
-                     problems.add ("A fase está invertida entre os lados (correlação "_t + juce::String (m.correlation, 2)
-                                   + "): em mono, partes da música somem. Procure o efeito de estéreo largo ou o sample com a fase trocada."_t);
-
-                 if (m.monoLossDb > 3.0f)
-                     problems.add ("Em mono a música cai "_t + juce::String (m.monoLossDb, 1)
-                                   + " dB: no celular vai soar fraca. Diminua o estéreo dos efeitos de alargar."_t);
-
-                 if (m.lowCorrelation < 0.8f)
-                     problems.add ("O grave está aberto em estéreo (correlação "_t + juce::String (m.lowCorrelation, 2)
-                                   + " abaixo de 150 Hz): deixe o 808 e o kick no centro, sem efeito de estéreo."_t);
-
-                 const auto advice = problems.isEmpty() ? juce::String ("A mix funciona em mono: nada some quando os lados se somam."_t)
-                                                        : problems.joinIntoString (" ");
-                 return CommandResult::success (object ({ { "correlation", round2 (m.correlation) }, { "lowCorrelation", round2 (m.lowCorrelation) },
-                                                          { "monoLossDb", round2 (m.monoLossDb) }, { "ok", problems.isEmpty() },
-                                                          { "advice", advice } }));
+                 return CommandResult::success (monoVerdict (dsp::measureMono (audio, rate)));
              } });
 
     // checar o volume (12/12): a música inteira medida como sai no export, contra o alvo do streaming, com o que fazer
@@ -556,38 +596,36 @@ void registerMixCommands (CommandRegistry& r)
                  if (m.integrated <= -70.0f)
                      return CommandResult::fail ("Não há som para medir: ponha notas no padrão ou blocos na playlist."_t);
 
-                 auto round1 = [] (float v) { return juce::roundToInt (v * 10.0f) / 10.0; };
-                 const float diff = target - m.integrated;   // + = falta volume
-                 const auto db = juce::String (std::abs (diff), 1) + " dB";
-                 juce::String verdict, advice;
+                 return CommandResult::success (loudnessVerdict (m, target));
+             } });
 
-                 if (std::abs (diff) <= 1.0f)
-                 {
-                     verdict = "no alvo";
-                     advice = "O volume está no alvo do streaming. Não precisa mexer."_t;
-                 }
-                 else if (diff > 0.0f)
-                 {
-                     verdict = "baixo";
-                     advice = "Está "_t + db + " abaixo do alvo: o streaming não sobe a música, ela vai soar mais baixa que as outras. "
-                              "Suba o ganho do limitador do master em uns "_t + db + "."_t;
-                 }
-                 else
-                 {
-                     verdict = "alto";
-                     advice = "Está "_t + db + " acima do alvo: o streaming vai baixar a música "_t + db + " e o volume extra só tira "
-                              "a força das batidas. Pode baixar o ganho do limitador do master."_t;
-                 }
+    // checar a mix (12/12): o volume e o mono com um render só (o painel Arquivo > Checar a mix)
+    r.add ({ "project.checkMix", "Checar a mix"_t,
+             schema ({ { "target", "number", false, "Alvo em LUFS, -24 a -6 (padrão -14)"_t },
+                       { "song", "boolean", false, "Medir a playlist; padrão = o modo PAT/SONG atual"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 const float target = (float) params::number (a, "target", -14.0);
 
-                 const bool peakHigh = m.truePeak > -1.0f;
+                 if (target < -24.0f || target > -6.0f)
+                     return CommandResult::fail ("O alvo vai de -24 a -6 LUFS."_t);
 
-                 if (peakHigh)
-                     advice << " " << "O pico passa de -1 dBTP: ponha o teto do limitador em -1 dB para não distorcer no MP3 e no streaming."_t;
+                 const auto& p = c.model.get();
+                 juce::AudioBuffer<float> audio;
+                 double rate = 0.0;
 
-                 return CommandResult::success (object ({ { "integrated", round1 (m.integrated) }, { "shortTermMax", round1 (m.shortTermMax) },
-                                                          { "truePeak", round1 (m.truePeak) }, { "target", round1 (target) },
-                                                          { "diffDb", round1 (diff) }, { "verdict", verdict }, { "peakHigh", peakHigh },
-                                                          { "advice", advice } }));
+                 if (! c.app.renderMix (p, params::boolean (a, "song", p.songMode), audio, rate))
+                     return CommandResult::fail ("Não deu para renderizar a música."_t);
+
+                 const auto m = dsp::measureLoudness (audio, rate);
+
+                 if (m.integrated <= -70.0f)
+                     return CommandResult::fail ("Não há som para medir: ponha notas no padrão ou blocos na playlist."_t);
+
+                 const auto loudness = loudnessVerdict (m, target);
+                 const auto mono = monoVerdict (dsp::measureMono (audio, rate));
+                 return CommandResult::success (object ({ { "loudness", loudness }, { "mono", mono },
+                                                          { "report", mixReportText (loudness, mono) } }));
              } });
 
     r.add ({ "mixer.compare", "Comparar sem efeitos"_t,

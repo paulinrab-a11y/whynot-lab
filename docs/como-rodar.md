@@ -129,6 +129,10 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    roll, chance, tom e pan junto) e **Inverter** liga os desligados e desliga os ligados (o contratempo do kick vira hat).
    Ctrl+Z volta. Pela IA: `steps.transform {channel, mode: "reverse" | "invert"}`.
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
+   **Checar a mix (12/12):** menu **Arquivo > Checar a mix (volume e mono)...**, antes de exportar: renderiza a música
+   (a playlist no modo SONG, o padrão no PAT) e mostra numa janela o volume contra o alvo do streaming (-14 LUFS) e o
+   mono, cada um com o que fazer. Pela IA: `project.checkMix {target?, song?}`, que dá as duas partes e o relatório
+   em texto com um render só.
    **Checar o volume (12/12):** `project.checkLoudness {target?, song?}` renderiza a música como ela sai no export e mede
    o LUFS integrado, o trecho mais alto e o pico real, contra o alvo do streaming (-14 LUFS por padrão). Devolve o
    veredito (baixo, no alvo ou alto), quantos dB faltam ou sobram e o que fazer no limitador do master, em palavras de

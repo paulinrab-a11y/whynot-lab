@@ -209,6 +209,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/BpmLive.cpp
     src/app/selftest/ChannelDuplicate.cpp
     src/app/selftest/CheckLoudness.cpp
+    src/app/selftest/CheckMix.cpp
     src/app/selftest/CheckMono.cpp
     src/app/selftest/CommandParams.cpp
     src/app/selftest/Cleanup.cpp

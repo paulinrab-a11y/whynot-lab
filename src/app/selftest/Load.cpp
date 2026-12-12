@@ -192,6 +192,30 @@ void runLoadSelfTest (SelfTestContext& ctx)
     const auto current = model.get().currentPattern;
     const double tSame = medianMs (11, [&] (int) { app.run ("pattern.select", args ({ { "pattern", current } })); });
     const double tSync = medianMs (5, [&] (int) { app.getProjector().sync (model.get(), model.projectFolder()); });
+    juce::String syncParts;
+
+    for (auto& [name, t] : app.getProjector().lastSyncTimes)
+        syncParts << juce::String::fromUTF8 (name) << " " << ms (t) << ", ";
+
+    rep.check (true, "o motor reconciliando sem mudança, por etapa: "_t + syncParts.dropLastCharacters (2));
+
+    // as fotos do desfazer: o texto dos padrões que não mudaram sai do guardado (12/12)
+    {
+        // o duplicar e o desfazer de canal acima trocaram o rack: o primeiro comando escreve os 50 padrões de novo
+        app.run ("steps.set", args ({ { "channel", kick }, { "index", 6 }, { "on", true } }));
+        const auto counts0 = app.getCommands().patternJsonCount();
+        app.run ("steps.set", args ({ { "channel", kick }, { "index", 5 }, { "on", true } }));
+        app.run ("steps.set", args ({ { "channel", kick }, { "index", 5 }, { "on", false } }));
+        const auto counts1 = app.getCommands().patternJsonCount();
+        wnl::PatternJsonCache cache;
+        (void) wnl::toJson (model.get(), &cache);
+        const double tCached = medianMs (5, [&] (int) { (void) wnl::toJson (model.get(), &cache); });
+        const bool same = wnl::toJson (model.get(), &cache) == wnl::toJson (model.get());
+        rep.check (same && counts1.second - counts0.second <= 2 && tCached < 0.75 * tJson,
+                   "foto com o texto guardado dos padrões "_t + ms (tCached) + " (inteira " + ms (tJson) + "), igual byte a byte; em 2 passos, "
+                       + juce::String (counts1.first - counts0.first) + " padrões do guardado e " + juce::String (counts1.second - counts0.second)
+                       + " escritos");
+    }
 
     const int reused = reuse1.first - reuse0.first, missed = reuse1.second - reuse0.second;
     rep.check (reused >= 18, "a foto do antes reaproveitada da do comando anterior: "_t + juce::String (reused) + " vezes, "

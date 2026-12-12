@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../model/ProjectModel.h"
+#include "../model/WnlFormat.h"
 #include "ChangeScope.h"
 #include "Params.h"
 
@@ -370,6 +371,8 @@ public:
     bool canUndo() const               { return undoManager.canUndo(); }
     /** Quantas vezes a foto do antes saiu da do comando anterior, e quantas precisou do toJson (teste de carga). */
     std::pair<int, int> snapshotReuseCount() const noexcept   { return { snapshotReuses, snapshotMisses }; }
+    /** Padrões que saíram do texto guardado nas fotos, e os que foram escritos de novo (teste de carga). */
+    std::pair<int, int> patternJsonCount() const noexcept     { return { jsonCache.hits, jsonCache.misses }; }
     bool canRedo() const               { return undoManager.canRedo(); }
     juce::String undoDescription() const   { return undoManager.getUndoDescription(); }
     juce::String redoDescription() const   { return undoManager.getRedoDescription(); }
@@ -444,6 +447,7 @@ private:
     std::optional<Project> lastSnapshotProject;
     juce::String lastSnapshotJson;
     int snapshotReuses = 0, snapshotMisses = 0;
+    wnl::PatternJsonCache jsonCache;   // o texto dos padrões que não mudaram, para as fotos (carga, 12/12)
 };
 
 /** Registra todos os comandos da entrega 3.1. */

@@ -1772,6 +1772,11 @@ namespace
 
         juce::String toString()   { return out.toUTF8(); }
 
+        // o texto de um padrão, para guardar e escrever de novo igual (PatternJsonCache)
+        size_t position() const   { return out.getDataSize(); }
+        std::string bytesFrom (size_t start) const   { return std::string (static_cast<const char*> (out.getData()) + start, out.getDataSize() - start); }
+        void raw (const std::string& text)   { out.write (text.data(), text.size()); }
+
     private:
         struct Level { bool array; bool empty; };
 
@@ -2033,6 +2038,11 @@ static void writePlaylist (JsonWriter& w, const std::vector<PlaylistTrack>& trac
 
 juce::String toJson (const Project& p)
 {
+    return toJson (p, nullptr);
+}
+
+juce::String toJson (const Project& p, PatternJsonCache* cache)
+{
     // Mesma ordem de chaves e mesmos campos opcionais do toJsonReference (acima): o texto sai igual.
     JsonWriter w;
     w.beginObject();
@@ -2278,9 +2288,9 @@ juce::String toJson (const Project& p)
     w.key ("patterns").beginArray();
     std::vector<const juce::String*> writtenLanes;
 
-    for (auto& pat : p.patterns)
+    auto writePattern = [&] (const Pattern& pat)
     {
-        w.item().beginObject();
+        w.beginObject();
         w.member ("id", pat.id);
         w.member ("name", pat.name);
         w.member ("lengthSteps", pat.lengthSteps);
@@ -2433,7 +2443,54 @@ juce::String toJson (const Project& p)
 
         w.endObject();
         w.endObject();
+    };
+
+    if (cache != nullptr)
+    {
+        std::vector<juce::String> ids;
+        ids.reserve (p.channels.size());
+
+        for (auto& c : p.channels)
+            ids.push_back (c.id);
+
+        if (ids != cache->channelIds)   // as raias saem na ordem dos canais: outro rack, outro texto
+        {
+            cache->patterns.clear();
+            cache->channelIds = std::move (ids);
+        }
     }
+
+    std::set<juce::String> written;
+
+    for (auto& pat : p.patterns)
+    {
+        w.item();
+
+        if (cache == nullptr)
+        {
+            writePattern (pat);
+            continue;
+        }
+
+        written.insert (pat.id);
+        const auto it = cache->patterns.find (pat.id);
+
+        if (it != cache->patterns.end() && it->second.first == pat)
+        {
+            w.raw (it->second.second);
+            ++cache->hits;
+            continue;
+        }
+
+        const auto start = w.position();
+        writePattern (pat);
+        cache->patterns[pat.id] = { pat, w.bytesFrom (start) };
+        ++cache->misses;
+    }
+
+    if (cache != nullptr)   // padrão apagado: o texto dele sai da memória
+        for (auto it = cache->patterns.begin(); it != cache->patterns.end();)
+            it = written.count (it->first) == 0 ? cache->patterns.erase (it) : std::next (it);
 
     w.endArray();
 

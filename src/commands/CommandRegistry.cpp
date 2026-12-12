@@ -446,8 +446,8 @@ CommandResult CommandRegistry::run (const juce::String& id, const juce::var& p)
 
     const bool reuse = lastSnapshotProject.has_value() && *lastSnapshotProject == previous;
     ++(reuse ? snapshotReuses : snapshotMisses);
-    const auto before = reuse ? lastSnapshotJson : wnl::toJson (previous);
-    const auto after = wnl::toJson (model.get());
+    const auto before = reuse ? lastSnapshotJson : wnl::toJson (previous, &jsonCache);
+    const auto after = wnl::toJson (model.get(), &jsonCache);
     lastSnapshotProject = model.get();
     lastSnapshotJson = after;
 
@@ -504,7 +504,7 @@ CommandResult CommandRegistry::runBatch (const juce::Array<juce::var>& steps, co
             break;
         }
 
-    const auto before = wnl::toJson (model.get());
+    const auto before = wnl::toJson (model.get(), &jsonCache);
     juce::Array<juce::var> results;
 
     {
@@ -525,7 +525,7 @@ CommandResult CommandRegistry::runBatch (const juce::Array<juce::var>& steps, co
                 auto error = "Passo "_t + juce::String (i + 1) + " (" + step["id"].toString() + "): " + result.error;
 
                 // o passo que falhou já voltou sozinho; os anteriores voltam com a foto de antes
-                if (wnl::toJson (model.get()) != before)
+                if (wnl::toJson (model.get(), &jsonCache) != before)
                     if (const auto back = applySnapshot (before); back.failed())
                         error += " (e o projeto não voltou ao estado de antes do lote: "_t + back.getErrorMessage() + ")";
 
@@ -536,7 +536,7 @@ CommandResult CommandRegistry::runBatch (const juce::Array<juce::var>& steps, co
         }
     }
 
-    if (const auto after = wnl::toJson (model.get()); after != before)
+    if (const auto after = wnl::toJson (model.get(), &jsonCache); after != before)
     {
         undoManager.beginNewTransaction (title);
         undoManager.perform (new SnapshotAction (*this, before, after, true));
@@ -618,8 +618,8 @@ void CommandRegistry::endGesture()
         return;
 
     // as fotos do gesto inteiro, num passo só (a transação abriu no beginGesture)
-    const auto before = wnl::toJson (*gestureStart);
-    const auto after = wnl::toJson (model.get());
+    const auto before = wnl::toJson (*gestureStart, &jsonCache);
+    const auto after = wnl::toJson (model.get(), &jsonCache);
     gestureStart.reset();
 
     if (before != after)

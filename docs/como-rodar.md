@@ -136,6 +136,8 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    ficam na seção "Carga" do relatório. O autoteste falha se o normalise (que roda em todo comando) voltar a custar
    três quartos de uma foto do desfazer. Um comando que não muda nada não tira foto do desfazer, e a foto do antes sai
    da do comando anterior quando o projeto continua igual a ela (o relatório conta quantas vezes).
+   As fotos escrevem de novo só o padrão que mudou: o texto dos outros sai do guardado, igual byte a byte (o relatório
+   mostra quantos), e o relatório traz o tempo de cada etapa do motor reconciliando o projeto.
    **O play que não toca nada (12/12):** apertou play e nada vai tocar? O pé da tela diz por quê e o que fazer: o padrão
    está vazio, os canais estão no mudo, ou o modo é SONG com a playlist vazia (aperte PAT ou arraste o padrão para a
    playlist).

@@ -481,17 +481,28 @@ void Projector::sync (const Project& p, const juce::File& projectFolder)
     const juce::ScopedValueSetter<bool> applying (applyingParameters, true);   // gravar automação: não é a pessoa
     songMode = mode == Mode::song || (mode == Mode::followProject && p.songMode);
 
-    syncTempo (p);
+    lastSyncTimes.clear();
+    auto mark = juce::Time::getMillisecondCounterHiRes();
+    auto timed = [this, &mark] (const char* name)
+    {
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        lastSyncTimes.emplace_back (name, now - mark);
+        mark = now;
+    };
+
+    syncTempo (p);                      timed ("tempo");
     planSolo (p);       // antes da saída e dos envios: a fonte de sidechain calada pelo solo vai para a trilha escondida
-    syncMixer (p);
-    syncChannels (p, projectFolder);
-    syncRouting (p);
+    syncMixer (p);                      timed ("mixer");
+    syncChannels (p, projectFolder);    timed ("canais");
+    syncRouting (p);                    timed ("rotas");
     syncSends (p);      // antes dos inserts: o retorno de envio fica no começo da trilha
-    syncInserts (p);
+    syncInserts (p);                    timed ("envios e inserts");
     syncMuteSolo (p);
-    syncAudition();
+    syncAudition();                     timed ("mudo e solo");
     syncAutomation (p);   // depois dos inserts: as curvas moram nos plugins
+    timed ("automação");
     syncFreeze (p);       // por último: renderiza o que já está montado
+    timed ("congelar");
 
     edit.clickTrackEnabled = p.metronome;
 

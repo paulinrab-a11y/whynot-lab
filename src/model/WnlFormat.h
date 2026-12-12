@@ -2,6 +2,8 @@
 
 #include "Project.h"
 
+#include <string>
+
 namespace whynot::wnl
 {
 
@@ -13,6 +15,19 @@ constexpr int currentSchemaVersion = 4;
 
 /** Projeto → texto JSON, com chaves em ordem fixa e indentação estável (diff limpo). */
 juce::String toJson (const Project&);
+
+/** O texto de cada padrão do último toJson (carga, 12/12). Um padrão igual ao guardado (o == confere tudo), com os
+    mesmos canais na mesma ordem, sai do texto guardado em vez de ser escrito de novo: num projeto de 100 canais e
+    50 padrões, um comando muda um padrão e os outros 49 não. O texto sai igual, byte a byte. Não é thread-safe:
+    cada dono (o desfazer) tem o seu. */
+struct PatternJsonCache
+{
+    std::vector<juce::String> channelIds;
+    std::map<juce::String, std::pair<Pattern, std::string>> patterns;   // id do padrão -> o padrão e o texto dele
+    int hits = 0, misses = 0;
+};
+
+juce::String toJson (const Project&, PatternJsonCache*);
 
 /** O mesmo texto do toJson, pelo caminho antigo (árvore de juce::var e juce::JSON). Mais lento: existe só
     para o autoteste provar que o toJson escreve igual, byte a byte. Campo novo no .wnl entra nos dois. */

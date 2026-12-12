@@ -53,6 +53,9 @@ public:
 
     void sync (const Project&, const juce::File& projectFolder);
 
+    /** O tempo de cada etapa do último sync, em ms, na ordem (o teste de carga mostra onde pesa, 12/12). */
+    std::vector<std::pair<const char*, double>> lastSyncTimes;
+
     /** Uma passada do padrão atual, em segundos. */
     double patternSeconds() const noexcept   { return currentPatternSeconds; }
 

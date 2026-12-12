@@ -12,6 +12,7 @@
 #include "../app/AppController.h"
 #include "../app/CrashReport.h"
 #include "../app/Updater.h"
+#include "../library/Examples.h"
 #include "../library/Templates.h"
 
 namespace whynot
@@ -1565,6 +1566,15 @@ void MainComponent::showFileMenu()
     add ("file.open", "Abrir...", [this] { openProject(); });
     add ("file.openAutosave", "Abrir um autosave...", [this] { openAutosave(); });
     add ("file.importMidi", "Importar MIDI...", [this] { importMidi(); });
+    {
+        // exemplos (12/12): um beat que já toca, para o iniciante ouvir e mexer
+        juce::PopupMenu examplesMenu;
+
+        for (auto& e : examples::all())
+            examplesMenu.addItem (juce::String::fromUTF8 (e.title), [this, id = juce::String (e.id)] { openExample (id); });
+
+        menu.addSubMenu ("Abrir exemplo (um beat que já toca)"_t, examplesMenu);
+    }
     menu.addSeparator();
     add ("file.save", "Salvar", [this] { saveProject (false); });
     add ("file.saveAs", "Salvar como...", [this] { saveProject (true); });
@@ -1981,6 +1991,15 @@ juce::PopupMenu MainComponent::templateMenu()
     }
 
     return menu;
+}
+
+void MainComponent::openExample (const juce::String& id)
+{
+    if (auto* w = findParentComponentOfClass<MainWindow>(); w != nullptr && ! w->confirmDiscardChanges())
+        return;
+
+    const auto r = examples::open (app.getCommands(), app.getModel(), id);
+    showStatus (r.wasOk() ? "Exemplo aberto: aperte espaço para tocar. Mexa à vontade, o Ctrl+Z volta."_t : r.getErrorMessage(), r.failed());
 }
 
 void MainComponent::newFromTemplate (const juce::String& name)

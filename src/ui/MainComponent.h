@@ -151,6 +151,7 @@ private:
     void newProject();
     juce::PopupMenu templateMenu();                    // templates (16/11): "Novo a partir de template"
     void newFromTemplate (const juce::String& name);
+    void openExample (const juce::String& id);   // Arquivo > Abrir exemplo: um beat de trap ou de funk que já toca (12/12)
     void saveTemplateDialog();
     void openProject();
     void openAutosave();

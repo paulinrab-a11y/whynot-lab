@@ -129,6 +129,9 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    roll, chance, tom e pan junto) e **Inverter** liga os desligados e desliga os ligados (o contratempo do kick vira hat).
    Ctrl+Z volta. Pela IA: `steps.transform {channel, mode: "reverse" | "invert"}`.
 2. **Ctrl + roda do mouse** sobre um passo muda a força (velocity); **Alt + roda** faz roll (2, 3, 4, 6 ou 8 batidas no passo).
+   **Projetos de exemplo (12/12):** menu **Arquivo > Abrir exemplo**, Trap ou Funk: um beat de 4 compassos que já toca
+   (bateria, 808 e melodia do WHYNOT Ideias, a partir do template do gênero, com o BPM e a mixagem dele). Aperte espaço
+   para ouvir e mexa à vontade; o exemplo é sempre o mesmo. Abrir troca o projeto aberto (o app pergunta se quer salvar).
    **Checar a mix (12/12):** menu **Arquivo > Checar a mix (volume e mono)...**, antes de exportar: renderiza a música
    (a playlist no modo SONG, o padrão no PAT) e mostra numa janela o volume contra o alvo do streaming (-14 LUFS) e o
    mono, cada um com o que fazer. Pela IA: `project.checkMix {target?, song?}`, que dá as duas partes e o relatório

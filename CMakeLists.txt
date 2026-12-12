@@ -220,6 +220,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Core.cpp
     src/app/selftest/CrashNotice.cpp
     src/app/selftest/Design.cpp
+    src/app/selftest/Examples.cpp
     src/app/selftest/Favorites.cpp
     src/app/selftest/Finishing.cpp
     src/app/selftest/FlacExport.cpp
@@ -371,6 +372,7 @@ set(WHYNOT_SOURCES
     src/ideas/Prompt.cpp
     src/ideas/Theory.cpp
     src/library/DeckPlayer.cpp
+    src/library/Examples.cpp
     src/library/ImportDialog.cpp
     src/library/PreviewRenderer.cpp
     src/library/ProjectImport.cpp

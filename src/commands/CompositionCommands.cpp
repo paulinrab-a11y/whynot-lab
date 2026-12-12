@@ -435,6 +435,8 @@ void registerCompositionCommands (CommandRegistry& r)
                                                     "velocity: quanto a força cai abaixo da nota mais forte, de 0 a 1 (padrão 0,6); "
                                                     "quantize: a força, de 0 a 1 (padrão 1 = encaixa de vez; 0,5 = metade do caminho)"_t },
                        { "shape", "string", false, "velocity: up (crescendo), down, wave (onda no período do rate) ou random"_t },
+                       { "lane", "string", false, "velocity: a raia que recebe a forma, velocity (padrão) ou pan (amount 1 = de -100 a 100; "
+                                                  "up vai da esquerda para a direita)"_t },
                        { "seed", "integer", false, "humanize, shuffle, arp random e velocity random: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
                        { "mode", "string", false, "arp: up (padrão), down, upDown ou random"_t },
                        { "rate", "string", false, "arp: 1/4, 1/8, 1/8t, 1/16 (padrão), 1/16t ou 1/32; chop: o tamanho de cada repetição: "
@@ -535,13 +537,19 @@ void registerCompositionCommands (CommandRegistry& r)
                      if (periods.count (rate) == 0)
                          return CommandResult::fail ("Período da onda desconhecido: "_t + rate + ". Use 1/8, 1/4, 1/2 ou 1 (compasso)."_t);
 
+                     const auto lane = params::string (a, "lane", "velocity");   // pan: o LFO no pan (12/12)
+
+                     if (lane != "velocity" && lane != "pan")
+                         return CommandResult::fail ("Raia desconhecida: "_t + lane + ". Use velocity ou pan."_t);
+
                      juce::Random rng;   // sem semente, cada vez sai outra (como o humanizar)
 
                      if (params::has (a, "seed"))
                          rng.setSeed ((juce::int64) params::number (a, "seed", 0));
 
                      changed = notetools::shapeVelocity (notes, ids, params::string (a, "shape"),
-                                                         (float) juce::jlimit (0.0, 1.0, params::number (a, "amount", 0.6)), periods.at (rate), rng);
+                                                         (float) juce::jlimit (0.0, 1.0, params::number (a, "amount", 0.6)), periods.at (rate), rng,
+                                                         lane == "pan");
 
                      if (changed < 0)
                          return CommandResult::fail ("Forma desconhecida: "_t + params::string (a, "shape") + ". Use up, down, wave ou random."_t);

@@ -318,6 +318,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/NoteNames.cpp
     src/app/selftest/TimingKit.cpp
     src/app/selftest/PeakController.cpp
+    src/app/selftest/PanShape.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp

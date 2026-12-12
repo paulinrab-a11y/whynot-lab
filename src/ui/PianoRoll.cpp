@@ -1545,6 +1545,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     else if (op == "flam")     message = count (" flam antes da nota", " flams antes das notas");
     else if (op == "release")  message = count (" nota com o release novo (toca no sampler)", " notas com o release novo (tocam no sampler)");
     else if (op == "repeat")   message = count (" nota com o note repeat novo (fica inteira, toca em golpes)", " notas com o note repeat novo (ficam inteiras, tocam em golpes)");
+    else if (op == "velocity" && extra["lane"].toString() == "pan") message = count (" nota com o pan novo (veja na raia Pan)", " notas com o pan novo (veja na raia Pan)");
     else if (op == "velocity") message = count (" nota com a força nova (veja na raia Força)", " notas com a força nova (veja na raia Força)");
     else if (op == "quantize") message = count (" nota puxada para a grade", " notas puxadas para a grade") + ". Ctrl+Z desfaz."_t;
 
@@ -2983,12 +2984,12 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     menu.addSubMenu ("Flam: uma nota mais fraca logo antes de cada nota"_t, flam);
 
     // forma da força (07/12): crescendo, onda no tempo (o balanço do hi-hat) ou ao acaso, a partir da nota mais forte
-    auto shapeTool = [safe] (const char* shapeId, const char* rate, double depth)
+    auto shapeTool = [safe] (const char* shapeId, const char* rate, double depth, const char* lane = "velocity")
     {
-        return [safe, shapeId, rate, depth]
+        return [safe, shapeId, rate, depth, lane]
         {
             if (safe != nullptr)
-                safe->grid.runTransform ("velocity", depth, args ({ { "shape", shapeId }, { "rate", rate } }));
+                safe->grid.runTransform ("velocity", depth, args ({ { "shape", shapeId }, { "rate", rate }, { "lane", lane } }));
         };
     };
     addAction (shape, 60, "Subindo (crescendo)"_t, shapeTool ("up", "1/4", 0.6));
@@ -2997,7 +2998,12 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     addAction (shape, 63, "Onda: forte em cada meio tempo"_t, shapeTool ("wave", "1/8", 0.5));
     addAction (shape, 64, "Onda: forte em cada compasso"_t, shapeTool ("wave", "1", 0.6));
     addAction (shape, 65, "Ao acaso"_t, shapeTool ("random", "1/4", 0.4));
-    menu.addSubMenu ("Forma da força: crescendo, onda ou ao acaso"_t, shape);
+    shape.addSeparator();   // o LFO no pan (12/12): o hat que passeia de um lado para o outro, nota a nota
+    addAction (shape, 66, "Pan: da esquerda para a direita"_t, shapeTool ("up", "1/4", 1.0, "pan"));
+    addAction (shape, 67, "Pan: onda, um lado em cada tempo"_t, shapeTool ("wave", "1/8", 0.8, "pan"));
+    addAction (shape, 68, "Pan: onda em cada compasso"_t, shapeTool ("wave", "1", 0.8, "pan"));
+    addAction (shape, 69, "Pan: ao acaso"_t, shapeTool ("random", "1/4", 0.6, "pan"));
+    menu.addSubMenu ("Forma da força e do pan: crescendo, onda ou ao acaso"_t, shape);
 
     // quantizar com força (10/12): aperta o tempo sem matar o balanço; o Alt+Q continua encaixando de vez na grade da tela
     auto quantTool = [safe] (const char* rate, double strength, bool ends)

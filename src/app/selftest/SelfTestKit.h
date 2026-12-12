@@ -193,6 +193,7 @@ void runEnvFilterSelfTest (SelfTestContext&);        // filtro que segue (12/12)
 void runNoteNamesSelfTest (SelfTestContext&);        // nomes de nota por canal (12/12)
 void runTimingKitSelfTest (SelfTestContext&);        // medidas de tempo sob carga (12/12)
 void runPeakControllerSelfTest (SelfTestContext&);   // controlador de pico (12/12)
+void runPanShapeSelfTest (SelfTestContext&);         // forma no pan (12/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

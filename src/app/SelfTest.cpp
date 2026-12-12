@@ -153,6 +153,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runNoteNamesSelfTest (ctx);
     runTimingKitSelfTest (ctx);
     runPeakControllerSelfTest (ctx);
+    runPanShapeSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

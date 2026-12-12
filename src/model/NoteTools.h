@@ -419,7 +419,7 @@ inline int flam (std::vector<Note>& notes, const std::set<int>& ids, int gapTick
     - "random": cada nota cai um tanto ao acaso, até `depth`.
     Devolve quantas mudaram; forma desconhecida devolve -1 sem mexer. */
 inline int shapeVelocity (std::vector<Note>& notes, const std::set<int>& ids, const juce::String& shape, float depth,
-                          int periodTicks, juce::Random& rng)
+                          int periodTicks, juce::Random& rng, bool toPan = false)
 {
     if (! juce::StringArray { "up", "down", "wave", "random" }.contains (shape))
         return -1;
@@ -450,11 +450,14 @@ inline int shapeVelocity (std::vector<Note>& notes, const std::set<int>& ids, co
         else if (shape == "wave")   drop = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) (n.start - first) / (float) juce::jmax (1, periodTicks));
         else                        drop = rng.nextFloat();
 
-        const int v = juce::jlimit (1, 127, juce::roundToInt ((float) top * (1.0f - depth * drop)));
+        // pan (12/12, o LFO no pan): de +depth (direita, drop 0) a -depth (esquerda, drop 1); "up" vai da esquerda à direita
+        auto& field = toPan ? n.pan : n.velocity;
+        const int v = toPan ? juce::jlimit (-100, 100, juce::roundToInt (100.0f * depth * (1.0f - 2.0f * drop)))
+                            : juce::jlimit (1, 127, juce::roundToInt ((float) top * (1.0f - depth * drop)));
 
-        if (v != n.velocity)
+        if (v != field)
         {
-            n.velocity = v;
+            field = v;
             ++changed;
         }
     }

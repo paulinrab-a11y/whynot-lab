@@ -45,6 +45,7 @@ private:
     void showPresetMenu();
     void showParamMenu (int index);
     void askPresetName();
+    void applyFormula();
     void buildGroups();
     void updateWindowTitle();
 
@@ -56,6 +57,7 @@ private:
 
     juce::TextButton presetButton, bypassButton;
     juce::ComboBox sidechainBox;
+    juce::TextEditor formulaEditor;   // controlador de fórmula (20/12): a conta
     juce::StringArray sidechainIds;
     juce::OwnedArray<ParamControl> controls;   // na ordem dos parâmetros (ocultos ficam nulos)
     std::vector<ParamControl*> byIndex;

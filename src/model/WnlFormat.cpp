@@ -1665,6 +1665,9 @@ juce::String toJsonReference (const Project& p)
             if (ins.sidechain.isNotEmpty())
                 set (io, "sidechain", ins.sidechain);
 
+            if (ins.formula.isNotEmpty())   // controlador de fórmula (20/12): opcional, igual ao toJsonReference
+                set (io, "formula", ins.formula);
+
             if (! ins.targets.empty())   // controlador de pico (12/12): opcional, igual ao toJsonReference
             {
                 juce::Array<juce::var> targets;
@@ -2698,6 +2701,9 @@ juce::String toJson (const Project& p, PatternJsonCache* cache)
             if (ins.sidechain.isNotEmpty())
                 w.member ("sidechain", ins.sidechain);
 
+            if (ins.formula.isNotEmpty())   // controlador de fórmula (20/12): opcional, igual ao toJson
+                w.member ("formula", ins.formula);
+
             if (! ins.targets.empty())   // controlador de pico (12/12): opcional, igual ao toJson
             {
                 w.key ("targets").beginArray();
@@ -3089,6 +3095,7 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                     ins.bypass = getBool (io, "bypass", false);
                     ins.preset = getString (io, "preset");
                     ins.sidechain = getString (io, "sidechain");
+                    ins.formula = getString (io, "formula");   // controlador de fórmula (20/12); o normalise confere
 
                     if (auto* targets = io["targets"].getArray())   // controlador de pico (12/12); o normalise confere
                     {

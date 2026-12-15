@@ -686,4 +686,70 @@ void PeakControllerProcessor::process (AudioBlock& block) noexcept
     setMeter (0, envelopeFor (env, values[sensitivity], values[curve], values[invert] >= 0.5f));
 }
 
+//==============================================================================
+namespace
+{
+    const ParamInfo formulaParams[] = {
+        { "a",   "A",         0, 1, 0.5f, "", ParamKind::continuous, false, {}, "O valor de \"a\" na fórmula (0 a 1)." },
+        { "b",   "B",         0, 1, 0.5f, "", ParamKind::continuous, false, {}, "O valor de \"b\" na fórmula (0 a 1)." },
+        { "c",   "C",         0, 1, 0.5f, "", ParamKind::continuous, false, {}, "O valor de \"c\" na fórmula (0 a 1)." },
+        { "bpm", "Andamento", 20, 999, 120, "BPM", ParamKind::continuous, false, {}, "Vem do projeto.", true },
+    };
+
+    static_assert (std::size (formulaParams) == FormulaControllerProcessor::count);
+}
+
+const FxInfo& FormulaControllerProcessor::staticInfo()
+{
+    static const FxInfo info { "formula", "Controlador de fórmula", "Fórmula", "Controle",
+                               "Não muda o som: uma conta sua (t = tempos da música, in = nível do som, a, b, c = os knobs) move "
+                               "qualquer parâmetro dos outros efeitos da trilha. Ligue pelo botão direito no knob do outro efeito.",
+                               formulaParams };
+    return info;
+}
+
+void FormulaControllerProcessor::prepare (double rate, int)
+{
+    sampleRate = rate;
+    formula::compile (defaultFormula, fallback);   // thread de mensagem (initialise)
+    attackCoeff = onePoleCoeff (5.0f, rate);
+    releaseStep = (float) std::pow (10.0, -48.0 / (20.0 * std::max (1.0, 0.2 * rate)));   // 200 ms para cair 48 dB
+
+    for (int i = 0; i < count; ++i)
+        setParam (i, formulaParams[i].def);
+
+    reset();
+}
+
+void FormulaControllerProcessor::reset() noexcept
+{
+    env = 0.0f;
+}
+
+void FormulaControllerProcessor::setParam (int index, float value) noexcept
+{
+    if (index >= 0 && index < count)
+        values[(size_t) index] = value;
+}
+
+void FormulaControllerProcessor::process (AudioBlock& block) noexcept
+{
+    for (int i = 0; i < block.numSamples; ++i)
+    {
+        const float key = std::max (std::abs (block.left[i]), std::abs (block.right[i]));
+        env = key > env ? key + (env - key) * attackCoeff : std::max (key, env * releaseStep);
+    }
+
+    if (! std::isfinite (env))
+        env = 0.0f;
+
+    formula::Vars v;
+    v.t = position * std::max (20.0f, values[bpm]) / 60.0;
+    v.in = PeakControllerProcessor::envelopeFor (env, 0.0f, 1.0f, false);   // a mesma escala do controlador de pico
+    v.a = values[a];
+    v.b = values[b];
+    v.c = values[c];
+    setMeter (0, formula::eval (program != nullptr ? *program : fallback, v));
+}
+
 } // namespace whynot::dsp

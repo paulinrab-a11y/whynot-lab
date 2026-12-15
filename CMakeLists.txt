@@ -319,6 +319,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/TimingKit.cpp
     src/app/selftest/PeakController.cpp
     src/app/selftest/PanShape.cpp
+    src/app/selftest/FormulaController.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp

@@ -1,5 +1,6 @@
 #include "FxEditor.h"
 #include "../../automation/Macros.h"
+#include "../../dsp/Color.h"
 #include "../ControlMenu.h"
 #include "../MidiLearnMenu.h"
 #include "../FavoriteStar.h"
@@ -61,6 +62,8 @@ namespace
             return { { "CORTE", { "mode", "cutoff", "resonance", "slope" } }, { "SAÍDA", { "drive", "mix" } } };
         if (type == "peak")   // controlador de pico (12/12)
             return { { "FONTE", { "source", "sensitivity" } }, { "TEMPO", { "attack", "release" } }, { "FORMA", { "curve", "invert" } } };
+        if (type == "formula")   // controlador de fórmula (20/12): a conta fica no topo da janela
+            return { { "NA FÓRMULA", { "a", "b", "c" } } };
         if (type == "envfilter")   // filtro que segue (12/12)
             return { { "FONTE", { "source", "sensitivity", "attack", "release" } }, { "FILTRO", { "mode", "base", "depth", "resonance" } },
                      { "SAÍDA", { "mix" } } };
@@ -169,6 +172,18 @@ FxEditor::FxEditor (AppController& a, WhynotFxPlugin& p)
     bypassButton.setTooltip ("Liga ou desliga o efeito (bypass sem estalo)");
     bypassButton.onClick = [this] { app.run ("mixer.setInsertBypass", args ({ { "track", trackId }, { "insert", insertId } })); };
     addAndMakeVisible (bypassButton);
+
+    if (std::string_view (info.type) == "formula")   // controlador de fórmula (20/12)
+    {
+        formulaEditor.setTextToShowWhenEmpty (juce::String::fromUTF8 (dsp::FormulaControllerProcessor::defaultFormula), theme::colour::textFaint);
+        formulaEditor.setTooltip ("A conta, de 0 a 1 (Enter aplica): t = tempos da música, in = nível do som, a, b, c = os knobs, pi; "_t
+                                  "+ - * / ^ ( ); sin cos abs floor frac sqrt min max. Ex.: frac(t) é uma rampa por tempo; 1 - in "_t
+                                  "abaixa quando o som sobe."_t);
+        formulaEditor.onReturnKey = [this] { applyFormula(); };
+        formulaEditor.onFocusLost = [this] { applyFormula(); };
+        formulaEditor.onEscapeKey = [this] { formulaEditor.setText (currentInsert() != nullptr ? currentInsert()->formula : juce::String(), false); };
+        addAndMakeVisible (formulaEditor);
+    }
 
     if (info.sidechain)
     {
@@ -286,6 +301,18 @@ void FxEditor::projectChanged (const ProjectModel&)
     refresh();
 }
 
+void FxEditor::applyFormula()
+{
+    const auto* ins = currentInsert();
+
+    if (ins == nullptr || formulaEditor.getText().trim() == ins->formula)
+        return;
+
+    const auto result = app.run ("mixer.setFormula", args ({ { "track", trackId }, { "insert", insertId }, { "formula", formulaEditor.getText() } }));
+    formulaEditor.setColour (juce::TextEditor::outlineColourId, result.ok ? theme::colour::line : theme::colour::meterHigh);
+    formulaEditor.setTooltip (result.ok ? juce::String() : result.error);
+}
+
 void FxEditor::refresh()
 {
     const auto& p = app.getModel().get();
@@ -293,6 +320,9 @@ void FxEditor::refresh()
 
     if (ins == nullptr)
         return;   // o efeito saiu: o Tracktion fecha a janela junto com o plugin
+
+    if (formulaEditor.isVisible() && ! formulaEditor.hasKeyboardFocus (true) && formulaEditor.getText() != ins->formula)
+        formulaEditor.setText (ins->formula, false);
 
     std::vector<float> values;
 
@@ -470,14 +500,14 @@ void FxEditor::showParamMenu (int index)
 
     menu.addSubMenu ("Ligar ao macro"_t, macroMenu);
 
-    // controlador de pico (12/12): os "peak" desta trilha; marcado = este parâmetro já segue aquele
+    // controladores (pico 12/12, fórmula 20/12) desta trilha; marcado = este parâmetro já segue aquele
     juce::PopupMenu peakMenu;
 
     for (int i = 0; i < (int) m->inserts.size(); ++i)
     {
         const auto& other = m->inserts[(size_t) i];
 
-        if (other.kind != "whynot" || other.type != "peak" || other.id == insertId)
+        if (! macros::isController (other) || other.id == insertId)
             continue;
 
         const bool linked = std::any_of (other.targets.begin(), other.targets.end(),
@@ -489,13 +519,14 @@ void FxEditor::showParamMenu (int index)
                                                                                       { "insert", safe->insertId }, { "param", paramId },
                                                                                       { "remove", linked } }));
                                }),
-                          "Controlador de pico (slot "_t + juce::String (i + 1) + ")", true, linked);
+                          (other.type == "formula" ? "Controlador de fórmula (slot "_t : "Controlador de pico (slot "_t) + juce::String (i + 1) + ")",
+                          true, linked);
     }
 
     if (peakMenu.getNumItems() == 0)
-        peakMenu.addItem (add ([] {}), "Ponha um Controlador de pico nesta trilha"_t, false);
+        peakMenu.addItem (add ([] {}), "Ponha um Controlador de pico ou de fórmula nesta trilha"_t, false);
 
-    menu.addSubMenu ("Ligar ao controlador de pico"_t, peakMenu);
+    menu.addSubMenu ("Ligar a um controlador (pico ou fórmula)"_t, peakMenu);
 
     // o controlador (bloco 4d): aprender, trocar ou esquecer o knob que move este parâmetro
     menu.addSeparator();
@@ -708,6 +739,12 @@ void FxEditor::resized()
     {
         header.removeFromRight (metric::gap);
         sidechainBox.setBounds (header.removeFromRight (180));
+    }
+
+    if (formulaEditor.isVisible())
+    {
+        header.removeFromRight (metric::gap);
+        formulaEditor.setBounds (header.removeFromRight (juce::jmin (320, header.getWidth() / 2)));
     }
 
     r.reduce (metric::pad, 0);

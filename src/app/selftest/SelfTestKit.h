@@ -194,6 +194,7 @@ void runNoteNamesSelfTest (SelfTestContext&);        // nomes de nota por canal 
 void runTimingKitSelfTest (SelfTestContext&);        // medidas de tempo sob carga (12/12)
 void runPeakControllerSelfTest (SelfTestContext&);   // controlador de pico (12/12)
 void runPanShapeSelfTest (SelfTestContext&);         // forma no pan (12/12)
+void runFormulaControllerSelfTest (SelfTestContext&); // controlador de fórmula (20/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

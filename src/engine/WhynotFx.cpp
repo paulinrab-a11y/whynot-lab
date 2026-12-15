@@ -29,6 +29,8 @@ namespace
 WhynotFxPlugin::WhynotFxPlugin (te::PluginCreationInfo info, const juce::String& type)
     : te::Plugin (info), fxType (type), pluginType (pluginTypeFor (type)), host (makeProcessor (type))
 {
+    formulaProc = dynamic_cast<dsp::FormulaControllerProcessor*> (&host.processor());
+
     // Automação (3.5): só os parâmetros visíveis; os escondidos (o BPM do delay) o app manda.
     const auto& fx = host.info();
 
@@ -134,6 +136,29 @@ void WhynotFxPlugin::applyInsert (const Insert& ins, double projectBpm)
     }
 
     host.setBypassed (ins.bypass);
+
+    if (formulaProc != nullptr)
+        setFormula (ins.formula);
+}
+
+void WhynotFxPlugin::setFormula (const juce::String& text)
+{
+    if (formulaSent && text == formulaText)
+        return;
+
+    formulaSent = true;
+    formulaText = text;
+    auto program = std::make_unique<dsp::formula::Program>();
+    const auto source = text.trim().isEmpty() ? std::string (dsp::FormulaControllerProcessor::defaultFormula) : text.toStdString();
+
+    if (! dsp::formula::compile (source, *program).empty())
+        dsp::formula::compile (dsp::FormulaControllerProcessor::defaultFormula, *program);
+
+    formulaPending = std::move (program);   // o mais novo vence
+    timerCallback();
+
+    if (formulaPending != nullptr && ! isTimerRunning())
+        startTimer (100);
 }
 
 void WhynotFxPlugin::applyToBuffer (const te::PluginRenderContext& fc)
@@ -153,6 +178,10 @@ void WhynotFxPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 
     applyAutomation();
     applyModulation();
+
+    if (formulaProc != nullptr)
+        formulaProc->setProgram (formulaSlot.current());
+
     host.setTransport (fc.editTime.getStart().inSeconds(), fc.isPlaying);   // o Picote anda na grade da música
 
     if (channels == 1)
@@ -244,11 +273,15 @@ void WhynotFxPlugin::setModulations (const std::vector<Modulation>& list)
 void WhynotFxPlugin::timerCallback()
 {
     modSlot.collectGarbage();
+    formulaSlot.collectGarbage();
 
     if (modPending != nullptr)
         modSlot.publish (modPending);   // esvazia modPending quando entrega
 
-    if (modPending == nullptr)
+    if (formulaPending != nullptr)
+        formulaSlot.publish (formulaPending);
+
+    if (modPending == nullptr && formulaPending == nullptr)
         stopTimer();
 }
 

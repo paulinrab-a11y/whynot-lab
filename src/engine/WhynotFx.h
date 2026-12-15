@@ -4,6 +4,7 @@
 
 #include "../audio/RtObjectSlot.h"
 #include "../automation/AutomationMath.h"
+#include "../dsp/Color.h"
 #include "../dsp/FxCatalog.h"
 #include "../dsp/FxHost.h"
 #include "../model/Project.h"
@@ -126,6 +127,15 @@ private:
         std::vector<te::Plugin::Ptr> keep;   // segura as fontes; só é solto na thread de mensagem
     };
     audio::RtObjectSlot<ModState> modSlot;
+
+    // Controlador de fórmula (20/12): o programa compilado chega à thread de áudio pela mesma fila; o texto que não
+    // compila (um .wnl editado à mão) fica na fórmula padrão.
+    void setFormula (const juce::String&);
+    dsp::FormulaControllerProcessor* formulaProc = nullptr;   // não nulo só no tipo "formula"
+    audio::RtObjectSlot<dsp::formula::Program> formulaSlot;
+    std::unique_ptr<const dsp::formula::Program> formulaPending;   // só a thread de mensagem
+    juce::String formulaText;                                      // só a thread de mensagem
+    bool formulaSent = false;
     std::unique_ptr<const ModState> modPending;   // só a thread de mensagem: o mais novo que ainda não entrou
     std::vector<Modulation> modPublished;          // só a thread de mensagem: a última lista pedida (para não repetir)
     std::array<bool, maxAutomated> wasModulated {};   // só a thread de áudio

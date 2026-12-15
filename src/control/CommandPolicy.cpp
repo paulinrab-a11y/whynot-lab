@@ -260,6 +260,7 @@ namespace
         Entry { "mixer.saveChain",            confirm (userPresets) },
         Entry { "mixer.saveInsertPreset",     confirm (userPresets) },
         Entry { "mixer.setCollapsed",         ok() },
+        Entry { "mixer.setFormula",           ok() },   // controlador de fórmula (20/12): só o projeto
         Entry { "mixer.setFrozen",            ok() },
         Entry { "mixer.setInsertBypass",      ok() },
         Entry { "mixer.setInsertParam",       ok() },

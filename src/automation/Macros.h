@@ -8,6 +8,7 @@
 // igual numa versão sem macros. Mexer no parâmetro sozinho depois vale até o macro andar de novo.
 
 #include "AutomationTarget.h"
+#include "../dsp/Formula.h"
 
 #include <cmath>
 
@@ -95,11 +96,23 @@ constexpr int maxControllerTargets = 8;
 
 /** As ligações dos controladores de pico da trilha: só no efeito "peak" nativo, para um parâmetro de outro efeito nativo
     da trilha que existe, sem repetir, até maxControllerTargets, com a faixa de 0 a 1 (como os links do macro). */
+/** Os efeitos nativos que só medem e movem outros: o controlador de pico (12/12) e o de fórmula (20/12). */
+inline bool isController (const Insert& ins)
+{
+    return ins.kind == "whynot" && (ins.type == "peak" || ins.type == "formula");
+}
+
 inline void tidyControllers (MixerTrack& track)
 {
     for (auto& ins : track.inserts)
     {
-        if (ins.kind != "whynot" || ins.type != "peak")
+        // a fórmula: só no tipo dela, e curta (o texto que não compila fica, e o motor usa a padrão; o comando recusa)
+        if (ins.kind != "whynot" || ins.type != "formula")
+            ins.formula = {};
+        else
+            ins.formula = ins.formula.trim().substring (0, dsp::formula::maxLength);
+
+        if (! isController (ins))
         {
             ins.targets.clear();
             continue;
@@ -112,7 +125,7 @@ inline void tidyControllers (MixerTrack& track)
             // um controlador não move outro (nem a si mesmo): dois que se movessem um ao outro se segurariam na memória
             const auto* target = track.findInsert (link.insert);
 
-            if ((int) clean.size() >= maxControllerTargets || target == nullptr || target->type == "peak" || paramOf (track, link) == nullptr)
+            if ((int) clean.size() >= maxControllerTargets || target == nullptr || isController (*target) || paramOf (track, link) == nullptr)
                 continue;
 
             if (std::any_of (clean.begin(), clean.end(), [&link] (const MacroLink& l) { return l.insert == link.insert && l.param == link.param; }))

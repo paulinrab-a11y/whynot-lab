@@ -202,6 +202,10 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    vezes mais brilhante que o baixo; desligado, os dois saem iguais.
    Um controlador não move outro controlador. As ligações chegam ao áudio por uma fila (20/12): a lista velha só sai da
    memória depois que o áudio pegou a nova, mesmo com muitas trocas seguidas.
+   **Controlador de fórmula (20/12):** o mesmo, mas quem manda é uma conta, escrita no topo da janela do efeito (Enter
+   aplica; a borda fica vermelha e a dica diz onde está o erro). `t` conta os tempos da música, `in` é o nível do som,
+   `a`, `b` e `c` são os knobs. O autoteste prova no render que `floor(t/8)` no corte de um filtro deixa os 8 primeiros
+   tempos escuros e o resto claro.
    **Nomes de nota (12/12):** no piano roll, botão direito numa tecla do teclado abre "Nome da tecla": escreva Kick, Caixa,
    Hat... O nome aparece no teclado e nas notas daquele canal (nome vazio volta ao Dó, Ré...) e vai no `.wnl`. Pela IA:
    `channel.setNoteName {channel, key, name}`.

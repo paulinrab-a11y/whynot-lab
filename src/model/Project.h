@@ -342,6 +342,7 @@ struct Insert
     // mesma trilha, cada um na sua faixa (a mesma conta do macro: envelope 0 = min, 1 = max). Campo opcional
     // ("targets"; não sobe o esquema). Em qualquer outro efeito fica vazio.
     std::vector<MacroLink> targets;
+    juce::String formula;   // controlador de fórmula (20/12): a conta; vazio = a padrão; opcional no .wnl, só no tipo "formula"
 
     bool operator== (const Insert&) const = default;
 };

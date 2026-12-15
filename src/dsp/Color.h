@@ -3,6 +3,7 @@
 // Cor: saturador (4x sobreamostrado) e filtro.
 
 #include "DelayLine.h"
+#include "Formula.h"
 #include "Oversampler.h"
 #include "Processor.h"
 #include "Svf.h"
@@ -138,6 +139,36 @@ public:
 private:
     double sampleRate = 48000.0;
     std::array<float, count> values {};
+    float env = 0.0f, attackCoeff = 0.0f, releaseStep = 1.0f;
+};
+
+/** Controlador de fórmula (20/12): não muda o som; o valor de uma conta escrita pelo usuário (no tempo da música, no
+    nível do som e nos knobs a, b, c) vai para o medidor 0 e move os parâmetros ligados, como o controlador de pico.
+    O programa chega pronto da thread de mensagem (setProgram, ponteiro de um RtObjectSlot do plugin); sem ele, vale
+    defaultFormula. */
+class FormulaControllerProcessor final : public Processor
+{
+public:
+    enum Param { a, b, c, bpm, count };
+    static constexpr const char* defaultFormula = "0.5 + 0.5*sin(2*pi*t)";   // uma volta por tempo
+
+    static const FxInfo& staticInfo();
+    const FxInfo& info() const noexcept override   { return staticInfo(); }
+
+    void prepare (double sampleRate, int maxBlockSize) override;
+    void reset() noexcept override;
+    void setParam (int index, float value) noexcept override;
+    void setTransport (double seconds, bool playing) noexcept override   { position = seconds; }
+    void process (AudioBlock&) noexcept override;
+
+    /** Thread de áudio, antes de process: o programa a usar (nullptr = o padrão). Vale até a próxima chamada. */
+    void setProgram (const formula::Program* p) noexcept   { program = p; }
+
+private:
+    double sampleRate = 48000.0, position = 0.0;
+    std::array<float, count> values {};
+    formula::Program fallback;
+    const formula::Program* program = nullptr;
     float env = 0.0f, attackCoeff = 0.0f, releaseStep = 1.0f;
 };
 

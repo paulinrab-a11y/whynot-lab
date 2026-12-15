@@ -1,5 +1,6 @@
 #include "CommandRegistry.h"
 #include "../automation/Macros.h"
+#include "../dsp/Color.h"
 #include "../dsp/FxCatalog.h"
 #include "../dsp/MixCheck.h"
 #include "MixReport.h"
@@ -712,7 +713,7 @@ void registerMixCommands (CommandRegistry& r)
     r.add ({ "mixer.addInsert", "Adicionar efeito",
              schema ({ { "track", "string", true, "Id da trilha de mixer (mx_master = master)" },
                        { "type", "string", true, "Efeito (ver fx.list): tune, denoise, leveler, console, doubler, eq, vintageEq, gate, comp, opto, "
-                                                 "fet, multiband, deesser, transient, sat, bassplus, filter, envfilter, peak, reverb, delay, stereo, limiter, meter, picote" },
+                                                 "fet, multiband, deesser, transient, sat, bassplus, filter, envfilter, peak, formula, reverb, delay, stereo, limiter, meter, picote" },
                        { "preset", "string", false, "Id de um preset do efeito, ou \"user:...\" de um preset salvo (ver fx.list)"_t },
                        { "slot", "integer", false, "Posição 0 a 7 (ausente = no fim)"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
@@ -1472,9 +1473,37 @@ void registerMixCommands (CommandRegistry& r)
                  return CommandResult::success (macroToVar (*t.track, index));
              } });
 
-    r.add ({ "mixer.linkController", "Ligar ao controlador de pico"_t,   // controlador de pico (12/12)
+    r.add ({ "mixer.setFormula", "Fórmula do controlador"_t,   // controlador de fórmula (20/12)
              schema ({ { "track", "string", true, "Id da trilha" },
-                       { "controller", "string", true, "Id do controlador de pico (efeito \"peak\") na trilha"_t },
+                       { "insert", "string", true, "Id do controlador de fórmula (efeito \"formula\")"_t },
+                       { "formula", "string", true, "A conta, de 0 a 1: t = tempos desde o começo, in = nível do som (0 a 1), a, b, c = os knobs, "
+                                                    "pi; + - * / ^ ( ); sin cos abs floor frac sqrt min max. Vazio = a padrão, "
+                                                    "0.5 + 0.5*sin(2*pi*t). Ex.: frac(t) (rampa por tempo), a*in, 1 - in"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto t = findTarget (c.model.data(), a);
+
+                 if (t.insert == nullptr)
+                     return CommandResult::fail (t.error);
+
+                 if (t.insert->kind != "whynot" || t.insert->type != "formula")
+                     return CommandResult::fail ("Este efeito não é um controlador de fórmula."_t);
+
+                 const auto text = params::string (a, "formula").trim();
+                 dsp::formula::Program program;
+                 const auto error = dsp::formula::compile (text.isEmpty() ? std::string (dsp::FormulaControllerProcessor::defaultFormula)
+                                                                          : text.toStdString(), program);
+
+                 if (! error.empty())
+                     return CommandResult::fail ("Fórmula inválida: "_t + utf8 (error.c_str()));
+
+                 t.insert->formula = text;
+                 return CommandResult::success (object ({ { "formula", text } }));
+             } });
+
+    r.add ({ "mixer.linkController", "Ligar ao controlador"_t,   // controlador de pico (12/12)
+             schema ({ { "track", "string", true, "Id da trilha" },
+                       { "controller", "string", true, "Id do controlador na trilha: de pico (\"peak\") ou de fórmula (\"formula\")"_t },
                        { "insert", "string", true, "Id do efeito nativo que vai ser movido, na mesma trilha"_t },
                        { "param", "string", true, "Id do parâmetro (ver fx.list)"_t },
                        { "min", "number", false, "Valor do parâmetro com o envelope em 0 (padrão: o de agora)"_t },
@@ -1489,11 +1518,11 @@ void registerMixCommands (CommandRegistry& r)
 
                  auto* controller = t.track->findInsert (params::string (a, "controller"));
 
-                 if (controller == nullptr || controller->kind != "whynot" || controller->type != "peak")
-                     return CommandResult::fail ("Controlador de pico não encontrado nesta trilha."_t);
+                 if (controller == nullptr || ! macros::isController (*controller))
+                     return CommandResult::fail ("Controlador (de pico ou de fórmula) não encontrado nesta trilha."_t);
 
-                 if (controller == t.insert || t.insert->type == "peak")
-                     return CommandResult::fail ("Um controlador de pico não move a si mesmo nem outro controlador."_t);
+                 if (controller == t.insert || macros::isController (*t.insert))
+                     return CommandResult::fail ("Um controlador não move a si mesmo nem outro controlador."_t);
 
                  if (t.insert->kind != "whynot" || t.info == nullptr)
                      return CommandResult::fail ("O controlador move só os efeitos nativos da WHYNOT; um VST3 fica de fora."_t);

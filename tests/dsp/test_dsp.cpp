@@ -1087,7 +1087,7 @@ static void testCatalog()
 {
     std::printf ("Catálogo, presets e estilos\n");
 
-    CHECK (allEffects().size() == 34, "34 efeitos nativos, com o vocoder, o filtro que segue e o controlador de pico de 12/12 (%d)", (int) allEffects().size());
+    CHECK (allEffects().size() == 35, "35 efeitos nativos, com o vocoder, o filtro que segue, o controlador de pico (12/12) e o de fórmula (20/12) (%d)", (int) allEffects().size());
 
     // O menu do mixer abre uma seção por categoria nova: cada categoria vem junta na lista.
     {

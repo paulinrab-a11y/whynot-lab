@@ -169,8 +169,11 @@ void runBeatKeySelfTest (SelfTestContext& ctx)
         rep.check (waited < 20000.0, "a espera do comando: "_t + juce::String (juce::roundToInt (waited)) + " ms");
 
         if (const auto result = analyzer != nullptr ? analyzer->find (wav) : nullptr)
-            rep.check (result->millis < 5000.0, "a análise de "_t + juce::String (result->analysis.seconds, 1) + " s de áudio levou "_t
-                                                + juce::String (juce::roundToInt (result->millis)) + " ms, fora da tela");
+            // prazo relativo (21/12): mais rápida que tocar o próprio áudio. Calma dá ~60 ms para 13,7 s; um prazo fixo de 5 s
+            // falhou com a máquina cheia de builds (7,1 s)
+            rep.check (result->millis < result->analysis.seconds * 1000.0, "a análise de "_t + juce::String (result->analysis.seconds, 1)
+                                                + " s de áudio levou " + juce::String (juce::roundToInt (result->millis))
+                                                + " ms, fora da tela (prazo: o tamanho do áudio)");
 
         // o aviso da barra de status e o clique em "Usar no projeto" (que é o project.setKey)
         BeatKeyNotice notice;

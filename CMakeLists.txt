@@ -321,6 +321,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/PanShape.cpp
     src/app/selftest/FormulaController.cpp
     src/app/selftest/EventEditor.cpp
+    src/app/selftest/ZipperCheck.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp

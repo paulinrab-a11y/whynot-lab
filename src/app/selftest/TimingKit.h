@@ -19,6 +19,7 @@ struct TimedRatio
 {
     double ratio = 0.0;   // mediana de A/B por rodada
     double a = 0.0, b = 0.0;   // medianas de cada lado, só para o relatório
+    double best = 0.0;         // o menor A sobre o menor B: a carga só soma tempo, então o menor é o que menos varia (21/12)
 };
 
 template <typename FA, typename FB>
@@ -42,7 +43,9 @@ TimedRatio medianRatio (int rounds, FA&& fa, FB&& fb)
     }
 
     const auto median = [] (std::vector<double>& v) { std::sort (v.begin(), v.end()); return v.empty() ? 0.0 : v[v.size() / 2]; };
-    return { median (ratios), median (as), median (bs) };
+    const double minA = as.empty() ? 0.0 : *std::min_element (as.begin(), as.end());
+    const double minB = bs.empty() ? 0.0 : *std::min_element (bs.begin(), bs.end());
+    return { median (ratios), median (as), median (bs), minA / std::max (minB, 1.0e-6) };
 }
 
 } // namespace whynot::selftest

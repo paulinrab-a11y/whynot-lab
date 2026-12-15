@@ -228,9 +228,10 @@ void runLoadSelfTest (SelfTestContext& ctx)
         // guardada e inteira intercaladas na mesma rodada: a carga da máquina pesa nas duas (TimingKit.h)
         const auto cached = medianRatio (9, [&] (int) { (void) wnl::toJson (model.get(), &cache); }, [&] (int) { (void) wnl::toJson (model.get()); });
         const bool same = wnl::toJson (model.get(), &cache) == wnl::toJson (model.get());
-        rep.check (same && counts1.second - counts0.second <= 2 && cached.ratio < 0.75,
-                   "foto com o texto guardado dos padrões "_t + ms (cached.a) + " (inteira " + ms (cached.b) + ", razão "
-                       + juce::String (cached.ratio, 2) + " na mesma rodada), igual byte a byte; em 2 passos, "
+        // a razão dos menores tempos (21/12): com builds no fundo a mediana chegou a 0,82; a dos menores é estável
+        rep.check (same && counts1.second - counts0.second <= 2 && cached.best < 0.75,
+                   "foto com o texto guardado dos padrões "_t + ms (cached.a) + " (inteira " + ms (cached.b) + ", razão dos menores "
+                       + juce::String (cached.best, 2) + ", mediana " + juce::String (cached.ratio, 2) + "), igual byte a byte; em 2 passos, "
                        + juce::String (counts1.first - counts0.first) + " padrões do guardado e " + juce::String (counts1.second - counts0.second)
                        + " escritos");
     }

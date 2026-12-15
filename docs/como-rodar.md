@@ -206,6 +206,10 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    aplica; a borda fica vermelha e a dica diz onde está o erro). `t` conta os tempos da música, `in` é o nível do som,
    `a`, `b` e `c` são os knobs. O autoteste prova no render que `floor(t/8)` no corte de um filtro deixa os 8 primeiros
    tempos escuros e o resto claro.
+   **Sem zíper (21/12):** o autoteste renderiza um seno de 110 Hz com o pico e a fórmula `frac(t)` (que salta de 0 a -18 dB
+   a cada tempo) no ganho do Estéreo, o filtro que segue e a forma no pan, e mede no WAV o maior salto entre duas amostras
+   contra o de um seno limpo. O limite é 1,6 vezes; um degrau de 12 dB dá 52. Todos ficaram entre 1,00 e 1,27: os
+   parâmetros já deslizam, e não precisou suavizar mais nada.
    **Nomes de nota (12/12):** no piano roll, botão direito numa tecla do teclado abre "Nome da tecla": escreva Kick, Caixa,
    Hat... O nome aparece no teclado e nas notas daquele canal (nome vazio volta ao Dó, Ré...) e vai no `.wnl`. Pela IA:
    `channel.setNoteName {channel, key, name}`.

@@ -320,6 +320,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/PeakController.cpp
     src/app/selftest/PanShape.cpp
     src/app/selftest/FormulaController.cpp
+    src/app/selftest/EventEditor.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp
@@ -454,6 +455,7 @@ set(WHYNOT_SOURCES
     src/ui/ControlMenu.cpp
     src/ui/Controls.cpp
     src/ui/DeviceSettings.cpp
+    src/ui/EventList.cpp
     src/ui/ExportDialogs.cpp
     src/ui/Fluid.cpp
     src/ui/FavoriteStar.cpp

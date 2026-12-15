@@ -91,6 +91,13 @@ Uma **curva por parâmetro**, em ticks da música, como os clipes de automação
 - Para a IA: `automation.shape { lane, shape, from?, to?, cycle?, unit?, min?, max?, seed? }`. O trecho padrão é a música toda e o ciclo padrão é 1 tempo; `min` e `max` são posições do knob (0 a 1); fora do trecho a curva fica como estava. O seno usa 16 pontos por ciclo; as rampas e a quadrada caem 1 tick antes do ciclo seguinte. Ciclo menor que 1/32 e mais de 20.000 pontos são recusados.
 - **Limites:** não ouvido; a forma vira pontos comuns da curva (o motor que toca é o mesmo dos pontos desenhados à mão).
 
+### Editor de eventos: os pontos em lista (20/12)
+
+- **Botão direito no nome da curva > Editar os pontos em lista**: uma tabela com cada ponto da curva, para digitar o número exato. Posição em compasso.tempo.tick (3.2 = compasso 3, tempo 2; 3.2.240 = 240 ticks depois), valor na unidade da raia (`-6 dB`, `E 30`, `1,2 kHz`, `75%`, `140`) e a curva do trecho (-1 a 1).
+- Duplo clique edita; **Novo ponto** põe um ponto um tempo depois do último; **Apagar** ou Delete tira as linhas escolhidas. Texto que não dá para ler não muda nada, e a linha de baixo diz o que digitar. Cada edição é um passo de Ctrl+Z.
+- Por baixo é o mesmo `automation.setPoints` da raia e da IA.
+- **Limites:** só a automação; as notas e os passos continuam no piano roll e no channel rack.
+
 ### Curva de andamento (08/12)
 
 O beat switch e a desaceleração do phonk. Em **Nova curva > Master > Andamento**, a raia mostra o BPM, de 40 a 240.

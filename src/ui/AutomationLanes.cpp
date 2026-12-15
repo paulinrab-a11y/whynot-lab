@@ -324,6 +324,56 @@ juce::String AutomationLanes::formatValue (const Lane& lane, float position) con
     }
 }
 
+std::optional<float> AutomationLanes::parseValue (const Lane& lane, const juce::String& typed) const
+{
+    // o número que a pessoa digitou, na unidade que a raia mostra: "-6 dB", "E 30", "1,2 kHz", "75%", "140"
+    if (! lane.range.has_value())
+        return std::nullopt;
+
+    auto text = typed.trim().toLowerCase().replaceCharacter (',', '.');
+
+    if (lane.format == Format::db && text.startsWith ("-inf"))
+        return lane.range->toNormalised (lane.range->min);
+
+    if (lane.format == Format::pan && (text == "c" || text.startsWith ("centro")))
+        return lane.range->toNormalised (0.0f);
+
+    const auto digits = text.retainCharacters ("0123456789.-+");
+
+    if (! digits.containsAnyOf ("0123456789"))
+        return std::nullopt;
+
+    double v = digits.getDoubleValue();
+
+    if (text.containsChar ('k'))
+        v *= 1000.0;
+
+    if (lane.format == Format::percent)
+        v /= 100.0;
+    else if (lane.format == Format::pan)
+        v = (text.startsWithChar ('e') || text.startsWithChar ('l') ? -std::abs (v) : v) / 100.0;   // E = esquerda, D = direita
+
+    if (! std::isfinite (v))
+        return std::nullopt;
+
+    return lane.range->toNormalised (juce::jlimit (lane.range->min, lane.range->max, (float) v));
+}
+
+std::unique_ptr<EventList> AutomationLanes::makeEventList (const juce::String& laneId)
+{
+    for (auto& lane : lanes)
+        if (lane.id == laneId)
+        {
+            juce::Component::SafePointer<AutomationLanes> safe (this);
+            EventList::Format format;
+            format.value = [safe, lane] (float pos) { return safe != nullptr ? safe->formatValue (lane, pos) : juce::String(); };
+            format.parse = [safe, lane] (const juce::String& t) { return safe != nullptr ? safe->parseValue (lane, t) : std::optional<float>(); };
+            return std::make_unique<EventList> (app, laneId, std::move (format));
+        }
+
+    return nullptr;
+}
+
 std::optional<float> AutomationLanes::shownPosition (const Lane& lane, int index) const
 {
     if (lane.points.empty())
@@ -783,13 +833,28 @@ void AutomationLanes::showLaneMenu (int index)
     menu.addItem (2, "Apagar a curva"_t);
     menu.addSeparator();
     menu.addSubMenu ("Desenhar uma forma (LFO) na música toda"_t, makeShapeMenu (id), lane.range.has_value());
+    menu.addItem (3, "Editar os pontos em lista (editor de eventos)..."_t, lane.range.has_value());
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this)
                                                   .withTargetScreenArea (localAreaToGlobal (laneBounds (index).withWidth (nameWidth))),
-                        [this, id] (int choice)
+                        [this, id, name = lane.name] (int choice)
                         {
                             if (choice == 1) app.run ("automation.setPoints", args ({ { "lane", id }, { "points", juce::Array<juce::var>() } }));
                             if (choice == 2) app.run ("automation.removeLane", args ({ { "lane", id } }));
+
+                            if (choice == 3)
+                                if (auto list = makeEventList (id))
+                                {
+                                    juce::DialogWindow::LaunchOptions o;
+                                    o.content.setOwned (list.release());
+                                    o.dialogTitle = "Pontos: "_t + name;
+                                    o.dialogBackgroundColour = theme::colour::panel;
+                                    o.useNativeTitleBar = true;
+                                    o.resizable = true;
+                                    o.escapeKeyTriggersCloseButton = true;
+                                    o.componentToCentreAround = this;
+                                    o.launchAsync();
+                                }
                         });
 }
 

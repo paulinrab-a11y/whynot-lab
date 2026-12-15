@@ -169,7 +169,7 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 | Formas LFO na automação (o que se faz com o LFO do clipe ou um plugin de LFO) | tem (`automation.shape`) | automation/Shapes.h, `automation.shape` | — | alto |
 | Link to controller / MIDI learn | tem | `midi.learn`, `midi.map` | — | médio |
 | Macros | tem (8 por trilha) | Macros.h, `mixer.setMacro` | — | médio |
-| [Event editor](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/automation_eventeditor.htm) | falta (as raias cobrem o uso) | — | M | baixo |
+| [Event editor](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/automation_eventeditor.htm) | **feito em 20/12** para a automação: os pontos de uma curva numa tabela (posição em compasso.tempo.tick, valor na unidade do parâmetro, curva), com edição por duplo clique, novo ponto e apagar; botão direito no nome da curva, "Editar os pontos em lista". As notas continuam no piano roll | EventList.cpp; `automation.setPoints` | M | baixo |
 | **Automação de BPM e de compasso** | **BPM feito em 08/12** (o alvo `tempo` da automação); o compasso ainda não | AutomationTarget.h | M | médio-alto |
 | [Formula Controller](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Formula%20Controller.htm) | **feito em 20/12**: o efeito "Controlador de fórmula" (t = tempos da música, in = nível do som, a, b, c = knobs; + - * / ^, sin cos abs floor frac sqrt min max) move qualquer parâmetro dos efeitos nativos da trilha, pelo mesmo caminho do controlador de pico | Formula.h, Color.cpp `FormulaControllerProcessor`, `mixer.setFormula` | M | baixo |
 | [Peak Controller](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Peak%20Controller.htm) / [Envelope Controller](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Envelope%20Controller.htm) (o nível de uma trilha move um parâmetro) | **feito em 12/12**: o efeito "Controlador de pico" (próprio som ou sidechain) move qualquer parâmetro dos efeitos nativos da trilha, cada um na sua faixa, na thread de áudio (botão direito no knob, "Ligar ao controlador de pico"); o "Filtro que segue" é o atalho para o filtro. O Envelope Controller (curva desenhada) fica de fora | Color.cpp `PeakControllerProcessor`, WhynotFx `setModulations`, `mixer.linkController` | M | médio |
@@ -207,8 +207,7 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 
 ## 3. O que falta e vale mais
 
-**O que de fato ainda falta, conferido em 12/12:** o compasso que muda ao longo da música,
-event editor,
+**O que de fato ainda falta, conferido em 20/12:** o compasso que muda ao longo da música,
 performance mode e CLAP. A lista numerada abaixo é a de 07/12; os itens marcados como feitos ficam para o histórico.
 
 Ordenado pelo valor para trap/funk/phonk/rap dividido pelo tamanho. Ficam de fora o que já está em PR ou em andamento.

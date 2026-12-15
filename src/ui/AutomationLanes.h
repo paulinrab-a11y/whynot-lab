@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "Controls.h"
+#include "EventList.h"
 #include "../automation/AutomationMath.h"
 #include "../dsp/Processor.h"
 #include "../model/Project.h"
@@ -36,6 +37,10 @@ public:
     // Formas prontas (07/12): o submenu do botão direito no nome da curva e o que ele roda (a música toda)
     juce::PopupMenu makeShapeMenu (const juce::String& laneId);
     bool applyShape (const juce::String& laneId, const juce::String& shape, int cycleTicks);
+
+    /** Editor de eventos (20/12): os pontos da curva numa tabela, com o valor no formato desta raia. nullptr se a curva
+        não está aqui (refresh antes). */
+    std::unique_ptr<EventList> makeEventList (const juce::String& laneId);
 
     std::function<int()> getSnapTicks;          // o encaixe da grade da playlist
     std::function<void()> onHeightChanged;      // entrou ou saiu uma curva
@@ -80,6 +85,7 @@ private:
     float yToPosition (int lane, float y) const;
     int snapTick (double tick, bool free) const;
     juce::String formatValue (const Lane&, float position) const;
+    std::optional<float> parseValue (const Lane&, const juce::String& text) const;   // o texto digitado -> posição do knob
     std::optional<float> shownPosition (const Lane&, int index) const;   // o valor ao lado do nome
 
     void commit (int lane);

@@ -195,6 +195,7 @@ void runTimingKitSelfTest (SelfTestContext&);        // medidas de tempo sob car
 void runPeakControllerSelfTest (SelfTestContext&);   // controlador de pico (12/12)
 void runPanShapeSelfTest (SelfTestContext&);         // forma no pan (12/12)
 void runFormulaControllerSelfTest (SelfTestContext&); // controlador de fórmula (20/12)
+void runEventEditorSelfTest (SelfTestContext&);       // editor de eventos (20/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

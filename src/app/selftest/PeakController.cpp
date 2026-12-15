@@ -4,6 +4,7 @@
 // - mixer.linkController liga um parâmetro de qualquer efeito nativo da trilha (corte do filtro, mistura do reverb);
 //   recusa ligar a si mesmo, parâmetro que não existe e efeito que não é controlador;
 // - no .wnl: toJson e toJsonReference iguais e voltam iguais; apagar o efeito ligado limpa a ligação;
+// - a fila (20/12): 20 trocas seguidas sem áudio no meio, e a última chega ao render; controlador não move controlador;
 // - no render (o motor de verdade): ruído alto e depois baixo, com o controlador ligado ao corte de um passa-baixas.
 //   Ligado, o brilho da parte alta fica muito acima da parte baixa; desligado, as duas ficam iguais.
 
@@ -144,6 +145,17 @@ void runPeakControllerSelfTest (SelfTestContext& ctx)
         return readWav (file);
     };
 
+    // a fila (20/12): 20 trocas seguidas da lista sem bloco de áudio no meio (mais que as 7 que cabem em trânsito); a
+    // última, ligada, tem de chegar ao render. Um controlador não move outro (dois que se movessem se segurariam).
+    for (int i = 0; i < 20; ++i)
+        app.run ("mixer.linkController", args ({ { "track", mx }, { "controller", peak }, { "insert", filter }, { "param", "cutoff" },
+                                                 { "remove", i % 2 == 0 } }));
+
+    const auto peak2 = app.run ("mixer.addInsert", args ({ { "track", mx }, { "type", "peak" } })).value["insert"].toString();
+    const auto peakToPeak = link (peak2, "sensitivity", -6, 6);
+    app.run ("mixer.removeInsert", args ({ { "track", mx }, { "insert", peak2 } }));
+    rep.check (! peakToPeak.ok && targetsOf (model.get()).size() == 2,
+               "um controlador não move outro controlador; depois de 20 trocas seguidas, as 2 ligações continuam"_t);
     const auto linkedAudio = render ("pico-ligado.wav");
     const double linkedLoud = meanHz (linkedAudio, 0.5, loudUntil - 0.2), linkedQuiet = meanHz (linkedAudio, loudUntil + 0.6, songEnd - 0.2);
     app.run ("mixer.linkController", args ({ { "track", mx }, { "controller", peak }, { "insert", filter }, { "param", "cutoff" }, { "remove", true } }));
@@ -151,7 +163,7 @@ void runPeakControllerSelfTest (SelfTestContext& ctx)
     const double freeLoud = meanHz (freeAudio, 0.5, loudUntil - 0.2), freeQuiet = meanHz (freeAudio, loudUntil + 0.6, songEnd - 0.2);
     const double linkedRatio = linkedLoud / juce::jmax (1.0, linkedQuiet), freeRatio = freeLoud / juce::jmax (1.0, freeQuiet);
     rep.check (linkedAudio.valid && freeAudio.valid && linkedRatio > 3.0 && std::abs (freeRatio - 1.0) < 0.25,
-               "no render, o corte segue o nível: ligado, o brilho da parte alta é "_t + juce::String (linkedRatio, 1) + " vezes o da baixa ("
+               "no render (depois das 20 trocas), o corte segue o nível: ligado, o brilho da parte alta é "_t + juce::String (linkedRatio, 1) + " vezes o da baixa ("
                    + juce::String (linkedLoud, 0) + " contra " + juce::String (linkedQuiet, 0) + " cruzamentos/s); desligado, "
                    + juce::String (freeRatio, 2) + " vez");
 

@@ -58,6 +58,7 @@ WhynotFxPlugin::WhynotFxPlugin (te::PluginCreationInfo info, const juce::String&
 
 WhynotFxPlugin::~WhynotFxPlugin()
 {
+    stopTimer();
     notifyListenersOfDeletion();
 }
 
@@ -214,35 +215,52 @@ void WhynotFxPlugin::applyAutomation() noexcept
 
 void WhynotFxPlugin::setModulations (const std::vector<Modulation>& list)
 {
+    // O Projector chama a cada sync, quase sempre com a mesma lista (vazia): só publica o que mudou.
+    if (list == modPublished)
+        return;
+
+    modPublished = list;
     const auto& fx = host.info();
-    modKeepPrevious = std::move (modKeep);   // as fontes de antes ficam vivas até o próximo sync
-    modKeep.clear();
-    int n = 0;
+    auto state = std::make_unique<ModState>();
 
     for (auto& m : list)
     {
         auto* src = dynamic_cast<WhynotFxPlugin*> (m.source.get());
 
-        if (n >= maxModulations || src == nullptr || src == this || ! juce::isPositiveAndBelow (m.index, juce::jmin ((int) fx.params.size(), maxAutomated)))
+        if (state->count >= maxModulations || src == nullptr || src == this || ! juce::isPositiveAndBelow (m.index, juce::jmin ((int) fx.params.size(), maxAutomated)))
             continue;
 
-        auto& slot = modSlots[(size_t) n++];
-        slot.index.store (m.index, std::memory_order_relaxed);
-        slot.min.store (m.min, std::memory_order_relaxed);
-        slot.max.store (m.max, std::memory_order_relaxed);
-        slot.source.store (src, std::memory_order_release);
-        modKeep.push_back (m.source);
+        state->links[(size_t) state->count++] = { src, m.index, m.min, m.max };
+        state->keep.push_back (m.source);
     }
 
-    modCount.store (n, std::memory_order_release);
+    modPending = std::move (state);   // o mais novo vence: um pendente mais velho é apagado aqui
+    timerCallback();
+
+    if (modPending != nullptr && ! isTimerRunning())
+        startTimer (100);   // áudio parado: o Timer tenta de novo
+}
+
+void WhynotFxPlugin::timerCallback()
+{
+    modSlot.collectGarbage();
+
+    if (modPending != nullptr)
+        modSlot.publish (modPending);   // esvazia modPending quando entrega
+
+    if (modPending == nullptr)
+        stopTimer();
 }
 
 bool WhynotFxPlugin::isModulated (int index) const noexcept
 {
-    const int n = modCount.load (std::memory_order_acquire);
+    // thread de mensagem: a lista pedida manda, mesmo que o áudio ainda não a tenha pegado
+    const int params = juce::jmin ((int) host.info().params.size(), maxAutomated);
+    int n = 0;
 
-    for (int i = 0; i < n; ++i)
-        if (modSlots[(size_t) i].index.load (std::memory_order_relaxed) == index)
+    for (auto& m : modPublished)
+        if (dynamic_cast<WhynotFxPlugin*> (m.source.get()) != nullptr && m.source.get() != this && juce::isPositiveAndBelow (m.index, params)
+            && n++ < maxModulations && m.index == index)
             return true;
 
     return false;
@@ -253,20 +271,21 @@ void WhynotFxPlugin::applyModulation() noexcept
     // Thread de áudio, depois da automação: a curva ganha do controlador (o parâmetro com curva fica com ela).
     const auto& fx = host.info();
     std::array<bool, maxAutomated> now {};
-    const int n = modCount.load (std::memory_order_acquire);
+    const auto* state = modSlot.current();
+    const int n = state != nullptr ? state->count : 0;
 
     for (int i = 0; i < n; ++i)
     {
-        auto& slot = modSlots[(size_t) i];
-        auto* src = slot.source.load (std::memory_order_acquire);
-        const int index = slot.index.load (std::memory_order_relaxed);
+        const auto& link = state->links[(size_t) i];
+        auto* src = link.source;
+        const int index = link.index;
 
         if (src == nullptr || ! juce::isPositiveAndBelow (index, juce::jmin ((int) fx.params.size(), maxAutomated)) || isAutomated (index))
             continue;
 
         // controlador em bypass: envelope 0 (o parâmetro fica no começo da faixa, como sem som)
         const float env = src->host.isBypassed() ? 0.0f : juce::jlimit (0.0f, 1.0f, src->host.processor().meter (0));
-        const float lo = slot.min.load (std::memory_order_relaxed), hi = slot.max.load (std::memory_order_relaxed);
+        const float lo = link.min, hi = link.max;
         const auto& param = fx.params[(size_t) index];
         host.setParam (index, param.clamp (automation::rangeOf (param).fromNormalised (lo + (hi - lo) * env)));
         now[(size_t) index] = true;

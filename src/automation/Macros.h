@@ -109,7 +109,10 @@ inline void tidyControllers (MixerTrack& track)
 
         for (auto link : ins.targets)
         {
-            if ((int) clean.size() >= maxControllerTargets || link.insert == ins.id || paramOf (track, link) == nullptr)
+            // um controlador não move outro (nem a si mesmo): dois que se movessem um ao outro se segurariam na memória
+            const auto* target = track.findInsert (link.insert);
+
+            if ((int) clean.size() >= maxControllerTargets || target == nullptr || target->type == "peak" || paramOf (track, link) == nullptr)
                 continue;
 
             if (std::any_of (clean.begin(), clean.end(), [&link] (const MacroLink& l) { return l.insert == link.insert && l.param == link.param; }))

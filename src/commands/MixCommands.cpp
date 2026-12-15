@@ -1492,8 +1492,8 @@ void registerMixCommands (CommandRegistry& r)
                  if (controller == nullptr || controller->kind != "whynot" || controller->type != "peak")
                      return CommandResult::fail ("Controlador de pico não encontrado nesta trilha."_t);
 
-                 if (controller == t.insert)
-                     return CommandResult::fail ("O controlador não move a si mesmo."_t);
+                 if (controller == t.insert || t.insert->type == "peak")
+                     return CommandResult::fail ("Um controlador de pico não move a si mesmo nem outro controlador."_t);
 
                  if (t.insert->kind != "whynot" || t.info == nullptr)
                      return CommandResult::fail ("O controlador move só os efeitos nativos da WHYNOT; um VST3 fica de fora."_t);

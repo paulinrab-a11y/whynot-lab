@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 
+#include "../audio/RtObjectSlot.h"
 #include "../automation/AutomationMath.h"
 #include "../dsp/FxCatalog.h"
 #include "../dsp/FxHost.h"
@@ -29,7 +30,8 @@ namespace te = tracktion;
     knob, logarítmica nas frequências), com o id do parâmetro do efeito. Com a curva ativa, o
     applyToBuffer manda o valor dela ao efeito; quando a curva sai, volta o valor do Insert (o modelo
     é a fonte da verdade: o estado guardado no parâmetro do Tracktion nunca passa por cima dele). */
-class WhynotFxPlugin : public te::Plugin
+class WhynotFxPlugin : public te::Plugin,
+                       private juce::Timer
 {
 public:
     static constexpr const char* typePrefix = "whynotFx.";
@@ -84,6 +86,8 @@ public:
         te::Plugin::Ptr source;   // um WhynotFxPlugin do tipo "peak" na mesma trilha
         int index = 0;            // parâmetro deste efeito, no FxInfo
         float min = 0.0f, max = 1.0f;   // posição do knob com o envelope em 0 e em 1
+
+        bool operator== (const Modulation& o) const noexcept { return source == o.source && index == o.index && min == o.min && max == o.max; }
     };
 
     /** Thread de mensagem (o Projector, a cada sync): troca a lista inteira. */
@@ -103,22 +107,28 @@ private:
     void applyAutomation() noexcept;
     void applyModulation() noexcept;
 
-    // Controlador de pico: cada campo é atômico, então a thread de áudio nunca lê pela metade de um jeito perigoso (no
-    // pior caso, um bloco com a faixa nova e a fonte velha). A fonte fica viva pelas referências guardadas: as da lista
-    // anterior só saem no sync seguinte, depois de a thread de áudio ter largado o ponteiro velho.
-    // shortcut: a referência velha vale um sync a mais, não um bloco contado; trocar por uma fila se um dia houver
-    // syncs seguidos em menos de um bloco de áudio.
+    void timerCallback() override;
+
+    // Controlador de pico: a lista inteira vai para a thread de áudio de uma vez, pelo RtObjectSlot (20/12). As fontes
+    // ficam vivas pelas referências da própria lista, e a lista velha só é apagada (na thread de mensagem) depois que a
+    // thread de áudio pegou a nova: nunca no meio de um bloco que ainda lê a fonte velha.
     static constexpr int maxModulations = 8;
-    struct ModSlot
+    struct ModState
     {
-        std::atomic<WhynotFxPlugin*> source { nullptr };
-        std::atomic<int> index { -1 };
-        std::atomic<float> min { 0.0f }, max { 1.0f };
+        struct Link
+        {
+            WhynotFxPlugin* source = nullptr;
+            int index = -1;
+            float min = 0.0f, max = 1.0f;
+        };
+        std::array<Link, maxModulations> links {};
+        int count = 0;
+        std::vector<te::Plugin::Ptr> keep;   // segura as fontes; só é solto na thread de mensagem
     };
-    std::array<ModSlot, maxModulations> modSlots;
-    std::atomic<int> modCount { 0 };
-    std::vector<te::Plugin::Ptr> modKeep, modKeepPrevious;   // só a thread de mensagem
-    std::array<bool, maxAutomated> wasModulated {};          // só a thread de áudio
+    audio::RtObjectSlot<ModState> modSlot;
+    std::unique_ptr<const ModState> modPending;   // só a thread de mensagem: o mais novo que ainda não entrou
+    std::vector<Modulation> modPublished;          // só a thread de mensagem: a última lista pedida (para não repetir)
+    std::array<bool, maxAutomated> wasModulated {};   // só a thread de áudio
 
     const juce::String fxType, pluginType;
     juce::String ownerTrack, ownerInsert;

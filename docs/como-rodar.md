@@ -200,6 +200,8 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    outro efeito da mesma trilha, **Ligar ao controlador de pico**: o knob passa a andar com o nível, do valor de agora até o
    máximo (Inverter troca o sentido). O autoteste prova no render: ligado ao corte de um filtro, o ruído alto sai mais de 3
    vezes mais brilhante que o baixo; desligado, os dois saem iguais.
+   Um controlador não move outro controlador. As ligações chegam ao áudio por uma fila (20/12): a lista velha só sai da
+   memória depois que o áudio pegou a nova, mesmo com muitas trocas seguidas.
    **Nomes de nota (12/12):** no piano roll, botão direito numa tecla do teclado abre "Nome da tecla": escreva Kick, Caixa,
    Hat... O nome aparece no teclado e nas notas daquele canal (nome vazio volta ao Dó, Ré...) e vai no `.wnl`. Pela IA:
    `channel.setNoteName {channel, key, name}`.

@@ -197,6 +197,7 @@ void runPanShapeSelfTest (SelfTestContext&);         // forma no pan (12/12)
 void runFormulaControllerSelfTest (SelfTestContext&); // controlador de fórmula (20/12)
 void runEventEditorSelfTest (SelfTestContext&);       // editor de eventos (20/12)
 void runZipperCheckSelfTest (SelfTestContext&);       // zíper e estalo (21/12)
+void runCpuBudgetSelfTest (SelfTestContext&);         // orçamento de CPU: 40 trilhas com efeitos (21/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

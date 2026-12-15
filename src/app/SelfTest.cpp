@@ -157,6 +157,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runFormulaControllerSelfTest (ctx);
     runEventEditorSelfTest (ctx);
     runZipperCheckSelfTest (ctx);
+    runCpuBudgetSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

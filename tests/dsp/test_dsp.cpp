@@ -3511,6 +3511,29 @@ static void testEffects2610()
            "a conta do EQ dinâmico: 3 dB acima em 3:1 = 2 dB, com o sinal e o teto da faixa");
 }
 
+static void testFastTanh()
+{
+    std::printf ("tanh rápida (21/12)\n");
+    double worst = 0.0;
+    bool odd = true, monotone = true, bounded = true;
+    float previous = -2.0f;
+
+    for (int i = -400000; i <= 400000; ++i)
+    {
+        const float x = (float) i * 3.0e-5f;   // de -12 a 12
+        const float y = whynot::dsp::fastTanh (x);
+        worst = std::max (worst, std::abs ((double) y - std::tanh ((double) x)));
+        odd = odd && whynot::dsp::fastTanh (-x) == -y;
+        monotone = monotone && y >= previous;
+        bounded = bounded && std::abs (y) <= 1.0f;
+        previous = y;
+    }
+
+    CHECK (worst < 2.0e-7 && odd && monotone && bounded, "erro máximo %.2g, ímpar %d, monótona %d, até 1 %d", worst, (int) odd,
+           (int) monotone, (int) bounded);
+    CHECK (whynot::dsp::fastTanh (0.0f) == 0.0f && whynot::dsp::fastTanh (1.0e9f) == 1.0f && whynot::dsp::fastTanh (-1.0e9f) == -1.0f, "0, +inf e -inf");
+}
+
 static void testRobustness()
 {
     std::printf ("Robustez de todos os efeitos (silêncio, sinal enorme, impulso)\n");
@@ -3631,6 +3654,7 @@ int main()
     testHarmony();
     testEffects2610();
     testRobustness();
+    testFastTanh();
 
     std::printf ("\n%s (%d falha%s)\n", failures == 0 ? "TUDO OK" : "HOUVE FALHAS", failures, failures == 1 ? "" : "s");
     return failures == 0 ? 0 : 1;

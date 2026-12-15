@@ -210,6 +210,19 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    a cada tempo) no ganho do Estéreo, o filtro que segue e a forma no pan, e mede no WAV o maior salto entre duas amostras
    contra o de um seno limpo. O limite é 1,6 vezes; um degrau de 12 dB dá 52. Todos ficaram entre 1,00 e 1,27: os
    parâmetros já deslizam, e não precisou suavizar mais nada.
+   **Orçamento de CPU (21/12):** o autoteste mede o custo de cada efeito sozinho e um projeto de 40 trilhas com EQ,
+   compressor, saturador, filtro e Estéreo (8 com reverb, 8 com delay, limitador no master). A medida é o tempo de CPU da
+   thread, e não o do relógio, para aguentar a máquina cheia de builds.
+   - Metas, pelo limite do tempo real:
+     - cada efeito abaixo de 5% de um núcleo;
+     - as 40 trilhas numa thread só cabem num núcleo, e o bloco p99 termina antes do próximo;
+     - no render do app, os efeitos não custam mais que o dobro do que custam sozinhos.
+   - Medido com a CPU em 100%:
+     - o efeito mais caro foi a afinação (1,3 a 2,4%);
+     - as 40 trilhas, 44 a 74% de um núcleo, com o p99 de 2,7 a 4,5 ms num bloco de 5,33 ms;
+     - no grafo, os efeitos custam 1,24 vez o que custam sozinhos.
+   - O saturador é o efeito mais caro da cadeia, por causa da sobreamostragem de 4x. A tanh dele passou a ser uma
+     aproximação própria (`fastTanh`, erro de no máximo 1e-7), uns 10% mais barata que a da biblioteca.
    **Nomes de nota (12/12):** no piano roll, botão direito numa tecla do teclado abre "Nome da tecla": escreva Kick, Caixa,
    Hat... O nome aparece no teclado e nas notas daquele canal (nome vazio volta ao Dó, Ré...) e vai no `.wnl`. Pela IA:
    `channel.setNoteName {channel, key, name}`.

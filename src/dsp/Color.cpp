@@ -17,11 +17,11 @@ float saturate (SaturationMode mode, float x) noexcept
     switch (mode)
     {
         case SaturationMode::tape:
-            return std::tanh (x);
+            return fastTanh (x);
 
         case SaturationMode::tube:
             // tanh deslocada: lados diferentes = harmônicos pares (o "quente" da válvula).
-            return (std::tanh (x + 0.3f) - tanhTubeBias) / (1.0f - tanhTubeBias * tanhTubeBias);
+            return (fastTanh (x + 0.3f) - tanhTubeBias) / (1.0f - tanhTubeBias * tanhTubeBias);
 
         case SaturationMode::soft:
         {

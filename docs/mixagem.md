@@ -63,6 +63,7 @@ Os seis marcados com "(26/10)" vieram do pedido de 26/10 e estão em [Clipper, l
 | **Flanger** (26/10) | O "avião passando" em hat, pad e transição | Atraso de 0,1 a 10 ms, varredura, realimentação positiva ou negativa, estéreo |
 | **Phaser** (26/10) | Movimento suave em Rhodes, synth e guitarra | 4, 6, 8 ou 12 estágios, centro, profundidade, realimentação, estéreo |
 | **Picote** (08/12) | Stutter do trap, tape stop do phonk, gate rítmico | Preso à grade da música: gate, picote, freio de fita e meia velocidade; veja [Picote](#picote-efeito-de-0812) |
+| **Gate de passos** (21/12) | Pad em trance gate, 808 picotado, o kick que abre o pad | Padrão de 16 passos preso à grade (8 padrões: um sim um não, galope, 3-3-2, contratempo, síncope...), em 1/32, 1/16 ou 1/8; ou aberto a cada ataque do som ou do sidechain, pela "Duração". Ataque, soltura e profundidade. Para a IA: `mixer.addInsert {track, type: "patterngate", preset?}` (presets `trance-332`, `808-chop`, `kick-opens`) |
 | **Reverb** | Espaço | Sala, Placa, Salão (rede de atraso com 8 linhas e modulação) |
 | **Delay** | Eco no tempo | Sincronizado ao BPM (1/32 a 1 compasso, com tercinas e pontuadas) ou tempo livre de 1 a 2000 ms, pingue-pongue, filtros, abaixa sob a voz |
 | **Estéreo** | Imagem | Largura 0-200%, grave mono abaixo de uma frequência, balanço, inverter fase, conferir em mono |

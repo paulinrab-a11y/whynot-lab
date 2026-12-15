@@ -122,6 +122,9 @@ namespace
             return { { "MOVIMENTO", { "rate", "depth", "delay" } }, { "COR", { "feedback", "stereo" } }, { "SAÍDA", { "mix" } } };
         if (type == "picote")
             return { { "GRADE", { "mode", "division", "slice" } }, { "SAÍDA", { "amount", "mix" } } };
+        if (type == "patterngate")
+            return { { "PASSOS", { "trigger", "pattern", "step", "open" } }, { "ATAQUE", { "length", "sensitivity" } },
+                     { "FORMA", { "attack", "release", "depth", "mix" } } };
         if (type == "phaser")
             return { { "FILTROS", { "stages", "centre" } }, { "MOVIMENTO", { "rate", "depth", "stereo" } }, { "SAÍDA", { "feedback", "mix" } } };
 

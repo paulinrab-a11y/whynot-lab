@@ -62,6 +62,7 @@ std::span<const FxInfo* const> allEffects()
         &FlangerProcessor::staticInfo(),
         &PhaserProcessor::staticInfo(),
         &RhythmProcessor::staticInfo(),
+        &PatternGateProcessor::staticInfo(),
         &PeakControllerProcessor::staticInfo(),
         &FormulaControllerProcessor::staticInfo(),
         &ReverbProcessor::staticInfo(),
@@ -119,6 +120,7 @@ std::unique_ptr<Processor> createProcessor (std::string_view type)
     if (type == "flanger")   return std::make_unique<FlangerProcessor>();
     if (type == "phaser")    return std::make_unique<PhaserProcessor>();
     if (type == "picote")    return std::make_unique<RhythmProcessor>();
+    if (type == "patterngate") return std::make_unique<PatternGateProcessor>();
     if (type == "vocoder")   return std::make_unique<VocoderProcessor>();
     return nullptr;
 }
@@ -662,6 +664,13 @@ std::span<const Preset> allPresets()
           WHYNOT_VALUES ({ "mode", 0 }, { "division", 0 }, { "amount", 50 }) },
         { "picote", "pump-gate", "Gate em colcheia", "Três quartos de cada 1/8 aberto: corta o 808 longo no ritmo.",
           WHYNOT_VALUES ({ "mode", 0 }, { "division", 1 }, { "amount", 75 }) },
+        // Gate de passos (21/12): disparo 0 tempo, 1 transiente, 2 sidechain; padrão 0 todos ... 7 rolo; passo 0 1/32, 1 1/16, 2 1/8
+        { "patterngate", "trance-332", "Pad em 3-3-2", "O pad abre em 3-3-2 a cada 1/16: o ritmo do trance e do funk melódico.",
+          WHYNOT_VALUES ({ "pattern", 3 }, { "step", 1 }, { "open", 70 }) },
+        { "patterngate", "808-chop", "808 picotado", "Uma colcheia sim, uma não: o 808 longo vira ritmo.",
+          WHYNOT_VALUES ({ "pattern", 1 }, { "step", 2 }, { "open", 85 }, { "release", 25 }) },
+        { "patterngate", "kick-opens", "O kick abre o pad", "Cada kick do sidechain abre o som por 180 ms: o pad respira com a bateria.",
+          WHYNOT_VALUES ({ "trigger", 2 }, { "length", 180 }, { "release", 60 }) },
         // Vocoder (12/12): portadora 0 nota, 1 acorde, 2 ruído; bandas 0 = 8, 1 = 16, 2 = 24
         { "vocoder", "funk-robot", "Robô do funk", "Uma nota no tom, uma oitava abaixo, 16 bandas: a voz robô do funk.",
           WHYNOT_VALUES ({ "carrier", 0 }, { "octave", -1 }, { "bands", 1 }, { "release", 25 }, { "clarity", 25 }) },

@@ -224,4 +224,159 @@ void RhythmProcessor::process (AudioBlock& block) noexcept
     }
 }
 
+//==============================================================================
+// Gate de passos (21/12)
+
+namespace
+{
+    const char* const gateTriggers[] = { "Tempo (grade)", "Transiente do som", "Transiente do sidechain" };
+    const char* const gatePatterns[] = { "Todos", "Um sim, um não", "Galope", "3-3-2", "Contratempo", "Síncope", "Quebrado",
+                                         "Rolo no fim" };
+    const char* const gatePatternSteps[] = { "xxxxxxxxxxxxxxxx", "x.x.x.x.x.x.x.x.", "x.xxx.xxx.xxx.xx", "x..x..x.x..x..x.",
+                                             "..x...x...x...x.", "x..x..x...x.x...", "xx.x.xx.x.xx.x.x", "x...x...x...xxxx" };
+    const char* const gateSteps[] = { "1/32", "1/16", "1/8" };
+    constexpr double gateStepBeats[] = { 0.125, 0.25, 0.5 };
+
+    const ParamInfo gateParams[] = {
+        { "trigger",     "Disparo",        0, 2, 0,      "",   ParamKind::choice,     false, gateTriggers,
+          "Tempo: o padrão segue a grade da música. Transiente: cada ataque do som (ou do sidechain) abre o gate." },
+        { "pattern",     "Padrão",         0, 7, 1,      "",   ParamKind::choice,     false, gatePatterns,
+          "Os 16 passos que abrem, no modo Tempo." },
+        { "step",        "Passo",          0, 2, 1,      "",   ParamKind::choice,     false, gateSteps, "O tamanho de cada passo." },
+        { "open",        "Aberto",         5, 100, 60,   "%",  ParamKind::continuous, false, {},
+          "Quanto de cada passo ligado fica aberto." },
+        { "length",      "Duração",        10, 2000, 150, "ms", ParamKind::continuous, true,  {},
+          "No modo Transiente: quanto o gate fica aberto depois de cada ataque." },
+        { "sensitivity", "Sensibilidade",  0, 100, 50,   "%",  ParamKind::continuous, false, {},
+          "No modo Transiente: mais alto pega ataques mais fracos." },
+        { "attack",      "Ataque",         0.5f, 50, 2,  "ms", ParamKind::continuous, true,  {}, "Quanto o gate leva para abrir." },
+        { "release",     "Soltura",        1, 300, 15,   "ms", ParamKind::continuous, true,  {}, "Quanto o gate leva para fechar." },
+        { "depth",       "Profundidade",   0, 100, 100,  "%",  ParamKind::continuous, false, {},
+          "100% fecha tudo; menos deixa um fundo do som passar." },
+        { "mix",         "Mistura",        0, 100, 100,  "%",  ParamKind::continuous, false, {} },
+        { "bpm",         "Andamento",      20, 999, 120, "BPM", ParamKind::continuous, false, {}, "Vem do projeto.", true },
+    };
+}
+
+const char* PatternGateProcessor::patternSteps (int index) noexcept
+{
+    return gatePatternSteps[std::clamp (index, 0, patternCount - 1)];
+}
+
+const FxInfo& PatternGateProcessor::staticInfo()
+{
+    static const FxInfo info { "patterngate", "Gate de passos", "Passos", "Ritmo",
+                               "Abre e fecha o som num padrão de 16 passos na grade da música, ou a cada ataque (o kick que "
+                               "abre o pad). O pad vira ritmo; o 808 longo corta no tempo.",
+                               gateParams, true };
+    return info;
+}
+
+void PatternGateProcessor::prepare (double rate, int)
+{
+    sampleRate = rate;
+    reset();
+}
+
+void PatternGateProcessor::reset() noexcept
+{
+    env = values[trigger] < 0.5f ? 1.0f : 0.0f;
+    fast = slow = 0.0f;
+    holdLeft = lockout = 0;
+}
+
+void PatternGateProcessor::setParam (int index, float value) noexcept
+{
+    if (index >= 0 && index < count)
+        values[(size_t) index] = value;
+}
+
+void PatternGateProcessor::snapToTargets() noexcept {}
+
+void PatternGateProcessor::setTransport (double seconds, bool isPlaying) noexcept
+{
+    position = seconds;
+    playing = isPlaying;
+}
+
+void PatternGateProcessor::process (AudioBlock& block) noexcept
+{
+    const DenormalGuard guard;
+    const int n = block.numSamples;
+    const int trig = std::clamp ((int) values[trigger], 0, 2);
+    const bool byTime = trig == time;
+
+    if (byTime && ! playing)
+    {
+        // parado: o som passa (a grade é a da música); o gate volta aberto para o play começar sem fade
+        env = 1.0f;
+        setMeter (gain, 1.0f);
+        return;
+    }
+
+    const float aCoeff = onePoleCoeff (std::max (0.5f, values[attack]), sampleRate);
+    const float rCoeff = onePoleCoeff (std::max (1.0f, values[release]), sampleRate);
+    const float floorGain = 1.0f - std::clamp (values[depth] * 0.01f, 0.0f, 1.0f);
+    const float wetMix = std::clamp (values[mix] * 0.01f, 0.0f, 1.0f);
+
+    // tempo
+    const double bps = std::max (20.0, (double) values[bpm]) / 60.0;
+    const double stepBeats = gateStepBeats[std::clamp ((int) values[step], 0, 2)];
+    const double openShare = std::clamp ((double) values[open] * 0.01, 0.0, 1.0);
+    const char* steps = patternSteps ((int) values[pattern]);
+
+    // transiente: o rápido segue o ataque em ~1 ms; o lento, a média de ~40 ms. Dispara quando o rápido passa o lento
+    // pela razão (de 4x a 1,25x, conforme a sensibilidade) e está acima de -50 dBFS; depois espera 40 ms.
+    const float fastUp = onePoleCoeff (1.0f, sampleRate), fastDown = onePoleCoeff (15.0f, sampleRate);
+    const float slowCoeff = onePoleCoeff (40.0f, sampleRate);
+    const float ratio = 4.0f - 2.75f * std::clamp (values[sensitivity] * 0.01f, 0.0f, 1.0f);
+    const int holdSamples = (int) (std::max (1.0f, values[length]) * 0.001f * (float) sampleRate);
+    const int lockSamples = (int) (0.04 * sampleRate);
+    const bool useSide = trig == sidechain && block.sideLeft != nullptr;
+
+    for (int i = 0; i < n; ++i)
+    {
+        bool isOpen;
+
+        if (byTime)
+        {
+            const double beats = position * bps;
+            const auto index = (int64_t) std::floor (beats / stepBeats);
+            const double into = beats / stepBeats - (double) index;   // 0 a 1 dentro do passo
+            isOpen = steps[(size_t) (index & 15)] == 'x' && into < openShare;
+            position += 1.0 / sampleRate;
+        }
+        else
+        {
+            const float l = useSide ? block.sideLeft[i] : block.left[i];
+            const float r = useSide ? (block.sideRight != nullptr ? block.sideRight[i] : l) : block.right[i];
+            const float x = std::max (std::abs (l), std::abs (r));
+            fast = x > fast ? x + (fast - x) * fastUp : x + (fast - x) * fastDown;
+            slow = x + (slow - x) * slowCoeff;
+
+            if (lockout > 0)
+                --lockout;
+            else if (fast > 0.00316f && fast > ratio * slow)
+            {
+                holdLeft = holdSamples;
+                lockout = lockSamples;
+            }
+
+            isOpen = holdLeft > 0;
+
+            if (holdLeft > 0)
+                --holdLeft;
+        }
+
+        const float target = isOpen ? 1.0f : 0.0f;
+        env = target + (env - target) * (target > env ? aCoeff : rCoeff);
+        const float g = floorGain + (1.0f - floorGain) * env;
+        const float w = 1.0f + wetMix * (g - 1.0f);
+        block.left[i] *= w;
+        block.right[i] *= w;
+    }
+
+    setMeter (gain, floorGain + (1.0f - floorGain) * env);
+}
+
 } // namespace whynot::dsp

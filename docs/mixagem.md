@@ -68,6 +68,7 @@ Os seis marcados com "(26/10)" vieram do pedido de 26/10 e estão em [Clipper, l
 | **Delay** | Eco no tempo | Sincronizado ao BPM (1/32 a 1 compasso, com tercinas e pontuadas) ou tempo livre de 1 a 2000 ms, pingue-pongue, filtros, abaixa sob a voz |
 | **Estéreo** | Imagem | Largura 0-200%, grave mono abaixo de uma frequência, balanço, inverter fase, conferir em mono |
 | **Limitador** | O último do master | Antecipação de 2 ms, pico real (4x), clipper suave antes, medidor LUFS e "Igualar alvo" |
+| **Separador** (23/12) | Ataque e corpo separados | O som vira duas partes: o ataque (o começo de cada batida, do tamanho que você escolhe) e o corpo (o resto), cada uma com o seu volume. "Ouvir" toca só uma delas. Em 0 dB sai igual, e as duas partes somam o som inteiro. Presets: Kick com clique, Só o corpo |
 | **Medidor** | Medir sem mudar o som | LUFS momentâneo, curto prazo e integrado (BS.1770), pico real, correlação; desde 22/12, osciloscópio (o meio, preso na subida por zero) e vetorscópio (mono em pé, fase invertida deitada) |
 
 ![Equalizador do kick: curva arrastável (C = cortes, G/A = prateleiras, 1-3 = sinos)](screenshots/3.3-fx-eq.png)

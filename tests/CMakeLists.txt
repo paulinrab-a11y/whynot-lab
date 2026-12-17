@@ -17,6 +17,7 @@ add_executable(whynot_dsp_tests
     ../src/dsp/Console.cpp
     ../src/dsp/Denoise.cpp
     ../src/dsp/Dynamics.cpp
+    ../src/dsp/TransientSplit.cpp
     ../src/dsp/DynamicEq.cpp
     ../src/dsp/Enhance.cpp
     ../src/dsp/EqProcessor.cpp
@@ -200,6 +201,7 @@ add_executable(whynot_rt_bench
     ../src/dsp/Denoise.cpp
     ../src/dsp/DynamicEq.cpp
     ../src/dsp/Dynamics.cpp
+    ../src/dsp/TransientSplit.cpp
     ../src/dsp/Enhance.cpp
     ../src/dsp/EqProcessor.cpp
     ../src/dsp/FxCatalog.cpp
@@ -425,6 +427,7 @@ add_executable(whynot_template_tests
     ../src/dsp/Console.cpp
     ../src/dsp/Denoise.cpp
     ../src/dsp/Dynamics.cpp
+    ../src/dsp/TransientSplit.cpp
     ../src/dsp/DynamicEq.cpp
     ../src/dsp/Enhance.cpp
     ../src/dsp/EqProcessor.cpp

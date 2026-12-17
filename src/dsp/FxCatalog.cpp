@@ -4,6 +4,7 @@
 #include "Console.h"
 #include "Denoise.h"
 #include "Dynamics.h"
+#include "TransientSplit.h"
 #include "DynamicEq.h"
 #include "Enhance.h"
 #include "EqProcessor.h"
@@ -52,6 +53,7 @@ std::span<const FxInfo* const> allEffects()
         &MultibandProcessor::staticInfo(),
         &DeEsserProcessor::staticInfo(),
         &TransientProcessor::staticInfo(),
+        &TransientSplitProcessor::staticInfo(),
         &ClipperProcessor::staticInfo(),
         &SaturatorProcessor::staticInfo(),
         &BassEnhancerProcessor::staticInfo(),
@@ -91,6 +93,7 @@ std::unique_ptr<Processor> createProcessor (std::string_view type)
     if (type == "comp")      return std::make_unique<CompressorProcessor>();
     if (type == "deesser")   return std::make_unique<DeEsserProcessor>();
     if (type == "transient") return std::make_unique<TransientProcessor>();
+    if (type == "split")     return std::make_unique<TransientSplitProcessor>();
     if (type == "sat")       return std::make_unique<SaturatorProcessor>();
     if (type == "filter")    return std::make_unique<FilterProcessor>();
     if (type == "envfilter") return std::make_unique<EnvFilterProcessor>();
@@ -275,6 +278,12 @@ std::span<const Preset> allPresets()
           WHYNOT_VALUES ({ "attack", 50 }, { "sustain", -20 }) },
         { "transient", "soften", "Amaciar", "Tira a agressividade do ataque.",
           WHYNOT_VALUES ({ "attack", -40 }) },
+
+        // Separador (23/12) ---------------------------------------------------
+        { "split", "kick-click", "Kick com clique", "Mais estalo do kick, o grave um pouco mais baixo.",
+          WHYNOT_VALUES ({ "attack", 6 }, { "body", -2 }, { "length", 20 }) },
+        { "split", "room-only", "Só o corpo", "Tira o ataque: sobra a cauda, boa para uma reverb em paralelo.",
+          WHYNOT_VALUES ({ "attack", -40 }, { "length", 40 }) },
 
         // De-esser ------------------------------------------------------------
         { "deesser", "male", "Voz grave", "Sibilância por volta de 5,5 kHz.",

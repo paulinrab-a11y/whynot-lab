@@ -12,6 +12,7 @@
 #include "../../src/dsp/FxCatalog.h"
 #include "../../src/dsp/FxHost.h"
 #include "../../src/dsp/Gate.h"
+#include "../../src/dsp/TransientSplit.h"
 #include "../../src/dsp/Grit.h"
 #include "../../src/dsp/LoudnessMeter.h"
 #include "../../src/dsp/Master.h"
@@ -1083,11 +1084,66 @@ static void testSmoothChanges()
 }
 
 //==============================================================================
+// Separador de ataque e corpo (23/12): em 0 dB sai igual; só o ataque fica no começo da batida; as duas partes somam o todo.
+static void testTransientSplit()
+{
+    std::printf ("Separador de ataque e corpo\n");
+    constexpr double rate = 48000.0, pi = 3.14159265358979;
+
+    const auto makeHits = []
+    {
+        std::vector<float> x (48000, 0.0f);
+
+        for (int hit = 0; hit < 4; ++hit)
+            for (int i = 0; i < 6000; ++i)
+                x[(size_t) (hit * 12000 + 3000 + i)] = (float) (0.5 * std::exp (-i / 1500.0) * std::sin (2.0 * pi * 120.0 * i / rate));
+
+        return x;
+    };
+
+    const auto dry = makeHits();
+    const auto through = [&] (float listen)
+    {
+        auto host = makeHost ("split");
+        host->setParam (TransientSplitProcessor::listen, listen);
+        auto l = makeHits(), r = makeHits();
+        run (*host, l, r);
+        return l;
+    };
+
+    const auto all = through (0.0f), attackOnly = through (1.0f), bodyOnly = through (2.0f);
+    double same = 0.0, sum = 0.0;
+
+    for (size_t i = 0; i < dry.size(); ++i)
+    {
+        same = std::max (same, (double) std::abs (all[i] - dry[i]));
+        sum = std::max (sum, (double) std::abs (attackOnly[i] + bodyOnly[i] - dry[i]));
+    }
+
+    CHECK (same < 1.0e-5, "em 0 dB sai igual ao que entrou (diferença %.2g)", same);
+    CHECK (sum < 1.0e-5, "ataque + corpo = o som inteiro (diferença %.2g)", sum);
+
+    // a 3ª batida: começa em 27000; o ataque (30 ms = 1440 amostras) fica no começo, o corpo no resto
+    const double attackHead = rms (attackOnly, 27000, 27480), attackTail = rms (attackOnly, 29500, 32000);
+    const double bodyHead = rms (bodyOnly, 27000, 27100), dryHead = rms (dry, 27000, 27100);
+    CHECK (attackHead > 10.0 * attackTail, "só o ataque: forte no começo da batida e quase nada na cauda (%.1f dB)", db (attackHead / std::max (attackTail, 1.0e-9)));
+    CHECK (bodyHead < 0.35 * dryHead && rms (bodyOnly, 29500, 32000) > 0.9 * rms (dry, 29500, 32000),
+           "só o corpo: o começo da batida some (%.1f dB) e a cauda fica", db (bodyHead / dryHead));
+
+    auto louder = makeHost ("split");
+    louder->setParam (TransientSplitProcessor::attack, 6.0f);
+    auto l = makeHits(), r = makeHits();
+    run (*louder, l, r);
+    CHECK (peak (l, 27000, 27480) > 1.6 * peak (dry, 27000, 27480) && rms (l, 30000, 32000) < 1.05 * rms (dry, 30000, 32000),
+           "ataque +6 dB: o pico sobe (%.1f dB) e a cauda fica igual", db (peak (l, 27000, 27480) / peak (dry, 27000, 27480)));
+}
+
+//==============================================================================
 static void testCatalog()
 {
     std::printf ("Catálogo, presets e estilos\n");
 
-    CHECK (allEffects().size() == 36, "36 efeitos nativos, com o vocoder, o filtro que segue, o controlador de pico (12/12), o de fórmula (20/12) e o gate de passos (21/12) (%d)", (int) allEffects().size());
+    CHECK (allEffects().size() == 37, "37 efeitos nativos, com o vocoder, o filtro que segue, o controlador de pico (12/12), o de fórmula (20/12), o gate de passos (21/12) e o separador (23/12) (%d)", (int) allEffects().size());
 
     // O menu do mixer abre uma seção por categoria nova: cada categoria vem junta na lista.
     {
@@ -3634,6 +3690,7 @@ int main()
     testHostAndEq();
     testSmoothChanges();
     testCatalog();
+    testTransientSplit();
     testTune();
     testTruePeakOffline();
     testGate();

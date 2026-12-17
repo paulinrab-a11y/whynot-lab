@@ -129,6 +129,7 @@ void runAutomationClipsSelfTest (SelfTestContext&);    // clips de automação: 
 void runGuidedTourSelfTest (SelfTestContext&);         // tour da primeira abertura (22/12)
 void runMeterScopeSelfTest (SelfTestContext&);         // osciloscópio e vetorscópio do Medidor (22/12)
 void runMasterLoggerSelfTest (SelfTestContext&);       // gravador dos últimos 60 s do master (23/12)
+void runTransientSplitSelfTest (SelfTestContext&);     // separador de ataque e corpo (23/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

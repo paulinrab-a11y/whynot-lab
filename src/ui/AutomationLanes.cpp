@@ -74,6 +74,8 @@ void AutomationLanes::refresh (const Project& p)
         for (auto& pt : src.points)
             lane.points.push_back ({ pt.t, pt.v, pt.tension });
 
+        lane.clips = src.clips;
+
         const auto& t = src.target;
 
         if (t.kind == "mixer")
@@ -474,6 +476,21 @@ void AutomationLanes::paint (juce::Graphics& g)
                 g.fillRect (tickToX ((double) bar * barTicks), (float) strip.getY(), 1.0f, (float) strip.getHeight());
             }
 
+            // clips (22/12): a origem com borda laranja, as cópias com fundo laranja (mexe-se só na origem)
+            for (auto& clip : lane.clips)
+            {
+                const auto box = [&] (int from) { return juce::Rectangle<float> (tickToX (from), (float) strip.getY(),
+                                                                                  tickToX (clip.to) - tickToX (clip.from), (float) strip.getHeight()); };
+                g.setColour (colour::signal.withAlpha (0.5f));
+                g.drawRect (box (clip.from), 1.0f);
+
+                for (const int s : clip.copies)
+                {
+                    g.setColour (colour::signalTint);
+                    g.fillRect (box (s));
+                }
+            }
+
             // a curva: reta ou curvada (a tensão) entre os pontos; antes do primeiro e depois do último, reta no
             // valor da ponta
             if (! lane.points.empty())
@@ -691,7 +708,7 @@ void AutomationLanes::mouseDown (const juce::MouseEvent& e)
         }
         else
         {
-            showLaneMenu (index);
+            showLaneMenu (index, xToTick (e.position.x));
         }
 
         return;
@@ -822,10 +839,13 @@ void AutomationLanes::commit (int index)
         onStatus (result.error, true);
 }
 
-void AutomationLanes::showLaneMenu (int index)
+void AutomationLanes::showLaneMenu (int index, double tick)
 {
     const auto& lane = lanes[(size_t) index];
     const auto id = lane.id;
+    // o compasso sob o clique: a origem do clip; as cópias vêm logo depois
+    const int bar = tick >= 0.0 ? (int) (tick / barTicks) : -1;
+    const auto repeat = makeRepeatMenu (id, bar);
 
     juce::PopupMenu menu;
     menu.addSectionHeader (lane.name);
@@ -834,6 +854,10 @@ void AutomationLanes::showLaneMenu (int index)
     menu.addSeparator();
     menu.addSubMenu ("Desenhar uma forma (LFO) na música toda"_t, makeShapeMenu (id), lane.range.has_value());
     menu.addItem (3, "Editar os pontos em lista (editor de eventos)..."_t, lane.range.has_value());
+    menu.addSeparator();
+    menu.addSubMenu (bar >= 0 ? "Repetir o compasso "_t + juce::String (bar + 1) + " como clip" : "Repetir um compasso como clip (botão direito na curva)"_t,
+                     repeat, bar >= 0 && lane.range.has_value() && ! lane.points.empty());
+    menu.addItem (4, "Soltar os clips (cada cópia vira pontos soltos)"_t, ! lane.clips.empty());
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this)
                                                   .withTargetScreenArea (localAreaToGlobal (laneBounds (index).withWidth (nameWidth))),
@@ -841,6 +865,7 @@ void AutomationLanes::showLaneMenu (int index)
                         {
                             if (choice == 1) app.run ("automation.setPoints", args ({ { "lane", id }, { "points", juce::Array<juce::var>() } }));
                             if (choice == 2) app.run ("automation.removeLane", args ({ { "lane", id } }));
+                            if (choice == 4) app.run ("automation.unlinkClips", args ({ { "lane", id } }));
 
                             if (choice == 3)
                                 if (auto list = makeEventList (id))
@@ -856,6 +881,34 @@ void AutomationLanes::showLaneMenu (int index)
                                     o.launchAsync();
                                 }
                         });
+}
+
+juce::PopupMenu AutomationLanes::makeRepeatMenu (const juce::String& laneId, int bar)
+{
+    juce::PopupMenu menu;
+    juce::Component::SafePointer<AutomationLanes> safe (this);
+
+    for (const int times : { 1, 3, 7, 15 })
+        menu.addItem ("×"_t + juce::String (times), [safe, laneId, bar, times]
+        {
+            if (safe != nullptr)
+                safe->repeatBar (laneId, bar, times);
+        });
+
+    return menu;
+}
+
+bool AutomationLanes::repeatBar (const juce::String& laneId, int bar, int times)
+{
+    const auto r = app.run ("automation.repeat", args ({ { "lane", laneId }, { "from", bar * barTicks }, { "to", (bar + 1) * barTicks },
+                                                         { "times", times } }));
+    if (onStatus)
+        onStatus (r.ok ? "Compasso "_t + juce::String (bar + 1) + " repetido " + juce::String (times)
+                             + " vez(es), ligado: mexa nele e as cópias seguem. Ctrl+Z desfaz."
+                       : r.error,
+                  ! r.ok);
+
+    return r.ok;
 }
 
 juce::PopupMenu AutomationLanes::makeShapeMenu (const juce::String& laneId)

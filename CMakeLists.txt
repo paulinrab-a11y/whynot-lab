@@ -205,6 +205,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/AutomationRecord.cpp
     src/app/selftest/AutosaveGuard.cpp
     src/app/selftest/AutoPan.cpp
+    src/app/selftest/AutomationClips.cpp
     src/app/selftest/AutomationShapes.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp

@@ -273,7 +273,7 @@ inline std::vector<Point> replaceRange (const std::vector<Point>& old, const std
 
     for (auto& p : written)
         if (p.t >= from && p.t <= to)
-            out.push_back ({ p.t, p.v, 0.0f });
+            out.push_back (p);   // a tensão vem junto (a gravação manda 0; o clip, a do trecho de origem)
 
     if (! old.empty())
     {
@@ -287,6 +287,83 @@ inline std::vector<Point> replaceRange (const std::vector<Point>& old, const std
     }
 
     return out;
+}
+
+/** O trecho [from, to] da curva como pontos próprios: um ponto em from e outro em to com o valor da curva ali (ou
+    os que já estão lá), e os de dentro com a tensão deles. Um trecho com tensão cortado na ponta vira retas (bake). */
+inline std::vector<Point> sliceRange (std::vector<Point> points, int from, int to)
+{
+    if (points.empty() || to < from)
+        return {};
+
+    for (const int cut : { from, to })
+    {
+        for (size_t i = 0; i + 1 < points.size(); ++i)
+        {
+            if (points[i].t < cut && cut < points[i + 1].t && std::abs (points[i].tension) >= 1.0e-4f)
+            {
+                auto piece = bake ({ points[i], points[i + 1] });
+                piece.back().tension = points[i + 1].tension;
+                points.erase (points.begin() + (std::ptrdiff_t) i, points.begin() + (std::ptrdiff_t) i + 2);
+                points.insert (points.begin() + (std::ptrdiff_t) i, piece.begin(), piece.end());
+                break;
+            }
+        }
+    }
+
+    std::vector<Point> out;
+    const auto at = [&points] (int t) -> Point
+    {
+        for (auto& p : points)
+            if (p.t == t)
+                return p;
+
+        return { t, positionAt (points, t, 0.0f), 0.0f };
+    };
+
+    out.push_back (at (from));
+
+    for (auto& p : points)
+        if (p.t > from && p.t < to)
+            out.push_back (p);
+
+    if (to > from)
+        out.push_back ({ to, at (to).v, 0.0f });   // a ponta do trecho: dali a cópia emenda com o que vem depois
+
+    return out;
+}
+
+/** Clip de automação (22/12): o trecho [from, to) da curva repete em cada cópia, ligado. Mexer na origem muda as
+    cópias; o que se desenha dentro de uma cópia o próximo normalise apaga. */
+struct Clip
+{
+    int from = 0, to = 0;
+    std::vector<int> copies;   // onde cada cópia começa, em ticks
+};
+
+/** Copia a origem de cada clip por cima das cópias (fora delas a curva fica). Rodar de novo não muda nada. */
+inline std::vector<Point> applyClips (std::vector<Point> points, const std::vector<Clip>& clips)
+{
+    for (auto& clip : clips)
+    {
+        const int length = clip.to - clip.from;
+        const auto source = sliceRange (points, clip.from, clip.to - 1);
+
+        if (source.empty() || length <= 0)
+            continue;
+
+        for (const int start : clip.copies)
+        {
+            auto written = source;
+
+            for (auto& p : written)
+                p.t += start - clip.from;
+
+            points = replaceRange (points, written, start, start + length - 1);
+        }
+    }
+
+    return points;
 }
 
 /** O valor do parâmetro no tick, na unidade dele (para a tela e os testes). */

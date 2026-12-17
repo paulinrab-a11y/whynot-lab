@@ -37,6 +37,9 @@ public:
     // Formas prontas (07/12): o submenu do botão direito no nome da curva e o que ele roda (a música toda)
     juce::PopupMenu makeShapeMenu (const juce::String& laneId);
     bool applyShape (const juce::String& laneId, const juce::String& shape, int cycleTicks);
+    /** (22/12) O submenu "Repetir o compasso como clip" (×1, ×3, ×7, ×15) e o que cada item faz. bar conta de 0. */
+    juce::PopupMenu makeRepeatMenu (const juce::String& laneId, int bar);
+    bool repeatBar (const juce::String& laneId, int bar, int times);
 
     /** Editor de eventos (20/12): os pontos da curva numa tabela, com o valor no formato desta raia. nullptr se a curva
         não está aqui (refresh antes). */
@@ -67,6 +70,7 @@ private:
         juce::String id, name;
         std::optional<automation::Range> range;   // nullopt: o alvo saiu (efeito apagado, trilha removida)
         std::vector<automation::Point> points;
+        std::vector<AutomationClip> clips;        // (22/12) a origem e as cópias, pintadas na raia
         Format format = Format::percent;
         const dsp::ParamInfo* param = nullptr;    // efeito nativo: para o texto do valor ("1,2 kHz")
     };
@@ -90,7 +94,7 @@ private:
 
     void commit (int lane);
     void showAddMenu();
-    void showLaneMenu (int lane);
+    void showLaneMenu (int lane, double tick = -1.0);   // tick: onde foi o clique na curva (para repetir o compasso)
     void clampScroll();
     void reveal (const juce::String& laneId);
 

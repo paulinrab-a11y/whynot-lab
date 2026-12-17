@@ -160,6 +160,34 @@ int main()
                "o trecho curvo depois da emenda fica igual (erro %.6f); o ponto antigo em to + 1 fica com a tensão", after);
     }
 
+    std::printf ("Clip de automação (22/12)\n");
+    {
+        // origem: um compasso (0..3840) com rampa curva de 0,1 a 0,9 e uma descida; depois, reta em 0,3 até 16000
+        const std::vector<Point> base { { 0, 0.1f, 0.6f }, { 1920, 0.9f }, { 3000, 0.2f }, { 6000, 0.3f }, { 16000, 0.3f } };
+        const std::vector<Clip> clips { { 0, 3840, { 3840, 7680, 11520 } } };
+        const auto out = applyClips (base, clips);
+        double worst = 0.0;
+
+        for (int k = 1; k <= 3; ++k)
+            for (int t = 0; t < 3840; t += 7)
+                worst = std::max (worst, (double) std::abs (positionAt (out, k * 3840 + t, 0.0f) - positionAt (base, t, 0.0f)));
+
+        CHECK (worst < 1e-5, "as 3 cópias soam como a origem, com a curva (erro %.6f)", worst);
+
+        double outside = 0.0;
+
+        for (int t = 15400; t <= 16000; t += 5)
+            outside = std::max (outside, (double) std::abs (positionAt (out, t, 0.0f) - positionAt (base, t, 0.0f)));
+
+        CHECK (out == applyClips (out, clips) && outside < 1e-6 && positionAt (out, 0, 0.0f) == 0.1f,
+               "rodar de novo não muda nada; fora das cópias e na origem a curva fica (erro %.6f)", outside);
+
+        auto edited = out;
+        edited[1].v = 0.5f;   // mexe no pico da origem (tick 1920)
+        const auto linked = applyClips (edited, clips);
+        CHECK (std::abs (positionAt (linked, 7680 + 1920, 0.0f) - 0.5f) < 1e-6, "mexer na origem muda as cópias (ligado)");
+    }
+
     std::printf (failures == 0 ? "\nTODOS OS TESTES PASSARAM\n" : "\n%d TESTE(S) FALHARAM\n", failures);
     return failures;
 }

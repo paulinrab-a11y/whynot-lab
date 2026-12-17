@@ -91,6 +91,14 @@ Uma **curva por parâmetro**, em ticks da música, como os clipes de automação
 - Para a IA: `automation.shape { lane, shape, from?, to?, cycle?, unit?, min?, max?, seed? }`. O trecho padrão é a música toda e o ciclo padrão é 1 tempo; `min` e `max` são posições do knob (0 a 1); fora do trecho a curva fica como estava. O seno usa 16 pontos por ciclo; as rampas e a quadrada caem 1 tick antes do ciclo seguinte. Ciclo menor que 1/32 e mais de 20.000 pontos são recusados.
 - **Limites:** não ouvido; a forma vira pontos comuns da curva (o motor que toca é o mesmo dos pontos desenhados à mão).
 
+### Clips de automação (22/12)
+
+- **Botão direito na curva > Repetir o compasso N como clip > ×1, ×3, ×7 ou ×15**: o compasso sob o mouse repete logo depois dele, ligado. Mexer na origem muda todas as cópias; o que se desenha dentro de uma cópia volta para a forma da origem no próximo comando. Na raia, a origem tem borda laranja e as cópias, fundo laranja.
+- **Soltar os clips (cada cópia vira pontos soltos)**, no mesmo menu: os pontos ficam onde estão, e cada trecho passa a ser editado sozinho.
+- Para a IA: `automation.repeat { lane, from, to, times?, at?, unit? }` (padrão 1 cópia, até 256, a primeira em `to`; `times: 0` solta só aquele trecho) e `automation.unlinkClips { lane }`. `automation.list` traz `clips: [{ from, to, copies }]`.
+- Como funciona: a curva guarda os pontos já com as cópias, e o `normalise` (que roda a cada comando) reescreve cada cópia a partir da origem. Quem toca, desenha e exporta a curva não precisa saber dos clips. No `.wnl` é o campo opcional `"clips"` na curva; curva sem clip sai igual, e o esquema não sobe.
+- **Limites:** só compasso inteiro pela tela (a IA escolhe qualquer trecho de ao menos 1/32); a cópia não estica nem inverte; as cópias não se arrastam como blocos da playlist. Não ouvido.
+
 ### Editor de eventos: os pontos em lista (20/12)
 
 - **Botão direito no nome da curva > Editar os pontos em lista**: uma tabela com cada ponto da curva, para digitar o número exato. Posição em compasso.tempo.tick (3.2 = compasso 3, tempo 2; 3.2.240 = 240 ticks depois), valor na unidade da raia (`-6 dB`, `E 30`, `1,2 kHz`, `75%`, `140`) e a curva do trecho (-1 a 1).

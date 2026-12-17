@@ -601,11 +601,22 @@ struct AutomationTarget
 
 /** Automação (3.5): uma curva por parâmetro, em ticks da música. Toca no modo SONG, como os clipes de
     automação do FL (no PAT o parâmetro fica no valor do knob). Entre dois pontos a curva anda reta. */
+/** Clip de automação (22/12): o trecho [from, to) da curva repete em cada cópia, ligado (mexer na origem muda as
+    cópias). Os pontos da curva já trazem as cópias: quem lê a curva não precisa saber dos clips. */
+struct AutomationClip
+{
+    int from = 0, to = 0;       // ticks da música
+    std::vector<int> copies;    // onde cada cópia começa, em ticks
+
+    bool operator== (const AutomationClip&) const = default;
+};
+
 struct AutomationLane
 {
     juce::String id;                         // "au_" + sufixo único
     AutomationTarget target;
-    std::vector<AutomationPoint> points;     // por t, um ponto por t
+    std::vector<AutomationPoint> points;     // por t, um ponto por t (com as cópias dos clips)
+    std::vector<AutomationClip> clips;       // (22/12) opcional no .wnl
 
     bool operator== (const AutomationLane&) const = default;
 };

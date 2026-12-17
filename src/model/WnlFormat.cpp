@@ -877,6 +877,38 @@ static void normaliseActive (Project& p)
         clean.id = lane.id;
         clean.target = target;
 
+        // clips (22/12): o trecho tem ao menos meio passo; as cópias, dentro da música, sem cobrir a origem nem
+        // umas às outras (até 256 por clip, 64 clips por curva). As cópias são reescritas a partir da origem.
+        std::vector<automation::Clip> clips;
+
+        for (auto& clip : lane.clips)
+        {
+            if (clips.size() >= 64 || clip.from < 0 || clip.to - clip.from < ticksPerStep / 2 || clip.to > maxTimelineTicks)
+                continue;
+
+            const int length = clip.to - clip.from;
+            AutomationClip kept { clip.from, clip.to, {} };
+            auto starts = clip.copies;
+            std::sort (starts.begin(), starts.end());
+
+            for (const int s : starts)
+            {
+                const bool overlapsSource = s < clip.to && s + length > clip.from;
+                const bool overlapsLast = ! kept.copies.empty() && s < kept.copies.back() + length;
+
+                if (s >= 0 && s + length <= maxTimelineTicks && ! overlapsSource && ! overlapsLast && kept.copies.size() < 256)
+                    kept.copies.push_back (s);
+            }
+
+            if (! kept.copies.empty())
+            {
+                clips.push_back ({ kept.from, kept.to, kept.copies });
+                clean.clips.push_back (std::move (kept));
+            }
+        }
+
+        points = automation::applyClips (automation::cleanPoints (points, maxTimelineTicks), clips);
+
         // v com 4 casas e a tensão com 3, as mesmas do arquivo: o projeto reaberto soa igual ao que foi salvo.
         // A tensão do último ponto não dobra trecho nenhum: fica 0 (o arquivo não muda por ela).
         for (auto& pt : automation::cleanPoints (points, maxTimelineTicks))
@@ -1585,6 +1617,28 @@ juce::String toJsonReference (const Project& p)
             }
 
             set (lo, "points", points);
+
+            if (! lane.clips.empty())   // (22/12) opcional: curva sem clip sai igual
+            {
+                juce::Array<juce::var> clips;
+
+                for (auto& clip : lane.clips)
+                {
+                    auto co = obj();
+                    set (co, "from", clip.from);
+                    set (co, "to", clip.to);
+                    juce::Array<juce::var> copies;
+
+                    for (const int c : clip.copies)
+                        copies.add (c);
+
+                    set (co, "copies", copies);
+                    clips.add (co);
+                }
+
+                set (lo, "clips", clips);
+            }
+
             lanes.add (lo);
         }
 
@@ -2620,6 +2674,28 @@ juce::String toJson (const Project& p, PatternJsonCache* cache)
             }
 
             w.endArray();
+
+            if (! lane.clips.empty())   // (22/12) opcional, na mesma ordem do toJsonReference
+            {
+                w.key ("clips").beginArray();
+
+                for (auto& clip : lane.clips)
+                {
+                    w.item().beginObject();
+                    w.member ("from", clip.from);
+                    w.member ("to", clip.to);
+                    w.key ("copies").beginArray();
+
+                    for (const int c : clip.copies)
+                        w.item().value (c);
+
+                    w.endArray();
+                    w.endObject();
+                }
+
+                w.endArray();
+            }
+
             w.endObject();
         }
 
@@ -3430,6 +3506,21 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                     if (std::isfinite (tick) && std::isfinite (value))   // tick absurdo vira -1 e o normalise tira
                         lane.points.push_back ({ tick >= 0.0 && tick <= 1.0e9 ? (int) tick : -1, (float) value,
                                                  std::isfinite (tension) ? (float) tension : 0.0f });
+                }
+            }
+
+            if (auto* clips = lo["clips"].getArray())   // (22/12) opcional; o normalise confere
+            {
+                for (int ci = 0; ci < juce::jmin (clips->size(), 64); ++ci)
+                {
+                    const auto& co = clips->getReference (ci);
+                    AutomationClip clip { getInt (co, "from", 0), getInt (co, "to", 0), {} };
+
+                    if (auto* copies = co["copies"].getArray())
+                        for (int k = 0; k < juce::jmin (copies->size(), 256); ++k)
+                            clip.copies.push_back ((int) copies->getReference (k));
+
+                    lane.clips.push_back (std::move (clip));
                 }
             }
 

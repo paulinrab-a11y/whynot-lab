@@ -137,11 +137,13 @@ namespace
         Entry { "automation.list",            ok() },
         Entry { "automation.recordPass",      ok() },   // (26/10) uma passada gravada, com desfazer
         Entry { "automation.removeLane",      ok() },
+        Entry { "automation.repeat",          ok() },   // (22/12) clip: o trecho repete ligado, com desfazer
         Entry { "automation.setPoints",       ok() },
         Entry { "automation.setRecording",    ok() },   // (26/10) só o modo; quem mexe nos controles é a pessoa
         Entry { "automation.setTension",      ok() },   // (26/10)
         Entry { "automation.shape",           ok() },   // (07/12) forma pronta num trecho, com desfazer
         Entry { "automation.targets",         ok() },
+        Entry { "automation.unlinkClips",     ok() },   // (22/12) solta os clips; os pontos ficam
         Entry { "browser.find",               also (reading ("folder"), reads ("similarTo")) },   // similarTo: o som de referência (08/12)
         Entry { "browser.info",               reading ("path") },
         Entry { "browser.preview",            reading ("path") },

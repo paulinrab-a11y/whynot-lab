@@ -257,8 +257,20 @@ void registerAutomationCommands (CommandRegistry& r)
                      for (auto& pt : lane.points)
                          points.add (object ({ { "t", pt.t }, { "v", pt.v }, { "value", range.fromNormalised (pt.v) }, { "tension", pt.tension } }));
 
+                     juce::Array<juce::var> clips;
+
+                     for (auto& clip : lane.clips)
+                     {
+                         juce::Array<juce::var> copies;
+
+                         for (const int s : clip.copies)
+                             copies.add (s);
+
+                         clips.add (object ({ { "from", clip.from }, { "to", clip.to }, { "copies", copies } }));
+                     }
+
                      lanes.add (object ({ { "id", lane.id }, { "target", targetVar (lane.target) },
-                                          { "name", describe (p, c.app, lane.target) }, { "points", points } }));
+                                          { "name", describe (p, c.app, lane.target) }, { "points", points }, { "clips", clips } }));
                  }
 
                  return CommandResult::success (object ({ { "lanes", lanes }, { "recording", c.app.isAutomationRecording() } }));
@@ -427,6 +439,65 @@ void registerAutomationCommands (CommandRegistry& r)
 
                  std::stable_sort (lane->points.begin(), lane->points.end(), [] (const AutomationPoint& x, const AutomationPoint& y) { return x.t < y.t; });
                  return CommandResult::success (object ({ { "points", (int) made.size() }, { "from", from }, { "to", to } }));
+             } });
+
+    // Clip de automação (22/12): o trecho de from a to repete `times` vezes logo depois dele, ligado (mexer na origem
+    // muda as cópias). O mesmo trecho de novo troca as cópias; times 0 solta o clip (os pontos ficam). Um desfazer.
+    r.add ({ "automation.repeat", "Repetir trecho da automação (clip)"_t,
+             schema ({ { "lane", "string", true, "Id da curva"_t },
+                       { "from", "number", true, "Começo do trecho"_t },
+                       { "to", "number", true, "Fim do trecho (a primeira cópia começa aqui)"_t },
+                       { "times", "integer", false, "Quantas cópias seguidas (padrão 1, até 256; 0 solta o clip)"_t },
+                       { "at", "number", false, "Onde a primeira cópia começa (padrão: no fim do trecho)"_t },
+                       { "unit", "string", false, "Unidade de from, to e at: ticks (padrão), steps, beats ou bars"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto* lane = c.model.data().findLane (params::string (a, "lane"));
+
+                 if (lane == nullptr)
+                     return CommandResult::fail ("Curva de automação não encontrada."_t);
+
+                 const int from = toTicks (a, field (a, "from", 0.0));
+                 const int to = toTicks (a, field (a, "to", 0.0));
+                 const int times = (int) params::number (a, "times", 1);
+                 const int at = params::has (a, "at") ? toTicks (a, field (a, "at", 0.0)) : to;
+
+                 if (to - from < ticksPerStep / 2 || from < 0)
+                     return CommandResult::fail ("O trecho precisa de ao menos meio passo (1/32), com o fim depois do começo."_t);
+                 if (times < 0 || times > 256)
+                     return CommandResult::fail ("Repita de 0 a 256 vezes."_t);
+                 if (at < to && at + (to - from) > from)
+                     return CommandResult::fail ("A cópia não pode cobrir o próprio trecho."_t);
+                 if ((juce::int64) at + (juce::int64) times * (to - from) > maxTimelineTicks)
+                     return CommandResult::fail ("As cópias passam do fim da linha do tempo."_t);
+
+                 std::erase_if (lane->clips, [from, to] (const AutomationClip& k) { return k.from == from && k.to == to; });
+
+                 if (times > 0)
+                 {
+                     AutomationClip clip { from, to, {} };
+
+                     for (int k = 0; k < times; ++k)
+                         clip.copies.push_back (at + k * (to - from));
+
+                     lane->clips.push_back (std::move (clip));
+                 }
+
+                 return CommandResult::success (object ({ { "copies", times }, { "length", to - from } }));
+             } });
+
+    r.add ({ "automation.unlinkClips", "Soltar os clips da automação"_t,
+             schema ({ { "lane", "string", true, "Id da curva"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto* lane = c.model.data().findLane (params::string (a, "lane"));
+
+                 if (lane == nullptr)
+                     return CommandResult::fail ("Curva de automação não encontrada."_t);
+
+                 const int count = (int) lane->clips.size();
+                 lane->clips.clear();   // os pontos das cópias ficam: cada trecho passa a ser editado sozinho
+                 return CommandResult::success (object ({ { "unlinked", count } }));
              } });
 
     r.add ({ "automation.setRecording", "Gravar automação (modo)"_t,

@@ -102,7 +102,7 @@ Feito em 07/12/2026. **Atualizado em 12/12/2026:** a coluna WHYNOT foi conferida
 |---|---|---|---|---|
 | Clipes de padrão ([M/playlist_patterns.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist_patterns.htm)) | tem | `playlist.addItem` (kind pattern) | — | alto |
 | Clipes de áudio com stretch, pitch, reverse, pan e ganho por clipe ([M/playlist_audioclip.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist_audioclip.htm)) | tem | Project.h `PlaylistItem` (stretch, tape, pitch, reversed, pan, gainDb, fades) | — | alto |
-| Clipes de automação ([M/playlist_automationclip.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist_automationclip.htm)) | parcial (raias de automação embaixo da playlist, não blocos que se copiam ou repetem) | AutomationLanes.cpp; `automation.*` | M | médio |
+| Clipes de automação ([M/playlist_automationclip.htm](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist_automationclip.htm)) | parcial: raias de automação embaixo da playlist; desde 22/12, um trecho repete como clip ligado (`automation.repeat`), mas não é um bloco que se arrasta | AutomationLanes.cpp; `automation.*` | M | médio |
 | Make unique / clonar padrão | tem | `pattern.clone` | — | médio |
 | Slip, cortar, mudo por bloco, travar | tem | PlaylistEditCommands.cpp; `playlist.splitItem` | — | alto |
 | Marcadores ([M/playlist.htm#Playlist_TimeMarkers](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#Playlist_TimeMarkers)) | tem | `playlist.addMarker`, `gotoMarker`, `selectMarkers` | — | médio |

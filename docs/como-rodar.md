@@ -266,6 +266,13 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
 8. **Ctrl+S** salva. O projeto vira uma pasta com o `.wnl`, a subpasta `samples/` (cópias dos samples) e `renders/`.
 9. **Ctrl+R** abre o Exportar já em WAV (48 kHz, 24 bits), com a pasta `renders/` sugerida. Por padrão segue o transporte: em **PAT**, o padrão 4 vezes; em **SONG**, a playlist inteira. Veja a seção 7c.
 
+**Tempo com a máquina carregada (22/12).** Com builds de outras sessões e a CPU em 100%, as checagens de tempo falhavam sem defeito nenhum:
+- **Carga (100 canais):** o limite de cada comando, de salvar, abrir e atualizar a tela vale para o tempo de CPU da thread (`selftest/CpuClock.h`). O relógio da parede pode chegar a 5 vezes o limite, e continua pegando trava de verdade (espera por outra thread ou pelo disco). O render do SONG usa o menor entre a parede e a CPU do processo.
+- **Fechar no meio da exportação:** o prazo é 10 s ou 3 vezes o tempo de fechar o mesmo app sem exportação, mais 2 s.
+- **Deck:** o autoteste chama o callback ~10 vezes mais rápido que a placa. Agora ele espera a leitura ter 3 blocos prontos à frente (até 2 s) antes de cada bloco. A "diferença 0,61" na prévia vinha das faltas: na falta, o deck cala o resto do bloco e retoma do mesmo ponto (ao vivo, é o certo), e a saída escorrega contra o arquivo.
+- **Orçamento de CPU:** o render do app com e sem efeitos é o melhor de 3 de cada lado (uma rodada só deu 2,09 vezes com builds no fundo, contra 1,24 com a máquina calma).
+- **ctest:** a thread do log espera até 15 s pela linha, o filho do teste de crash tem 3 min, e a velocidade das tags é a melhor de 3 rodadas.
+
 ## 5b. Ajustes do sampler (afinação, envelope, queda de tom)
 
 **Camadas por força** (bloco 4f, como os pads de uma bateria eletrônica): no painel do sampler, a linha de baixo, **+ Camada**, põe outro sample que toca quando a nota é mais forte (o kick suave e o kick forte). São até 3 camadas: a primeira começa na força 100, e um clique na camada escolhe a força mínima, troca o arquivo ou tira. Abaixo da primeira camada toca o sample do canal. As camadas usam a nota de raiz, a afinação, o envelope, o início e o laço do canal: servem para o mesmo som em outra força (o kick suave e o forte), não para outro instrumento. Cada canal do rack já é um pad: tem a trilha de mixer, os efeitos, o grupo de corte e o swing dele. Fatiar o canal tira as camadas (fatiado, cada tecla é uma fatia). Salvar com os samples copia as camadas para `samples/`. Pela IA: `channel.layers`, `channel.addLayer`, `channel.setLayer` e `channel.removeLayer`.

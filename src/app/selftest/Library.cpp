@@ -100,6 +100,15 @@ namespace
 
         for (int b = 0; b < maxBlocks; ++b)
         {
+            // o teste anda ~10 vezes mais rápido que a placa: espera a leitura ter 2 blocos (com folga para a taxa de
+            // 44,1 kHz) à frente, até 2 s. Falta de áudio que sobra é o disco que não acompanha nem com essa folga
+            for (const auto t0 = juce::Time::getMillisecondCounter();
+                 ! decks.readyAheadForTest (3 * block) && juce::Time::getMillisecondCounter() - t0 < 2000;)
+            {
+                decks.service();
+                juce::Thread::sleep (1);
+            }
+
             decks.audioDeviceIOCallbackWithContext (nullptr, 0, io.getArrayOfWritePointers(), 2, block, context);
             out.copyFrom (0, written, io, 0, 0, block);
             out.copyFrom (1, written, io, 1, 0, block);

@@ -93,6 +93,11 @@ public:
     /** Para o autoteste, sem placa: a taxa que o callback vai simular. */
     void prepareForTest (double sampleRate)   { deviceRate.store (sampleRate); }
 
+    /** Para o autoteste, que chama o callback mais rápido que o tempo real: cada deck que toca tem ao menos `frames`
+        quadros prontos à frente (ou já leu até o fim). Esperar por isto separa o disco que não acompanha da máquina
+        carregada (22/12: 205 faltas e a saída escorregada contra a prévia, com a CPU em 100%). */
+    bool readyAheadForTest (int frames) const;
+
     //==========================================================================
     // juce::AudioIODeviceCallback (thread de áudio)
     void audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs,

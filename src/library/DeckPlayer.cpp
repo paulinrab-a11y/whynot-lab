@@ -463,6 +463,16 @@ bool DeckPlayer::reachedEnd() const
     return any;
 }
 
+bool DeckPlayer::readyAheadForTest (int frames) const
+{
+    for (auto& s : current)
+        if (s != nullptr && ! s->finished.load() && ! s->complete.load()
+            && s->written.load (std::memory_order_acquire) - s->released.load (std::memory_order_acquire) < (juce::int64) frames)
+            return false;
+
+    return true;
+}
+
 //==============================================================================
 void DeckPlayer::audioDeviceAboutToStart (juce::AudioIODevice* device)
 {

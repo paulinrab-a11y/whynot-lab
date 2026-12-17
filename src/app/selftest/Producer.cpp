@@ -532,7 +532,21 @@ void runProducerSelfTest (SelfTestContext& ctx)
         const auto data2 = folder.getChildFile ("dados_fechar");
         const auto out = folder.getChildFile ("fechar_no_meio.wav");
         bool started = false;
-        double progressSeen = 0.0, closeSeconds = -1.0;
+        double progressSeen = 0.0, closeSeconds = -1.0, idleSeconds = -1.0;
+
+        // a régua (22/12): fechar o mesmo app, com a mesma música, sem exportação. Com a máquina cheia de builds, só
+        // fechar já leva segundos; o prazo vale 10 s ou 3 vezes a régua mais 2 s (o app preso para sempre o watchdog pega)
+        {
+            auto idle = std::make_unique<AppController> (true, data2);
+            idle->run ("project.new");
+            setGrid (*idle, channelId (idle->getModel().get(), "Kick"), "x...x...x...x...");
+            idle->run ("playlist.addItem", args ({ { "track", 1 }, { "start", 0 }, { "unit", "bars" } }));
+            idle->run ("playlist.addItem", args ({ { "track", 1 }, { "start", 200 }, { "unit", "bars" } }));
+            pump (50);
+            const auto c0 = nowMs();
+            idle = nullptr;
+            idleSeconds = (nowMs() - c0) / 1000.0;
+        }
 
         {
             auto second = std::make_unique<AppController> (true, data2);
@@ -566,9 +580,11 @@ void runProducerSelfTest (SelfTestContext& ctx)
         synthfavorites::setFolder (ctx.data);
         usermix::setDataFolder (ctx.data);   // e a das cadeias e presets do artista (Efeitos; integração de teste)
 
-        rep.check (started && progressSeen >= 0.05 && progressSeen < 1.0 && closeSeconds >= 0.0 && closeSeconds < 10.0,
+        const double closeLimit = juce::jmax (10.0, 3.0 * idleSeconds + 2.0);
+        rep.check (started && progressSeen >= 0.05 && progressSeen < 1.0 && closeSeconds >= 0.0 && closeSeconds < closeLimit,
                    "fecha em "_t + juce::String (closeSeconds, 2) + " s com o render em " + juce::String (progressSeen * 100.0, 1)
-                       + "% (antes, o app ficava preso para sempre, sem janela)");
+                       + "% (sem exportação, fechar leva " + juce::String (idleSeconds, 2) + " s; prazo " + juce::String (closeLimit, 1)
+                       + " s; antes, o app ficava preso para sempre, sem janela)");
         rep.check (! out.existsAsFile(), "e o WAV pela metade não fica no disco"_t);
         data2.deleteRecursively();
     }

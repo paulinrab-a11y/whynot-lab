@@ -378,10 +378,20 @@ static void testBridge (const fs::path& work)
                "linha comprida cortada em 480 bytes, com a marca do corte");
         CHECK (contains (text, (std::string (479, 'z') + " [...]\n").c_str()), "o corte não parte um caractere UTF-8");
 
+        // a thread do log tem prioridade baixa: com a CPU em 100% (builds no fundo) ela pode perder a vez por segundos.
+        // Espera até 15 s, saindo assim que a linha aparece; o normal é ~1 período (22/12: o prazo fixo de 800 ms falhou)
         whynot::logFromAnyThread ("ponte-0-1-fim");
-        std::this_thread::sleep_for (std::chrono::milliseconds (4 * sessionlog::writerPeriodMs));
-        text = readAll (file);
-        CHECK (contains (text, "] ponte-0-1-fim\n"), "sem log() direto, a thread do log grava sozinha em menos de 1 s");
+        const auto waitStart = std::chrono::steady_clock::now();
+
+        do
+        {
+            std::this_thread::sleep_for (std::chrono::milliseconds (sessionlog::writerPeriodMs / 4));
+            text = readAll (file);
+        }
+        while (! contains (text, "] ponte-0-1-fim\n") && std::chrono::steady_clock::now() - waitStart < std::chrono::seconds (15));
+
+        const auto waited = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - waitStart).count();
+        CHECK (contains (text, "] ponte-0-1-fim\n"), "sem log() direto, a thread do log grava sozinha (em %.0f ms)", waited);
 
         whynot::logFromAnyThread ("ponte-0-2-fim");
         sessionlog::stop();
@@ -524,7 +534,7 @@ static unsigned long runSelf (const std::string& kind, const fs::path& folder)
 
     DWORD code = 0xFFFFFFFEul;
 
-    if (WaitForSingleObject (process.hProcess, 60000) == WAIT_OBJECT_0)
+    if (WaitForSingleObject (process.hProcess, 180000) == WAIT_OBJECT_0)   // 3 min: com a máquina cheia o filho demora (22/12)
         GetExitCodeProcess (process.hProcess, &code);
     else
         TerminateProcess (process.hProcess, 99);

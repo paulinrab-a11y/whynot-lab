@@ -17,20 +17,12 @@
 // (todas as threads). Fora do Windows, o relógio da parede.
 
 #include "SelfTestKit.h"
+#include "CpuClock.h"
 #include "../../dsp/FxCatalog.h"
 
+#include <algorithm>
 #include <random>
 
-#if defined(_WIN32)
- #ifndef WIN32_LEAN_AND_MEAN
-  #define WIN32_LEAN_AND_MEAN
- #endif
- #ifndef NOMINMAX
-  #define NOMINMAX
- #endif
- #include <windows.h>
- #include <intrin.h>
-#endif
 
 namespace whynot::selftest
 {
@@ -41,56 +33,6 @@ namespace
     constexpr int hBlock = 256;
     constexpr double heavyPerEffect = 0.05, heavyAverage = 1.0, heavyP99 = 1.0, heavyGraph = 2.0;
     const double blockMs = 1000.0 * hBlock / hRate;
-
-    /** ms de CPU desta thread. Os ciclos de QueryThreadCycleTime andam no passo do TSC: a conversão sai de 20 ms de
-        TSC contra o QueryPerformanceCounter. */
-    class ThreadClock
-    {
-    public:
-        ThreadClock()
-        {
-           #if defined(_WIN32)
-            LARGE_INTEGER f, q0, q1;
-            QueryPerformanceFrequency (&f);
-            QueryPerformanceCounter (&q0);
-            const auto c0 = __rdtsc();
-
-            do { QueryPerformanceCounter (&q1); } while ((double) (q1.QuadPart - q0.QuadPart) < 0.02 * (double) f.QuadPart);
-
-            const double ms = 1000.0 * (double) (q1.QuadPart - q0.QuadPart) / (double) f.QuadPart;
-            ticksPerMs = (double) (__rdtsc() - c0) / ms;
-           #endif
-        }
-
-        double now() const
-        {
-           #if defined(_WIN32)
-            ULONG64 cycles = 0;
-
-            if (ticksPerMs > 0.0 && QueryThreadCycleTime (GetCurrentThread(), &cycles))
-                return (double) cycles / ticksPerMs;
-           #endif
-            return juce::Time::getMillisecondCounterHiRes();
-        }
-
-    private:
-        double ticksPerMs = 0.0;
-    };
-
-    /** ms de CPU de todas as threads do processo (resolução de ~16 ms: só para medidas de segundos). */
-    double processCpuMs()
-    {
-       #if defined(_WIN32)
-        FILETIME created, exited, kernel, user;
-
-        if (GetProcessTimes (GetCurrentProcess(), &created, &exited, &kernel, &user))
-        {
-            const auto ticks = [] (const FILETIME& t) { return (double) (((ULONGLONG) t.dwHighDateTime << 32) | t.dwLowDateTime); };
-            return (ticks (kernel) + ticks (user)) / 10000.0;
-        }
-       #endif
-        return juce::Time::getMillisecondCounterHiRes();
-    }
 
     std::unique_ptr<dsp::Processor> makeFx (const char* type)
     {
@@ -132,8 +74,7 @@ void runCpuBudgetSelfTest (SelfTestContext& ctx)
     auto& app = ctx.app;
     auto& model = ctx.model;
     rep.section ("Orçamento de CPU: o custo de cada efeito e 40 trilhas com efeitos (21/12)"_t);
-    const ThreadClock clock;
-    const auto now = [&clock] { return clock.now(); };
+    const auto now = [] { return threadCpuMs(); };
 
     // 1. cada efeito sozinho, 4 s de som, o menor de 3 rodadas (a carga da máquina só soma tempo)
     {
@@ -304,15 +245,24 @@ void runCpuBudgetSelfTest (SelfTestContext& ctx)
         }
 
         // o mesmo projeto sem e com os efeitos: a diferença é o que os efeitos custam dentro do grafo
+        // o melhor de 3 (22/12): com a CPU cheia, as threads do render esperam girando e a CPU do processo incha
+        // (uma rodada só deu 2,09 vezes com builds no fundo, contra 1,24 com a máquina calma)
         const auto renderCpu = [&] (double& audioMs, bool& ok)
         {
-            juce::AudioBuffer<float> mix;
-            double rate = 0.0;
-            const auto t0 = processCpuMs();
-            ok = app.renderMix (model.get(), true, mix, rate);
-            const double cpu = processCpuMs() - t0;
-            audioMs = ok && rate > 0.0 ? 1000.0 * mix.getNumSamples() / rate : 0.0;
-            return audioMs > 0.0 ? cpu / audioMs : 9.9;
+            double best = 9.9;
+
+            for (int round = 0; round < 3; ++round)
+            {
+                juce::AudioBuffer<float> mix;
+                double rate = 0.0;
+                const auto t0 = processCpuMs();
+                ok = app.renderMix (model.get(), true, mix, rate);
+                const double cpu = processCpuMs() - t0;
+                audioMs = ok && rate > 0.0 ? 1000.0 * mix.getNumSamples() / rate : 0.0;
+                best = std::min (best, audioMs > 0.0 ? cpu / audioMs : 9.9);
+            }
+
+            return best;
         };
 
         double dryAudio = 0.0;

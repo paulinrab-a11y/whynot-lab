@@ -19,6 +19,7 @@ class BeatKeyAnalyzer;
 class SoundInfoCache;
 class StemSeparator;
 namespace library { class ProjectLibrary; }
+namespace record { class MasterLog; }
 
 struct CommandResult
 {
@@ -236,6 +237,9 @@ struct AppServices
 
     // Gravação (entrega 3.5). Sem gravador (nullptr), os comandos record.* recusam.
     virtual RecordEngine* recorder()   { return nullptr; }
+
+    /** O gravador do master (23/12): os últimos 60 s do que saiu do master; nullptr = sem (testes). */
+    virtual record::MasterLog* masterLog()   { return nullptr; }
 
     /** Começa a gravar com o transporte já tocando (o REC apertado no meio da música). */
     virtual juce::Result startRecordingNow()   { return juce::Result::fail ("Gravação indisponível aqui."_t); }

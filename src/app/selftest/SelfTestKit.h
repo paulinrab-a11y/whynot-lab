@@ -128,6 +128,7 @@ void runAutomationShapesSelfTest (SelfTestContext&);   // formas prontas (LFO) n
 void runAutomationClipsSelfTest (SelfTestContext&);    // clips de automação: um trecho que se repete, ligado (22/12)
 void runGuidedTourSelfTest (SelfTestContext&);         // tour da primeira abertura (22/12)
 void runMeterScopeSelfTest (SelfTestContext&);         // osciloscópio e vetorscópio do Medidor (22/12)
+void runMasterLoggerSelfTest (SelfTestContext&);       // gravador dos últimos 60 s do master (23/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

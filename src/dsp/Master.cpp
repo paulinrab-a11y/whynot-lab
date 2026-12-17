@@ -386,9 +386,13 @@ const FxInfo& MeterProcessor::staticInfo()
     return info;
 }
 
-void MeterProcessor::prepare (double rate, int)
+void MeterProcessor::prepare (double sampleRate, int)
 {
-    loudnessMeter.prepare (rate);
+    rate = sampleRate;
+    loudnessMeter.prepare (sampleRate);
+
+    if (auto* s = sink.load (std::memory_order_acquire))
+        s->prepare (sampleRate);
 }
 
 void MeterProcessor::process (AudioBlock& block) noexcept
@@ -402,6 +406,9 @@ void MeterProcessor::process (AudioBlock& block) noexcept
         left.push (block.left[i]);
         right.push (block.right[i]);
     }
+
+    if (auto* s = sink.load (std::memory_order_acquire))
+        s->push (block.left, block.right, block.numSamples);
 }
 
 //==============================================================================

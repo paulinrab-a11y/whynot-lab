@@ -10,6 +10,7 @@
 #include "Svf.h"
 
 #include <array>
+#include <atomic>
 #include <vector>
 
 namespace whynot::dsp
@@ -93,6 +94,14 @@ private:
 };
 
 /** Só mede: loudness (momentâneo, curto prazo, integrado), pico real e correlação. */
+/** Quem recebe o que sai do master (23/12, o gravador de 60 s): thread de áudio, sem trava nem alocação. */
+struct BlockSink
+{
+    virtual ~BlockSink() = default;
+    virtual void prepare (double sampleRate) noexcept = 0;
+    virtual void push (const float* left, const float* right, int numSamples) noexcept = 0;
+};
+
 class MeterProcessor final : public Processor
 {
 public:
@@ -111,8 +120,18 @@ public:
     /** (22/12) os dois lados, para o osciloscópio e o vetorscópio da janela */
     const SpectrumTap& scopeLeft() const noexcept    { return left; }
     const SpectrumTap& scopeRight() const noexcept   { return right; }
+    /** (23/12) o Medidor escondido no fim do master manda cada bloco para o gravador; nullptr = ninguém */
+    void setSink (BlockSink* s) noexcept
+    {
+        if (s != nullptr)
+            s->prepare (rate);   // ligado depois do prepare: já sabe a taxa
+
+        sink.store (s, std::memory_order_release);
+    }
 
 private:
+    std::atomic<BlockSink*> sink { nullptr };
+    double rate = 48000.0;
     LoudnessMeter loudnessMeter;
     SpectrumTap tap, left, right;
 };

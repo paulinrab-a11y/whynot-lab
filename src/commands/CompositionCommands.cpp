@@ -7,6 +7,7 @@
 #include "../engine/MidiImport.h"
 #include "../engine/SampleAnalysis.h"
 #include "../record/RecordEngine.h"
+#include "../record/MasterLog.h"
 
 namespace whynot
 {
@@ -1178,6 +1179,33 @@ void registerCompositionCommands (CommandRegistry& r)
                  o->setProperty ("lane", item.track);
                  o->setProperty ("path", ch.samplePath);
                  o->setProperty ("seconds", seconds);
+                 return CommandResult::success (juce::var (o));
+             } });
+
+    // O gravador do master (23/12, leva 23): os últimos 60 s do que saiu do master ficam sempre na memória
+    // (record::MasterLog); este comando salva num WAV na pasta das gravações, sem mexer no projeto.
+    r.add ({ "record.saveMaster", "Salvar os últimos 60 s do master"_t,
+             schema ({ { "seconds", "number", false, "Quantos segundos (0,5 a 60, padrão 60)"_t } }), false,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto* master = c.app.masterLog();
+
+                 if (master == nullptr)
+                     return CommandResult::fail ("Sem gravador do master neste modo."_t);
+
+                 juce::String error;
+                 const auto file = record::MasterLog::save (master->logger(), c.app.recordingsFolder(),
+                                                            params::number (a, "seconds", record::MasterLog::seconds), error);
+
+                 if (file == juce::File())
+                     return CommandResult::fail (error);
+
+                 juce::AudioFormatManager formats;
+                 formats.registerBasicFormats();
+                 const std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+                 auto o = new juce::DynamicObject();
+                 o->setProperty ("path", file.getFullPathName());
+                 o->setProperty ("seconds", reader != nullptr ? (double) reader->lengthInSamples / reader->sampleRate : 0.0);
                  return CommandResult::success (juce::var (o));
              } });
 

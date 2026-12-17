@@ -173,7 +173,7 @@ namespace whynot::changescope
         "plugins.scan", "plugins.setFolders", "plugins.unblock", "project.autosave", "project.checkLoudness", "project.checkMix", "project.checkMono", "project.exportFlac", "project.exportMidi", "project.exportOgg",
         "project.exportMp3", "project.producerTag", "project.exportPack", "project.exportStems", "project.exportWav", "project.new",
         "project.open", "project.save", "project.saveNewVersion", "record.cancel", "record.guide",
-        "record.inputDevices", "record.note", "record.setCountIn", "record.setHeadphones", "record.setInput",
+        "record.inputDevices", "record.note", "record.saveMaster", "record.setCountIn", "record.setHeadphones", "record.setInput",
         "record.setInputDevice", "record.setLatency", "record.setLogger", "record.setLowLatency", "record.setMic", "record.state",
         "shortcuts.list", "shortcuts.set", "shortcuts.setPreset", "synth.listPresets", "synth.params",
         "synth.setFavorite", "takes.list",

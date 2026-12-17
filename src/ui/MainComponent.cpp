@@ -1284,6 +1284,14 @@ void MainComponent::buildActions()
               showStatus (result.ok ? "Salvo: "_t + juce::String ((double) result.value["seconds"], 1) + " s num canal de áudio novo, na playlist (Ctrl+Z volta)."_t
                                     : result.error, ! result.ok);
           } },
+        { "record.saveMaster",     [this]
+          {
+              // gravador do master (23/12): o que tocou no último minuto, num WAV, sem ter apertado gravar
+              const auto result = app.run ("record.saveMaster");
+              showStatus (result.ok ? "Salvo: os últimos "_t + juce::String ((double) result.value["seconds"], 1) + " s do master em "
+                                          + result.value["path"].toString()
+                                    : result.error, ! result.ok);
+          } },
         { "ui.zoomIn",             [this] { setUiScale (uiScale + 0.1f); } },
         { "ui.zoomOut",            [this] { setUiScale (uiScale - 0.1f); } },
         { "ui.zoomReset",          [this] { setUiScale (1.0f); } },
@@ -1621,6 +1629,7 @@ void MainComponent::showFileMenu()
     add ("export.mp3", "Exportar MP3...", [this] { showExport (ExportDialog::Format::mp3); });
     add ("export.midi", "Exportar MIDI...", [this] { showExport (ExportDialog::Format::midi); });
     add ("export.stems", "Exportar stems...", [this] { showExport (ExportDialog::Format::stems); });
+    add ("record.saveMaster", "Salvar os últimos 60 s do master (WAV)"_t, [this] { if (auto f = actions.find ("record.saveMaster"); f != actions.end()) f->second(); });
     menu.addSeparator();
     add ("view.settings", "Áudio e MIDI..."_t, [this] { showAudioSettings(); });
     add ("view.shortcuts", "Atalhos de teclado...", [this] { ShortcutEditor::show (app, this); });

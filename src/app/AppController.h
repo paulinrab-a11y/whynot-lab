@@ -12,6 +12,7 @@
 #include "../engine/BeatKey.h"
 #include "../engine/PreviewPlayer.h"
 #include "../engine/Projector.h"
+#include "../record/MasterLog.h"
 #include "../engine/SampleCache.h"
 #include "../engine/StemSeparator.h"
 #include "../perf/PerformanceMonitor.h"
@@ -147,6 +148,7 @@ public:
 
     // AppServices: gravação (3.5). Com o REC ligado, o play grava e o stop guarda o take.
     RecordEngine* recorder() override           { return recording.get(); }
+    record::MasterLog* masterLog() override     { return &masterLogger; }
     juce::Result startRecordingNow() override;
     void finishRecording() override;
     void cancelRecording() override;
@@ -399,6 +401,7 @@ private:
     te::Engine engine;
     SampleCache cache;
     ProjectModel model;
+    record::MasterLog masterLogger;   // antes do edit e do projector: vive mais que o plugin que escreve nele
     std::unique_ptr<te::Edit> edit;
     std::unique_ptr<Projector> projector;
     CommandRegistry registry;

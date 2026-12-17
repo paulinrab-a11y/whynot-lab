@@ -209,6 +209,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/AutomationShapes.cpp
     src/app/selftest/GuidedTour.cpp
     src/app/selftest/MeterScope.cpp
+    src/app/selftest/MasterLogger.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp
@@ -451,6 +452,7 @@ set(WHYNOT_SOURCES
     src/synth/SynthPresets.cpp
     src/synth/Wavetables.cpp
     src/record/InputRecorder.cpp
+    src/record/MasterLog.cpp
     src/record/NoteTuneFiles.cpp
     src/record/RecordEngine.cpp
     src/ui/AiBridgeUi.cpp

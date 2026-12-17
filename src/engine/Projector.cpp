@@ -52,6 +52,13 @@ dsp::LoudnessMeter* Projector::masterLoudness() const
     return nullptr;
 }
 
+void Projector::setMasterSink (dsp::BlockSink* sink)
+{
+    if (auto* fx = dynamic_cast<WhynotFxPlugin*> (masterTap.get()))
+        if (auto* meter = dynamic_cast<dsp::MeterProcessor*> (&fx->getHost().processor()))
+            meter->setSink (sink);
+}
+
 te::VolumeAndPanPlugin* Projector::volumeFor (const juce::String& mixerId) const
 {
     if (mixerId == masterTrackId)
@@ -63,7 +70,10 @@ te::VolumeAndPanPlugin* Projector::volumeFor (const juce::String& mixerId) const
     return nullptr;
 }
 
-Projector::~Projector() = default;
+Projector::~Projector()
+{
+    setMasterSink (nullptr);   // o plugin pode viver mais que o Projector (cache do Edit)
+}
 
 te::AudioTrack::Ptr Projector::newTrack (const juce::String& name)
 {

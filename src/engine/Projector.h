@@ -20,7 +20,7 @@ namespace whynot
 
 namespace te = tracktion;
 
-namespace dsp { class LoudnessMeter; }
+namespace dsp { class LoudnessMeter; struct BlockSink; }
 class PluginCatalog;
 
 /** Traduz o modelo da WHYNOT para um tracktion::Edit, por reconciliação:
@@ -87,6 +87,9 @@ public:
     /** O loudness do que sai do master (LUFS e pico real), medido no fim da cadeia, depois do medidor de
         pico (bloco 1, 22/10: o LUFS sempre à vista no mixer). Os valores são atomics: a tela lê direto. */
     dsp::LoudnessMeter* masterLoudness() const;
+
+    /** (23/12) quem recebe cada bloco do fim do master (o gravador de 60 s); nullptr desliga. O destrutor desliga. */
+    void setMasterSink (dsp::BlockSink*);
 
     te::AudioTrack* trackFor (const juce::String& channelId) const;
 

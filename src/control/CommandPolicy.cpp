@@ -367,6 +367,7 @@ namespace
         Entry { "record.guide",               ok() },
         Entry { "record.inputDevices",        ok() },
         Entry { "record.note",                blocked (recording) },
+        Entry { "record.saveMaster",          ok() },   // (23/12) WAV dos últimos 60 s do master, na pasta das gravações
         Entry { "record.setCountIn",          blocked (pcSetting) },
         Entry { "record.setHeadphones",       blocked (pcSetting) },
         Entry { "record.setInput",            blocked (pcSetting) },

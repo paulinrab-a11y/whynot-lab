@@ -394,7 +394,9 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
 
     edit = te::Edit::createSingleTrackEdit (engine);
     projector = std::make_unique<Projector> (*edit, cache, Projector::Mode::followProject, 1, catalog.get());
-    projector->setTransportLoopManaged (true);   // o loop do transporte é o applyTransportLoop (seleção de tempo e contagem)
+    projector->setTransportLoopManaged (true);
+    masterLogger.start();   // os últimos 60 s do master, sempre (23/12)
+    projector->setMasterSink (&masterLogger);   // o loop do transporte é o applyTransportLoop (seleção de tempo e contagem)
 
     // A contagem toca a partir de um tempo negativo quando a agulha está no começo: o transporte do
     // Tracktion só aceita posições até "- contagem - 0,5 s" com o modo de contagem dele ligado.

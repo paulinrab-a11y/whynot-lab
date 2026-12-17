@@ -397,7 +397,11 @@ void MeterProcessor::process (AudioBlock& block) noexcept
     loudnessMeter.process (block.left, block.right, block.numSamples);
 
     for (int i = 0; i < block.numSamples; ++i)
+    {
         tap.push (0.5f * (block.left[i] + block.right[i]));
+        left.push (block.left[i]);
+        right.push (block.right[i]);
+    }
 }
 
 //==============================================================================

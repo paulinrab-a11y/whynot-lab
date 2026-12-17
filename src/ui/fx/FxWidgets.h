@@ -4,6 +4,8 @@
 
 #include "../../dsp/Processor.h"
 
+#include <array>
+
 namespace whynot
 {
 
@@ -107,6 +109,22 @@ private:
     MenuSlider knob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
     juce::TextButton toggle;
     juce::ComboBox list;
+};
+
+/** (22/12) Osciloscópio (o meio, L+R, preso na subida por zero) e vetorscópio (Lissajous: mono na vertical, fase
+    invertida na horizontal), lado a lado. Quem tem as amostras chama setSignal 30 vezes por segundo. */
+class ScopeView : public juce::Component
+{
+public:
+    static constexpr int length = 2048;   // ~43 ms a 48 kHz: o vetorscópio usa todas; o osciloscópio, a janela
+    static constexpr int window = 1024;   // ~21 ms: dois ciclos de um grave de 100 Hz
+
+    /** As últimas `length` amostras de cada lado, da mais antiga para a mais nova. */
+    void setSignal (const float* left, const float* right);
+    void paint (juce::Graphics&) override;
+
+private:
+    std::array<float, length> l {}, r {};
 };
 
 /** Barra vertical de redução de ganho (de cima para baixo, laranja), com escala em dB. */

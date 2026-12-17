@@ -108,10 +108,13 @@ public:
 
     LoudnessMeter& loudness() noexcept   { return loudnessMeter; }
     SpectrumTap& spectrum() noexcept     { return tap; }
+    /** (22/12) os dois lados, para o osciloscópio e o vetorscópio da janela */
+    const SpectrumTap& scopeLeft() const noexcept    { return left; }
+    const SpectrumTap& scopeRight() const noexcept   { return right; }
 
 private:
     LoudnessMeter loudnessMeter;
-    SpectrumTap tap;
+    SpectrumTap tap, left, right;
 };
 
 /** Fora do tempo real (export): limita o áudio inteiro a `ceilingDb` de pico real (dBTP), com o

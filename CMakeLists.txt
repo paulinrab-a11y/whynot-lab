@@ -208,6 +208,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/AutomationClips.cpp
     src/app/selftest/AutomationShapes.cpp
     src/app/selftest/GuidedTour.cpp
+    src/app/selftest/MeterScope.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

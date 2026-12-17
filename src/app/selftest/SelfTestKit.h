@@ -127,6 +127,7 @@ void runMidiChannelSelfTest (SelfTestContext&);   // MIDI de um canal só (07/12
 void runAutomationShapesSelfTest (SelfTestContext&);   // formas prontas (LFO) na automação (07/12, pesquisa da comunidade) (Formas)
 void runAutomationClipsSelfTest (SelfTestContext&);    // clips de automação: um trecho que se repete, ligado (22/12)
 void runGuidedTourSelfTest (SelfTestContext&);         // tour da primeira abertura (22/12)
+void runMeterScopeSelfTest (SelfTestContext&);         // osciloscópio e vetorscópio do Medidor (22/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

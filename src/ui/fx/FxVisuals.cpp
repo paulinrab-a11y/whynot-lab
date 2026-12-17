@@ -553,6 +553,9 @@ namespace
             {
                 addAndMakeVisible (correlation);
             }
+
+            if (meterProc != nullptr)
+                addAndMakeVisible (scope);   // (22/12) osciloscópio e vetorscópio, só no Medidor
         }
 
         void tick() override
@@ -573,6 +576,19 @@ namespace
             else
                 correlation.setValue (m->correlation());
 
+            if (meterProc != nullptr)
+            {
+                std::array<float, ScopeView::length> l, r;
+                const auto written = meterProc->scopeLeft().read (l.data(), ScopeView::length);
+                meterProc->scopeRight().read (r.data(), ScopeView::length);
+
+                if (written != scopeWritten)   // parado, a última imagem fica
+                {
+                    scopeWritten = written;
+                    scope.setSignal (l.data(), r.data());
+                }
+            }
+
             repaint();
         }
 
@@ -589,6 +605,17 @@ namespace
 
             if (limiter == nullptr)
                 correlation.setBounds (getLocalBounds().reduced (2).removeFromBottom (30).removeFromRight (260));
+
+            if (meterProc != nullptr)
+                scope.setBounds (scopeArea().toNearestInt());
+        }
+
+        /** O canto direito, acima da linha dos botões: o osciloscópio e o vetorscópio. */
+        juce::Rectangle<float> scopeArea() const
+        {
+            auto r = getLocalBounds().toFloat().reduced (2.0f);
+            r.removeFromBottom (36.0f);
+            return r.removeFromRight (juce::jmin (380.0f, r.getWidth() * 0.4f));
         }
 
         void paint (juce::Graphics& g) override
@@ -603,6 +630,9 @@ namespace
 
             if (limiter != nullptr)
                 r.removeFromRight (56.0f);
+
+            if (meterProc != nullptr)
+                r.removeFromRight (scopeArea().getWidth() + 8.0f);
 
             auto readouts = r.removeFromLeft (200.0f);
             const float target = value ("target");
@@ -699,6 +729,8 @@ namespace
         juce::TextButton resetButton { "Zerar" }, matchButton { "Igualar alvo" };
         ReductionMeter reduction;
         CorrelationMeter correlation;
+        ScopeView scope;
+        std::uint32_t scopeWritten = 0;
     };
 
     //==========================================================================

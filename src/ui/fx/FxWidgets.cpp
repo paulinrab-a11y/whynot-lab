@@ -1,5 +1,6 @@
 #include "FxWidgets.h"
 #include "../Theme.h"
+#include "../../dsp/Scope.h"
 
 namespace whynot
 {
@@ -318,6 +319,75 @@ void ReductionMeter::paint (juce::Graphics& g)
         const float y = bar.getY() + bar.getHeight() * db / range;
         g.setColour (colour::textFaint);
         g.drawText (juce::String ((int) db), r.withY (y - 7.0f).withHeight (14.0f).reduced (4.0f, 0.0f), juce::Justification::centredLeft);
+    }
+}
+
+void ScopeView::setSignal (const float* left, const float* right)
+{
+    std::copy (left, left + length, l.begin());
+    std::copy (right, right + length, r.begin());
+    repaint();
+}
+
+void ScopeView::paint (juce::Graphics& g)
+{
+    using namespace theme;
+    auto area = getLocalBounds().toFloat();
+    auto vec = area.removeFromRight (juce::jmin (area.getHeight(), area.getWidth() * 0.45f));
+    area.removeFromRight (8.0f);
+
+    for (auto box : { area, vec })
+    {
+        g.setColour (colour::background.withAlpha (0.55f));
+        g.fillRoundedRectangle (box, metric::radius);
+    }
+
+    // osciloscópio: o meio (L+R)/2, janela de 1024 a partir da subida por zero
+    {
+        std::array<float, length> mid {};
+
+        for (int i = 0; i < length; ++i)
+            mid[(size_t) i] = 0.5f * (l[(size_t) i] + r[(size_t) i]);
+
+        const int start = dsp::scope::trigger (mid.data(), length, window);
+        const auto box = area.reduced (6.0f);
+        g.setColour (colour::line);
+        g.drawHorizontalLine ((int) box.getCentreY(), box.getX(), box.getRight());
+
+        juce::Path wave;
+
+        for (int i = 0; i < window; ++i)
+        {
+            const float x = box.getX() + box.getWidth() * (float) i / (float) (window - 1);
+            const float y = box.getCentreY() - juce::jlimit (-1.0f, 1.0f, mid[(size_t) (start + i)]) * box.getHeight() * 0.5f;
+            i == 0 ? wave.startNewSubPath (x, y) : wave.lineTo (x, y);
+        }
+
+        g.setColour (colour::text);
+        g.strokePath (wave, juce::PathStrokeType (1.4f));
+    }
+
+    // vetorscópio: um ponto por amostra; as linhas de mono (vertical) e de fase invertida (horizontal)
+    {
+        const auto box = vec.reduced (6.0f);
+        const auto c = box.getCentre();
+        const float half = box.getWidth() * 0.5f;
+        g.setColour (colour::line);
+        g.drawVerticalLine ((int) c.x, box.getY(), box.getBottom());
+        g.drawHorizontalLine ((int) c.y, box.getX(), box.getRight());
+
+        g.setColour (colour::signal.withAlpha (0.55f));
+
+        for (int i = 0; i < length; ++i)
+        {
+            const auto d = dsp::scope::vector (l[(size_t) i], r[(size_t) i]);
+            g.fillRect (c.x + juce::jlimit (-1.0f, 1.0f, d.x) * half - 0.75f, c.y - juce::jlimit (-1.0f, 1.0f, d.y) * half - 0.75f, 1.5f, 1.5f);
+        }
+
+        g.setColour (colour::textFaint);
+        g.setFont (captionFont());
+        g.drawText ("MONO", juce::Rectangle<float> (c.x + 4.0f, box.getY(), 40.0f, 12.0f), juce::Justification::centredLeft);
+        g.drawText ("FASE", juce::Rectangle<float> (box.getRight() - 34.0f, c.y + 2.0f, 34.0f, 12.0f), juce::Justification::centredRight);
     }
 }
 

@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <limits>
+#include <algorithm>
 #include <map>
 #include <set>
 
@@ -764,6 +765,49 @@ inline std::vector<int> chordKeys (const juce::String& id, int rootKey, int scal
             keys.push_back (rootKey + i);
 
     return keys;
+}
+
+/** Virar acorde (23/12): em cada começo, a nota mais grave das escolhidas vira o baixo do acorde `shape`; as
+    outras teclas entram com o mesmo começo, duração e força. Tecla que já toca naquele começo não repete.
+    Devolve quantas notas entraram. */
+inline int toChords (std::vector<Note>& notes, const std::set<int>& ids, const juce::String& shape, int scaleRoot,
+                     const std::vector<int>& degrees)
+{
+    std::map<int, Note> bassAt;   // começo -> a nota mais grave escolhida
+    int nextId = 1;
+
+    for (const auto& n : notes)
+    {
+        nextId = juce::jmax (nextId, n.id + 1);
+
+        if (ids.empty() || ids.count (n.id) != 0)
+            if (auto it = bassAt.find (n.start); it == bassAt.end() || n.key < it->second.key)
+                bassAt[n.start] = n;
+    }
+
+    int added = 0;
+
+    for (const auto& [start, bass] : bassAt)
+    {
+        const auto keys = chordKeys (shape, bass.key, scaleRoot, degrees);
+
+        for (size_t i = 1; i < keys.size(); ++i)
+        {
+            const bool there = std::any_of (notes.begin(), notes.end(),
+                                            [&] (const Note& n) { return n.start == start && n.key == keys[i]; });
+
+            if (there)
+                continue;
+
+            Note chordNote = bass;
+            chordNote.id = nextId++;
+            chordNote.key = keys[i];
+            notes.push_back (chordNote);
+            ++added;
+        }
+    }
+
+    return added;
 }
 
 } // namespace whynot::notetools

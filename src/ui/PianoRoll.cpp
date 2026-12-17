@@ -1484,7 +1484,8 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
         { "legato", "Legato" }, { "glue", "Juntar notas" }, { "mute", "Mudo nas notas" }, { "unmute", "Tirar o mudo" },
         { "humanize", "Humanizar" }, { "toScale", "Levar para a escala" }, { "strum", "Strum" }, { "arp", "Arpejar" },
         { "chop", "Picotar" }, { "repeat", "Note repeat" }, { "release", "Release da nota" }, { "flam", "Flam" }, { "flip", "Espelhar" }, { "limit", "Limitar a uma faixa" }, { "velocity", "Forma da força" },
-        { "quantize", "Quantizar com força" }, { "stretch", "Esticar no tempo" }, { "lengths", "Duração igual" }, { "thin", "Rarear" }, { "shuffle", "Embaralhar as teclas" }, { "trim", "Cortar sobreposições" } };
+        { "quantize", "Quantizar com força" }, { "stretch", "Esticar no tempo" }, { "lengths", "Duração igual" }, { "thin", "Rarear" }, { "shuffle", "Embaralhar as teclas" }, { "trim", "Cortar sobreposições" },
+        { "chord", "Virar acorde" } };
 
     const auto title = titles.count (op) != 0 ? titles.at (op) : op;
     auto a = args ({ { "channel", channel }, { "op", op }, { "amount", amount } });
@@ -1531,6 +1532,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
                 : op == "arp"     ? "Nada a arpejar: selecione um acorde (notas que começam juntas)."_t
                 : op == "chop"    ? "Nada a picotar: as notas já são do tamanho da repetição ou menores."_t
                 : op == "quantize" ? "As notas já estão na grade."_t
+                : op == "chord"   ? "Nada a mudar: os acordes já estão completos."_t
                                   : "Nada a mudar."_t;
     else if (op == "legato")   message = count (" nota vai até a próxima (legato)", " notas vão até a próxima (legato)");
     else if (op == "glue")     message = count (" nota juntada na vizinha", " notas juntadas nas vizinhas");
@@ -1542,6 +1544,7 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     else if (op == "arp")      message = juce::String (result.value["removed"].size()) + " notas do acorde viraram "_t
                                          + juce::String (changed - result.value["removed"].size()) + " notas de arpejo. Ctrl+Z desfaz."_t;
     else if (op == "chop")     message = count (" repetição nova (picotar)", " repetições novas (picotar)");
+    else if (op == "chord")    message = count (" nota nova no acorde", " notas novas nos acordes") + ". Ctrl+Z desfaz."_t;
     else if (op == "flam")     message = count (" flam antes da nota", " flams antes das notas");
     else if (op == "release")  message = count (" nota com o release novo (toca no sampler)", " notas com o release novo (tocam no sampler)");
     else if (op == "repeat")   message = count (" nota com o note repeat novo (fica inteira, toca em golpes)", " notas com o note repeat novo (ficam inteiras, tocam em golpes)");
@@ -2159,6 +2162,15 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
 
     if (e.mods.isPopupMenu())
     {
+        // carimbo ligado e botão direito numa nota da seleção: a seleção vira o acorde do carimbo (23/12)
+        bool onEdge = false;
+
+        if (const auto* n = chordStamp.isNotEmpty() ? noteAt (pos, onEdge) : nullptr; n != nullptr && selected.count (n->id) != 0)
+        {
+            runTransform ("chord", 0.5, args ({ { "shape", chordStamp } }));
+            return;
+        }
+
         drag = Drag::erase;
         eraseAt (pos);
         return;
@@ -3077,6 +3089,14 @@ juce::PopupMenu PianoRoll::makeEditMenu()
                                                       : "Encaixe na escala desligado."_t, false);
     }, grid.getScaleLock());
     menu.addSubMenu ("Carimbo de acorde: o clique põe o acorde inteiro"_t, makeChordMenu(), true, nullptr, grid.getChordStamp().isNotEmpty());
+    // virar acorde (23/12): as notas que já estão viram acordes; com o carimbo ligado, o botão direito na seleção faz o mesmo
+    juce::PopupMenu toChord;
+    int toChordId = 300;
+
+    for (const auto& shape : notetools::chordShapes())
+        addAction (toChord, toChordId++, juce::String::fromUTF8 (shape.label), extraTool ("chord", args ({ { "shape", shape.id } })));
+
+    menu.addSubMenu ("Virar acorde: cada nota (ou a seleção) vira o baixo do acorde"_t, toChord);
     menu.addSeparator();
     addAction (menu, 10, "Importar MIDI...  (ou arraste o .mid para cá)"_t, [safe] { if (safe != nullptr) safe->chooseMidiFile(); });
     // gravação passo a passo (07/12): parado, cada nota do teclado entra no cursor laranja e ele anda um passo da grade

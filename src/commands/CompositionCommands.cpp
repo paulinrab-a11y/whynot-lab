@@ -428,14 +428,16 @@ void registerCompositionCommands (CommandRegistry& r)
                                                 "lengths (todas com a duração do rate: 1/32 a 1, o staccato), "
                                                 "thin (rareia: fica um começo a cada every, a partir de offset; o acorde conta como um), "
                                                 "shuffle (as notas trocam de tecla entre si, ao acaso, sem sair do lugar: as fatias trocam de ordem; seed repete), "
-                                                "trim (corta as sobreposições: a nota termina no começo da seguinte, sem esticar as curtas) "
+                                                "trim (corta as sobreposições: a nota termina no começo da seguinte, sem esticar as curtas), "
+                                                "chord (vira acorde: em cada começo, a nota mais grave é o baixo do acorde shape) "
                                                 "ou quantize (puxa as notas para a grade do rate, com força amount e o fim junto com ends)"_t },
                        { "ids", "array", false, "Ids das notas; ausente = todas as notas do canal no padrão"_t },
                        { "amount", "number", false, "humanize: de 0 a 1 (padrão 0,5 = até 20 ticks e 10 de força); strum: de 0 a 1 (0,5 = 40 ticks entre as notas); "
                                                     "chop: quanto a força cai até a última repetição, de 0 (padrão, igual) a 1; flam: de 0 a 1 (0,5 = 40 ticks antes); "
                                                     "velocity: quanto a força cai abaixo da nota mais forte, de 0 a 1 (padrão 0,6); "
                                                     "quantize: a força, de 0 a 1 (padrão 1 = encaixa de vez; 0,5 = metade do caminho)"_t },
-                       { "shape", "string", false, "velocity: up (crescendo), down, wave (onda no período do rate) ou random"_t },
+                       { "shape", "string", false, "velocity: up (crescendo), down, wave (onda no período do rate) ou random; "
+                                                    "chord: o acorde, um id do carimbo (scale3, scale7, scale9, maj, min, power, sus2, sus4, maj7, min7, dom7, dim, oct)"_t },
                        { "lane", "string", false, "velocity: a raia que recebe a forma, velocity (padrão) ou pan (amount 1 = de -100 a 100; "
                                                   "up vai da esquerda para a direita)"_t },
                        { "seed", "integer", false, "humanize, shuffle, arp random e velocity random: semente do acaso (o mesmo número dá o mesmo resultado)"_t },
@@ -564,6 +566,16 @@ void registerCompositionCommands (CommandRegistry& r)
 
                      changed = axis == "keys" ? notetools::flipKeys (notes, ids) : notetools::flipTime (notes, ids);
                  }
+                 else if (op == "chord")
+                 {
+                     const auto shape = params::string (a, "shape", "scale3");
+                     const auto& shapes = notetools::chordShapes();
+
+                     if (std::none_of (shapes.begin(), shapes.end(), [&] (const auto& s) { return shape == s.id; }))
+                         return CommandResult::fail ("Acorde desconhecido: "_t + shape + ". Use scale3, scale7, scale9, maj, min, power, sus2, sus4, maj7, min7, dom7, dim ou oct."_t);
+
+                     changed = notetools::toChords (notes, ids, shape, p.keyRoot, Project::scaleDegrees (p.scale));
+                 }
                  else if (op == "trim")
                  {
                      changed = notetools::trimOverlaps (notes, ids);
@@ -658,7 +670,7 @@ void registerCompositionCommands (CommandRegistry& r)
                  }
                  else
                  {
-                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, arp, chop, flam, flip, limit, velocity, quantize, stretch, lengths ou thin."_t);
+                     return CommandResult::fail ("Ferramenta desconhecida: "_t + op + ". Use legato, glue, mute, unmute, humanize, toScale, strum, arp, chop, flam, flip, limit, velocity, quantize, stretch, lengths, thin, shuffle, trim ou chord."_t);
                  }
 
                  std::stable_sort (notes.begin(), notes.end(), [] (const Note& x, const Note& y) { return x.start < y.start; });

@@ -90,6 +90,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runMeterScopeSelfTest (ctx);
     runMasterLoggerSelfTest (ctx);
     runTransientSplitSelfTest (ctx);
+    runChordFromNotesSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

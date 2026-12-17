@@ -211,6 +211,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/MeterScope.cpp
     src/app/selftest/MasterLogger.cpp
     src/app/selftest/TransientSplit.cpp
+    src/app/selftest/ChordFromNotes.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

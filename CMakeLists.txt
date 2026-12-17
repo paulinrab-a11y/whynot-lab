@@ -207,6 +207,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/AutoPan.cpp
     src/app/selftest/AutomationClips.cpp
     src/app/selftest/AutomationShapes.cpp
+    src/app/selftest/GuidedTour.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp
@@ -468,6 +469,7 @@ set(WHYNOT_SOURCES
     src/ui/fx/FxVisuals.cpp
     src/ui/fx/FxWidgets.cpp
     src/ui/fx/InsertPanel.cpp
+    src/ui/GuidedTour.cpp
     src/ui/Icons.cpp
     src/ui/LevelMeter.cpp
     src/ui/MainComponent.cpp

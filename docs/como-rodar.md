@@ -149,6 +149,9 @@ O que ainda não existe no Mac: ASIO (no Mac o áudio é o Core Audio, sem nada 
    hora (PAT e SONG, não ouvir nada, o exemplo, o channel rack, o piano roll, o Ideias, o Ctrl+Z e o Checar a mix), uma
    linha cada. **Ajuda > Mostrar o "Comece aqui"** traz de volta o cartão da primeira vez, mesmo depois do "Não mostrar
    de novo".
+   **Tour da primeira abertura (22/12):** na primeira vez que o app abre, 5 cartões curtos mostram o transporte, o
+   trilho, o channel rack, a playlist e o "Comece aqui". **Pular o tour** ou Esc fecha de vez; **Ajuda > Tour rápido**
+   mostra de novo.
    **Projetos de exemplo (12/12):** menu **Arquivo > Abrir exemplo**, Trap ou Funk: um beat de 4 compassos que já toca
    (bateria, 808 e melodia do WHYNOT Ideias, a partir do template do gênero, com o BPM e a mixagem dele). Aperte espaço
    para ouvir e mexa à vontade; o exemplo é sempre o mesmo. Abrir troca o projeto aberto (o app pergunta se quer salvar).

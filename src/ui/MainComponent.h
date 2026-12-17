@@ -20,6 +20,7 @@
 #include "TransportBar.h"
 #include "StatusBar.h"
 #include "WelcomeCard.h"
+#include "GuidedTour.h"
 #include "ViewRail.h"
 #include "../app/Updater.h"
 #include "../engine/BeatKey.h"
@@ -117,6 +118,11 @@ public:
 
     void updateAiNotice();
 
+    /** Tour da primeira abertura (22/12): 5 cartões, um por parte da tela. A janela chama ao aparecer; só roda se
+        ainda não foi visto (ou pulado). Ajuda > Tour rápido roda de novo. */
+    void startTourIfFirstRun();
+    void startTour();
+
 private:
 
     void projectChanged (const ProjectModel&) override;
@@ -212,6 +218,7 @@ private:
     juce::String selectedChannel;
     StatusBar statusBar;           // o pé: mensagem, erro que fica até fechar, teclado-piano e escala (Design)
     WelcomeCard welcome;           // "Comece aqui": só num projeto novo, até fechar (Design)
+    GuidedTour tour;               // (22/12) por cima de tudo, só quando roda
     bool welcomeAsked = false;     // aberto pelo Ajuda: não some ao abrir um projeto do disco (12/12)
     CommandPalette palette { app }; // a busca de ações (ação view.commandPalette do KeyMap), por cima das telas
     bool wasPlaying = false;       // para avisar "sem saída de som" quando o play começa

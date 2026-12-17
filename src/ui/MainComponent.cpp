@@ -333,6 +333,14 @@ MainComponent::MainComponent (AppController& a)
         showExport (ExportDialog::Format::mp3);
     };
 
+    addChildComponent (tour);
+    tour.onDone = [this] (bool finished)
+    {
+        settings->setValue ("tourDone", true);
+        statusBar.showInfo (finished ? "Pronto. Ajuda > Tour rápido mostra o tour de novo."_t
+                                        : "Tour pulado. Ajuda > Tour rápido mostra de novo quando quiser."_t);
+    };
+
     welcome.onClose = [this] (bool forever)
     {
         welcome.setVisible (false);
@@ -1196,6 +1204,8 @@ void MainComponent::resized()
                            size.x, size.y);
         welcome.toFront (false);
     }
+
+    tour.setBounds (getLocalBounds());   // por cima de tudo, com o cartão ao lado da área de cada passo
 }
 
 //==============================================================================
@@ -1645,7 +1655,8 @@ void MainComponent::showFileMenu()
 
     juce::PopupMenu help;
     help.addItem ("Dicas para começar..."_t, [this] { showBeginnerTips(); });   // 12/12
-    help.addItem ("Mostrar o \"Comece aqui\""_t, [this] { showWelcomeCard(); });   // volta mesmo depois do "Não mostrar de novo"
+    help.addItem ("Mostrar o \"Comece aqui\""_t, [this] { showWelcomeCard(); });
+    help.addItem ("Tour rápido (5 passos)"_t, [this] { startTour(); });   // 22/12   // volta mesmo depois do "Não mostrar de novo"
     help.addSeparator();
     help.addItem ("Procurar atualização..."_t, [this] { checkForUpdate (true); });
     help.addItem ("Sobre a WHYNOT LAB...", [this] { showAbout(); });
@@ -2005,6 +2016,34 @@ juce::PopupMenu MainComponent::templateMenu()
 void MainComponent::showBeginnerTips()
 {
     juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Dicas para começar"_t, tips::beginnerTipsText(), "Ok", this);
+}
+
+void MainComponent::startTourIfFirstRun()
+{
+    if (! settings->getBoolValue ("tourDone", false))
+        startTour();
+}
+
+void MainComponent::startTour()
+{
+    // a área de cada passo, lida na hora (as telas mudam de lugar e de tamanho); escondida = cartão no meio
+    auto areaOf = [this] (juce::Component& c)
+    {
+        return std::function<juce::Rectangle<int>()> ([this, &c]
+        {
+            return c.isShowing() ? getLocalArea (c.getParentComponent(), c.getBounds()) : juce::Rectangle<int>();
+        });
+    };
+
+    tour.setBounds (getLocalBounds());
+    tour.start ({
+        { "Tocar e parar"_t, "Espaço toca e para. PAT toca só o padrão; SONG toca a playlist, o arranjo da música. O BPM e o tom ficam aqui em cima."_t, areaOf (transport) },
+        { "As telas"_t, "O trilho troca de tela: playlist, channel rack, piano roll, mixer e as bibliotecas de sons e de plugins."_t, areaOf (rail) },
+        { "A batida"_t, "No channel rack, cada quadradinho é uma batida: clique para ligar. Duplo clique no canal abre o piano roll."_t, areaOf (rackViewport) },
+        { "O arranjo"_t, "Na playlist, os padrões viram blocos na linha do tempo. Arraste para montar a música e aperte SONG para ouvir."_t, areaOf (playlist) },
+        { "Comece aqui"_t, "O cartão \"Comece aqui\" faz o primeiro beat em 3 passos. Ctrl+Z desfaz quase tudo. Ajuda > Tour rápido mostra isto de novo."_t,
+          areaOf (welcome) } });
+    tour.grabKeyboardFocus();
 }
 
 void MainComponent::showWelcomeCard()

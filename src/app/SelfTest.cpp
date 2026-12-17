@@ -86,6 +86,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runMidiChannelSelfTest (ctx);
     runAutomationShapesSelfTest (ctx);
     runAutomationClipsSelfTest (ctx);
+    runGuidedTourSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

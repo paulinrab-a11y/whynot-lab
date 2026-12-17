@@ -123,6 +123,12 @@ Quando este texto e o código discordarem, um dos dois está errado: corrija um 
   - O × fecha; "Não mostrar de novo" vale para as próximas aberturas (chave `welcomeHidden` no `WHYNOT LAB.settings`).
   - Depois de um passo, o cartão encolhe para a pílula "Comece aqui", que abre de novo com um clique. Ele sai quando um
     projeto do disco é aberto.
+- **Tour da primeira abertura** (`GuidedTour`, 22/12): na primeira vez que a janela aparece, 5 cartões curtos (tocar e
+  parar, as telas, a batida, o arranjo, o "Comece aqui"). A área de cada passo fica clara, com borda `signal`, e o resto
+  escurece a 62%. O cartão (`raised`, cantos de 12, 340×176) fica ao lado da área, sem cobri-la.
+  - **Próximo** (ou Enter/seta) anda; o último botão é **Começar**. **Pular o tour** (ou Esc) fecha de vez.
+  - Visto ou pulado, não volta sozinho (`tourDone` nas preferências). **Ajuda > Tour rápido (5 passos)** roda de novo.
+  - Só com a janela na tela: a captura sem janela (`--headless`) e o autoteste não mostram o tour.
 
 ## 3. Tokens
 

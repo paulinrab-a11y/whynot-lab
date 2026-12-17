@@ -27,6 +27,7 @@ MainWindow::MainWindow (AppController& a)
         setFullScreen (true);   // em tela pequena, maximiza (o Windows mantém a barra de título)
 
     setVisible (true);
+    content->startTourIfFirstRun();   // (22/12) só com a janela na tela: a captura sem janela não mostra o tour
 }
 
 MainWindow::~MainWindow() = default;

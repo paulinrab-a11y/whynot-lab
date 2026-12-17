@@ -54,4 +54,18 @@ double processCpuMs()
     return juce::Time::getMillisecondCounterHiRes();
 }
 
+double machineBusyMs()
+{
+   #if defined(_WIN32)
+    FILETIME idle, kernel, user;   // o kernel já inclui o ocioso
+
+    if (GetSystemTimes (&idle, &kernel, &user))
+    {
+        const auto ticks = [] (const FILETIME& t) { return (double) (((ULONGLONG) t.dwHighDateTime << 32) | t.dwLowDateTime); };
+        return (ticks (kernel) + ticks (user) - ticks (idle)) / 10000.0;
+    }
+   #endif
+    return 0.0;
+}
+
 } // namespace whynot::selftest

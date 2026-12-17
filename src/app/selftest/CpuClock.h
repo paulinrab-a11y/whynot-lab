@@ -14,4 +14,7 @@ double threadCpuMs();
 /** ms de CPU de todas as threads do processo (resolução de ~16 ms: só para medidas de segundos). */
 double processCpuMs();
 
+/** ms de CPU ocupada da máquina inteira, somando os núcleos (23/12); 0 fora do Windows. */
+double machineBusyMs();
+
 } // namespace whynot::selftest

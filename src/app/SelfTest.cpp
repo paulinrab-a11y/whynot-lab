@@ -131,6 +131,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runSamplerDecimalsSelfTest (ctx);
     runSliceRootCentsSelfTest (ctx);
     runFreezeGroupSendSelfTest (ctx);
+    runSplitGainCurveSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

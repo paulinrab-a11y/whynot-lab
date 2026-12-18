@@ -6,6 +6,7 @@
 // chama é o comando, um passo de desfazer.
 
 #include "Project.h"
+#include "NoteCurves.h"
 
 #include <algorithm>
 #include <map>
@@ -35,6 +36,18 @@ inline PlaylistItem splitAt (const Project& p, PlaylistItem& item, int at)
         right.fadeOut = juce::jmin (item.fadeOut, ticksToSeconds (right.length, p.bpm));
         item.fadeOut = 0.0;
         item.fadeIn = juce::jmin (item.fadeIn, ticksToSeconds (at - item.start, p.bpm));
+
+        // (29/12) a curva de ganho conta do começo do bloco: o da direita a vê a partir do corte, e o da esquerda
+        // acaba no valor que ela tinha ali (os dois pedaços herdavam a curva inteira, contada de novo do zero)
+        if (! item.gainCurve.empty())
+        {
+            const int cut = juce::roundToInt (ticksToSeconds (at - item.start, p.bpm) * 1000.0);
+            right.gainCurve = curves::from (item.gainCurve, cut);
+            const float there = curves::valueAt (item.gainCurve, cut);
+            item.gainCurve.erase (std::remove_if (item.gainCurve.begin(), item.gainCurve.end(), [cut] (const CurvePoint& pt) { return pt.t >= cut; }),
+                                  item.gainCurve.end());
+            item.gainCurve.push_back ({ cut, there });
+        }
     }
     else
     {

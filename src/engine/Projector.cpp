@@ -2240,6 +2240,22 @@ void Projector::syncFreeze (const Project& p)
             continue;
         }
 
+        // (28/12) O render do congelamento só toca esta trilha: o sidechain de outra trilha chega mudo, e o ducking
+        // some do áudio congelado. A trilha com sidechain ligado segue ao vivo, e a tela diz por quê.
+        if (std::any_of (m.inserts.begin(), m.inserts.end(), [&m] (const Insert& ins)
+                         { return ! ins.bypass && ins.sidechain.isNotEmpty() && ins.sidechain != m.id; }))
+        {
+            freezeIssues.set (m.id, "Esta trilha usa sidechain de outra trilha: congelada, ela perderia o ducking. Ela segue tocando ao vivo."_t);
+            switchOnInputs (m.id);
+
+            if (frozenNow)
+                (void) track.setFrozen (false, te::Track::individualFreeze);
+
+            frozenSignatures.erase (m.id);
+            pendingFreezes.erase (m.id);
+            continue;
+        }
+
         auto key = freezeKey (p, m);
 
         if (frozenNow && frozenSignatures.count (m.id) != 0 && frozenSignatures[m.id] == key)

@@ -161,6 +161,7 @@ void runRecordTempoCurveSelfTest (SelfTestContext&);   // contagem, take recuper
 void runFxTempoCurveSelfTest (SelfTestContext&);   // efeitos presos à grade com a curva de andamento (28/12)
 void runIsolatedLatencyChangeSelfTest (SelfTestContext&);   // plugin isolado que muda a latência depois de aberto (28/12)
 void runWnlUnknownValuesSelfTest (SelfTestContext&);   // abrir .wnl com valores desconhecidos avisa (28/12)
+void runFreezeSidechainSelfTest (SelfTestContext&);   // trilha com sidechain não congela sem o ducking (28/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

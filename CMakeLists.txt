@@ -242,6 +242,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/FxTempoCurve.cpp
     src/app/selftest/IsolatedLatencyChange.cpp
     src/app/selftest/WnlUnknownValues.cpp
+    src/app/selftest/FreezeSidechain.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

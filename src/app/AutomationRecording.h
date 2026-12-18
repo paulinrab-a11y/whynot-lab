@@ -48,6 +48,9 @@ public:
     /** O tick que está tocando, ou nullopt (parado, ou no modo PAT). Padrão: o transporte do app. */
     std::function<std::optional<int>()> clock;
 
+    /** O tick onde a agulha do transporte está agora (o que o clock devolve tocando no SONG). */
+    int transportTick() const;
+
     /** Um passo da medida (o temporizador chama a cada 20 ms). */
     void poll();
 

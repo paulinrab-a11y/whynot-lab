@@ -48,10 +48,16 @@ AutomationRecording::AutomationRecording (AppController& a) : app (a)
         if (! app.isPlaying() || ! p.songMode)
             return std::nullopt;
 
-        return juce::roundToInt (secondsToTicks (app.getEdit().getTransport().getPosition().inSeconds(), p.bpm));
+        return transportTick();
     };
 
     app.getEdit().getParameterChangeHandler().addListener (*this);
+}
+
+int AutomationRecording::transportTick() const
+{
+    // (27/12) pelo mapa de tempo, como o Projector põe os pontos (toTime): com a curva de andamento, o BPM do projeto erra
+    return juce::roundToInt (app.positionInSteps() * ticksPerStep);
 }
 
 AutomationRecording::~AutomationRecording()
@@ -323,8 +329,8 @@ void AutomationRecording::poll()
     if (*tick + ticksPerStep < lastTick)
     {
         std::optional<int> loopEnd;
-        const auto& p = app.getModel().get();
-        const int end = juce::roundToInt (secondsToTicks (app.getEdit().getTransport().getLoopRange().getEnd().inSeconds(), p.bpm));
+        auto& edit = app.getEdit();
+        const int end = juce::roundToInt (edit.tempoSequence.toBeats (edit.getTransport().getLoopRange().getEnd()).inBeats() * ticksPerBeat);
 
         if (end > lastTick && end - lastTick <= ticksPerBeat)
             loopEnd = end;

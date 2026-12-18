@@ -152,6 +152,7 @@ void runUndoStashOnOpenSelfTest (SelfTestContext&);   // projeto novo não guard
 void runTempoRenderBounceSelfTest (SelfTestContext&);   // renderizar o canal e consolidar seguem a curva de andamento (27/12)
 void runWnlNewerSchemaSaveSelfTest (SelfTestContext&);   // salvar por cima de esquema mais novo guarda o original (27/12)
 void runWnlHistoryFailSelfTest (SelfTestContext&);   // sem cópia em history/, o save não grava por cima (27/12)
+void runAutomationRecordTempoSelfTest (SelfTestContext&);   // gravar automação segue a curva de andamento (27/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

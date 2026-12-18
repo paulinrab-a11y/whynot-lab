@@ -1139,7 +1139,7 @@ juce::var RecordEngine::describe (const Project& p) const
     o->setProperty ("headphones", config.headphones == 1 ? "yes" : config.headphones == 2 ? "no" : "");
 
     if (isRecording())
-        o->setProperty ("recordFrom", juce::roundToInt (secondsToTicks (session->startSeconds, p.bpm)));
+        o->setProperty ("recordFrom", juce::roundToInt (session->tempo.toTicks (session->startSeconds)));   // (28/12) pelo mapa de tempo
 
     juce::Array<juce::var> tracks, channels;
 

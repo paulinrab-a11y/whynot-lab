@@ -238,6 +238,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/MidiExportRamp.cpp
     src/app/selftest/MidiPreviewSmpte.cpp
     src/app/selftest/IsolatedPingLoad.cpp
+    src/app/selftest/RecordTempoCurve.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

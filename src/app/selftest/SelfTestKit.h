@@ -157,6 +157,7 @@ void runFreezeTempoCurveSelfTest (SelfTestContext&);   // trilha congelada rende
 void runMidiExportRampSelfTest (SelfTestContext&);   // rampa de andamento no MIDI exportado (27/12)
 void runMidiPreviewSmpteSelfTest (SelfTestContext&);   // prévia de MIDI em SMPTE na velocidade certa (27/12)
 void runIsolatedPingLoadSelfTest (SelfTestContext&);   // plugin isolado firme com o PC carregado (ping IPC) (28/12)
+void runRecordTempoCurveSelfTest (SelfTestContext&);   // contagem, take recuperado e gravação com a curva de andamento (28/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

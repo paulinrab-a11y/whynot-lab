@@ -840,7 +840,7 @@ void AppController::play()
     // A agulha (ou a seleção de tempo) no SONG; o começo do padrão no PAT. Gravando com contagem, o
     // transporte começa N compassos antes, mais meio tempo: o clique sai só no primeiro tempo cheio.
     auto plan = startPlan (willRecord ? recording->settings().countInBars : 0, willRecord);
-    double halfBeat = plan.countIn > 0.0 ? 30.0 / juce::jmax (1.0, model.get().bpm) : 0.0;
+    double halfBeat = plan.countIn > 0.0 ? 30.0 / bpmAt (plan.recordFrom) : 0.0;
     double transportStart = plan.playFrom - halfBeat;
 
     // REC ligado: grava junto. Se não der (nada armado, placa sem entrada), toca assim mesmo, sem a
@@ -942,7 +942,10 @@ int AppController::countInBeatsLeft() const
 
     // um número por clique: 4, 3, 2, 1 (o meio tempo antes do primeiro clique já mostra o 4)
     const auto& p = model.get();
-    const double left = (recording->recordFromSeconds() - edit->getTransport().getPosition().inSeconds()) * p.bpm / 60.0;
+    // (28/12) em tempos do mapa de tempo, que é o que o clique toca: com a curva de andamento o BPM do projeto erra
+    const auto& tempo = edit->tempoSequence;
+    const double left = tempo.toBeats (te::TimePosition::fromSeconds (recording->recordFromSeconds())).inBeats()
+                        - tempo.toBeats (edit->getTransport().getPosition()).inBeats();
     const int beats = recording->settings().countInBars * juce::jmax (1, p.timeSigNum);
     return left > 0.0 ? juce::jlimit (1, juce::jmax (1, beats), (int) std::ceil (left - 1.0e-9)) : 0;
 }
@@ -971,7 +974,8 @@ juce::Range<int> AppController::songSelection() const
 record::StartPlan AppController::startPlan (int countInBars, bool forTake) const
 {
     const auto& p = model.get();
-    const double barSeconds = ticksToSeconds (juce::jmax (1, p.timeSigNum) * ticksPerBar4 / juce::jmax (1, p.timeSigDen), p.bpm);
+    const int barTicks = juce::jmax (1, p.timeSigNum) * ticksPerBar4 / juce::jmax (1, p.timeSigDen);
+    const double barSeconds = ticksToSeconds (barTicks, p.bpm);
 
     // PAT: o padrão em loop, do começo do play que a pessoa marcou (29/10; o loop dá a volta no padrão inteiro).
     // Gravando, do começo do padrão: o take dura o que a pessoa gravar (o padrão vai junto para a playlist).
@@ -983,7 +987,11 @@ record::StartPlan AppController::startPlan (int countInBars, bool forTake) const
     const auto selection = songSelection();
     const double selStart = secondsAt (selection.getStart()), selEnd = secondsAt (selection.getEnd());
     const double loopEnd = p.loop && ! selection.isEmpty() ? selEnd : record::noLimit;
-    return record::planStart (secondsAt (needleTicks), selStart, selEnd, loopEnd, countInBars, barSeconds);
+    const double needle = secondsAt (needleTicks);
+
+    // (28/12) a contagem no andamento de onde o take começa (o que o clique toca ali), não no BPM do projeto
+    const double from = selection.isEmpty() ? needle : selStart;
+    return record::planStart (needle, selStart, selEnd, loopEnd, countInBars, ticksToSeconds (barTicks, bpmAt (from)));
 }
 
 void AppController::applyTransportLoop (bool starting)
@@ -1058,6 +1066,11 @@ double AppController::positionInSteps() const
 {
     // pelo mapa de tempo, como o Projector põe as notas (toTime): segue a curva de andamento (08/12)
     return edit->tempoSequence.toBeats (edit->getTransport().getPosition()).inBeats() * (ticksPerBeat / (double) ticksPerStep);
+}
+
+double AppController::bpmAt (double seconds) const
+{
+    return juce::jmax (1.0, edit->tempoSequence.getBpmAt (te::TimePosition::fromSeconds (juce::jmax (0.0, seconds))));
 }
 
 double AppController::secondsAt (int ticks) const
@@ -2994,14 +3007,18 @@ namespace
     /** Onde o take cai, só pelo marcador: o arquivo começa mais ou menos onde o transporte começou (playFrom) e
         vale a partir de recordFrom; o que veio antes (a contagem) fica cortado. Sem a compensação de latência,
         que só existe com a placa andando: por isso "aproximada". Marcador ilegível (tudo zero): do começo. */
-    RecoveredPlace recoveredPlace (const AppController::RecoveredTake& take, double bpm)
+    RecoveredPlace recoveredPlace (const AppController::RecoveredTake& take, const te::TempoSequence& tempo)
     {
+        // (28/12) pelo mapa de tempo, como o take gravado normalmente (RecordEngine): com a curva de andamento, o BPM do
+        // projeto punha o take em outro compasso
+        auto ticksAt = [&tempo] (double s) { return tempo.toBeats (te::TimePosition::fromSeconds (juce::jmax (0.0, s))).inBeats() * ticksPerBeat; };
+
         RecoveredPlace place;
         const double seconds = take.seconds();
+        const double from = juce::jmax (0.0, take.info.recordFromSeconds);
         place.offsetSeconds = juce::jlimit (0.0, juce::jmax (0.0, seconds - 0.05), take.info.recordFromSeconds - take.info.playFromSeconds);
-        place.start = juce::jlimit (0, maxTimelineTicks - ticksPerStep,
-                                    juce::roundToInt (secondsToTicks (juce::jmax (0.0, take.info.recordFromSeconds), bpm)));
-        place.length = juce::jmax (ticksPerStep, juce::roundToInt (secondsToTicks (seconds - place.offsetSeconds, bpm)));
+        place.start = juce::jlimit (0, maxTimelineTicks - ticksPerStep, juce::roundToInt (ticksAt (from)));
+        place.length = juce::jmax (ticksPerStep, juce::roundToInt (ticksAt (from + seconds - place.offsetSeconds) - ticksAt (from)));
         return place;
     }
 
@@ -3030,7 +3047,7 @@ namespace
 juce::String AppController::recoveredTakeQuestion (const RecoveredTake& take) const
 {
     const auto& p = model.get();
-    const auto place = recoveredPlace (take, p.bpm);
+    const auto place = recoveredPlace (take, edit->tempoSequence);
     const auto* track = trackNamed (p, take.info.trackName);
     const auto started = juce::Time::fromISO8601 (take.startedAt);
 
@@ -3060,7 +3077,7 @@ CommandResult AppController::placeRecoveredTake (const RecoveredTake& take)
         return CommandResult::fail ("O arquivo da gravação não está mais na pasta: "_t + take.file.getFullPathName());
 
     const auto& p = model.get();
-    const auto place = recoveredPlace (take, p.bpm);
+    const auto place = recoveredPlace (take, edit->tempoSequence);
     const auto* track = trackNamed (p, take.info.trackName);
 
     // o mesmo comando que guarda o take no stop (finishRecording): canal de áudio + bloco, um passo de desfazer
@@ -3083,7 +3100,7 @@ CommandResult AppController::placeRecoveredTake (const RecoveredTake& take)
 juce::String AppController::recoveredTakePlacedText (const RecoveredTake& take) const
 {
     const auto& p = model.get();
-    return "\""_t + takeLabel (take) + "\" está na playlist, no compasso "_t + juce::String (barOf (p, recoveredPlace (take, p.bpm).start))
+    return "\""_t + takeLabel (take) + "\" está na playlist, no compasso "_t + juce::String (barOf (p, recoveredPlace (take, edit->tempoSequence).start))
            + " (posição aproximada, sem a compensação de latência). Ctrl+Z desfaz; o arquivo continua na pasta de gravações."_t
            + (p.songMode ? juce::String() : juce::String (" O bloco toca no modo SONG."));
 }

@@ -60,6 +60,7 @@ public:
     double positionInSteps() const;
     /** Onde um tick cai, em segundos, pelo mapa de tempo do motor (com a curva de andamento, 08/12). */
     double secondsAt (int ticks) const;
+    double bpmAt (double seconds) const;   // o andamento que o motor toca ali (com a curva de andamento) (28/12)
 
     juce::File getKitFolder() const;
     juce::File getDefaultProjectsFolder() const;

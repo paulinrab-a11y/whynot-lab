@@ -117,6 +117,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runMidiExportRampSelfTest (ctx);
     runMidiPreviewSmpteSelfTest (ctx);
     runIsolatedPingLoadSelfTest (ctx);
+    runRecordTempoCurveSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

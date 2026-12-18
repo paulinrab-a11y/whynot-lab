@@ -1160,10 +1160,13 @@ std::vector<Projector::MidiSpec> Projector::midiFor (const Project& p, const Cha
         }
         else if (anySlide)
         {
-            const double glideTicks = secondsToTicks (c.glideMs / 1000.0, p.bpm);   // shortcut: o bpm do projeto, sem a automação de tempo
-
+            // (29/12) o glide em ticks no andamento do começo de cada bloco, pelo mapa de tempo (a curva entra)
+            // shortcut: um andamento por bloco; uma rampa no meio do bloco não muda o glide das notas dele
             for (auto& m : midi)
-                m.notes = curves::glidesAsBend (m.notes, glideTicks, curves::bendRangeFor (c));
+            {
+                const double bpmHere = juce::jmax (1.0, edit.tempoSequence.getBpmAt (toTime (m.start)));
+                m.notes = curves::glidesAsBend (m.notes, secondsToTicks (c.glideMs / 1000.0, bpmHere), curves::bendRangeFor (c));
+            }
         }
     }
 

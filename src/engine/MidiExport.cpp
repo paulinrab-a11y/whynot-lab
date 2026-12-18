@@ -77,10 +77,23 @@ juce::Result writeMidiFile (const Project& p, bool song, int loops, const juce::
             blocks.push_back ({ 0, Projector::notesFor (p, *pat, c, pat->lengthTicks() * juce::jmax (1, loops)) });
         }
 
-        // o glide do 808 sai como pitch bend, não como notas sobrepostas (26/10)
+        // o glide do 808 sai como pitch bend, não como notas sobrepostas (26/10); (29/12) no andamento do começo do
+        // bloco, pela curva (entre dois pontos, a rampa)
+        auto bpmAtTick = [&map, &p] (int tick)
+        {
+            double bpm = map.empty() ? p.bpm : map.front().second;
+
+            for (size_t i = 0; i < map.size() && map[i].first <= tick; ++i)
+                bpm = i + 1 < map.size() && map[i + 1].first > tick && map[i + 1].first > map[i].first
+                          ? map[i].second + (map[i + 1].second - map[i].second) * (tick - map[i].first) / (double) (map[i + 1].first - map[i].first)
+                          : map[i].second;
+
+            return juce::jmax (1.0, bpm);
+        };
+
         if (c.mono)
             for (auto& block : blocks)
-                block.second = curves::glidesAsBend (block.second, secondsToTicks (c.glideMs / 1000.0, p.bpm), curves::maxBendSemis);
+                block.second = curves::glidesAsBend (block.second, secondsToTicks (c.glideMs / 1000.0, bpmAtTick (block.first)), curves::maxBendSemis);
 
         juce::MidiMessageSequence seq;
         seq.addEvent (juce::MidiMessage::textMetaEvent (3, c.name), 0.0);   // nome da faixa

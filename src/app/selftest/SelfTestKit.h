@@ -170,6 +170,7 @@ void runSingleSliceSelfTest (SelfTestContext&);   // fatiador com uma fatia só 
 void runSoloGroupSendSelfTest (SelfTestContext&);   // solo do reverb com a voz num grupo (29/12)
 void runSamplerDecimalsSelfTest (SelfTestContext&);   // valores do sampler no .wnl sem perder casas (29/12, leva 30)
 void runSliceRootCentsSelfTest (SelfTestContext&);   // fatias sem o desvio da nota raiz (29/12, leva 30)
+void runFreezeGroupSendSelfTest (SelfTestContext&);   // grupo congelado com envio de dentro para fora (29/12, leva 30)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

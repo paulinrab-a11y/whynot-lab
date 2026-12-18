@@ -2281,6 +2281,21 @@ void Projector::syncFreeze (const Project& p)
             continue;
         }
 
+        // (29/12) O mesmo para o grupo: congelado, o motor nem monta as trilhas que entram nele, e o envio delas para
+        // um bus de fora (o reverb da voz) some. O grupo com uma trilha de dentro mandando para fora segue ao vivo.
+        if (const auto sender = innerSendOut (p, m.id); sender.isNotEmpty())
+        {
+            freezeIssues.set (m.id, "A trilha "_t + sender + " entra neste grupo e manda para um bus de fora: congelado, o grupo calaria esse envio. Ele segue tocando ao vivo."_t);
+            switchOnInputs (m.id);
+
+            if (frozenNow)
+                (void) track.setFrozen (false, te::Track::individualFreeze);
+
+            frozenSignatures.erase (m.id);
+            pendingFreezes.erase (m.id);
+            continue;
+        }
+
         auto key = freezeKey (p, m);
 
         if (frozenNow && frozenSignatures.count (m.id) != 0 && frozenSignatures[m.id] == key)
@@ -2377,6 +2392,36 @@ void Projector::syncFreeze (const Project& p)
             ++it;
         }
     }
+}
+
+juce::String Projector::innerSendOut (const Project& p, const juce::String& groupId)
+{
+    // passa por `groupId` no caminho de saída (o grupo ou um grupo dentro dele)?
+    auto through = [&p, &groupId] (juce::String id)
+    {
+        for (int guard = 0; guard < 256 && id.isNotEmpty() && id != masterTrackId; ++guard)
+        {
+            if (id == groupId)
+                return true;
+
+            auto* t = p.findMixer (id);
+
+            if (t == nullptr)
+                break;
+
+            id = p.resolveOutput (t->output);
+        }
+
+        return false;
+    };
+
+    for (auto& x : p.mixer)
+        if (x.id != groupId && ! x.isMaster() && through (p.resolveOutput (x.output)))
+            for (auto& s : x.sends)
+                if (s.levelDb > -100.0f && ! through (s.to))
+                    return x.name.isNotEmpty() ? x.name : x.id;
+
+    return {};
 }
 
 void Projector::switchOffInputs (const juce::String& mixerId, te::AudioTrack& track)

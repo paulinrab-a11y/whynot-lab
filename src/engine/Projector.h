@@ -397,6 +397,8 @@ private:
     juce::StringPairArray freezeIssues;
 
     void switchOffInputs (const juce::String& mixerId, te::AudioTrack&);
+    /** (29/12) O nome da trilha que entra no grupo e manda para um bus de fora dele (vazio se nenhuma). */
+    static juce::String innerSendOut (const Project&, const juce::String& groupId);
     void switchOnInputs (const juce::String& mixerId);
 
     double appliedBpm = -1.0;

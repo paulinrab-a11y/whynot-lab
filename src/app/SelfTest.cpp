@@ -134,6 +134,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runSplitGainCurveSelfTest (ctx);
     runShapeOutsideSelfTest (ctx);
     runLibraryMetaCaseSelfTest (ctx);
+    runCopyClipSettingsSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

@@ -2457,15 +2457,38 @@ std::vector<PlaylistItem> PlaylistGrid::selectedItems() const
     return out;
 }
 
+namespace
+{
+    /** O playlist.addItem de uma cópia de `i` (29/12): tudo do bloco, o ganho, os fades, o tom, o reverso e a curva
+        incluídos (antes a cópia saía sem eles, e a de um bloco invertido tocava outro trecho do arquivo). */
+    juce::var copyArgs (const PlaylistItem& i, int start, int trackIndex)
+    {
+        juce::Array<juce::var> curve;
+
+        for (auto& pt : i.gainCurve)
+            curve.add (args ({ { "ms", pt.t }, { "db", pt.v } }));
+
+        auto a = args ({ { "kind", i.kind }, { "ref", i.ref }, { "track", trackIndex + 1 },
+                         { "start", juce::jmax (0, start) }, { "length", i.length },
+                         { "offsetSeconds", i.offsetSeconds }, { "patternOffset", i.patternOffset },
+                         { "muted", i.muted }, { "stretch", i.stretch }, { "tape", i.tape },
+                         { "file", i.file }, { "pan", i.pan },
+                         { "channel", i.channel } });   // bloco por canal (16/11)
+
+        if (i.kind == "audio")
+            for (auto& [key, value] : { std::pair<const char*, juce::var> { "gainDb", i.gainDb }, { "fadeIn", i.fadeIn }, { "fadeOut", i.fadeOut },
+                                        { "fadeInCurve", i.fadeInCurve }, { "fadeOutCurve", i.fadeOutCurve }, { "pitch", i.pitch },
+                                        { "reversed", i.reversed }, { "gainCurve", curve } })
+                a.getDynamicObject()->setProperty (key, value);
+
+        return a;
+    }
+}
+
 juce::String PlaylistGrid::addCopy (const PlaylistItem& i, int start, int trackIndex)
 {
-    // a cópia leva tudo do bloco: o corte do áudio, o deslocamento no padrão, o mudo e o esticar
-    const auto result = app.run ("playlist.addItem", args ({ { "kind", i.kind }, { "ref", i.ref }, { "track", trackIndex + 1 },
-                                                             { "start", juce::jmax (0, start) }, { "length", i.length },
-                                                             { "offsetSeconds", i.offsetSeconds }, { "patternOffset", i.patternOffset },
-                                                             { "muted", i.muted }, { "stretch", i.stretch }, { "tape", i.tape },
-                                                             { "file", i.file }, { "pan", i.pan },
-                                                             { "channel", i.channel } }));   // bloco por canal (16/11)
+    const auto result = app.run ("playlist.addItem", copyArgs (i, start, trackIndex));
+
     if (! result.ok && onStatus)
         onStatus (result.error, true);
 
@@ -3135,23 +3158,12 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
         if (e.mods.isShiftDown() && part == Drag::move)
         {
             // Shift+arrasto: arrasta uma cópia (com o esticar do áudio)
-            const auto result = app.run ("playlist.addItem", args ({ { "kind", hit.item.kind }, { "ref", hit.item.ref },
-                                                                      { "track", hit.trackIndex + 1 }, { "start", hit.item.start },
-                                                                      { "length", hit.item.length },
-                                                                      { "stretch", hit.item.stretch }, { "tape", hit.item.tape },
-                                                                      { "file", hit.item.file }, { "pan", hit.item.pan },
-                                                                      { "channel", hit.item.channel } }));   // bloco por canal (16/11)
+            const auto result = app.run ("playlist.addItem", copyArgs (hit.item, hit.item.start, hit.trackIndex));   // (29/12) tudo do bloco
+
             if (result.ok)
             {
                 selectedItem = result.value["item"].toString();
                 selection = { selectedItem };
-
-                if (hit.audio && hit.item.offsetSeconds > 0.0)
-                    app.run ("playlist.updateItem", args ({ { "item", selectedItem }, { "offsetSeconds", hit.item.offsetSeconds } }));
-
-                if (hit.item.patternOffset > 0 || hit.item.muted)
-                    app.run ("playlist.updateItem", args ({ { "item", selectedItem }, { "patternOffset", hit.item.patternOffset },
-                                                            { "muted", hit.item.muted } }));
             }
         }
 

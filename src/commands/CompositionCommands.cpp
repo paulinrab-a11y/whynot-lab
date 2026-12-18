@@ -1510,6 +1510,14 @@ void registerCompositionCommands (CommandRegistry& r)
                        { "channel", "string", false, "Padrão: o bloco toca só este canal do padrão (id do canal); ausente ou \"\" = todos. "
                                                      "Serve para montar o arranjo sem clonar o padrão: a melodia entra sozinha, depois o kick, "
                                                      "depois tudo. O bloco continua ligado ao padrão (editar o padrão muda o bloco)"_t },
+                       { "gainDb", "number", false, "Áudio: o ganho do bloco em dB (a cópia leva o do original)"_t },
+                       { "fadeIn", "number", false, "Áudio: fade de entrada, em segundos"_t },
+                       { "fadeOut", "number", false, "Áudio: fade de saída, em segundos"_t },
+                       { "fadeInCurve", "integer", false, "Áudio: curva do fade de entrada (0 reta, 1 rápida, 2 lenta, 3 em S)"_t },
+                       { "fadeOutCurve", "integer", false, "Áudio: curva do fade de saída"_t },
+                       { "pitch", "number", false, "Áudio: tom do bloco em semitons (-24 a 24)"_t },
+                       { "reversed", "boolean", false, "Áudio: o bloco toca de trás para frente (o offsetSeconds conta no arquivo invertido)"_t },
+                       { "gainCurve", "array", false, "Áudio: a curva de ganho, [{ ms, db }] desde o começo do bloco"_t },
                        { "unit", "string", false, "Unidade de start/length: ticks (padrão), steps, beats ou bars"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
@@ -1563,6 +1571,33 @@ void registerCompositionCommands (CommandRegistry& r)
 
                      if (params::string (a, "channel").isNotEmpty())
                          return CommandResult::fail ("Só bloco de padrão toca um canal só (channel); o bloco de áudio já é de um canal."_t);
+
+                     // (29/12) o resto do bloco, para a cópia (copiar, colar, Ctrl+B, Shift+arrastar) sair igual ao original;
+                     // o normalise depois do comando põe os fades e a curva dentro do bloco
+                     auto finite = [&a] (const char* key, double fallback)
+                     {
+                         const double v = params::number (a, key, fallback);
+                         return std::isfinite (v) ? v : fallback;
+                     };
+
+                     item.gainDb = clampClipGain ((float) finite ("gainDb", 0.0));
+                     item.fadeIn = juce::jmax (0.0, finite ("fadeIn", 0.0));
+                     item.fadeOut = juce::jmax (0.0, finite ("fadeOut", 0.0));
+                     item.fadeInCurve = juce::jlimit (0, 3, (int) finite ("fadeInCurve", 0.0));
+                     item.fadeOutCurve = juce::jlimit (0, 3, (int) finite ("fadeOutCurve", 0.0));
+                     item.pitch = (float) juce::jlimit (-24.0, 24.0, finite ("pitch", 0.0));
+                     item.reversed = params::boolean (a, "reversed", false);
+
+                     if (auto* list = a["gainCurve"].getArray())
+                     {
+                         std::vector<CurvePoint> pts;
+
+                         for (auto& pt : *list)
+                             if (pt.isObject() && pt.hasProperty ("ms") && pt.hasProperty ("db") && std::isfinite ((double) pt["ms"]) && std::isfinite ((double) pt["db"]))
+                                 pts.push_back ({ (int) std::lround ((double) pt["ms"]), (float) (double) pt["db"] });
+
+                         item.gainCurve = tidyGainCurve (pts, juce::roundToInt (ticksToSeconds (item.length, p.bpm) * 1000.0));
+                     }
                  }
                  else
                  {

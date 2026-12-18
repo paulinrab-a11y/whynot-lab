@@ -81,6 +81,13 @@ public:
         Só os efeitos presos à grade (o Picote, 08/12) usam; o padrão ignora. */
     virtual void setTransport (double /*seconds*/, bool /*playing*/) noexcept {}
 
+    /** (28/12) O mesmo, pelo mapa de tempo: a posição em tempos e o andamento ali (a curva de andamento muda os dois
+        no meio da música). O padrão converte para segundos no andamento de agora; quem anda na grade usa os tempos. */
+    virtual void setTransportBeats (double beats, double bpm, bool playing) noexcept
+    {
+        setTransport (beats * 60.0 / (bpm > 1.0 ? bpm : 1.0), playing);
+    }
+
     /** Pula as rampas: os valores recebidos por setParam passam a valer já (depois do prepare,
         para o render não começar deslizando dos padrões). */
     virtual void snapToTargets() noexcept {}

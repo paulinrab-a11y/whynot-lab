@@ -607,6 +607,12 @@ void Projector::syncTempo (const Project& p)
         appliedDen = p.timeSigDen;
     }
 
+    // (28/12) os efeitos presos à grade andam pelo mapa de tempo novo (o de cada um muda só se o mapa mudou)
+    if (tempoChanged)
+        for (auto* plugin : te::getAllPlugins (edit, false))
+            if (auto* fx = dynamic_cast<WhynotFxPlugin*> (plugin))
+                fx->setTempoMap (edit.tempoSequence);
+
     const int length = p.currentPatternPtr() != nullptr ? p.currentPatternPtr()->lengthTicks() : ticksPerBar4;
     currentPatternSeconds = toTime (length).inSeconds();
 }

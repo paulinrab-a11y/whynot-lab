@@ -25,6 +25,7 @@ public:
     void reset() noexcept override;
     void setParam (int index, float value) noexcept override;
     void setTransport (double seconds, bool playing) noexcept override;
+    void setTransportBeats (double beats, double bpm, bool playing) noexcept override;
     void process (AudioBlock&) noexcept override;
 
     /** A memória: a grade mais longa que o efeito segura (1 compasso a 40 BPM cabe). */
@@ -75,6 +76,7 @@ public:
     void reset() noexcept override;
     void setParam (int index, float value) noexcept override;
     void setTransport (double seconds, bool playing) noexcept override;
+    void setTransportBeats (double beats, double bpm, bool playing) noexcept override;
     void snapToTargets() noexcept override;
     void process (AudioBlock&) noexcept override;
 

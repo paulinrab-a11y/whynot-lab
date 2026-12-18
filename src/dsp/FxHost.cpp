@@ -2,6 +2,7 @@
 
 #include <array>
 #include <limits>
+#include <string_view>
 
 namespace whynot::dsp
 {
@@ -34,7 +35,12 @@ FxHost::FxHost (std::unique_ptr<Processor> p) : proc (std::move (p))
     values = std::make_unique<std::atomic<float>[]> ((size_t) numParams);
 
     for (int i = 0; i < numParams; ++i)
+    {
         values[(size_t) i].store (params[(size_t) i].def);
+
+        if (std::string_view (params[(size_t) i].id) == "bpm")
+            bpmIndex = i;
+    }
 
     applied.assign ((size_t) numParams, std::numeric_limits<float>::quiet_NaN());
 }

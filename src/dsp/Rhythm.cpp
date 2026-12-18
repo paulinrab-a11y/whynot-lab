@@ -90,6 +90,24 @@ void RhythmProcessor::setTransport (double seconds, bool isPlaying) noexcept
     playing = isPlaying;
 }
 
+void RhythmProcessor::setTransportBeats (double beats, double bpmNow, bool isPlaying) noexcept
+{
+    // (28/12) a posição guardada anda em segundos no andamento do bloco anterior: compara em tempos, senão uma rampa
+    // de andamento pareceria um pulo a cada bloco e apagaria a memória
+    const double before = std::max (20.0, (double) values[bpm]) / 60.0;
+    const double now = std::max (20.0, bpmNow) / 60.0;
+
+    if (! isPlaying || ! playing || std::abs (beats - position * before) > 0.002 * before)
+    {
+        recorded = 0;
+        window = -1;
+    }
+
+    values[bpm] = (float) bpmNow;
+    position = beats / now;
+    playing = isPlaying;
+}
+
 float RhythmProcessor::read (int ch, double offset) const noexcept
 {
     const auto& r = ring[(size_t) ch];
@@ -296,6 +314,13 @@ void PatternGateProcessor::snapToTargets() noexcept {}
 void PatternGateProcessor::setTransport (double seconds, bool isPlaying) noexcept
 {
     position = seconds;
+    playing = isPlaying;
+}
+
+void PatternGateProcessor::setTransportBeats (double beats, double bpmNow, bool isPlaying) noexcept
+{
+    values[bpm] = (float) bpmNow;   // (28/12) o passo da grade no andamento de agora
+    position = beats * 60.0 / std::max (20.0, bpmNow);
     playing = isPlaying;
 }
 

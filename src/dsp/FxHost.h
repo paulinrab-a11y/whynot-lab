@@ -39,6 +39,18 @@ public:
 
     /** Thread de áudio, antes de process(): a posição da música para os efeitos presos à grade. */
     void setTransport (double seconds, bool playing) noexcept   { proc->setTransport (seconds, playing); }
+
+    /** (28/12) Pelo mapa de tempo: o parâmetro "bpm" (se houver) passa a ser o andamento ali, e a posição vai em tempos. */
+    void setTransportBeats (double beats, double bpm, bool playing) noexcept
+    {
+        if (bpmIndex >= 0)
+            setParam (bpmIndex, (float) bpm);
+
+        proc->setTransportBeats (beats, bpm, playing);
+    }
+
+    /** O parâmetro "bpm" ("Vem do projeto"), ou -1. */
+    int tempoParam() const noexcept            { return bpmIndex; }
     bool isPrepared() const noexcept           { return prepared; }
 
     void process (float* left, float* right, int numSamples,
@@ -53,7 +65,7 @@ private:
     void processChunk (float* left, float* right, int n, const float* sideLeft, const float* sideRight) noexcept;
 
     std::unique_ptr<Processor> proc;
-    int numParams = 0;
+    int numParams = 0, bpmIndex = -1;
     std::unique_ptr<std::atomic<float>[]> values;
     std::vector<float> applied;
     std::atomic<bool> bypassed { false };

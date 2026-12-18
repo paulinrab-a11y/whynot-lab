@@ -93,6 +93,10 @@ public:
 
     /** Thread de mensagem (o Projector, a cada sync): troca a lista inteira. */
     void setModulations (const std::vector<Modulation>&);
+
+    /** (28/12) Thread de mensagem: o mapa de tempo do Edit (a curva de andamento). Os efeitos presos à grade (Picote,
+        gate, LFO, delay em notas) andam por ele, no andamento de cada trecho, em vez do BPM fixo do projeto. */
+    void setTempoMap (const te::TempoSequence&);
     bool isModulated (int paramIndex) const noexcept;
 
 private:
@@ -127,6 +131,10 @@ private:
         std::vector<te::Plugin::Ptr> keep;   // segura as fontes; só é solto na thread de mensagem
     };
     audio::RtObjectSlot<ModState> modSlot;
+
+    audio::RtObjectSlot<te::tempo::Sequence> tempoSlot;           // (28/12) o mapa de tempo, pela mesma fila
+    std::unique_ptr<const te::tempo::Sequence> tempoPending;      // só a thread de mensagem
+    size_t tempoHash = 0;                                         // só a thread de mensagem: o último mapa pedido
 
     // Controlador de fórmula (20/12): o programa compilado chega à thread de áudio pela mesma fila; o texto que não
     // compila (um .wnl editado à mão) fica na fórmula padrão.

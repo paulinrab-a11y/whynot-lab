@@ -108,6 +108,8 @@ void WhynotFxPlugin::initialise (const te::PluginInitialisationInfo& info)
         host.prepare (preparedRate, preparedBlock);
         monoScratch.setSize (1, preparedBlock);
     }
+
+    setTempoMap (edit.tempoSequence);   // (28/12) o efeito novo já entra no mapa de tempo
 }
 
 void WhynotFxPlugin::applyInsert (const Insert& ins, double projectBpm)
@@ -120,7 +122,12 @@ void WhynotFxPlugin::applyInsert (const Insert& ins, double projectBpm)
         float value = param.def;
 
         if (std::string_view (param.id) == "bpm")
+        {
+            if (tempoHash != 0)
+                continue;   // (28/12) com o mapa de tempo, quem dá o andamento é a thread de áudio, trecho a trecho
+
             value = (float) projectBpm;
+        }
         else if (auto it = ins.params.find (param.id); it != ins.params.end())
             value = it->second;
 
@@ -182,7 +189,11 @@ void WhynotFxPlugin::applyToBuffer (const te::PluginRenderContext& fc)
     if (formulaProc != nullptr)
         formulaProc->setProgram (formulaSlot.current());
 
-    host.setTransport (fc.editTime.getStart().inSeconds(), fc.isPlaying);   // o Picote anda na grade da música
+    // o Picote anda na grade da música; (28/12) pelo mapa de tempo, no andamento de cada trecho da curva
+    if (const auto* tempo = tempoSlot.current(); tempo != nullptr)
+        host.setTransportBeats (tempo->toBeats (fc.editTime.getStart()).inBeats(), tempo->getBpmAt (fc.editTime.getStart()), fc.isPlaying);
+    else
+        host.setTransport (fc.editTime.getStart().inSeconds(), fc.isPlaying);
 
     if (channels == 1)
     {
@@ -270,10 +281,33 @@ void WhynotFxPlugin::setModulations (const std::vector<Modulation>& list)
         startTimer (100);   // áudio parado: o Timer tenta de novo
 }
 
+void WhynotFxPlugin::setTempoMap (const te::TempoSequence& sequence)
+{
+    if (host.tempoParam() < 0)
+        return;   // efeito sem grade
+
+    (void) sequence.getBpmAt (te::TimePosition());   // as consultas refazem o mapa pendente; o getInternalSequence não
+    const auto& tempo = sequence.getInternalSequence();
+
+    if (tempo.hash() == tempoHash)
+        return;   // o mesmo mapa
+
+    tempoHash = tempo.hash();
+    tempoPending = std::make_unique<const te::tempo::Sequence> (tempo);
+    timerCallback();
+
+    if (tempoPending != nullptr && ! isTimerRunning())
+        startTimer (100);
+}
+
 void WhynotFxPlugin::timerCallback()
 {
     modSlot.collectGarbage();
     formulaSlot.collectGarbage();
+    tempoSlot.collectGarbage();
+
+    if (tempoPending != nullptr)
+        tempoSlot.publish (tempoPending);
 
     if (modPending != nullptr)
         modSlot.publish (modPending);   // esvazia modPending quando entrega
@@ -281,7 +315,7 @@ void WhynotFxPlugin::timerCallback()
     if (formulaPending != nullptr)
         formulaSlot.publish (formulaPending);
 
-    if (modPending == nullptr && formulaPending == nullptr)
+    if (modPending == nullptr && formulaPending == nullptr && tempoPending == nullptr)
         stopTimer();
 }
 

@@ -159,6 +159,13 @@ public:
     void reset() noexcept override;
     void setParam (int index, float value) noexcept override;
     void setTransport (double seconds, bool playing) noexcept override   { position = seconds; }
+
+    // (28/12) a fórmula anda em tempos (t): no andamento de agora, pelo mapa de tempo
+    void setTransportBeats (double beats, double bpmNow, bool) noexcept override
+    {
+        values[bpm] = (float) bpmNow;
+        position = beats * 60.0 / std::max (20.0, bpmNow);
+    }
     void process (AudioBlock&) noexcept override;
 
     /** Thread de áudio, antes de process: o programa a usar (nullptr = o padrão). Vale até a próxima chamada. */

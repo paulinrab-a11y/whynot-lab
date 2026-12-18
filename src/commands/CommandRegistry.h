@@ -380,7 +380,16 @@ public:
     bool canRedo() const               { return undoManager.canRedo(); }
     juce::String undoDescription() const   { return undoManager.getUndoDescription(); }
     juce::String redoDescription() const   { return undoManager.getRedoDescription(); }
-    void clearHistory()                { if (beforeAnything) beforeAnything(); undoManager.clearUndoHistory(); }
+    /** Zera o histórico (projeto novo ou aberto). (24/12) O gesto aberto também sai: fechado depois, ele guardava o
+        projeto anterior como o antes de um passo, e o Ctrl+Z trazia o outro projeto de volta. */
+    void clearHistory()
+    {
+        if (beforeAnything) beforeAnything();
+        undoManager.clearUndoHistory();
+        gestureDepth = 0;
+        gestureStart.reset();
+        lastSnapshotProject.reset();
+    }
 
     void beginGesture (const juce::String& name);
     void endGesture();

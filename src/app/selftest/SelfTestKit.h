@@ -154,6 +154,7 @@ void runWnlNewerSchemaSaveSelfTest (SelfTestContext&);   // salvar por cima de e
 void runWnlHistoryFailSelfTest (SelfTestContext&);   // sem cópia em history/, o save não grava por cima (27/12)
 void runAutomationRecordTempoSelfTest (SelfTestContext&);   // gravar automação segue a curva de andamento (27/12)
 void runFreezeTempoCurveSelfTest (SelfTestContext&);   // trilha congelada renderiza de novo quando a curva muda (27/12)
+void runMidiExportRampSelfTest (SelfTestContext&);   // rampa de andamento no MIDI exportado (27/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

@@ -235,6 +235,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/WnlHistoryFail.cpp
     src/app/selftest/AutomationRecordTempo.cpp
     src/app/selftest/FreezeTempoCurve.cpp
+    src/app/selftest/MidiExportRamp.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

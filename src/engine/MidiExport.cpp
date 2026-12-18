@@ -30,9 +30,27 @@ juce::Result writeMidiFile (const Project& p, bool song, int loops, const juce::
     const auto map = song ? automation::tempoMap (p) : std::vector<std::pair<int, double>>();
     conductor.addEvent (juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / (map.empty() ? p.bpm : map.front().second))), 0.0);
 
-    for (auto& [tick, bpm] : map)
+    auto tempoAt = [&conductor] (double tick, double bpm)
+    { conductor.addEvent (juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / bpm)), tick); };
+
+    for (size_t i = 0; i < map.size(); ++i)
+    {
+        const auto [tick, bpm] = map[i];
+
         if (tick > 0)
-            conductor.addEvent (juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / bpm)), tick);
+            tempoAt (tick, bpm);
+
+        // (27/12) entre dois pontos o motor faz rampa, em degraus de 1/4 de tempo (curve 0, tracktion_Tempo.h, até 100):
+        // o MIDI segue os mesmos degraus, senão tudo depois de uma rampa sai fora do lugar
+        if (i + 1 < map.size() && map[i + 1].second != bpm)
+        {
+            const auto [nextTick, nextBpm] = map[i + 1];
+            const int steps = (int) juce::jlimit (1.0, 100.0, 4.0 * (nextTick - tick) / ticksPerBeat);
+
+            for (int k = 1; k < steps; ++k)
+                tempoAt (tick + (nextTick - tick) * (double) k / steps, bpm + (nextBpm - bpm) * k / steps);
+        }
+    }
     conductor.addEvent (juce::MidiMessage::timeSignatureMetaEvent (p.timeSigNum, p.timeSigDen), 0.0);
     conductor.addEvent (juce::MidiMessage::textMetaEvent (3, p.name), 0.0);   // nome da sequência
     file.addTrack (conductor);

@@ -504,6 +504,19 @@ static int runChild (const std::string& kind, const fs::path& folder)
     else if (kind == "av-thread")   { std::thread t (writeNull); t.join(); }
     else if (kind == "nullcall")    { using Fn = void (*)(); volatile Fn fn = nullptr; fn(); }
     else if (kind == "stack")       return recurse (0);
+    else if (kind == "hang-once")
+    {
+        // (27/12) um filho que trava na primeira vez (como o dump que empacou com a máquina cheia) e cai na segunda
+        const auto marker = folder.parent_path() / "hang-once.marker";
+
+        if (! fs::exists (marker))
+        {
+            std::ofstream (marker) << "travou";
+            Sleep (INFINITE);
+        }
+
+        return recurse (0);
+    }
     else if (kind == "stack-thread") { std::thread t ([] { recurse (0); }); t.join(); }
     else if (kind == "abort")       std::abort();
     else if (kind == "terminate")   std::terminate();
@@ -518,7 +531,9 @@ static int runChild (const std::string& kind, const fs::path& folder)
 
 #pragma warning (pop)
 
-static unsigned long runSelf (const std::string& kind, const fs::path& folder)
+constexpr unsigned long childTimedOut = 0xFFFFFFFEul;
+
+static unsigned long runSelf (const std::string& kind, const fs::path& folder, DWORD waitMs = 180000)
 {
     wchar_t exe[1024];
     GetModuleFileNameW (nullptr, exe, 1024);
@@ -532,12 +547,15 @@ static unsigned long runSelf (const std::string& kind, const fs::path& folder)
     if (! CreateProcessW (nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process))
         return 0xFFFFFFFFul;
 
-    DWORD code = 0xFFFFFFFEul;
+    DWORD code = childTimedOut;
 
-    if (WaitForSingleObject (process.hProcess, 180000) == WAIT_OBJECT_0)   // 3 min: com a máquina cheia o filho demora (22/12)
+    if (WaitForSingleObject (process.hProcess, waitMs) == WAIT_OBJECT_0)   // 3 min: com a máquina cheia o filho demora (22/12)
         GetExitCodeProcess (process.hProcess, &code);
     else
+    {
         TerminateProcess (process.hProcess, 99);
+        WaitForSingleObject (process.hProcess, 10000);   // (27/12) só morto de vez ele solta o log: a nova tentativa começa limpa
+    }
 
     CloseHandle (process.hThread);
     CloseHandle (process.hProcess);
@@ -557,6 +575,7 @@ static void testChildren (const fs::path& work)
         const char* code;
         const char* crashKind;
         bool moduleIsExe;      // o endereço da queda cai no próprio executável do teste
+        DWORD waitMs = 180000;
     };
 
     const Case cases[] = {
@@ -564,6 +583,7 @@ static void testChildren (const fs::path& work)
         { "av-thread",       0xC0000005ul, "0xC0000005", "excecao",              true  },
         { "nullcall",        0xC0000005ul, "0xC0000005", "excecao",              false },
         { "stack",           0xC00000FDul, "0xC00000FD", "excecao",              true  },
+        { "hang-once",       0xC00000FDul, "0xC00000FD", "excecao",              true,  5000 },
         { "stack-thread",    0xC00000FDul, "0xC00000FD", "excecao",              true  },
         { "cpp",             0xE06D7363ul, "0xE06D7363", "excecao",              false },
         { "abort",           0xE0574E03ul, "0xE0574E03", "abort",                true  },
@@ -582,7 +602,19 @@ static void testChildren (const fs::path& work)
         const auto folder = work / c.kind;
         fs::create_directories (folder);
 
-        const auto exitCode = runSelf (c.kind, folder);
+        auto exitCode = runSelf (c.kind, folder, c.waitMs);
+
+        // (27/12) com a máquina cheia, o filho do "stack" já ficou 3 min parado com o .dmp em 0 KB (o MiniDumpWriteDump
+        // de dentro do processo empacou): uma nova tentativa, só quando o filho não saiu no prazo
+        if (exitCode == childTimedOut)
+        {
+            std::printf ("  o filho não saiu no prazo: nova tentativa\n");
+            std::error_code error;
+            fs::remove_all (folder, error);
+            fs::create_directories (folder);
+            exitCode = runSelf (c.kind, folder, c.waitMs);
+        }
+
         CHECK (exitCode == c.exitCode, "o processo sai com o código da queda (0x%08lX)", exitCode);
 
         const auto crash = CrashReport::lastCrash (folder / "quedas");

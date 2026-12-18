@@ -2174,8 +2174,9 @@ Projector::FreezeKey Projector::freezeKey (const Project& p, const MixerTrack& m
         key.mixer.push_back (copy);
     }
 
+    // (27/12) a curva de andamento também: ela muda onde as notas caem em segundos, e o congelado é em segundos
     for (auto& lane : p.automation)
-        if (lane.target.kind == "insert" && lane.target.track == m.id)
+        if ((lane.target.kind == "insert" && lane.target.track == m.id) || lane.target.kind == "tempo")
             key.automation.push_back (lane);
 
     return key;

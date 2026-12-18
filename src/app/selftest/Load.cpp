@@ -274,10 +274,12 @@ void runLoadSelfTest (SelfTestContext& ctx)
     const double tNotifyAll = medianMs (3, [&] (int) { model.changed(); });
     // o normalise procurava o canal varrendo a lista em cada raia de cada padrão: custava o mesmo que uma foto (12/12);
     // hoje custa ~metade (razão abaixo de 0,75, medida com as duas intercaladas)
-    // normalise e foto intercalados na mesma rodada (TimingKit.h): a razão não sente a carga da máquina
+    // normalise e foto intercalados na mesma rodada (TimingKit.h). A razão dos menores tempos (25/12), como a da foto
+    // guardada (21/12): com o PC carregado a mediana das razões passou do limite numa integração; o menor de cada lado não sente a carga
     const auto normaliseVsJson = medianRatio (9, [&] (int) { wnl::normalise (model.data()); }, [&] (int) { (void) wnl::toJson (model.get()); });
-    rep.check (normaliseVsJson.ratio < 0.75, "por comando: 2 fotos toJson "_t + ms (2 * normaliseVsJson.b) + ", normalise " + ms (normaliseVsJson.a)
-                         + " (razão " + juce::String (normaliseVsJson.ratio, 2) + " na mesma rodada), copiar e comparar o projeto "
+    rep.check (normaliseVsJson.best < 0.75, "por comando: 2 fotos toJson "_t + ms (2 * normaliseVsJson.b) + ", normalise " + ms (normaliseVsJson.a)
+                         + " (razão dos menores " + juce::String (normaliseVsJson.best, 2) + ", mediana " + juce::String (normaliseVsJson.ratio, 2)
+                         + " na mesma rodada), copiar e comparar o projeto "
                          + ms (tCopy) + "; avisar quem escuta: mixer " + ms (tNotifyMixer) + ", padrões " + ms (tNotifyPatterns) + ", tudo "
                          + ms (tNotifyAll));
 

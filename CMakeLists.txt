@@ -247,6 +247,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/QuantizeHalfway.cpp
     src/app/selftest/RepeatSlide.cpp
     src/app/selftest/RepeatCurves.cpp
+    src/app/selftest/SingleSlice.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

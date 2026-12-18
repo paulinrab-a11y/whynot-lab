@@ -460,6 +460,8 @@ void WhynotSamplerPlugin::noteOn (int key, float velocity, const SampleRef& ref,
         auto sliceParams = params;
         sliceParams.regionStart = sliceAt[(size_t) index].load (std::memory_order_relaxed);
         sliceParams.regionEnd = index + 1 < n ? sliceAt[(size_t) index + 1].load (std::memory_order_relaxed) : 1.0f;
+        sliceParams.startFraction = 0.0f;   // (29/12) uma fatia só cobre 0..1 e a voz não a vê como região: sem início nem laço
+        sliceParams.loop = false;
 
         if (cutItself.load())
             for (auto& v : voices)

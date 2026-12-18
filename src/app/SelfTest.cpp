@@ -115,6 +115,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runAutomationRecordTempoSelfTest (ctx);
     runFreezeTempoCurveSelfTest (ctx);
     runMidiExportRampSelfTest (ctx);
+    runMidiPreviewSmpteSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

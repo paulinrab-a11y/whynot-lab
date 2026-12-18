@@ -21,7 +21,8 @@ juce::AudioBuffer<float> render (const juce::File& file, double sampleRate, doub
     if (sampleRate <= 0.0 || ! readMidiNotes (file, options, midi).wasOk() || midi.notes.empty())
         return {};
 
-    const double bpm = midi.info.bpm > 0.0 ? midi.info.bpm : fallbackBpm;
+    // (27/12) um arquivo em SMPTE vira ticks pelo BPM do projeto (MidiImport): volta a segundos pelo mesmo
+    const double bpm = midi.info.ticksPerBeat > 0 && midi.info.bpm > 0.0 ? midi.info.bpm : fallbackBpm;
     const double secondsPerTick = 60.0 / (bpm * ticksPerBeat);
     const double release = 0.03;
     int lastEnd = 0;

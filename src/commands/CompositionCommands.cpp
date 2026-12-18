@@ -83,6 +83,20 @@ namespace
             pat.lengthSteps = juce::jmin (256, ((stepsNeeded + 15) / 16) * 16);
     }
 
+    // (26/12) o padrão vai até 256 passos (16 compassos): a nota que começa depois disso não toca nem aparece. Recusa
+    // com o motivo; a que passa do fim é cortada nele, como na captura da gravação
+    constexpr int patternEndTicks = 256 * ticksPerStep;
+
+    juce::String fitNoteInPattern (Note& n)
+    {
+        if (n.start >= patternEndTicks)
+            return "A nota em "_t + juce::String (n.start) + " ticks começa depois do fim do padrão, que vai até o compasso 16 ("_t
+                   + juce::String (patternEndTicks) + " ticks).";
+
+        n.length = juce::jmin (n.length, patternEndTicks - n.start);
+        return {};
+    }
+
     int nextNoteId (const std::vector<Note>& notes)
     {
         int maxId = 0;
@@ -232,6 +246,9 @@ void registerCompositionCommands (CommandRegistry& r)
                          curves::of (n, kind) = curves::pointsFromVar (no[kind == curves::Kind::pitch ? "pitch" : "mod"], toTicks (a, 1.0), kind, bad);
                      }
 
+                     if (const auto why = fitNoteInPattern (n); why.isNotEmpty())
+                         return CommandResult::fail (why);
+
                      notes.push_back (n);
                      ids.add (n.id);
                  }
@@ -282,6 +299,9 @@ void registerCompositionCommands (CommandRegistry& r)
                          if (const char* key = kind == curves::Kind::pitch ? "pitch" : "mod"; no.hasProperty (key))
                              curves::of (*it, kind) = curves::pointsFromVar (no[key], toTicks (a, 1.0), kind, bad);
                      }
+
+                     if (const auto why = fitNoteInPattern (*it); why.isNotEmpty())
+                         return CommandResult::fail (why);
                  }
 
                  growPatternToFit (*pat);

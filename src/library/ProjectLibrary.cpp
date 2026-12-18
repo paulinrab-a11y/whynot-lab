@@ -814,9 +814,19 @@ void ProjectLibrary::removeFolder (const juce::File& folder)
     sendChangeMessage();
 }
 
+namespace
+{
+    // (29/12) a chave das marcas: no Windows "C:\Beat X.wnl" e "c:\beat x.wnl" são o mesmo arquivo (a varredura já
+    // compara assim); com o caminho escrito de outro jeito, a estrela ia para uma entrada órfã e sumia da busca
+    juce::String metaKey (const juce::String& path)
+    {
+        return juce::File::areFileNamesCaseSensitive() ? path : path.toLowerCase();
+    }
+}
+
 ProjectLibrary::Meta ProjectLibrary::metaOf (const juce::File& f) const
 {
-    const auto it = meta.find (f.getFullPathName());
+    const auto it = meta.find (metaKey (f.getFullPathName()));
     return it != meta.end() ? it->second : Meta {};
 }
 
@@ -833,13 +843,13 @@ void ProjectLibrary::metaChanged()
 
 void ProjectLibrary::setFavorite (const juce::File& f, bool on)
 {
-    meta[f.getFullPathName()].favorite = on;
+    meta[metaKey (f.getFullPathName())].favorite = on;
     metaChanged();
 }
 
 void ProjectLibrary::setColour (const juce::File& f, const juce::String& hex)
 {
-    meta[f.getFullPathName()].colour = hex.trim();
+    meta[metaKey (f.getFullPathName())].colour = hex.trim();
     metaChanged();
 }
 
@@ -855,13 +865,13 @@ void ProjectLibrary::setTags (const juce::File& f, const juce::StringArray& tags
             clean.addIfNotAlreadyThere (tag);
     }
 
-    meta[f.getFullPathName()].tags = clean;
+    meta[metaKey (f.getFullPathName())].tags = clean;
     metaChanged();
 }
 
 void ProjectLibrary::setStatus (const juce::File& f, Status s)
 {
-    meta[f.getFullPathName()].status = s;
+    meta[metaKey (f.getFullPathName())].status = s;
     metaChanged();
 }
 
@@ -1720,7 +1730,7 @@ void ProjectLibrary::loadIndex()
                         m.tags.add (tag.toString());
 
             if (! m.empty())
-                meta[path] = m;
+                meta[metaKey (path)] = m;
         }
     }
 

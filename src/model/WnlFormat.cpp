@@ -1242,9 +1242,9 @@ juce::String toJsonReference (const Project& p)
         set (sampler, "cutItself", c.cutItself);
         set (sampler, "mono", c.mono);
         set (sampler, "glideMs", roundTo (c.glideMs, 1));
-        set (sampler, "rootCents", roundTo (c.rootCents, 1));
-        set (sampler, "tune", roundTo (c.tune, 2));
-        set (sampler, "attackMs", roundTo (c.attackMs, 1));
+        set (sampler, "rootCents", roundTo (c.rootCents, 6));   // (29/12) 6 casas, as do JSON: com menos, salvar e reabrir mudava o som (o start 0,123456 voltava 0,1235)
+        set (sampler, "tune", roundTo (c.tune, 6));
+        set (sampler, "attackMs", roundTo (c.attackMs, 6));
 
         if (c.releaseMs != Channel {}.releaseMs)   // opcional: um canal com o release de sempre sai igual ao de antes
             set (sampler, "releaseMs", roundTo (c.releaseMs, 1));
@@ -1257,11 +1257,11 @@ juce::String toJsonReference (const Project& p)
 
         if (c.porta)   // porta (10/12): opcional
             set (sampler, "porta", true);
-        set (sampler, "decayMs", roundTo (c.decayMs, 1));
-        set (sampler, "sustain", roundTo (c.sustain, 3));
-        set (sampler, "pitchDrop", roundTo (c.pitchDrop, 2));
-        set (sampler, "pitchDropMs", roundTo (c.pitchDropMs, 1));
-        set (sampler, "start", roundTo (c.start, 4));
+        set (sampler, "decayMs", roundTo (c.decayMs, 6));
+        set (sampler, "sustain", roundTo (c.sustain, 6));
+        set (sampler, "pitchDrop", roundTo (c.pitchDrop, 6));
+        set (sampler, "pitchDropMs", roundTo (c.pitchDropMs, 6));
+        set (sampler, "start", roundTo (c.start, 6));
 
         if (c.filterHz != Channel {}.filterHz || c.filterReso != Channel {}.filterReso)   // filtro (10/12): opcional
         {
@@ -2231,9 +2231,9 @@ juce::String toJson (const Project& p, PatternJsonCache* cache)
         w.member ("cutItself", c.cutItself);
         w.member ("mono", c.mono);
         w.member ("glideMs", rounded (c.glideMs, 1));
-        w.member ("rootCents", rounded (c.rootCents, 1));
-        w.member ("tune", rounded (c.tune, 2));
-        w.member ("attackMs", rounded (c.attackMs, 1));
+        w.member ("rootCents", rounded (c.rootCents, 6));   // (29/12) 6 casas, as do JSON: com menos, salvar e reabrir mudava o som (o start 0,123456 voltava 0,1235)
+        w.member ("tune", rounded (c.tune, 6));
+        w.member ("attackMs", rounded (c.attackMs, 6));
 
         if (c.releaseMs != Channel {}.releaseMs)   // opcional (Fatiar e 808): o release de sempre sai igual ao de antes
             w.member ("releaseMs", rounded (c.releaseMs, 1));
@@ -2247,11 +2247,11 @@ juce::String toJson (const Project& p, PatternJsonCache* cache)
         if (c.porta)   // porta (10/12): opcional, igual ao toJsonReference
             w.member ("porta", true);
 
-        w.member ("decayMs", rounded (c.decayMs, 1));
-        w.member ("sustain", rounded (c.sustain, 3));
-        w.member ("pitchDrop", rounded (c.pitchDrop, 2));
-        w.member ("pitchDropMs", rounded (c.pitchDropMs, 1));
-        w.member ("start", rounded (c.start, 4));
+        w.member ("decayMs", rounded (c.decayMs, 6));
+        w.member ("sustain", rounded (c.sustain, 6));
+        w.member ("pitchDrop", rounded (c.pitchDrop, 6));
+        w.member ("pitchDropMs", rounded (c.pitchDropMs, 6));
+        w.member ("start", rounded (c.start, 6));
 
         if (c.filterHz != Channel {}.filterHz || c.filterReso != Channel {}.filterReso)   // filtro (10/12): opcional, igual ao toJsonReference
         {

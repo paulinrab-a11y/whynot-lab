@@ -128,6 +128,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runRepeatCurvesSelfTest (ctx);
     runSingleSliceSelfTest (ctx);
     runSoloGroupSendSelfTest (ctx);
+    runSamplerDecimalsSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

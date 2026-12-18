@@ -131,6 +131,7 @@ void runMeterScopeSelfTest (SelfTestContext&);         // osciloscópio e vetors
 void runMasterLoggerSelfTest (SelfTestContext&);       // gravador dos últimos 60 s do master (23/12)
 void runTransientSplitSelfTest (SelfTestContext&);     // separador de ataque e corpo (23/12)
 void runChordFromNotesSelfTest (SelfTestContext&);     // virar acorde: as notas viram acordes (23/12)
+void runExportKeepsOldSelfTest (SelfTestContext&);   // exportar por cima: Parar não apaga o antigo (24/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

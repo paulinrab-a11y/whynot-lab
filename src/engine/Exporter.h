@@ -106,7 +106,8 @@ private:
     std::unique_ptr<Projector> projector;
     std::unique_ptr<te::Edit::ScopedRenderStatus> renderStatus;
     std::unique_ptr<te::Renderer::RenderTask> task;
-    juce::File outFile;
+    juce::File outFile;     // o ".parcial.wav" onde o render grava
+    juce::File finalFile;   // o arquivo pedido: troca de lugar com o parcial só no fim de um render bom
     double length = 0.0;
     std::atomic<float> progress { 0.0f };
     std::atomic<bool> cancelled { false };

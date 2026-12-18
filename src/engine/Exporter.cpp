@@ -172,7 +172,10 @@ std::unique_ptr<RenderJob> RenderJob::prepare (te::Engine& engine, SampleCache& 
     }
 
     std::unique_ptr<RenderJob> job (new RenderJob());
-    job->outFile = outFile;
+    // (24/12) o render grava num ".parcial.wav" ao lado e só troca o arquivo no fim: cancelar ou falhar
+    // exportando por cima de um WAV que já existia não apaga mais o antigo (o FLAC e o OGG já faziam assim)
+    job->finalFile = outFile;
+    job->outFile = outFile.getSiblingFile (outFile.getFileNameWithoutExtension() + ".parcial" + outFile.getFileExtension());
 
     job->edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
 
@@ -222,15 +225,21 @@ std::unique_ptr<RenderJob> RenderJob::prepare (te::Engine& engine, SampleCache& 
         job->trimAfter = settings.trimTail;
     }
 
-    // Por último, porque apaga o arquivo antigo: caminho, nome, permissão e arquivo aberto em outro programa.
-    if (auto writable = checkWritableTarget (outFile); writable.failed())
+    // Caminho, nome, permissão e arquivo aberto em outro programa: o final só é testado (fica), o parcial é apagado.
+    if (auto writable = checkWritableTarget (outFile, true); writable.failed())
+    {
+        error = writable;
+        return {};
+    }
+
+    if (auto writable = checkWritableTarget (job->outFile); writable.failed())
     {
         error = writable;
         return {};
     }
 
     te::Renderer::Parameters params (*job->edit);
-    params.destFile = outFile;
+    params.destFile = job->outFile;
     params.audioFormat = engine.getAudioFileFormatManager().getWavFormat();
     params.bitDepth = settings.bitDepth == 16 || settings.bitDepth == 32 ? settings.bitDepth : 24;
     params.sampleRateForAudio = settings.sampleRate >= 22050.0 && settings.sampleRate <= 192000.0 ? settings.sampleRate : 48000.0;
@@ -296,10 +305,43 @@ juce::Result RenderJob::run()
     progress = 1.0f;
 
     if (! outFile.existsAsFile())
-        return juce::Result::fail ("O render terminou sem gerar "_t + outFile.getFullPathName());
+        return juce::Result::fail ("O render terminou sem gerar "_t + finalFile.getFullPathName());
 
     if (trimAfter || checkClip)
-        return finishWav (outFile, keepSeconds, trimAfter, checkClip, warning);
+        if (auto finished = finishWav (outFile, keepSeconds, trimAfter, checkClip, warning); finished.failed())
+        {
+            removeOutput = true;
+            return finished;
+        }
+
+    // só agora o arquivo antigo dá lugar ao novo
+    if (! outFile.moveFileTo (finalFile))
+    {
+        // aberto num programa que deixa escrever mas não apagar: o novo é copiado por cima, como antes
+        bool copied = false;
+
+        {
+            juce::FileInputStream in (outFile);
+            juce::FileOutputStream out (finalFile);
+
+            if (in.openedOk() && out.openedOk() && out.setPosition (0) && out.truncate().wasOk())
+            {
+                copied = out.writeFromInputStream (in, -1) == in.getTotalLength();
+                out.flush();
+                copied = copied && out.getStatus().wasOk();
+            }
+        }
+
+        if (copied)
+        {
+            outFile.deleteFile();
+            return juce::Result::ok();
+        }
+
+        removeOutput = true;
+        return juce::Result::fail ("O render terminou, mas não consegui trocar o arquivo "_t + finalFile.getFullPathName()
+                                   + ". Ele pode estar aberto em outro programa; feche e exporte de novo."_t);
+    }
 
     return juce::Result::ok();
 }

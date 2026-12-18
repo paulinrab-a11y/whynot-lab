@@ -55,6 +55,9 @@ public:
     /** Só para o autoteste: derruba o processo filho como uma queda de verdade. */
     void killChildForTest();
 
+    /** Só para o autoteste (28/12): o processo filho fica parado por `ms`, todas as threads (o PC sem CPU). */
+    void stallChildForTest (int ms);
+
     /** Só para o autoteste: o filho cria o editor do plugin fora da tela, mede e fecha. */
     bool testChildEditor();
 

@@ -26,6 +26,11 @@ namespace
     constexpr int midiBytes = 64 * 1024;
     constexpr double hangAfterMs = 2000.0;   // tanto tempo seguido sem resposta do filho = travou
 
+    // (28/12) o ping do JUCE entre o app e o filho. Com 3 s, o PC carregado (o filho sem CPU uns segundos) dava o
+    // filho como perdido, e o plugin como caído. A queda de verdade não depende dele: o pipe quebra na hora e o
+    // processAlive() vê o processo morto; a trava vem dos prazos dos pedidos e do áudio (hangAfterMs).
+    constexpr int pingTimeoutMs = 20000;
+
     /** O bloco de áudio que vai e volta. O app escreve a entrada e reqSeq; o filho processa no
         mesmo lugar e escreve doneSeq. Um bloco por vez: o app só manda o próximo depois do anterior. */
     struct SharedBlock
@@ -179,6 +184,7 @@ private:
     void handleMessageFromWorker (const juce::MemoryBlock& mb) override
     {
         const auto v = fromBlock (mb);
+
         {
             const std::lock_guard<std::mutex> l (lock);
 
@@ -321,7 +327,7 @@ bool IsolatedPluginInstance::start (juce::String& error)
         return false;
     }
 
-    if (! next->launchWorkerProcess (juce::File::getSpecialLocation (juce::File::currentExecutableFile), workerId, 3000))
+    if (! next->launchWorkerProcess (juce::File::getSpecialLocation (juce::File::currentExecutableFile), workerId, pingTimeoutMs))
     {
         error = "O processo do plugin isolado não abriu."_t;
         return false;
@@ -721,6 +727,25 @@ void IsolatedPluginInstance::killChildForTest()
         TerminateProcess (link->process, 0xDEAD);
 }
 
+void IsolatedPluginInstance::stallChildForTest (int ms)
+{
+    // o filho inteiro parado (todas as threads, a do ping também), como num PC sem CPU sobrando
+    using NtProcessFn = LONG (NTAPI*) (HANDLE);
+    const auto ntdll = GetModuleHandleW (L"ntdll.dll");
+    const auto suspend = ntdll != nullptr ? reinterpret_cast<NtProcessFn> (reinterpret_cast<void*> (GetProcAddress (ntdll, "NtSuspendProcess"))) : nullptr;
+    const auto resume = ntdll != nullptr ? reinterpret_cast<NtProcessFn> (reinterpret_cast<void*> (GetProcAddress (ntdll, "NtResumeProcess"))) : nullptr;
+    const HANDLE process = link != nullptr ? OpenProcess (PROCESS_SUSPEND_RESUME, FALSE, link->pid) : nullptr;
+
+    if (process != nullptr && suspend != nullptr && resume != nullptr && suspend (process) >= 0)
+    {
+        juce::Thread::sleep (ms);
+        resume (process);
+    }
+
+    if (process != nullptr)
+        CloseHandle (process);
+}
+
 double IsolatedPluginInstance::childCpuMs() const
 {
     FILETIME created, exited, kernel, user;
@@ -750,6 +775,7 @@ namespace
         {
             stopThread (2000);
             window.reset();
+
             plugin.reset();
 
             if (shared != nullptr)  UnmapViewOfFile (shared);
@@ -1006,7 +1032,7 @@ std::unique_ptr<juce::ChildProcessWorker> startIsolatedPluginWorker (const juce:
 
     auto worker = std::make_unique<Worker>();
 
-    if (! worker->initialiseFromCommandLine (commandLine, workerId, 3000))
+    if (! worker->initialiseFromCommandLine (commandLine, workerId, pingTimeoutMs))
         return {};
 
     return worker;
@@ -1031,6 +1057,7 @@ juce::String IsolatedPluginInstance::problem() const                            
 bool IsolatedPluginInstance::reload (juce::String& error)                             { error = "Rodar isolado só existe no Windows por enquanto."_t; return false; }
 IsolatedPluginInstance::Stats IsolatedPluginInstance::stats() const                   { return {}; }
 void IsolatedPluginInstance::killChildForTest()                                       {}
+void IsolatedPluginInstance::stallChildForTest (int)                                  {}
 bool IsolatedPluginInstance::testChildEditor()                                        { return false; }
 bool IsolatedPluginInstance::childEditorVisibleForTest()                              { return false; }
 void IsolatedPluginInstance::busyChildForTest (int)                                   {}

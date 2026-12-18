@@ -140,6 +140,7 @@ void runWnlDamagedArrangementSelfTest (SelfTestContext&);   // arranjo ativo for
 void runWnlClipOverflowSelfTest (SelfTestContext&);   // cópia de clip no fim do int sai (24/12)
 void runTempoMapRangeSelfTest (SelfTestContext&);   // trecho exportado e take gravado seguem a curva de andamento (25/12)
 void runStepRecordWrapSelfTest (SelfTestContext&);   // passo a passo volta ao começo no fim do padrão (25/12)
+void runScaleSnapSharedSelfTest (SelfTestContext&);   // encaixe na escala: duas teclas na mesma nota (25/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

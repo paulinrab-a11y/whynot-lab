@@ -221,6 +221,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/WnlClipOverflow.cpp
     src/app/selftest/TempoMapRange.cpp
     src/app/selftest/StepRecordWrap.cpp
+    src/app/selftest/ScaleSnapShared.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

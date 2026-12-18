@@ -3464,19 +3464,32 @@ bool AppController::liveNote (const juce::String& channel, int key, int velocity
     // Encaixar na escala (08/12): a nota vira a da escala mais perto (empate: a de baixo). A soltura vai para a nota
     // que soou, mesmo se a escala mudou no meio. O teclado MIDI físico também passa aqui com o encaixe ligado (12/12:
     // setLiveScaleSnap tira o alvo dele e o RecordEngine manda as notas pelo onDirectNote).
+    // (25/12) duas teclas na mesma nota da escala: a nota soa uma vez, da primeira tecla até a última soltar
+    auto heldByOther = [this] (int pressed, int note)
+    { return std::any_of (snappedHeld.begin(), snappedHeld.end(), [=] (const auto& kv) { return kv.first != pressed && kv.second == note; }); };
+
     if (on && scaleSnap)
     {
         const auto& p = model.get();
         const int snapped = notetools::nearestInScale (juce::jlimit (0, 127, key), p.keyRoot, Project::scaleDegrees (p.scale));
+        const bool sounding = heldByOther (key, snapped);
         snappedHeld[key] = snapped;
+
+        if (sounding)
+            return true;
+
         key = snapped;
     }
     else if (! on)
     {
         if (auto it = snappedHeld.find (key); it != snappedHeld.end())
         {
+            const int pressed = key;
             key = it->second;
             snappedHeld.erase (it);
+
+            if (heldByOther (pressed, key))
+                return true;
         }
     }
     rememberLiveNote (key, velocity, on, juce::Time::getMillisecondCounterHiRes());

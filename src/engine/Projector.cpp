@@ -1786,6 +1786,21 @@ void Projector::planSolo (const Project& p)
                 muted[m.id] = m.mute || (! soloed.isEmpty() && ! feedsSoloed (m.id) && ! carriesSoloed (m.id)
                                                              && ! feedsNeeded (pathOf (m.id), m.id));
 
+        // (29/12) quem manda para a trilha em solo precisa do caminho dele aberto: no Tracktion a trilha cujo destino
+        // está mudo fica muda também, e o envio dela some (a voz num grupo calava o reverb em solo). O grupo toca a
+        // voz seca e, abaixo, não manda para os buses dele (silentSends).
+        for (auto& m : p.mixer)
+            if (! m.isMaster() && ! m.mute && ! soloed.isEmpty() && feedsSoloed (m.id))
+                for (auto& id : pathOf (m.id))
+                {
+                    auto* t = p.findMixer (id);
+
+                    if (t == nullptr || t->mute)
+                        break;
+
+                    muted[id] = false;
+                }
+
         if (soloed.isEmpty())
             break;
 

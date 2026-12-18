@@ -167,6 +167,7 @@ void runQuantizeHalfwaySelfTest (SelfTestContext&);   // quantizar no meio do ca
 void runRepeatSlideSelfTest (SelfTestContext&);   // note repeat numa nota com slide (29/12)
 void runRepeatCurvesSelfTest (SelfTestContext&);   // note repeat numa nota com curva (29/12)
 void runSingleSliceSelfTest (SelfTestContext&);   // fatiador com uma fatia só (29/12)
+void runSoloGroupSendSelfTest (SelfTestContext&);   // solo do reverb com a voz num grupo (29/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

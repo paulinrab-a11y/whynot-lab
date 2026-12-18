@@ -996,6 +996,65 @@ namespace
     }
 }
 
+namespace
+{
+    /** (29/12) Abre o vigia: o mesmo executável, que herda só um handle deste processo (para esperar por ele). */
+    void startWatcher (const std::string& flag) noexcept
+    {
+        try
+        {
+            HANDLE self = nullptr;
+
+            if (! DuplicateHandle (GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(), &self,
+                                   SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, TRUE, 0))
+                return;
+
+            wchar_t exe[widePathSize];
+            const auto widen = [] (const std::string& s)
+            {
+                std::wstring w ((size_t) MultiByteToWideChar (CP_UTF8, 0, s.c_str(), (int) s.size(), nullptr, 0), L'\0');
+                MultiByteToWideChar (CP_UTF8, 0, s.c_str(), (int) s.size(), w.data(), (int) w.size());
+                return w;
+            };
+
+            SIZE_T size = 0;
+            InitializeProcThreadAttributeList (nullptr, 1, 0, &size);
+            std::vector<char> buffer (size);
+            auto list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST> (buffer.data());
+
+            if (GetModuleFileNameW (nullptr, exe, (DWORD) widePathSize) != 0
+                && InitializeProcThreadAttributeList (list, 1, 0, &size))
+            {
+                // só o handle do vigia passa para ele: nada de pipes ou arquivos deste processo presos lá
+                if (UpdateProcThreadAttribute (list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &self, sizeof (self), nullptr, nullptr))
+                {
+                    std::wstring command = L"\"" + std::wstring (exe) + L"\" " + widen (flag) + L" "
+                                           + std::to_wstring ((unsigned long long) reinterpret_cast<std::uintptr_t> (self)) + L" "
+                                           + std::to_wstring (GetCurrentProcessId()) + L" \"" + std::wstring (g.folder) + L"\" \""
+                                           + widen (g.version) + L"\"";
+                    STARTUPINFOEXW startup {};
+                    startup.StartupInfo.cb = sizeof (startup);
+                    startup.lpAttributeList = list;
+                    PROCESS_INFORMATION process {};
+
+                    if (CreateProcessW (nullptr, command.data(), nullptr, nullptr, TRUE, EXTENDED_STARTUPINFO_PRESENT | DETACHED_PROCESS,
+                                        nullptr, nullptr, &startup.StartupInfo, &process))
+                    {
+                        CloseHandle (process.hThread);
+                        CloseHandle (process.hProcess);
+                    }
+                }
+
+                DeleteProcThreadAttributeList (list);
+            }
+
+            CloseHandle (self);   // o vigia tem a cópia dele
+        }
+        catch (...)
+        {}
+    }
+}
+
 bool CrashReport::install (const Options& options)
 {
     if (g.installed)
@@ -1069,8 +1128,65 @@ bool CrashReport::install (const Options& options)
     signal (SIGABRT, onAbort);
     _set_abort_behavior (0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);   // sem janela de erro: o registro é o nosso
 
+    if (! options.watcherFlag.empty())
+        startWatcher (options.watcherFlag);
+
     g.installed = true;
     return true;
+}
+
+int CrashReport::runWatcher (const std::string& handleText, const std::string& pidText, const std::filesystem::path& folder,
+                             const std::string& version)
+{
+    try
+    {
+        const auto process = reinterpret_cast<HANDLE> ((std::uintptr_t) std::stoull (handleText));
+        const auto pid = (std::uint32_t) std::stoul (pidText);
+        DWORD code = 0;
+
+        if (WaitForSingleObject (process, INFINITE) != WAIT_OBJECT_0 || ! GetExitCodeProcess (process, &code))
+            return 0;
+
+        CloseHandle (process);
+
+        // queda é código NTSTATUS de erro; o Ctrl+C (0xC000013A) não é
+        if (code < 0x80000000u || code == 0xC000013Au)
+            return 0;
+
+        // o filtro já escreveu o dele (o nome termina com o pid)?
+        const auto suffix = "-" + std::to_string (pid) + ".txt";
+        std::error_code error;
+
+        for (std::filesystem::directory_iterator it (folder, error), end; ! error && it != end; it.increment (error))
+        {
+            const auto name = it->path().filename().string();
+
+            if (name.size() > suffix.size() && name.compare (name.size() - suffix.size(), suffix.size(), suffix) == 0)
+                return 0;
+        }
+
+        SYSTEMTIME t {};
+        GetLocalTime (&t);
+        crashtext::Facts f;
+        f.version = version.c_str();
+        f.year = t.wYear; f.month = t.wMonth; f.day = t.wDay; f.hour = t.wHour; f.minute = t.wMinute; f.second = t.wSecond;
+        f.pid = pid;
+        f.code = code;
+
+        std::vector<char> text (16 * 1024);
+        const auto length = crashtext::format (text.data(), text.size(), f);
+        char stemText[64];
+        crashtext::stem (stemText, sizeof (stemText), f.year, f.month, f.day, f.hour, f.minute, f.second, pid);
+
+        std::filesystem::create_directories (folder, error);
+        std::ofstream out (folder / (std::string (stemText) + ".txt"), std::ios::binary);
+        out.write (text.data(), (std::streamsize) length);
+        out << "  (o Windows encerrou o processo sem passar pelo registro; o vigia anotou o código: sem pilha e sem dump)\n";
+    }
+    catch (...)
+    {}
+
+    return 0;
 }
 
 bool CrashReport::isInstalled() noexcept
@@ -1167,6 +1283,7 @@ std::filesystem::path CrashReport::defaultFolder()
 
 bool CrashReport::install (const Options&)                       { return false; }
 bool CrashReport::isInstalled() noexcept                         { return false; }
+int CrashReport::runWatcher (const std::string&, const std::string&, const std::filesystem::path&, const std::string&)   { return 0; }
 void CrashReport::setLogFile (const std::filesystem::path&)      {}
 void CrashReport::setAudioDevice (const std::string&)            {}
 std::filesystem::path CrashReport::writeTestReport (const std::filesystem::path&)   { return {}; }

@@ -99,6 +99,16 @@ public:
         if ((isolatedWorker = startIsolatedPluginWorker (commandLine)) != nullptr)
             return;
 
+        // (29/12) O vigia do registro de queda (CrashReport::runWatcher): espera o app sair e anota a queda que
+        // passou longe do filtro (__fastfail, heap corrompido). Sem janela, sem log, sem registro próprio.
+        if (args[0] == "--vigiar-queda")
+        {
+            setApplicationReturnValue (CrashReport::runWatcher (arg (1).toStdString(), arg (2).toStdString(), toPath (juce::File (arg (3))),
+                                                                arg (4).toStdString()));
+            quit();
+            return;
+        }
+
         // O scan de plugins roda neste modo, num processo separado: se o plugin travar ou cair,
         // quem sai é este processo, não o app.
         if (args[0] == "--scan-plugin")
@@ -400,7 +410,7 @@ private:
             crashes = juce::File (args[1].unquoted()).getParentDirectory().getChildFile ("quedas");
 
         // shortcut: WHYNOT_COMMIT é o commit da hora do configure do CMake; num build local sem reconfigurar pode ficar velho
-        CrashReport::install ({ toPath (crashes), (getApplicationVersion() + " (" WHYNOT_COMMIT ")").toStdString(), 10 });
+        CrashReport::install ({ toPath (crashes), (getApplicationVersion() + " (" WHYNOT_COMMIT ")").toStdString(), 10, "--vigiar-queda" });
 
         if (mode == "--self-test" || mode == "--render" || mode.startsWith ("--screenshot"))
             return;

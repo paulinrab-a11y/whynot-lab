@@ -491,7 +491,7 @@ static int runChild (const std::string& kind, const fs::path& folder)
     sessionlog::start (folder / "logs");
     whynot::log ("filho do teste: " + kind);
 
-    if (! CrashReport::install ({ folder / "quedas", "9.9.9-teste", 5 }))
+    if (! CrashReport::install ({ folder / "quedas", "9.9.9-teste", 5, "--vigiar-queda" }))
         return 90;
 
     if (fs::exists (folder / "quedas"))
@@ -524,6 +524,7 @@ static int runChild (const std::string& kind, const fs::path& folder)
     else if (kind == "cpp")         throw std::runtime_error ("sem catch");
     else if (kind == "purecall")    { PureDerived d; }
     else if (kind == "invalid")     { volatile std::FILE* f = nullptr; std::fclose (const_cast<std::FILE*> (f)); }
+    else if (kind == "fastfail")    __fastfail (7);   // (29/12) FAST_FAIL_FATAL_APP_EXIT: o Windows encerra sem chamar o filtro
     else if (kind == "none")        return 0;
 
     return 92;   // não caiu
@@ -657,6 +658,23 @@ static void testChildren (const fs::path& work)
                    "frase: \"%s\"", crash.sentence().c_str());
     }
 
+    // (29/12) o __fastfail (e o heap corrompido) passa longe do filtro: quem anota é o vigia, depois que o filho sai
+    std::printf ("Processo filho: fastfail\n");
+    {
+        const auto folder = work / "fastfail";
+        fs::create_directories (folder);
+        const auto exitCode = runSelf ("fastfail", folder);
+        CHECK (exitCode == 0xC0000409ul, "o processo sai com o código do __fastfail (0x%08lX)", exitCode);
+
+        CrashReport::LastCrash crash;
+
+        for (int i = 0; i < 100 && ! (crash = CrashReport::lastCrash (folder / "quedas", false)).found; ++i)
+            Sleep (100);   // o vigia escreve logo depois que o filho sai
+
+        CHECK (crash.found && crash.code == "0xC0000409" && crash.version == "9.9.9-teste" && crash.dumpFile.empty(),
+               "o vigia anotou a queda sem filtro: código %s, versão %s", crash.code.c_str(), crash.version.c_str());
+    }
+
     std::printf ("Processo filho: sem queda\n");
     {
         const auto folder = work / "none";
@@ -718,6 +736,9 @@ int main (int argc, char** argv)
    #if defined (_WIN32) && defined (_MSC_VER)
     if (argc == 4 && std::string (argv[1]) == "--crash")
         return runChild (argv[2], fs::path (argv[3]));
+
+    if (argc == 6 && std::string (argv[1]) == "--vigiar-queda")   // (29/12) o vigia dos filhos
+        return CrashReport::runWatcher (argv[2], argv[3], fs::path (argv[4]), argv[5]);
    #else
     (void) argc; (void) argv;
    #endif

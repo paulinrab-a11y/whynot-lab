@@ -26,8 +26,10 @@ namespace whynot
 
     O que pega: exceção não tratada em qualquer thread (acesso inválido, estouro de pilha, exceção de C++
     sem catch...), parâmetro inválido da biblioteca C, chamada virtual pura, std::terminate e abort().
-    O que não pega: `__fastfail` (proteção de pilha /GS, parte dos erros de heap), que o Windows encerra
-    sem chamar ninguém, e o abort() de um plugin com a biblioteca C dele (o processo sai com código 3).
+    O que não pega aqui dentro: `__fastfail` (proteção de pilha /GS, parte dos erros de heap), que o Windows
+    encerra sem chamar ninguém, e o abort() de um plugin com a biblioteca C dele (o processo sai com código 3).
+    Para o primeiro, o vigia (29/12): um processo à parte que espera este sair e anota o código no `.txt`
+    quando a saída é de queda e ninguém escreveu o registro (sem pilha e sem dump: o processo já morreu).
 */
 struct CrashReport
 {
@@ -36,6 +38,8 @@ struct CrashReport
         std::filesystem::path folder;    // onde vão o .dmp e o .txt; a pasta de cima tem de poder ser criada
         std::string version;             // versão do app, para a primeira linha do .txt
         std::size_t keep = 5;            // quedas guardadas; as mais antigas saem em install()
+        std::string watcherFlag;         // (29/12) não vazio: install() abre o vigia, este executável com
+                                         // `<watcherFlag> <handle> <pid> "<pasta>" "<versão>"`; o main chama runWatcher
     };
 
     /** Instala os filtros. Chame uma vez, o mais cedo possível, na thread principal.
@@ -43,6 +47,11 @@ struct CrashReport
     static bool install (const Options&);
 
     static bool isInstalled() noexcept;
+
+    /** (29/12) O vigia: o main chama com os argumentos depois do watcherFlag. Espera o processo do handle sair
+        e, se ele saiu com um código de queda (NTSTATUS) sem o `.txt` dele na pasta, escreve um. Devolve 0. */
+    static int runWatcher (const std::string& handle, const std::string& pid, const std::filesystem::path& folder,
+                           const std::string& version);
 
     /** O log desta sessão (common/Log.h): na queda, a última linha dele passa a dizer onde caiu, e as
         últimas linhas dele (logTailLines) vão para o fim do `.txt`. Caminho vazio = sem log. */

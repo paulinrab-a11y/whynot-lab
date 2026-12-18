@@ -175,6 +175,7 @@ void runSplitGainCurveSelfTest (SelfTestContext&);   // cortar um bloco com curv
 void runShapeOutsideSelfTest (SelfTestContext&);   // forma pronta não mexe fora do trecho (29/12, leva 30)
 void runLibraryMetaCaseSelfTest (SelfTestContext&);   // marcas do projeto com o caminho em outra caixa (29/12, leva 30)
 void runCopyClipSettingsSelfTest (SelfTestContext&);   // a cópia de um bloco de áudio leva tudo (29/12, leva 31)
+void runReverseGainCurveSelfTest (SelfTestContext&);   // inverter espelha a curva de ganho (29/12, leva 31)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

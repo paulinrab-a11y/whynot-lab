@@ -835,6 +835,18 @@ void registerRecordCommands (CommandRegistry& r)
                  std::swap (item->fadeIn, item->fadeOut);
                  std::swap (item->fadeInCurve, item->fadeOutCurve);
 
+                 // (29/12) a curva de ganho vai junto com o som, como os fades: o ponto em t passa para (duração - t)
+                 if (! item->gainCurve.empty())
+                 {
+                     const int blockMs = juce::roundToInt (ticksToSeconds (item->length, p.bpm) * 1000.0);
+                     std::vector<CurvePoint> mirrored;
+
+                     for (auto it = item->gainCurve.rbegin(); it != item->gainCurve.rend(); ++it)
+                         mirrored.push_back ({ juce::jmax (0, blockMs - it->t), it->v });
+
+                     item->gainCurve = tidyGainCurve (mirrored, blockMs);
+                 }
+
                  auto o = new juce::DynamicObject();
                  o->setProperty ("reversed", item->reversed);
                  o->setProperty ("channel", item->ref);

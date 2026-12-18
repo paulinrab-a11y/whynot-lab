@@ -119,6 +119,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runIsolatedPingLoadSelfTest (ctx);
     runRecordTempoCurveSelfTest (ctx);
     runFxTempoCurveSelfTest (ctx);
+    runIsolatedLatencyChangeSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

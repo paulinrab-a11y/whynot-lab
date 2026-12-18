@@ -86,6 +86,7 @@ struct IsolatedPluginInstance::Link final : public juce::ChildProcessCoordinator
     juce::var reply;
     bool hasReply = false;
     std::atomic<bool> lost { false };
+    std::atomic<int> reportedLatency { -1 };   // (28/12) a latência nova que o filho avisou; -1 = nada novo
 
     ~Link() override
     {
@@ -184,6 +185,12 @@ private:
     void handleMessageFromWorker (const juce::MemoryBlock& mb) override
     {
         const auto v = fromBlock (mb);
+
+        if (v["event"].toString() == "latency")
+        {
+            reportedLatency.store (juce::jmax (0, (int) v["latency"]));   // (28/12) o temporizador da instância aplica
+            return;
+        }
 
         {
             const std::lock_guard<std::mutex> l (lock);
@@ -606,6 +613,18 @@ void IsolatedPluginInstance::timerCallback()
     if (! failureText.isEmpty())
         return;   // já avisou
 
+    // (28/12) o plugin mudou a latência dele (antecipação ligada): a compensação da mixagem (PDC) acompanha
+    if (link != nullptr)
+        if (const int latency = link->reportedLatency.exchange (-1); latency >= 0 && latency != pluginLatency)
+        {
+            {
+                const juce::SpinLock::ScopedLockType sl (audioLock);
+                pluginLatency = latency;
+            }
+
+            setLatencySamples (fifoLatency + pluginLatency);
+        }
+
     if (health_.load() == Health::hung)
         fail (Health::hung);
     else if (link == nullptr || link->lost.load() || ! link->processAlive())
@@ -705,6 +724,12 @@ bool IsolatedPluginInstance::childEditorVisibleForTest()
     return link != nullptr && running.load() && (bool) link->request (object ({ { "cmd", "editorVisible" } }), 10000)["visible"];
 }
 
+void IsolatedPluginInstance::changeChildLatencyForTest (int samples)
+{
+    if (link != nullptr)
+        link->post (object ({ { "cmd", "testLatency" }, { "latency", samples } }));
+}
+
 void IsolatedPluginInstance::busyChildForTest (int ms)
 {
     if (link != nullptr)
@@ -766,7 +791,7 @@ int IsolatedPluginInstance::childPid() const
 // Lado do filho: abre o plugin, processa os blocos e mostra a janela.
 namespace
 {
-    class Worker final : public juce::ChildProcessWorker, private juce::Thread
+    class Worker final : public juce::ChildProcessWorker, private juce::Thread, private juce::AudioProcessorListener
     {
     public:
         Worker() : juce::Thread ("wnl isolado: áudio") {}
@@ -775,6 +800,9 @@ namespace
         {
             stopThread (2000);
             window.reset();
+
+            if (plugin != nullptr)
+                plugin->removeListener (this);
 
             plugin.reset();
 
@@ -789,6 +817,14 @@ namespace
             // o plugin só é tocado na thread de mensagem (menos o processBlock)
             juce::MessageManager::callAsync ([this, v = fromBlock (mb)] { handle (v); });
         }
+
+        void audioProcessorChanged (juce::AudioProcessor* p, const ChangeDetails& details) override
+        {
+            if (details.latencyChanged && p != nullptr)
+                sendMessageToCoordinator (toBlock (object ({ { "event", "latency" }, { "latency", p->getLatencySamples() } })));
+        }
+
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
 
         void handleConnectionLost() override
         {
@@ -867,6 +903,10 @@ namespace
             {
                 answer (v, object ({ { "ok", true }, { "visible", window != nullptr && window->isVisible() } }));
             }
+            else if (cmd == "testLatency" && plugin != nullptr)
+            {
+                plugin->setLatencySamples (juce::jlimit (0, 1 << 20, (int) v["latency"]));   // só o autoteste: avisa os ouvintes
+            }
             else if (cmd == "busy")
             {
                 juce::Thread::sleep (juce::jlimit (0, 60000, (int) v["ms"]));   // só o autoteste: um plugin lento
@@ -928,6 +968,7 @@ namespace
                 plugin->setStateInformation (state.getData(), (int) state.getSize());
 
             plugin->prepareToPlay ((double) v["rate"], (int) v["block"]);
+            plugin->addListener (this);   // (28/12) a latência que o plugin muda depois (antecipação ligada) vai para o app
             lastDone = shared->doneSeq.load();
             startThread (juce::Thread::Priority::highest);
             return true;
@@ -1061,6 +1102,7 @@ void IsolatedPluginInstance::stallChildForTest (int)                            
 bool IsolatedPluginInstance::testChildEditor()                                        { return false; }
 bool IsolatedPluginInstance::childEditorVisibleForTest()                              { return false; }
 void IsolatedPluginInstance::busyChildForTest (int)                                   {}
+void IsolatedPluginInstance::changeChildLatencyForTest (int)                          {}
 int IsolatedPluginInstance::childPid() const                                          { return 0; }
 double IsolatedPluginInstance::childCpuMs() const                                     { return 0.0; }
 bool IsolatedPluginInstance::isAlive (const IsolatedPluginInstance* p, juce::uint64 s)   { return liveInstances().count (p) > 0 && p->serial == s; }

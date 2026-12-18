@@ -240,6 +240,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/IsolatedPingLoad.cpp
     src/app/selftest/RecordTempoCurve.cpp
     src/app/selftest/FxTempoCurve.cpp
+    src/app/selftest/IsolatedLatencyChange.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

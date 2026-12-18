@@ -58,6 +58,10 @@ public:
     /** Só para o autoteste (28/12): o processo filho fica parado por `ms`, todas as threads (o PC sem CPU). */
     void stallChildForTest (int ms);
 
+    /** Só para o autoteste (28/12): o plugin no filho passa a ter `samples` de latência, como um limitador que
+        liga a antecipação depois de aberto. */
+    void changeChildLatencyForTest (int samples);
+
     /** Só para o autoteste: o filho cria o editor do plugin fora da tela, mede e fecha. */
     bool testChildEditor();
 

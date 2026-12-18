@@ -477,6 +477,7 @@ PluginCatalog::ScanReport PluginCatalog::scan (int timeoutMs, const Progress& pr
         if (problem.isNotEmpty())
         {
             block (file, shortNameOf (file), problem);
+            save();   // (24/12) já no disco: fechar o app (ou cair) antes do fim do scan não esquece o bloqueio
             report.newlyBlocked.add (shortNameOf (file) + ": " + problem);
             continue;
         }

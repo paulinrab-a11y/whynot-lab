@@ -209,6 +209,9 @@ namespace
             owner.showChildEditor();
         }
 
+        // (25/12) a janela do plugin fecha junto: sozinha, ela ficava na frente e as mudanças nela não marcavam o projeto
+        ~ProxyEditor() override   { owner.hideChildEditor(); }
+
     private:
         void timerCallback() override   { refresh(); }
 
@@ -646,8 +649,31 @@ void IsolatedPluginInstance::showChildEditor()
     if (link == nullptr || ! running.load())
         return;
 
+    if (offscreenEditorForTest)
+    {
+        link->post (object ({ { "cmd", "showEditor" }, { "offscreen", true } }));
+        return;
+    }
+
     AllowSetForegroundWindow (link->pid);   // a janela do filho pode vir para a frente
     link->post (object ({ { "cmd", "showEditor" } }));
+}
+
+void IsolatedPluginInstance::hideChildEditor()
+{
+    if (link != nullptr && running.load())
+        link->post (object ({ { "cmd", "hideEditor" } }));
+}
+
+bool IsolatedPluginInstance::childEditorVisibleForTest()
+{
+    return link != nullptr && running.load() && (bool) link->request (object ({ { "cmd", "editorVisible" } }), 10000)["visible"];
+}
+
+void IsolatedPluginInstance::busyChildForTest (int ms)
+{
+    if (link != nullptr)
+        link->post (object ({ { "cmd", "busy" }, { "ms", ms } }));
 }
 
 bool IsolatedPluginInstance::testChildEditor()
@@ -761,7 +787,20 @@ namespace
             }
             else if (cmd == "showEditor" && plugin != nullptr)
             {
-                showEditor();
+                showEditor ((bool) v["offscreen"]);
+            }
+            else if (cmd == "hideEditor")
+            {
+                if (window != nullptr)
+                    window->setVisible (false);
+            }
+            else if (cmd == "editorVisible")
+            {
+                answer (v, object ({ { "ok", true }, { "visible", window != nullptr && window->isVisible() } }));
+            }
+            else if (cmd == "busy")
+            {
+                juce::Thread::sleep (juce::jlimit (0, 60000, (int) v["ms"]));   // só o autoteste: um plugin lento
             }
             else if (cmd == "testEditor" && plugin != nullptr)
             {
@@ -870,7 +909,7 @@ namespace
             }
         }
 
-        void showEditor()
+        void showEditor (bool offscreen)
         {
             if (window == nullptr)
             {
@@ -891,6 +930,13 @@ namespace
                 window->setContentOwned (editor, true);
                 window->setAlwaysOnTop (true);
                 window->centreWithSize (window->getWidth(), window->getHeight());
+            }
+
+            if (offscreen)
+            {
+                window->setTopLeftPosition (-30000, -30000);   // o autoteste: fora da tela, sem roubar o foco
+                window->setVisible (true);
+                return;
             }
 
             window->setVisible (true);
@@ -943,6 +989,8 @@ bool IsolatedPluginInstance::reload (juce::String& error)                       
 IsolatedPluginInstance::Stats IsolatedPluginInstance::stats() const                   { return {}; }
 void IsolatedPluginInstance::killChildForTest()                                       {}
 bool IsolatedPluginInstance::testChildEditor()                                        { return false; }
+bool IsolatedPluginInstance::childEditorVisibleForTest()                              { return false; }
+void IsolatedPluginInstance::busyChildForTest (int)                                   {}
 int IsolatedPluginInstance::childPid() const                                          { return 0; }
 double IsolatedPluginInstance::childCpuMs() const                                     { return 0.0; }
 bool IsolatedPluginInstance::isAlive (const IsolatedPluginInstance* p)                { return liveInstances().count (p) > 0; }
@@ -953,6 +1001,7 @@ juce::AudioProcessorEditor* IsolatedPluginInstance::createEditor()              
 void IsolatedPluginInstance::getStateInformation (juce::MemoryBlock& m)               { m = lastState; }
 void IsolatedPluginInstance::setStateInformation (const void*, int)                   {}
 void IsolatedPluginInstance::showChildEditor()                                        {}
+void IsolatedPluginInstance::hideChildEditor()                                        {}
 void IsolatedPluginInstance::timerCallback()                                          {}
 
 std::unique_ptr<juce::ChildProcessWorker> startIsolatedPluginWorker (const juce::String&)

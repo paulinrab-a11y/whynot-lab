@@ -58,6 +58,15 @@ public:
     /** Só para o autoteste: o filho cria o editor do plugin fora da tela, mede e fecha. */
     bool testChildEditor();
 
+    /** Só para o autoteste (25/12): a janela do filho abre fora da tela e sem tomar o foco. */
+    static inline bool offscreenEditorForTest = false;
+
+    /** Só para o autoteste: a janela do plugin está aberta no filho. */
+    bool childEditorVisibleForTest();
+
+    /** Só para o autoteste: a thread de mensagem do filho fica ocupada por `ms` (um estado pesado carregando). */
+    void busyChildForTest (int ms);
+
     /** O processo do plugin, ou 0 se não está vivo. */
     int childPid() const;
 
@@ -95,6 +104,9 @@ public:
 
     /** Pede ao filho para mostrar a janela do plugin (a janela é dele, não do app). */
     void showChildEditor();
+
+    /** Pede ao filho para esconder a janela do plugin (a janela do app fechou). */
+    void hideChildEditor();
 
     struct Link;
 

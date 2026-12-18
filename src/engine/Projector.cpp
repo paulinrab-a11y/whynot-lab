@@ -427,6 +427,7 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
                         auto hit = n;
                         hit.start = t;
                         hit.length = juce::jmin (n.repeat, end - t);
+                        hit.slide = hit.slide && k == 0;   // (29/12) só o primeiro golpe desliza; os outros são o rolo
                         base.push_back (hit);
                         origin.push_back ({ -1, k, 100 });   // k: o humanizar sorteia cada golpe à parte
                     }

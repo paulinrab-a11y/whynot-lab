@@ -253,6 +253,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/SliceRootCents.cpp
     src/app/selftest/FreezeGroupSend.cpp
     src/app/selftest/SplitGainCurve.cpp
+    src/app/selftest/ShapeOutside.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

@@ -432,12 +432,18 @@ void registerAutomationCommands (CommandRegistry& r)
                  if (made.empty())
                      return CommandResult::fail ("Trecho longo demais para esse ciclo: use um ciclo maior ou um trecho menor."_t);
 
-                 std::erase_if (lane->points, [from, to] (const AutomationPoint& pt) { return pt.t >= from && pt.t <= to; });
+                 // (29/12) pelo replaceRange, como a gravação: com os pontos de emenda, fora do trecho a curva soa como
+                 // antes (só apagar e pôr os pontos novos fazia os vizinhos irem em rampa até o começo da forma)
+                 std::vector<automation::Point> shaped;
 
                  for (auto& pt : made)
-                     lane->points.push_back ({ pt.t, pt.v, 0.0f });
+                     shaped.push_back ({ pt.t, pt.v, 0.0f });
 
-                 std::stable_sort (lane->points.begin(), lane->points.end(), [] (const AutomationPoint& x, const AutomationPoint& y) { return x.t < y.t; });
+                 const auto old = automation::pointsOf (*lane);
+                 lane->points.clear();
+
+                 for (auto& pt : automation::replaceRange (old, shaped, from, to))
+                     lane->points.push_back ({ pt.t, pt.v, pt.tension });
                  return CommandResult::success (object ({ { "points", (int) made.size() }, { "from", from }, { "to", to } }));
              } });
 

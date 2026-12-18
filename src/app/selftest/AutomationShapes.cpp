@@ -102,7 +102,7 @@ void runAutomationShapesSelfTest (SelfTestContext& ctx)
     const auto first = pointsIn (P(), laneId);
     app.run ("automation.shape", args ({ { "lane", laneId }, { "shape", "random" }, { "cycle", 1 }, { "unit", "beats" }, { "seed", 42 } }));
     const auto again = pointsIn (P(), laneId);
-    bool same = first.size() == again.size() && first.size() == 32, holds = true, varies = false;
+    bool same = first.size() == again.size() && first.size() == 32 + 1, holds = true, varies = false;   // (29/12) + a emenda depois do trecho
 
     for (size_t i = 0; same && i < first.size(); ++i)
         same = first[i].t == again[i].t && near (first[i].v, again[i].v, 1.0e-6f);
@@ -121,7 +121,7 @@ void runAutomationShapesSelfTest (SelfTestContext& ctx)
     res = app.run ("automation.shape", args ({ { "lane", laneId }, { "shape", "sine" }, { "from", 1 }, { "to", 2 }, { "unit", "bars" }, { "cycle", 0.5 },
                                               { "min", 0.4 }, { "max", 0.6 } }));
     const auto mixed = pointsIn (P(), laneId);
-    rep.check (res.ok && mixed.size() == 2 + 2 * 16 + 1 && mixed.front().t == 0 && near (mixed.front().v, 0.3f) && mixed.back().t == 3 * bar
+    rep.check (res.ok && mixed.size() == 2 + 2 * 16 + 1 + 2 &&   /* (29/12) + as 2 emendas */ mixed.front().t == 0 && near (mixed.front().v, 0.3f) && mixed.back().t == 3 * bar
                    && near (mixed.back().v, 0.7f) && near (at (P(), laneId, bar + bar / 4), 0.6f) && near (at (P(), laneId, bar), 0.4f),
                "só o compasso 2 vira seno entre 0,4 e 0,6; os pontos de fora ficam ("_t + juce::String ((int) mixed.size()) + " pontos)");
 

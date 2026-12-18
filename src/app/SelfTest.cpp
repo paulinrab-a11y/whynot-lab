@@ -97,6 +97,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runHistoryClearGestureSelfTest (ctx);
     runScanBlockSavedSelfTest (ctx);
     runWnlDamagedArrangementSelfTest (ctx);
+    runWnlClipOverflowSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

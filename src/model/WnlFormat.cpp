@@ -50,11 +50,9 @@ namespace
         return (v.isDouble() || v.isInt() || v.isInt64()) ? (double) v : fallback;
     }
 
-    int getInt (const juce::var& o, const char* key, int fallback)
+    int asInt (const juce::var& v, int fallback)
     {
         // número fora do int (arquivo corrompido) é limitado, em vez de virar comportamento indefinido
-        const auto& v = o[key];
-
         if (v.isInt())
             return (int) v;
 
@@ -70,6 +68,8 @@ namespace
 
         return fallback;
     }
+
+    int getInt (const juce::var& o, const char* key, int fallback)   { return asInt (o[key], fallback); }
 
     bool getBool (const juce::var& o, const char* key, bool fallback)
     {
@@ -883,8 +883,8 @@ static void normaliseActive (Project& p)
 
         for (auto& clip : lane.clips)
         {
-            if (clips.size() >= 64 || clip.from < 0 || clip.to - clip.from < ticksPerStep / 2 || clip.to > maxTimelineTicks)
-                continue;
+            if (clips.size() >= 64 || clip.from < 0 || clip.to > maxTimelineTicks || clip.to - clip.from < ticksPerStep / 2)
+                continue;   // (24/12) o to é conferido antes da conta: um to negativo enorme estourava o int
 
             const int length = clip.to - clip.from;
             AutomationClip kept { clip.from, clip.to, {} };
@@ -893,10 +893,15 @@ static void normaliseActive (Project& p)
 
             for (const int s : starts)
             {
+                // (24/12) a cópia que passa do fim da linha do tempo sai antes das somas: perto do INT_MAX, s + length
+                // estourava, dava negativo, passava na conferência e a cópia ficava no arquivo para sempre
+                if (s < 0 || s > maxTimelineTicks - length)
+                    continue;
+
                 const bool overlapsSource = s < clip.to && s + length > clip.from;
                 const bool overlapsLast = ! kept.copies.empty() && s < kept.copies.back() + length;
 
-                if (s >= 0 && s + length <= maxTimelineTicks && ! overlapsSource && ! overlapsLast && kept.copies.size() < 256)
+                if (! overlapsSource && ! overlapsLast && kept.copies.size() < 256)
                     kept.copies.push_back (s);
             }
 
@@ -3537,7 +3542,7 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
 
                     if (auto* copies = co["copies"].getArray())
                         for (int k = 0; k < juce::jmin (copies->size(), 256); ++k)
-                            clip.copies.push_back ((int) copies->getReference (k));
+                            clip.copies.push_back (asInt (copies->getReference (k), -1));   // -1: o normalise tira
 
                     lane.clips.push_back (std::move (clip));
                 }

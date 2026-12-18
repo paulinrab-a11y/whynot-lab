@@ -74,7 +74,7 @@ public:
     void setPatternStart (int ticks) override;
     int patternStart() const override;
     juce::File recordingsFolder() const override   { return takeFolder(); }
-    juce::Result renderRange (const Project&, double fromSeconds, double toSeconds, const juce::File&) override;
+    juce::Result renderRange (const Project&, int fromTicks, int toTicks, const juce::File&, double* startLead = nullptr) override;
     Project soloTrackProject (const Project&, const juce::String& mixerId, bool masterChain) const override;
     juce::File producerTag() const override;
     void setProducerTag (const juce::File&) override;

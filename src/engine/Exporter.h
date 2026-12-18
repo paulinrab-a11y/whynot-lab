@@ -99,8 +99,13 @@ public:
     /** Aviso para mostrar depois de um render que deu certo (por exemplo, o WAV clipou). Vazio = nada. */
     const juce::String& getWarning() const noexcept   { return warning; }
 
+    /** Trecho em ticks: o render começa na amostra de antes do primeiro tick; isto é o quanto antes, em segundos. */
+    double getStartLead() const noexcept   { return startLead; }
+
 private:
     RenderJob() = default;
+
+    double startLead = 0.0;
 
     // na ordem de criação: a tarefa sai antes do estado de render, o projetor antes do Edit
     std::unique_ptr<te::Edit> edit;

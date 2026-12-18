@@ -952,7 +952,7 @@ void registerRecordCommands (CommandRegistry& r)
                  // e o master sem efeitos nem volume. O que sai é a soma seca deles, como tocam.
                  Project solo = p;
                  solo.songMode = true;
-                 solo.automation.clear();
+                 std::erase_if (solo.automation, [] (const AutomationLane& l) { return l.target.kind != "tempo"; });   // (26/12) só a curva de andamento fica
                  solo.playlistItems = chosen;
                  solo.channels.clear();
 
@@ -987,11 +987,11 @@ void registerRecordCommands (CommandRegistry& r)
                  const auto out = folder.getNonexistentChildFile (base, ".wav", false);
                  out.getParentDirectory().createDirectory();
 
-                 // o render começa na amostra de antes (a grade de 48 kHz do motor), e a fração vai para o corte do bloco
-                 const double fromSeconds = ticksToSeconds (from, p.bpm);
-                 const double alignedFrom = std::floor (fromSeconds * 48000.0) / 48000.0;
+                 // o render começa na amostra de antes (a grade de 48 kHz do motor), e a fração vai para o corte do bloco;
+                 // (26/12) os segundos saem da curva de andamento do render, não do BPM do projeto
+                 double lead = 0.0;
 
-                 if (const auto rendered = c.app.renderRange (solo, alignedFrom, ticksToSeconds (to, p.bpm), out); rendered.failed())
+                 if (const auto rendered = c.app.renderRange (solo, from, to, out, &lead); rendered.failed())
                      return CommandResult::fail (rendered.getErrorMessage());
 
                  PlaylistItem item;
@@ -1001,7 +1001,7 @@ void registerRecordCommands (CommandRegistry& r)
                  item.file = out.getFullPathName().replaceCharacter ('\\', '/');
                  item.start = from;
                  item.length = to - from;
-                 item.offsetSeconds = roundToMicroseconds (fromSeconds - alignedFrom);
+                 item.offsetSeconds = roundToMicroseconds (lead);
                  item.track = chosen.front().track;
 
                  std::erase_if (p.playlistItems, [&chosen] (const PlaylistItem& i)

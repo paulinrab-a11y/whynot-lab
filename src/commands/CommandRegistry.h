@@ -59,7 +59,9 @@ struct AppServices
     // Gravar voz, fatia 4: onde as gravações e os WAVs feitos a partir delas ficam, e o render de um trecho
     // de um projeto montado só para isso (consolidar: os blocos escolhidos, sem o mixer).
     virtual juce::File recordingsFolder() const   { return {}; }
-    virtual juce::Result renderRange (const Project&, double /*fromSeconds*/, double /*toSeconds*/, const juce::File&)
+    // (26/12) o trecho em ticks: o render converte pela curva de andamento dele. startLead recebe quanto o render começou
+    // antes do primeiro tick (a amostra de antes), para o corte do bloco
+    virtual juce::Result renderRange (const Project&, int /*fromTicks*/, int /*toTicks*/, const juce::File&, double* /*startLead*/ = nullptr)
     {
         return juce::Result::fail ("Render indisponível aqui."_t);
     }

@@ -1320,18 +1320,19 @@ void registerCompositionCommands (CommandRegistry& r)
                  // a automação do master sai (o master está neutro); a da trilha e a do instrumento ficam no render
                  std::erase_if (solo.automation, [&] (const AutomationLane& l)
                  {
-                     return l.target.track == masterTrackId || (! withTrack && l.target.kind != "channel");
+                     // a curva de andamento fica (26/12): o render e o bloco precisam do mesmo tempo
+                     return l.target.kind != "tempo" && (l.target.track == masterTrackId || (! withTrack && l.target.kind != "channel"));
                  });
 
                  const auto base = juce::File::createLegalFileName (source->name.replace (" ", "_") + (effects ? "_render" : "_seco"));
                  const auto out = c.app.recordingsFolder().getNonexistentChildFile (base, ".wav", false);
                  out.getParentDirectory().createDirectory();
 
-                 // o render começa na amostra de antes (a grade de 48 kHz do motor), e a fração vai para o corte do bloco
-                 const double fromSeconds = ticksToSeconds (from, p.bpm);
-                 const double alignedFrom = std::floor (fromSeconds * 48000.0) / 48000.0;
+                 // o render começa na amostra de antes (a grade de 48 kHz do motor), e a fração vai para o corte do bloco;
+                 // (26/12) os segundos saem da curva de andamento do render, não do BPM do projeto
+                 double lead = 0.0;
 
-                 if (const auto rendered = c.app.renderRange (solo, alignedFrom, ticksToSeconds (end, p.bpm), out); rendered.failed())
+                 if (const auto rendered = c.app.renderRange (solo, from, end, out, &lead); rendered.failed())
                      return CommandResult::fail (rendered.getErrorMessage());
 
                  // o som renderizado: um canal de áudio novo. Com efeitos, numa trilha nova e limpa, que sai para o mesmo
@@ -1377,7 +1378,7 @@ void registerCompositionCommands (CommandRegistry& r)
                  item.track = lane;
                  item.start = from;
                  item.length = end - from;
-                 item.offsetSeconds = roundToMicroseconds (fromSeconds - alignedFrom);
+                 item.offsetSeconds = roundToMicroseconds (lead);
                  p.playlistItems.push_back (item);
 
                  auto o = new juce::DynamicObject();
@@ -1417,7 +1418,7 @@ void registerCompositionCommands (CommandRegistry& r)
                  const auto out = c.app.recordingsFolder().getNonexistentChildFile ("Reamostrado", ".wav", false);
                  out.getParentDirectory().createDirectory();
 
-                 if (const auto rendered = c.app.renderRange (song, ticksToSeconds (from, p.bpm), ticksToSeconds (to, p.bpm), out); rendered.failed())
+                 if (const auto rendered = c.app.renderRange (song, from, to, out); rendered.failed())
                      return CommandResult::fail (rendered.getErrorMessage());
 
                  Channel ch;

@@ -201,6 +201,7 @@ std::unique_ptr<RenderJob> RenderJob::prepare (te::Engine& engine, SampleCache& 
     }
 
     // só o trecho selecionado na régua (pedido do usuário, 21/10: "salvar só o que eu quero")
+    const double renderRate = settings.sampleRate >= 22050.0 && settings.sampleRate <= 192000.0 ? settings.sampleRate : 48000.0;
     double from = 0.0, to = job->length;
     double rangeFrom = settings.fromSeconds, rangeTo = settings.toSeconds;
 
@@ -209,8 +210,13 @@ std::unique_ptr<RenderJob> RenderJob::prepare (te::Engine& engine, SampleCache& 
         // (25/12) pelo mapa de tempo deste render: com a curva de andamento, o trecho cai onde a música toca
         auto at = [&] (int ticks)
         { return job->edit->tempoSequence.toTime (te::BeatPosition::fromBeats (ticks / (double) ticksPerBeat)).inSeconds(); };
-        rangeFrom = at (settings.fromTicks);
         rangeTo = at (settings.toTicks);
+
+        // (26/12) começa na amostra de antes (a grade do render): a fração fica em startLead, para quem põe o áudio
+        // na playlist cortar ela no bloco (consolidar, renderizar o canal)
+        const double exact = at (settings.fromTicks);
+        rangeFrom = std::floor (exact * renderRate) / renderRate;
+        job->startLead = exact - rangeFrom;
     }
 
     if (rangeTo > rangeFrom)
@@ -252,7 +258,7 @@ std::unique_ptr<RenderJob> RenderJob::prepare (te::Engine& engine, SampleCache& 
     params.destFile = job->outFile;
     params.audioFormat = engine.getAudioFileFormatManager().getWavFormat();
     params.bitDepth = settings.bitDepth == 16 || settings.bitDepth == 32 ? settings.bitDepth : 24;
-    params.sampleRateForAudio = settings.sampleRate >= 22050.0 && settings.sampleRate <= 192000.0 ? settings.sampleRate : 48000.0;
+    params.sampleRateForAudio = renderRate;
     params.blockSizeForAudio = 512;
     params.time = { te::TimePosition::fromSeconds (from), te::TimePosition::fromSeconds (to) };
     params.usePlugins = true;

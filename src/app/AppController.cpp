@@ -1389,18 +1389,25 @@ juce::Result AppController::saveProject (const juce::File& requested)
     return juce::Result::ok();
 }
 
-juce::Result AppController::renderRange (const Project& p, double fromSeconds, double toSeconds, const juce::File& out)
+juce::Result AppController::renderRange (const Project& p, int fromTicks, int toTicks, const juce::File& out, double* startLead)
 {
     // consolidar (gravar voz, fatia 4): o projeto montado pelo comando, só o trecho, em 32 bits float
     RenderJob::Settings settings;
     settings.sampleRate = 48000.0;
     settings.bitDepth = 32;
-    settings.fromSeconds = fromSeconds;
-    settings.toSeconds = toSeconds;
+    settings.fromTicks = fromTicks;
+    settings.toTicks = toTicks;
 
     auto error = juce::Result::ok();
     auto job = RenderJob::prepare (engine, cache, p, model.projectFolder(), true, 1, out, catalog.get(), settings, error);
-    return job == nullptr ? error : job->run();
+
+    if (job == nullptr)
+        return error;
+
+    if (startLead != nullptr)
+        *startLead = job->getStartLead();
+
+    return job->run();
 }
 
 juce::Result AppController::exportWav (const juce::File& file, int loops, bool song)

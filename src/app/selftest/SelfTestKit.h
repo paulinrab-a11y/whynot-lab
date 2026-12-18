@@ -146,6 +146,7 @@ void runIsolatedSlowStateSelfTest (SelfTestContext&);   // plugin isolado lento 
 void runGestureOnDestroySelfTest (SelfTestContext&);   // controle destruído no arraste fecha o gesto (25/12)
 void runIsolatedStateDeadlineSelfTest (SelfTestContext&);   // estado do plugin isolado que passa do prazo avisa (26/12)
 void runIsolatedReloadIdentitySelfTest (SelfTestContext&);   // o Recarregar confere a instância, não só o endereço (26/12)
+void runRenderRangeTempoSelfTest (SelfTestContext&);   // reamostrar segue a curva de andamento (26/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

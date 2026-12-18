@@ -44,6 +44,9 @@ namespace
 
         // Trilha muda não envia para os buses. O Tracktion continua processando uma trilha muda que dispara
         // um sidechain (o kick mudo ainda abaixa o 808); sem isto, o reverb dela continuaria saindo.
+        // (29/12) De propósito: o mute de um grupo também cala os envios das trilhas de dentro (o motor dá a trilha
+        // como muda quando o destino dela está mudo). É o que as outras DAWs fazem: mutar o grupo cala tudo o que
+        // vem dele, reverb incluído. Não "consertar" isso.
         bool shouldProcessAuxSendWhenTrackIsMuted (te::AuxSendPlugin&) override   { return false; }
 
         // O padrão do Tracktion (4 no master, 16 por trilha) não cabe 8 inserts, envios e medidores.

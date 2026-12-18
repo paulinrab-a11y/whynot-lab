@@ -346,6 +346,13 @@ inline int chop (std::vector<Note>& notes, const std::set<int>& ids, int rateTic
     return (int) extra.size();
 }
 
+/** (29/12) A linha da grade mais perto de `t`; no meio do caminho, a da frente. O roundToInt do JUCE arredonda o .5
+    para o par: duas notas a meio caminho caíam na mesma linha, uma delas para trás. */
+inline int nearestGridLine (int t, int gridTicks)
+{
+    return (int) std::floor ((double) t / gridTicks + 0.5) * gridTicks;
+}
+
 /** Quantizar com força (10/12; docs/fl-x-whynot-2026-12.md 2.2): o início de cada nota anda `strength` (0 a 1) do
     caminho até a linha da grade mais perto; com `ends`, o fim também (a nota nunca fica menor que 1/4 da grade).
     strength 1 = encaixa de vez, 0,5 = metade do caminho (aperta sem perder o balanço). Devolve quantas notas mudaram. */
@@ -355,7 +362,7 @@ inline int quantize (std::vector<Note>& notes, const std::set<int>& ids, int gri
         return 0;
 
     const float k = juce::jlimit (0.0f, 1.0f, strength);
-    const auto toward = [gridTicks, k] (int t) { return t + juce::roundToInt ((float) (juce::roundToInt ((double) t / gridTicks) * gridTicks - t) * k); };
+    const auto toward = [gridTicks, k] (int t) { return t + juce::roundToInt ((float) (nearestGridLine (t, gridTicks) - t) * k); };
     int changed = 0;
 
     for (auto& n : notes)

@@ -1906,7 +1906,7 @@ void PianoRollGrid::quantizeSelection()
 
     for (auto n : (selected.empty() ? notes : selectedNotes()))
     {
-        const int q = juce::jmax (0, juce::roundToInt ((double) n.start / grid) * grid);
+        const int q = juce::jmax (0, notetools::nearestGridLine (n.start, grid));   // (29/12) o meio do caminho vai para a frente
 
         if (q != n.start)
         {

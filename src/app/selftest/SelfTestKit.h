@@ -163,6 +163,7 @@ void runIsolatedLatencyChangeSelfTest (SelfTestContext&);   // plugin isolado qu
 void runWnlUnknownValuesSelfTest (SelfTestContext&);   // abrir .wnl com valores desconhecidos avisa (28/12)
 void runFreezeSidechainSelfTest (SelfTestContext&);   // trilha com sidechain não congela sem o ducking (28/12)
 void runMidiGlideTempoSelfTest (SelfTestContext&);   // glide do 808 com a curva de andamento (29/12)
+void runQuantizeHalfwaySelfTest (SelfTestContext&);   // quantizar no meio do caminho entre duas linhas (29/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

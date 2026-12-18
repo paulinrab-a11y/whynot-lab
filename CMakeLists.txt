@@ -244,6 +244,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/WnlUnknownValues.cpp
     src/app/selftest/FreezeSidechain.cpp
     src/app/selftest/MidiGlideTempo.cpp
+    src/app/selftest/QuantizeHalfway.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

@@ -67,6 +67,14 @@ public:
     /** Só para o autoteste: a thread de mensagem do filho fica ocupada por `ms` (um estado pesado carregando). */
     void busyChildForTest (int ms);
 
+    /** Só para o autoteste (26/12): o filho demora isto para devolver o estado (um plugin que não responde), e
+        quantas vezes o estado voltou do filho. */
+    static inline int stateDelayForTestMs = 0;
+    static inline std::atomic<int> freshStatesForTest { 0 };
+
+    /** Prazo do filho para devolver o estado (o autoteste encurta). */
+    static inline int stateTimeoutMs = 30000;
+
     /** O processo do plugin, ou 0 se não está vivo. */
     int childPid() const;
 

@@ -637,14 +637,23 @@ void IsolatedPluginInstance::getStateInformation (juce::MemoryBlock& dest)
 {
     if (link != nullptr && running.load())
     {
-        const auto reply = link->request (object ({ { "cmd", "getState" } }), 5000);
+        const auto reply = link->request (object ({ { "cmd", "getState" }, { "delayMs", stateDelayForTestMs } }), stateTimeoutMs);
 
         if ((bool) reply["ok"])
         {
             juce::MemoryBlock fresh;
 
             if (fresh.fromBase64Encoding (reply["state"].toString()))
+            {
                 lastState = fresh;
+                ++freshStatesForTest;
+            }
+        }
+        else if (running.load() && ! link->lost.load())
+        {
+            // (26/12) não devolveu o estado no prazo (30 s), parado no próprio pedido (o anterior a ele já conta à parte):
+            // travou. Antes o arquivo saía com o último estado lido, calado; agora a barra avisa, como numa trava
+            fail (Health::hung);
         }
     }
 
@@ -802,6 +811,9 @@ namespace
             }
             else if (cmd == "getState" && plugin != nullptr)
             {
+                if ((int) v["delayMs"] > 0)
+                    juce::Thread::sleep (juce::jmin (60000, (int) v["delayMs"]));   // só o autoteste: um plugin que não responde
+
                 juce::MemoryBlock state;
                 plugin->getStateInformation (state);
                 answer (v, object ({ { "ok", true }, { "state", state.toBase64Encoding() } }));

@@ -2575,8 +2575,8 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
         if (! song)
             return juce::Result::fail ("Exportar um trecho vale só para a música inteira (SONG)."_t);
 
-        range.fromSeconds = ticksToSeconds (request.fromTicks, snapshot.bpm);
-        range.toSeconds = ticksToSeconds (request.toTicks, snapshot.bpm);
+        range.fromTicks = request.fromTicks;
+        range.toTicks = request.toTicks;
     }
 
     // a música inteira vai até o som acabar (até 10 s além do último bloco); o padrão e o trecho, no tamanho exato

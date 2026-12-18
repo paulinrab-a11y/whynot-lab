@@ -799,14 +799,18 @@ juce::Result RecordEngine::begin (const Project& p, const juce::String& liveChan
     s.sampleRate = sampleRate();
     s.latency = latency();
     s.tempo = { p.bpm, ticksPerBeat };
+    s.tempo.ticksToSeconds = [this] (double ticks)
+    { return edit.tempoSequence.toTime (te::BeatPosition::fromBeats (ticks / ticksPerBeat)).inSeconds(); };
+    s.tempo.secondsToTicks = [this] (double seconds)
+    { return edit.tempoSequence.toBeats (te::TimePosition::fromSeconds (seconds)).inBeats() * ticksPerBeat; };
     s.regionStart = start.onTheFly ? -record::noLimit : start.recordFrom;
     s.passEnd = start.passEnd;
     s.loopStart = start.loopStart;
 
     if (p.punchOn)
     {
-        s.regionStart = juce::jmax (s.regionStart, ticksToSeconds (p.punchIn, p.bpm));
-        s.regionEnd = ticksToSeconds (p.punchOut, p.bpm);
+        s.regionStart = juce::jmax (s.regionStart, s.tempo.toSeconds (p.punchIn));
+        s.regionEnd = s.tempo.toSeconds (p.punchOut);
     }
 
     // MIDI: os canais armados; sem nada armado, o canal ao vivo (como no FL, que grava o canal escolhido)

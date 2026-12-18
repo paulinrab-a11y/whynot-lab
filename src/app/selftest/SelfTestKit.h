@@ -138,6 +138,7 @@ void runHistoryClearGestureSelfTest (SelfTestContext&);   // projeto novo fecha 
 void runScanBlockSavedSelfTest (SelfTestContext&);   // bloqueio do scan vai para o disco na hora (24/12)
 void runWnlDamagedArrangementSelfTest (SelfTestContext&);   // arranjo ativo fora da lista não apaga arranjo (24/12)
 void runWnlClipOverflowSelfTest (SelfTestContext&);   // cópia de clip no fim do int sai (24/12)
+void runTempoMapRangeSelfTest (SelfTestContext&);   // trecho exportado e take gravado seguem a curva de andamento (25/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

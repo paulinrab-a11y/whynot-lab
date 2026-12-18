@@ -78,6 +78,7 @@ public:
         int bitDepth = 24;
         RenderAudition audition;
         double fromSeconds = 0.0, toSeconds = 0.0;   // só um trecho (a seleção da régua); to <= from = tudo
+        int fromTicks = 0, toTicks = 0;              // o trecho em ticks (vale sobre os segundos): a curva de andamento do render dá os segundos
 
         // A música inteira (song, sem trecho) renderiza até tailSeconds além do último bloco, para o reverb,
         // o delay e o 808 do fim tocarem até acabar (revisão profissional, 22/10). Com trimTail, o silêncio

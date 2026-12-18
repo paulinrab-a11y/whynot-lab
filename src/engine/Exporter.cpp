@@ -202,11 +202,21 @@ std::unique_ptr<RenderJob> RenderJob::prepare (te::Engine& engine, SampleCache& 
 
     // só o trecho selecionado na régua (pedido do usuário, 21/10: "salvar só o que eu quero")
     double from = 0.0, to = job->length;
+    double rangeFrom = settings.fromSeconds, rangeTo = settings.toSeconds;
 
-    if (settings.toSeconds > settings.fromSeconds)
+    if (settings.toTicks > settings.fromTicks)
     {
-        from = juce::jlimit (0.0, job->length, settings.fromSeconds);
-        to = juce::jlimit (from, job->length, settings.toSeconds);
+        // (25/12) pelo mapa de tempo deste render: com a curva de andamento, o trecho cai onde a música toca
+        auto at = [&] (int ticks)
+        { return job->edit->tempoSequence.toTime (te::BeatPosition::fromBeats (ticks / (double) ticksPerBeat)).inSeconds(); };
+        rangeFrom = at (settings.fromTicks);
+        rangeTo = at (settings.toTicks);
+    }
+
+    if (rangeTo > rangeFrom)
+    {
+        from = juce::jlimit (0.0, job->length, rangeFrom);
+        to = juce::jlimit (from, job->length, rangeTo);
 
         if (to - from < 0.001)
         {
@@ -216,7 +226,7 @@ std::unique_ptr<RenderJob> RenderJob::prepare (te::Engine& engine, SampleCache& 
     }
 
     // A música inteira ganha a cauda: o reverb e o 808 do último compasso tocam até acabar
-    const bool wholeSong = song && ! (settings.toSeconds > settings.fromSeconds);
+    const bool wholeSong = song && ! (rangeTo > rangeFrom);
     job->keepSeconds = to - from;
 
     if (wholeSong && settings.tailSeconds > 0.0)

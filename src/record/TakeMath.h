@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <utility>
@@ -17,15 +18,19 @@
 namespace whynot::record
 {
 
-/** Andamento único do projeto: ticks <-> segundos. */
+/** Andamento do projeto: ticks <-> segundos. Sem as contas de fora, o andamento único (bpm). */
 struct Tempo
 {
     double bpm = 140.0;
     int ticksPerBeat = 960;
 
+    // (25/12) a curva de andamento do SONG: o gravador passa as contas do mapa de tempo do Edit (o mesmo que toca).
+    // Elas valem da linha do tempo em diante; antes do zero (a contagem) segue o andamento único.
+    std::function<double (double)> ticksToSeconds, secondsToTicks;
+
     double secondsPerTick() const noexcept       { return 60.0 / (std::max (1.0, bpm) * ticksPerBeat); }
-    double toSeconds (double ticks) const noexcept  { return ticks * secondsPerTick(); }
-    double toTicks (double seconds) const noexcept  { return seconds / secondsPerTick(); }
+    double toSeconds (double ticks) const   { return ticksToSeconds && ticks > 0.0 ? ticksToSeconds (ticks) : ticks * secondsPerTick(); }
+    double toTicks (double seconds) const   { return secondsToTicks && seconds > 0.0 ? secondsToTicks (seconds) : seconds / secondsPerTick(); }
 };
 
 /** Um ponto em comum entre o relógio da placa (amostras) e a linha do tempo, medido enquanto o

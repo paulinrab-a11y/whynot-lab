@@ -31,6 +31,7 @@ namespace
     struct SharedBlock
     {
         std::atomic<juce::uint32> reqSeq, doneSeq;
+        std::atomic<juce::int32> handling;   // o pedido que a thread de mensagem do filho faz agora: 0 = nenhum, -1 = um sem id
         juce::int32 numSamples, midiSize;
         float audio[maxChannels][maxBlock];
         juce::uint8 midi[midiBytes];   // [int32 posição][int32 tamanho][bytes]...
@@ -127,8 +128,27 @@ struct IsolatedPluginInstance::Link final : public juce::ChildProcessCoordinator
             juce::Thread::sleep (20);
         }
 
+        // (25/12) o prazo conta do momento em que o filho larga o pedido anterior: um estado pesado carregando
+        // (setState que passou do prazo dele) é lentidão, não trava. Até slowLimitMs; depois disso, travou.
+        constexpr double slowLimitMs = 120000.0;
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        double ours = t0;
         l.lock();
-        replied.wait_for (l, std::chrono::milliseconds (timeoutMs), [this] { return hasReply || lost.load(); });
+
+        while (! replied.wait_for (l, std::chrono::milliseconds (50), [this] { return hasReply || lost.load(); }))
+        {
+            const int busyWith = shared != nullptr ? (int) shared->handling.load() : 0;
+            const double now = juce::Time::getMillisecondCounterHiRes();
+
+            if (busyWith != 0 && busyWith != id && processAlive())
+                ours = now;
+            else if (now - ours > timeoutMs)
+                break;
+
+            if (now - t0 > slowLimitMs)
+                break;
+        }
+
         return hasReply ? reply : juce::var();
     }
 
@@ -748,6 +768,17 @@ namespace
         }
 
         void handle (const juce::var& v)
+        {
+            if (shared != nullptr)
+                shared->handling.store (v["id"].isVoid() ? -1 : (int) v["id"]);
+
+            handleCommand (v);
+
+            if (shared != nullptr)
+                shared->handling.store (0);
+        }
+
+        void handleCommand (const juce::var& v)
         {
             const auto cmd = v["cmd"].toString();
 

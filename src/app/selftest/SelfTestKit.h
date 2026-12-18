@@ -142,6 +142,7 @@ void runTempoMapRangeSelfTest (SelfTestContext&);   // trecho exportado e take g
 void runStepRecordWrapSelfTest (SelfTestContext&);   // passo a passo volta ao começo no fim do padrão (25/12)
 void runScaleSnapSharedSelfTest (SelfTestContext&);   // encaixe na escala: duas teclas na mesma nota (25/12)
 void runIsolatedWindowHideSelfTest (SelfTestContext&);   // plugin isolado: a janela fecha com a do app (25/12)
+void runIsolatedSlowStateSelfTest (SelfTestContext&);   // plugin isolado lento não é travado (25/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

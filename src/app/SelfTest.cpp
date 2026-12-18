@@ -102,6 +102,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runStepRecordWrapSelfTest (ctx);
     runScaleSnapSharedSelfTest (ctx);
     runIsolatedWindowHideSelfTest (ctx);
+    runIsolatedSlowStateSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

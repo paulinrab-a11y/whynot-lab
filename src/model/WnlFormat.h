@@ -114,6 +114,7 @@ juce::Result save (Project&, const juce::File& file, bool collectSamples, const 
     `history/<nome> (esquema N).wnl` (uma vez por esquema): um app antigo não abre o convertido.
     O mesmo para um .wnl do esquema atual que declara recursos que este app não conhece (app.features):
     a cópia vai para `history/<nome> (app mais novo).wnl`, com número se já existir.
+    O mesmo para um .wnl de esquema mais novo que este (27/12).
     Devolve a cópia, ou File() se não precisou. save() já chama. */
 juce::File keepOlderSchema (const juce::File& file);
 

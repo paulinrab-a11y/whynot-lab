@@ -3609,7 +3609,8 @@ juce::File keepOlderSchema (const juce::File& file)
 
     // Esquema atual, mas salvo por um app mais novo, com recursos que este não conhece (app.features): este
     // app vai gravar sem eles. O original fica em history/, sempre (cada arquivo assim é um original diferente).
-    if (parsed && version == currentSchemaVersion && ! unknownFeaturesOf (old).isEmpty())
+    // (27/12) O mesmo para um esquema mais novo que este: "Salvar como" por cima dele apagava o original sem cópia.
+    if (parsed && (version > currentSchemaVersion || (version == currentSchemaVersion && ! unknownFeaturesOf (old).isEmpty())))
     {
         const auto name = file.getFileNameWithoutExtension() + " (app mais novo)";
         const auto first = history.getChildFile (name + ".wnl");

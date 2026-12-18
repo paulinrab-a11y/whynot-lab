@@ -85,14 +85,31 @@ void MixerStrip::showReduction (float db)
     }
 }
 
+MixerStrip::~MixerStrip()
+{
+    // (25/12) a faixa some no meio do arraste (o mixer refaz as faixas quando a lista de trilhas muda): o gesto fecha
+    // aqui. O Slider destruído não chama o onDragEnd, e o gesto aberto travava o desfazer, o autosave e a IA.
+    for (; openGestures > 0; --openGestures)
+        app.getCommands().endGesture();
+}
+
 MixerStrip::MixerStrip (AppController& a, const juce::String& id) : app (a), trackId (id)
 {
+    const auto endDrag = [this]
+    {
+        if (openGestures > 0)
+        {
+            --openGestures;
+            app.getCommands().endGesture();
+        }
+    };
+
     fader.setRange (-100.0, 6.0, 0.01);
     fader.setSkewFactorFromMidPoint (-12.0);
     fader.setDoubleClickReturnValue (true, 0.0);
     fader.setTooltip ("Volume. Duplo clique volta a 0 dB.");
-    fader.onDragStart = [this] { app.getCommands().beginGesture ("Volume"); };
-    fader.onDragEnd = [this] { app.getCommands().endGesture(); };
+    fader.onDragStart = [this] { ++openGestures; app.getCommands().beginGesture ("Volume"); };
+    fader.onDragEnd = endDrag;
     fader.onValueChange = [this]
     {
         app.run ("mixer.setVolume", args ({ { "track", trackId }, { "db", fader.getValue() } }));
@@ -102,8 +119,8 @@ MixerStrip::MixerStrip (AppController& a, const juce::String& id) : app (a), tra
     pan.setDoubleClickReturnValue (true, 0.0);
     pan.setTooltip ("Pan: leva o som para a esquerda ou a direita sem mudar o volume que se sente. Duplo clique centraliza."_t);
     pan.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
-    pan.onDragStart = [this] { app.getCommands().beginGesture ("Pan"); };
-    pan.onDragEnd = [this] { app.getCommands().endGesture(); };
+    pan.onDragStart = [this] { ++openGestures; app.getCommands().beginGesture ("Pan"); };
+    pan.onDragEnd = endDrag;
     pan.onValueChange = [this] { app.run ("mixer.setPan", args ({ { "track", trackId }, { "pan", pan.getValue() } })); };
 
     // MIDI learn (bloco 4d): o botão direito no fader ou no pan liga um fader ou knob do controlador

@@ -19,6 +19,7 @@ class MixerStrip : public juce::Component,
 {
 public:
     MixerStrip (AppController&, const juce::String& trackId);
+    ~MixerStrip() override;
 
     const juce::String& getTrackId() const noexcept   { return trackId; }
     void update (const Project&, const MixerTrack&);
@@ -70,7 +71,8 @@ private:
     bool collapsed = false;
     juce::Array<juce::Colour> groupColours;   // os grupos por onde ela sai, do mais perto ao mais longe (as faixas no topo)
     juce::String monitor;          // MixerTrack::monitor: "" = quando armada, "off", "on"
-    bool armMenuClick = false;     // o botão direito no armar abriu o menu: o clique dele não arma
+    bool armMenuClick = false;
+    int openGestures = 0;          // arrastes abertos do fader e do pan: o destrutor fecha os que sobrarem     // o botão direito no armar abriu o menu: o clique dele não arma
     float inputLevel = 0.0f;   // 0 a 1 na escala do medidor
     double lastInputTick = -1.0;   // ms: a queda do medidor da entrada conta o tempo, não os quadros
     juce::StringArray dynamicsInserts;   // inserts nativos que comprimem (os ids), lidos a cada tique

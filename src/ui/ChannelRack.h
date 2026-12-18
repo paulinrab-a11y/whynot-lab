@@ -21,6 +21,7 @@ class ChannelRack : public juce::Component,
 {
 public:
     explicit ChannelRack (AppController&);
+    ~ChannelRack() override;
 
     void refresh (const Project&);
     void setPlayheadStep (int step);

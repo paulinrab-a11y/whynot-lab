@@ -34,6 +34,16 @@ namespace
     const char* const audioWildcard = "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3";
 }
 
+ChannelRack::~ChannelRack()
+{
+    // (25/12) destruída no meio do arraste do swing ou da pintura dos passos: o gesto fecha aqui
+    if (swingDragging)
+        app.getCommands().endGesture();
+
+    if (painting)
+        app.getCommands().endGesture();
+}
+
 ChannelRack::ChannelRack (AppController& a) : app (a)
 {
     setOpaque (true);   // pinta o fundo inteiro: a agulha repinta só as colunas dela (fluidez, 21/10)

@@ -245,6 +245,12 @@ class InsertPanel::SendRow : public juce::Component,
                              public juce::SettableTooltipClient
 {
 public:
+    ~SendRow() override
+    {
+        if (inGesture)
+            panel.app.getCommands().endGesture();
+    }
+
     SendRow (InsertPanel& p, const juce::String& target) : panel (p), to (target)
     {
         setTooltip ("Envio: uma cópia do som desta trilha vai para este bus, e o som daqui continua igual."_t);
@@ -264,8 +270,8 @@ public:
         level.setSkewFactorFromMidPoint (-12.0);
         level.setDoubleClickReturnValue (true, -12.0);
         level.setTooltip ("Nível do envio. Duplo clique volta a -12 dB."_t);
-        level.onDragStart = [this] { panel.app.getCommands().beginGesture ("Envio"); };
-        level.onDragEnd = [this] { panel.app.getCommands().endGesture(); };
+        level.onDragStart = [this] { inGesture = true; panel.app.getCommands().beginGesture ("Envio"); };
+        level.onDragEnd = [this] { if (std::exchange (inGesture, false)) panel.app.getCommands().endGesture(); };
         level.onValueChange = [this]
         {
             const double db = level.getValue() <= -59.9 ? -100.0 : level.getValue();
@@ -324,6 +330,7 @@ private:
     juce::String targetName;
     float valueDb = -12.0f;
     bool preFader = false;
+    bool inGesture = false;   // (25/12) o envio some no meio do arraste: o destrutor fecha o gesto
     juce::TextButton preButton;
     juce::Slider level { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::TextButton remove { juce::String (juce::CharPointer_UTF8 ("\xc3\x97")) };

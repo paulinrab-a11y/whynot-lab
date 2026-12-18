@@ -3475,6 +3475,25 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
 
             p.arrangements.push_back (std::move (a));
         }
+
+        // (24/12) ativo fora da lista (arquivo estragado): todos os arranjos guardados foram lidos e o da raiz
+        // ganha um lugar novo no fim. Antes o normalise puxava o número para dentro e apagava o arranjo daquele lugar.
+        const int stored = (int) p.arrangements.size();
+
+        if (stored > 0 && (p.activeArrangement < 0 || p.activeArrangement >= stored))
+        {
+            if (stored < maxArrangements)
+            {
+                p.arrangements.push_back ({});
+                p.activeArrangement = stored;
+            }
+            else
+            {
+                // lista cheia e nenhum lugar para a raiz: melhor recusar do que apagar um arranjo
+                return juce::Result::fail ("O arquivo aponta para um arranjo que não existe e já tem "_t + juce::String (maxArrangements)
+                                           + " arranjos. Ele pode estar estragado."_t);
+            }
+        }
     }
 
     if (auto* lanes = root["automation"].getArray())

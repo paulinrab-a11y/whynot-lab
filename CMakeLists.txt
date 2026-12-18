@@ -217,6 +217,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/UndoInGesture.cpp
     src/app/selftest/HistoryClearGesture.cpp
     src/app/selftest/ScanBlockSaved.cpp
+    src/app/selftest/WnlDamagedArrangement.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

@@ -822,6 +822,12 @@ int SoundInfoCache::pending() const
     return (int) queued.size();
 }
 
+void SoundInfoCache::forgetSettled (const juce::File& f)
+{
+    const juce::ScopedLock sl (lock);
+    settled.erase (keyOf (f));
+}
+
 void SoundInfoCache::request (const juce::File& f)
 {
     const auto k = keyOf (f);

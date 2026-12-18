@@ -121,6 +121,9 @@ public:
     /** Pede a leitura (o último pedido vai primeiro: o que está na tela). Um arquivo já conferido nesta sessão,
         ou na fila, não entra de novo. */
     void request (const juce::File&);
+    /** (29/12) O arquivo mudou no disco depois da leitura: volta a poder entrar na fila (o request e o requestMany
+        pulam o que já foi conferido nesta sessão). */
+    void forgetSettled (const juce::File&);
 
     /** Pede vários de uma vez (uma trava só), na ordem da lista: o primeiro é lido primeiro. A fila guarda até
         maxQueue; quando ela esvazia, onAnalysed avisa, e quem pediu pede o resto. */

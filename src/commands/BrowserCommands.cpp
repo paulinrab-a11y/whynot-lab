@@ -246,6 +246,15 @@ void registerBrowserCommands (CommandRegistry& r)
 
                          // sem filtro de som, o nome basta; com filtro, só o que já foi lido (o resto entra na fila)
                          auto info = cache->get (f);
+
+                         // (29/12) lido antes, mas o arquivo mudou no disco (exportou de novo): a leitura velha não vale,
+                         // e ele volta para a fila (antes ficava com o BPM e a duração do arquivo antigo para sempre)
+                         if (info.analysed && info.stamp.isNotEmpty() && info.stamp != soundinfo::stampOf (f))
+                         {
+                             cache->forgetSettled (f);
+                             info = soundinfo::fromName (f);
+                         }
+
                          const bool needsAudio = keyFilter != KeyFilter::any || bpmFilter != BpmFilter::any || kindFilter != KindFilter::any
                                                   || ! refPrint.empty();
 

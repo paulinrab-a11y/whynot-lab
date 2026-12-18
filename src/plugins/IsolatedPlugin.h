@@ -81,8 +81,12 @@ public:
     /** Tempo de CPU (usuário + sistema) gasto pelo processo do plugin até agora, em ms. */
     double childCpuMs() const;
 
-    /** Ainda existe (o aviso de queda guarda o ponteiro até o clique em Recarregar). Thread de mensagem. */
-    static bool isAlive (const IsolatedPluginInstance*);
+    /** Ainda existe (o aviso de queda guarda o ponteiro até o clique em Recarregar). Thread de mensagem.
+        (26/12) Confere também o número da instância: outra no mesmo endereço não conta. */
+    static bool isAlive (const IsolatedPluginInstance*, juce::uint64 serial);
+
+    /** Número único desta instância no processo (o endereço se repete depois que uma sai). */
+    juce::uint64 serialNumber() const noexcept   { return serial; }
 
     //==========================================================================
     const juce::String getName() const override   { return desc.name; }
@@ -139,6 +143,7 @@ private:
     int fifoLatency = 0;     // o bloco de atraso, em amostras
     int pluginLatency = 0;   // a do plugin, informada pelo filho
     const int numChannels;
+    const juce::uint64 serial;
 
     juce::AudioBuffer<float> fifo;   // saída do filho esperando a vez de tocar
     juce::MidiBuffer pendingMidi;    // MIDI de blocos que não foram ao filho (filho ocupado)

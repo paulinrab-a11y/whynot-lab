@@ -226,6 +226,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/IsolatedSlowState.cpp
     src/app/selftest/GestureOnDestroy.cpp
     src/app/selftest/IsolatedStateDeadline.cpp
+    src/app/selftest/IsolatedReloadIdentity.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

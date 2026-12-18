@@ -292,7 +292,7 @@ std::unique_ptr<IsolatedPluginInstance> IsolatedPluginInstance::create (const ju
 }
 
 IsolatedPluginInstance::IsolatedPluginInstance (const juce::PluginDescription& d, const BusesProperties& buses, int channels)
-    : juce::AudioPluginInstance (buses), desc (d), numChannels (channels)
+    : juce::AudioPluginInstance (buses), desc (d), numChannels (channels), serial ([] { static juce::uint64 n = 0; return ++n; }())
 {
     liveInstances().insert (this);
 }
@@ -306,9 +306,9 @@ IsolatedPluginInstance::~IsolatedPluginInstance()
     link.reset();
 }
 
-bool IsolatedPluginInstance::isAlive (const IsolatedPluginInstance* p)
+bool IsolatedPluginInstance::isAlive (const IsolatedPluginInstance* p, juce::uint64 serialNumber)
 {
-    return liveInstances().count (p) > 0;
+    return liveInstances().count (p) > 0 && p->serial == serialNumber;
 }
 
 bool IsolatedPluginInstance::start (juce::String& error)
@@ -1036,7 +1036,7 @@ bool IsolatedPluginInstance::childEditorVisibleForTest()                        
 void IsolatedPluginInstance::busyChildForTest (int)                                   {}
 int IsolatedPluginInstance::childPid() const                                          { return 0; }
 double IsolatedPluginInstance::childCpuMs() const                                     { return 0.0; }
-bool IsolatedPluginInstance::isAlive (const IsolatedPluginInstance* p)                { return liveInstances().count (p) > 0; }
+bool IsolatedPluginInstance::isAlive (const IsolatedPluginInstance* p, juce::uint64 s)   { return liveInstances().count (p) > 0 && p->serial == s; }
 void IsolatedPluginInstance::prepareToPlay (double, int)                              {}
 void IsolatedPluginInstance::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer&)   { b.clear(); }
 bool IsolatedPluginInstance::isBusesLayoutSupported (const BusesLayout&) const        { return false; }

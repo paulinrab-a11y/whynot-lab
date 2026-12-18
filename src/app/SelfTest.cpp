@@ -105,6 +105,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runIsolatedSlowStateSelfTest (ctx);
     runGestureOnDestroySelfTest (ctx);
     runIsolatedStateDeadlineSelfTest (ctx);
+    runIsolatedReloadIdentitySelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

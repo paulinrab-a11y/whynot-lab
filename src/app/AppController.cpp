@@ -1456,11 +1456,11 @@ void AppController::installPluginLoader()
 void AppController::isolatedPluginFailed (IsolatedPluginInstance& p)
 {
     auto* which = &p;
-    auto reload = [this, which]
+    auto reload = [this, which, serial = p.serialNumber()]
     {
         juce::String error;
 
-        if (! IsolatedPluginInstance::isAlive (which))
+        if (! IsolatedPluginInstance::isAlive (which, serial))
             notice ("Esse plugin já saiu do projeto."_t, true);
         else if (which->reload (error))
             notice (which->getName() + " recarregado no processo isolado."_t);

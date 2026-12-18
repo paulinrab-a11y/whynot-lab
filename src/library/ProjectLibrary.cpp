@@ -957,6 +957,34 @@ juce::String ProjectLibrary::stackKey (const juce::File& f)
     return (f.getParentDirectory().getFullPathName() + "|" + base).toLowerCase();
 }
 
+namespace
+{
+    /** (29/12) O tom da busca (já em minúsculas): a tônica 0-11 e se é menor; -1 = não é um tom. Aceita bemol e
+        sustenido e os jeitos de escrever o modo: "bbm", "a#min", "cmaj", "c", "f#minor". */
+    std::pair<int, bool> searchKey (const juce::String& value)
+    {
+        static constexpr int letters[] = { 9, 11, 0, 2, 4, 5, 7 };   // a b c d e f g
+        const auto first = value[0];
+
+        if (first < 'a' || first > 'g')
+            return { -1, false };
+
+        int root = letters[first - 'a'];
+        auto rest = value.substring (1);
+
+        if (rest.startsWithChar ('#'))       { ++root; rest = rest.substring (1); }
+        else if (rest.startsWithChar ('b'))  { --root; rest = rest.substring (1); }
+
+        if (rest.isEmpty() || rest == "maj" || rest == "major")
+            return { (root + 12) % 12, false };
+
+        if (rest == "m" || rest == "min" || rest == "minor")
+            return { (root + 12) % 12, true };
+
+        return { -1, false };
+    }
+}
+
 bool ProjectLibrary::matches (const Item& item, const Filter& f) const
 {
     const auto& e = item.entry;
@@ -1008,7 +1036,10 @@ bool ProjectLibrary::matches (const Item& item, const Filter& f) const
         }
         else if (hasKey && (key == "tom" || key == "key"))
         {
-            if (e.error.isNotEmpty() || e.keyName().toLowerCase() != value.replace ("min", "m"))
+            // o nome guardado é com sustenido e "m" ("A#m"); a busca aceita "Bbm" e "Cmaj" (29/12)
+            const auto [root, minor] = searchKey (value);
+
+            if (e.error.isNotEmpty() || root < 0 || e.keyRoot != root || e.keyName().endsWithChar ('m') != minor)
                 return false;
         }
         else if (hasKey && key == "tag")

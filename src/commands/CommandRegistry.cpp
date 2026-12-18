@@ -11,7 +11,9 @@ class SnapshotAction : public juce::UndoableAction
 {
 public:
     SnapshotAction (CommandRegistry& r, juce::String b, juce::String a, bool alreadyApplied)
-        : registry (r), before (std::move (b)), after (std::move (a)), skipNextPerform (alreadyApplied) {}
+        : registry (r), before (std::move (b)), after (std::move (a)), skipNextPerform (alreadyApplied) { ++CommandRegistry::liveSnapshots; }
+
+    ~SnapshotAction() override   { --CommandRegistry::liveSnapshots; }
 
     // As duas devolvem sempre true: com false, o juce::UndoManager apaga o histórico inteiro (e ainda devolve
     // true para quem chamou). A foto que não abre fica anotada no registro, que devolve o passo ao lugar e
@@ -453,8 +455,8 @@ CommandResult CommandRegistry::run (const juce::String& id, const juce::var& p)
 
     if (before != after)
     {
-        undoManager.beginNewTransaction (cmd->title);   // fora de gesto e de lote (os dois saem antes)
-        undoManager.perform (new SnapshotAction (*this, before, after, true));
+        undoManager->beginNewTransaction (cmd->title);   // fora de gesto e de lote (os dois saem antes)
+        undoManager->perform (new SnapshotAction (*this, before, after, true));
         model.changed (entry->scope);   // o domínio do comando (ChangeScope.h): as outras telas não se refazem
     }
 
@@ -538,8 +540,8 @@ CommandResult CommandRegistry::runBatch (const juce::Array<juce::var>& steps, co
 
     if (const auto after = wnl::toJson (model.get(), &jsonCache); after != before)
     {
-        undoManager.beginNewTransaction (title);
-        undoManager.perform (new SnapshotAction (*this, before, after, true));
+        undoManager->beginNewTransaction (title);
+        undoManager->perform (new SnapshotAction (*this, before, after, true));
     }
 
     auto* out = new juce::DynamicObject();
@@ -584,7 +586,7 @@ bool CommandRegistry::stepHistory (bool forward)
         return false;
     }
 
-    if (! (forward ? undoManager.redo() : undoManager.undo()))
+    if (! (forward ? undoManager->redo() : undoManager->undo()))
         return false;   // não havia passo
 
     if (historyError.isEmpty())
@@ -596,9 +598,9 @@ bool CommandRegistry::stepHistory (bool forward)
     const juce::ScopedValueSetter<bool> replay (replayingHistory, true);
 
     if (forward)
-        undoManager.undo();
+        undoManager->undo();
     else
-        undoManager.redo();
+        undoManager->redo();
 
     return false;
 }
@@ -615,7 +617,7 @@ void CommandRegistry::beginGesture (const juce::String& name)
         beforeAnything();
 
     if (gestureDepth++ == 0)
-        undoManager.beginNewTransaction (name);
+        undoManager->beginNewTransaction (name);
 }
 
 void CommandRegistry::endGesture()
@@ -631,7 +633,7 @@ void CommandRegistry::endGesture()
     gestureStart.reset();
 
     if (before != after)
-        undoManager.perform (new SnapshotAction (*this, before, after, true));
+        undoManager->perform (new SnapshotAction (*this, before, after, true));
 }
 
 //==============================================================================

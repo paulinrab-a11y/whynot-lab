@@ -5,6 +5,7 @@
 #include "ChangeScope.h"
 #include "Params.h"
 
+#include <atomic>
 #include <functional>
 #include <map>
 #include <optional>
@@ -374,20 +375,22 @@ public:
     /** Lê a foto de um passo de desfazer (padrão: wnl::fromJson). Existe para o autoteste simular uma foto
         estragada; fora dele, não troque. */
     std::function<juce::Result (const juce::String& json, Project& out)> readSnapshot;
-    bool canUndo() const               { return undoManager.canUndo(); }
+    bool canUndo() const               { return undoManager->canUndo(); }
     /** Quantas vezes a foto do antes saiu da do comando anterior, e quantas precisou do toJson (teste de carga). */
     std::pair<int, int> snapshotReuseCount() const noexcept   { return { snapshotReuses, snapshotMisses }; }
     /** Padrões que saíram do texto guardado nas fotos, e os que foram escritos de novo (teste de carga). */
     std::pair<int, int> patternJsonCount() const noexcept     { return { jsonCache.hits, jsonCache.misses }; }
-    bool canRedo() const               { return undoManager.canRedo(); }
-    juce::String undoDescription() const   { return undoManager.getUndoDescription(); }
-    juce::String redoDescription() const   { return undoManager.getRedoDescription(); }
+    bool canRedo() const               { return undoManager->canRedo(); }
+    juce::String undoDescription() const   { return undoManager->getUndoDescription(); }
+    juce::String redoDescription() const   { return undoManager->getRedoDescription(); }
     /** Zera o histórico (projeto novo ou aberto). (24/12) O gesto aberto também sai: fechado depois, ele guardava o
         projeto anterior como o antes de um passo, e o Ctrl+Z trazia o outro projeto de volta. */
     void clearHistory()
     {
         if (beforeAnything) beforeAnything();
-        undoManager.clearUndoHistory();
+        // (26/12) um UndoManager novo: o clearUndoHistory do JUCE deixa o ramo de refazer que um passo novo afastou
+        // (stashedFutureTransactions), com as fotos do projeto anterior, na memória até o próximo ramo
+        undoManager = makeUndoManager();
         gestureDepth = 0;
         gestureStart.reset();
         lastSnapshotProject.reset();
@@ -398,11 +401,14 @@ public:
 
     /** (26/10) Troca o nome do passo do gesto aberto (gravar automação: a volta que começou dentro do arrasto do fader
         sai como "Gravar automação", não como "Volume"). */
-    void renameGesture (const juce::String& name)   { if (gestureDepth > 0) undoManager.setCurrentTransactionName (name); }
+    void renameGesture (const juce::String& name)   { if (gestureDepth > 0) undoManager->setCurrentTransactionName (name); }
 
     /** (26/10) O nome do gesto aberto (vazio fora de um gesto), quantos estão abertos, e se um lote está rodando. */
-    juce::String gestureName() const   { return gestureDepth > 0 ? undoManager.getCurrentTransactionName() : juce::String(); }
+    juce::String gestureName() const   { return gestureDepth > 0 ? undoManager->getCurrentTransactionName() : juce::String(); }
     int gestureLevels() const noexcept   { return gestureDepth; }
+
+    /** Só para o autoteste (26/12): passos do desfazer ainda na memória, de todos os registros. */
+    static inline std::atomic<int> liveSnapshots { 0 };
     bool isInBatch() const noexcept      { return batchDepth > 0; }
 
     /** (26/10) Chamado no começo de cada beginGesture, antes do beforeAnything: gravando automação, um gesto que começa
@@ -450,7 +456,8 @@ private:
     std::map<juce::String, Entry> commands;
     // Até 64 M caracteres de fotos (o getSizeInUnits é o tamanho do JSON), guardando no mínimo 30 passos.
     // Com 200 de mínimo, um projeto com 2 MB de estado de VST3 chegava a ~800 MB de RAM (revisão profissional, 22/10).
-    juce::UndoManager undoManager { 64 * 1024 * 1024, 30 };
+    std::unique_ptr<juce::UndoManager> undoManager = makeUndoManager();
+    static std::unique_ptr<juce::UndoManager> makeUndoManager()   { return std::make_unique<juce::UndoManager> (64 * 1024 * 1024, 30); }
     int gestureDepth = 0;
     std::optional<Project> gestureStart;   // o projeto antes do primeiro comando do gesto
     int batchDepth = 0;   // > 0 dentro de um runBatch: o run() não empilha desfazer (o lote empilha um só)

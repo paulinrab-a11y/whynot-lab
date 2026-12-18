@@ -230,6 +230,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/RenderRangeTempo.cpp
     src/app/selftest/PatternEndNotes.cpp
     src/app/selftest/UndoStashOnOpen.cpp
+    src/app/selftest/TempoRenderBounce.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

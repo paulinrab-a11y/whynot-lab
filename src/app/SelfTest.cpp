@@ -109,6 +109,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runRenderRangeTempoSelfTest (ctx);
     runPatternEndNotesSelfTest (ctx);
     runUndoStashOnOpenSelfTest (ctx);
+    runTempoRenderBounceSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

@@ -3430,6 +3430,12 @@ void AppController::stepRecordNote (int key, int velocity, bool on)
     // a primeira tecla de um acorde marca o passo e anda o cursor; as outras, apertadas antes de soltar, caem nele
     if (stepHeld.empty())
     {
+        // (25/12) o padrão vai até 256 passos (o growPatternToFit não passa disso): a nota que não cabe volta ao começo
+        constexpr int patternLimit = 256 * ticksPerStep;
+
+        if (stepRec.at + stepRec.length > patternLimit)
+            stepRec.at = 0;
+
         stepChordAt = stepRec.at;
         stepRec.at += stepRec.length;
     }

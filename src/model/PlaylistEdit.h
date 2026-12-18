@@ -7,6 +7,7 @@
 
 #include "Project.h"
 #include "NoteCurves.h"
+#include "../automation/AutomationMath.h"
 
 #include <algorithm>
 #include <map>
@@ -81,6 +82,17 @@ inline juce::StringArray cutAt (Project& p, int at, const std::set<juce::String>
     return rights;
 }
 
+/** (29/12) O valor da curva em `t`, pela conta do motor (com a tensão). */
+inline float laneValueAt (const AutomationLane& lane, int t)
+{
+    std::vector<automation::Point> pts;
+
+    for (auto& pt : lane.points)
+        pts.push_back ({ pt.t, pt.v, pt.tension });
+
+    return automation::positionAt (pts, t, 0.0f);
+}
+
 /** O que um trecho de tempo mexeu: blocos cortados, apagados e deslocados. */
 struct SpaceEdit
 {
@@ -115,11 +127,45 @@ inline SpaceEdit removeSpace (Project& p, int from, int to)
 
     for (auto& lane : p.automation)
     {
-        std::erase_if (lane.points, [from, to] (const AutomationPoint& pt) { return pt.t >= from && pt.t < to; });
+        // (29/12) pontos de emenda: antes do trecho a curva soa como antes, e depois dele continua do valor que tinha
+        // em `to` (só apagar os pontos fazia a curva ir em rampa por cima do corte)
+        // shortcut: a emenda tem tensão 0; um trecho curvo cortado pela emenda vira quase-reta até ela
+        const bool hasPoints = ! lane.points.empty();
+        const float beforeCut = hasPoints ? laneValueAt (lane, from - 1) : 0.0f, atEnd = hasPoints ? laneValueAt (lane, to) : 0.0f;
+        const bool pointAtEnd = std::any_of (lane.points.begin(), lane.points.end(), [to] (const AutomationPoint& pt) { return pt.t == to; });
+
+        std::erase_if (lane.points, [from, to] (const AutomationPoint& pt) { return pt.t >= from - 1 && pt.t < to; });
 
         for (auto& pt : lane.points)
             if (pt.t >= to)
                 pt.t -= gap;
+
+        if (hasPoints)
+        {
+            if (from > 0)
+                lane.points.push_back ({ from - 1, beforeCut, 0.0f });
+
+            if (! pointAtEnd)
+                lane.points.push_back ({ from, atEnd, 0.0f });
+
+            std::stable_sort (lane.points.begin(), lane.points.end(), [] (const AutomationPoint& a, const AutomationPoint& b) { return a.t < b.t; });
+        }
+
+        // os clips andam junto; o que tinha origem ou cópia no trecho apagado se solta (os pontos ficam)
+        for (auto& clip : lane.clips)
+        {
+            const int span = clip.to - clip.from;
+            std::erase_if (clip.copies, [from, to, span] (int s) { return s < to && s + span > from; });
+
+            for (auto& s : clip.copies)
+                if (s >= to)
+                    s -= gap;
+
+            if (clip.from >= to)
+                clip.from -= gap, clip.to -= gap;
+        }
+
+        std::erase_if (lane.clips, [from, to] (const AutomationClip& clip) { return clip.copies.empty() || (clip.from < to && clip.to > from); });
     }
 
     // o punch anda junto (playlist fatia 6, 27/10 noite): a ponta dentro do trecho vai para a borda dele; se a
@@ -157,9 +203,43 @@ inline bool insertSpace (Project& p, int at, int length, SpaceEdit& e)
             m.t += length;
 
     for (auto& lane : p.automation)
+    {
+        // (29/12) a curva para em `at` e fica parada no espaço novo; o resto anda junto (antes o trecho que passava
+        // por `at` esticava, e a curva antes de `at` mudava)
+        const bool crosses = std::any_of (lane.points.begin(), lane.points.end(), [at] (const AutomationPoint& pt) { return pt.t < at; })
+                             && std::any_of (lane.points.begin(), lane.points.end(), [at] (const AutomationPoint& pt) { return pt.t > at; });
+        const bool pointAt = std::any_of (lane.points.begin(), lane.points.end(), [at] (const AutomationPoint& pt) { return pt.t == at; });
+        const float here = crosses || pointAt ? laneValueAt (lane, at) : 0.0f;
+
         for (auto& pt : lane.points)
             if (pt.t >= at)
                 pt.t += length;
+
+        if (crosses || pointAt)
+        {
+            if (crosses && ! pointAt)
+                lane.points.push_back ({ at + length, here, 0.0f });
+
+            lane.points.push_back ({ at, here, 0.0f });
+            std::stable_sort (lane.points.begin(), lane.points.end(), [] (const AutomationPoint& a, const AutomationPoint& b) { return a.t < b.t; });
+        }
+
+        // os clips andam junto; o que passa por `at` se solta (os pontos ficam)
+        for (auto& clip : lane.clips)
+        {
+            const int span = clip.to - clip.from;
+            std::erase_if (clip.copies, [at, span] (int s) { return s < at && s + span > at; });
+
+            for (auto& s : clip.copies)
+                if (s >= at)
+                    s += length;
+
+            if (clip.from >= at)
+                clip.from += length, clip.to += length;
+        }
+
+        std::erase_if (lane.clips, [at] (const AutomationClip& clip) { return clip.copies.empty() || (clip.from < at && clip.to > at); });
+    }
 
     // o punch anda junto (playlist fatia 6): a ponta em `at` ou depois vai para a frente; um espaço aberto no meio
     // da faixa a alarga, como o trecho que ela cobre

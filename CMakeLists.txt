@@ -257,6 +257,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/LibraryMetaCase.cpp
     src/app/selftest/CopyClipSettings.cpp
     src/app/selftest/ReverseGainCurve.cpp
+    src/app/selftest/AutomationSpace.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

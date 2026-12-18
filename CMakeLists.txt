@@ -250,6 +250,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/SingleSlice.cpp
     src/app/selftest/SoloGroupSend.cpp
     src/app/selftest/SamplerDecimals.cpp
+    src/app/selftest/SliceRootCents.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

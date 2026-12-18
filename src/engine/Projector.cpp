@@ -1044,6 +1044,8 @@ void Projector::syncChannels (const Project& p, const juce::File& projectFolder)
 
             SamplerShape shape;
             shape.tuneSemis = c.tune - c.rootCents / 100.0f;   // o sample desafinado volta para a nota
+            if (! c.slices.empty())
+                shape.tuneSemis = c.tune;   // (29/12) a fatia toca no tom original: o desvio da nota raiz não vale para ela
             shape.attackMs = c.attackMs;
             shape.releaseMs = c.releaseMs;
             shape.decayMs = c.decayMs;

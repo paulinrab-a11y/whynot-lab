@@ -39,15 +39,20 @@ namespace
 
     int loopsFrom (const juce::var& a)   { return juce::jlimit (1, 64, (int) params::number (a, "loops", 4)); }
 
-    // "from"/"to" (ticks): só um trecho da música; precisa de "background": true
-    bool rangeFrom (const juce::var& a, AppServices::BackgroundExport& request)
+    // "from"/"to" (ticks): só um trecho da música; precisa de "background": true. Devolve o erro (vazio = ok):
+    // (24/12) só o from, ou o to antes do from, exportava a música inteira calado
+    juce::String rangeFrom (const juce::var& a, AppServices::BackgroundExport& request)
     {
         if (! params::has (a, "from") && ! params::has (a, "to"))
-            return false;
+            return {};
 
         request.fromTicks = juce::jmax (0, (int) params::number (a, "from", 0));
         request.toTicks = juce::jmax (0, (int) params::number (a, "to", 0));
-        return true;
+
+        if (! params::has (a, "from") || ! params::has (a, "to") || request.toTicks <= request.fromTicks)
+            return "Um trecho precisa de \"from\" e \"to\", com o to depois do from (em ticks)."_t;
+
+        return {};
     }
 
     // "background": true começa a exportação e volta na hora; o andamento sai no export.status
@@ -92,7 +97,9 @@ void registerExportCommands (CommandRegistry& r)
                      request.song = songFrom (c, a);
                      request.bitrateKbps = bitrate;
                      request.vbr = params::boolean (a, "vbr", false);
-                     rangeFrom (a, request);
+                     if (const auto bad = rangeFrom (a, request); bad.isNotEmpty())
+                         return CommandResult::fail (bad);
+
                      return startInBackground (c, request);
                  }
 
@@ -139,7 +146,9 @@ void registerExportCommands (CommandRegistry& r)
                      request.song = songFrom (c, a);
                      request.sampleRate = rate;
                      request.bitDepth = bits;
-                     rangeFrom (a, request);
+                     if (const auto bad = rangeFrom (a, request); bad.isNotEmpty())
+                         return CommandResult::fail (bad);
+
                      return startInBackground (c, request);
                  }
 
@@ -185,7 +194,9 @@ void registerExportCommands (CommandRegistry& r)
                      request.song = songFrom (c, a);
                      request.sampleRate = rate;
                      request.oggQuality = (int) quality;
-                     rangeFrom (a, request);
+                     if (const auto bad = rangeFrom (a, request); bad.isNotEmpty())
+                         return CommandResult::fail (bad);
+
                      return startInBackground (c, request);
                  }
 
@@ -284,7 +295,9 @@ void registerExportCommands (CommandRegistry& r)
                      request.song = songFrom (c, a);
                      request.tracks = tracks;
                      request.masterChain = params::boolean (a, "masterChain", false);
-                     rangeFrom (a, request);
+                     if (const auto bad = rangeFrom (a, request); bad.isNotEmpty())
+                         return CommandResult::fail (bad);
+
                      return startInBackground (c, request);
                  }
 

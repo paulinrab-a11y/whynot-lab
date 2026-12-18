@@ -183,6 +183,12 @@ void registerCoreCommands (CommandRegistry& r)
                      request.song = what == "song";
                      request.fromTicks = juce::jmax (0, (int) params::number (a, "from", 0));
                      request.toTicks = juce::jmax (0, (int) params::number (a, "to", 0));
+
+                     // (24/12) só o from, ou o to antes do from, exportava a música inteira calado
+                     if ((params::has (a, "from") || params::has (a, "to"))
+                         && (! params::has (a, "from") || ! params::has (a, "to") || request.toTicks <= request.fromTicks))
+                         return CommandResult::fail ("Um trecho precisa de \"from\" e \"to\", com o to depois do from (em ticks)."_t);
+
                      const auto r = c.app.startBackgroundExport (request);
                      return r.wasOk() ? CommandResult::success (c.app.backgroundExportStatus()) : CommandResult::fail (r.getErrorMessage());
                  }

@@ -232,6 +232,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/UndoStashOnOpen.cpp
     src/app/selftest/TempoRenderBounce.cpp
     src/app/selftest/WnlNewerSchemaSave.cpp
+    src/app/selftest/WnlHistoryFail.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

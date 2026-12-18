@@ -115,8 +115,9 @@ juce::Result save (Project&, const juce::File& file, bool collectSamples, const 
     O mesmo para um .wnl do esquema atual que declara recursos que este app não conhece (app.features):
     a cópia vai para `history/<nome> (app mais novo).wnl`, com número se já existir.
     O mesmo para um .wnl de esquema mais novo que este (27/12).
-    Devolve a cópia, ou File() se não precisou. save() já chama. */
-juce::File keepOlderSchema (const juce::File& file);
+    Devolve a cópia, ou File() se não precisou. Se precisava e não conseguiu, `error` recebe o motivo (27/12).
+    save() já chama, e não grava nada se a cópia falhou. */
+juce::File keepOlderSchema (const juce::File& file, juce::String* error = nullptr);
 
 /** Lê um .wnl do disco (com as regras do fromJson e o teto de tamanho do arquivo). */
 juce::Result load (const juce::File& file, Project& out, LoadReport* report = nullptr);

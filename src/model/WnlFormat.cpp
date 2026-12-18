@@ -3578,8 +3578,18 @@ juce::Result fromSnapshot (const juce::String& json, Project& out)
 }
 
 //==============================================================================
-juce::File keepOlderSchema (const juce::File& file)
+juce::File keepOlderSchema (const juce::File& file, juce::String* error)
 {
+    // (27/12) a cópia era necessária e não saiu: quem grava por cima precisa saber (save() desiste)
+    auto failed = [&] (const juce::File& target)
+    {
+        if (error != nullptr)
+            *error = "Não consegui guardar o original em "_t + target.getFullPathName()
+                     + " antes de gravar por cima dele. Nada foi gravado; salve com outro nome."_t;
+
+        return juce::File();
+    };
+
     if (! file.existsAsFile())
         return {};
 
@@ -3619,10 +3629,10 @@ juce::File keepOlderSchema (const juce::File& file)
             return first;
 
         if (! history.createDirectory())
-            return {};
+            return failed (history);
 
         const auto copy = history.getNonexistentChildFile (name, ".wnl", false);
-        return file.copyFileTo (copy) ? copy : juce::File();
+        return file.copyFileTo (copy) ? copy : failed (copy);
     }
 
     if (version < 1 || version >= currentSchemaVersion)
@@ -3630,8 +3640,8 @@ juce::File keepOlderSchema (const juce::File& file)
 
     const auto backup = history.getChildFile (file.getFileNameWithoutExtension() + " (esquema " + juce::String (version) + ").wnl");
 
-    if (! backup.existsAsFile() && backup.getParentDirectory().createDirectory())
-        file.copyFileTo (backup);
+    if (! backup.existsAsFile() && ! (backup.getParentDirectory().createDirectory() && file.copyFileTo (backup)))
+        return failed (backup);
 
     return backup;
 }
@@ -3643,7 +3653,9 @@ juce::Result save (Project& p, const juce::File& file, bool collectSamples, cons
     if (! folder.createDirectory())
         return juce::Result::fail ("Não consegui criar a pasta "_t + folder.getFullPathName() + "." + noPermissionHint (folder, "salve"));
 
-    keepOlderSchema (file);   // o app antigo não abre o arquivo convertido: o original fica em history/
+    // o app antigo não abre o arquivo convertido: o original fica em history/ (e, se não ficar, nada é gravado)
+    if (juce::String keepError; keepOlderSchema (file, &keepError), keepError.isNotEmpty())
+        return juce::Result::fail (keepError);
 
     if (report != nullptr)
         *report = {};

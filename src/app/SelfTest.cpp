@@ -111,6 +111,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runUndoStashOnOpenSelfTest (ctx);
     runTempoRenderBounceSelfTest (ctx);
     runWnlNewerSchemaSaveSelfTest (ctx);
+    runWnlHistoryFailSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

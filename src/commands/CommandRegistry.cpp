@@ -576,6 +576,14 @@ bool CommandRegistry::stepHistory (bool forward)
 
     historyError.clear();
 
+    // (24/12) Ctrl+Z no meio de um arraste: o gesto guardou o antes dele e fecharia um passo com o estado de antes do
+    // desfazer, trazendo de volta o que foi desfeito (e sem nome). Espera o arraste acabar.
+    if (gestureDepth > 0)
+    {
+        historyError = "Solte o controle antes de desfazer ou refazer: o arraste ainda está aberto."_t;
+        return false;
+    }
+
     if (! (forward ? undoManager.redo() : undoManager.undo()))
         return false;   // não havia passo
 

@@ -214,6 +214,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/ChordFromNotes.cpp
     src/app/selftest/ExportKeepsOld.cpp
     src/app/selftest/ExportRangeCheck.cpp
+    src/app/selftest/UndoInGesture.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

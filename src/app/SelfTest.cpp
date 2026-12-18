@@ -93,6 +93,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runChordFromNotesSelfTest (ctx);
     runExportKeepsOldSelfTest (ctx);
     runExportRangeCheckSelfTest (ctx);
+    runUndoInGestureSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

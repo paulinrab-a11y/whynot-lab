@@ -2900,6 +2900,42 @@ juce::StringArray usedFeatures (const Project& p)
 
 /** A leitura. external: o texto veio de um arquivo (tetos, caminhos conferidos e o relatório); senão é o
     texto que o próprio app escreveu nesta sessão (o desfazer), lido como está. */
+/** (28/12) O que o normalise vai trocar pelo padrão sem avisar: valores de enumeração que este app não conhece
+    (de um app mais novo, ou de um arquivo editado à mão). Antes do normalise, que já não deixa ver o valor original. */
+static juce::StringArray unknownValuesOf (const Project& p)
+{
+    juce::StringArray found;
+    auto add = [&found] (const juce::String& where, const juce::String& what, const juce::String& value)
+    {
+        if (found.size() < 20)
+            found.add (where + ": " + what + " \"" + value.substring (0, 40) + "\"");
+    };
+
+    if (! Project::scaleNames().contains (p.scale))
+        add ("projeto"_t, "escala"_t, p.scale);
+
+    for (auto& c : p.channels)
+    {
+        const auto where = "canal \""_t + c.name.substring (0, 40) + "\"";
+
+        if (c.kind != "sampler" && c.kind != "audio" && c.kind != "plugin" && c.kind != "synth")
+            add (where, "tipo"_t, c.kind);
+
+        if (c.glideMode != "bend" && c.glideMode != "cc")
+            add (where, "glide"_t, c.glideMode);
+    }
+
+    for (auto& m : p.mixer)
+        if (m.role.isNotEmpty() && dsp::findRole (m.role.toStdString()) == nullptr)
+            add ("trilha \""_t + m.name.substring (0, 40) + "\"", "papel"_t, m.role);
+
+    for (auto& i : p.playlistItems)
+        if (i.kind != "audio" && i.kind != "pattern")
+            add ("playlist"_t, "tipo de bloco"_t, i.kind);
+
+    return found;
+}
+
 static juce::Result readProject (const juce::String& json, Project& out, LoadReport* report, bool external)
 {
     if (external && (juce::int64) json.getNumBytesAsUTF8() > limits::fileBytes)
@@ -3561,6 +3597,9 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
             p.midiMap.push_back ({ getInt (lo, "channel", 0), getInt (lo, "cc", -1), getString (lo, "kind"), getString (lo, "track"),
                                    getString (lo, "insert"), getString (lo, "param") });
     }
+
+    if (external)
+        rep.unknownValues = unknownValuesOf (p);
 
     normalise (p);
     out = std::move (p);

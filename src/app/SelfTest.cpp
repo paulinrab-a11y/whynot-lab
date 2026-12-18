@@ -120,6 +120,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runRecordTempoCurveSelfTest (ctx);
     runFxTempoCurveSelfTest (ctx);
     runIsolatedLatencyChangeSelfTest (ctx);
+    runWnlUnknownValuesSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

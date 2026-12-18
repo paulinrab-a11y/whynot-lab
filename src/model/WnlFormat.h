@@ -71,6 +71,10 @@ struct LoadReport
         guarda o original em history/ de qualquer jeito (keepOlderSchema). */
     juce::StringArray unknownFeatures;
 
+    /** (28/12) Valores que este app não conhece (um tipo de canal, uma escala, ...) e trocou pelo padrão ao ler:
+        "canal \"Pad\": tipo \"granular\"". Até 20. Salvar grava o padrão no lugar: a interface avisa ao abrir. */
+    juce::StringArray unknownValues;
+
     bool savedByNewerApp() const noexcept   { return ! unknownFeatures.isEmpty(); }
 };
 

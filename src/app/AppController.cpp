@@ -1344,6 +1344,11 @@ juce::Result AppController::openProject (const juce::File& file)
     if (report.refusedPathCount > 0)
         addProjectNotice (refusedPathsText (report), true);
 
+    // (28/12) valores que esta versão não conhece viraram o padrão: salvar por cima grava o padrão
+    if (! report.unknownValues.isEmpty())
+        addProjectNotice ("Este arquivo tem valores que esta versão não conhece e trocou pelo padrão ("_t
+                              + firstOnes (report.unknownValues, 3) + "). Salvar por cima grava o padrão no lugar."_t, true);
+
     // Takes que ficaram sem fechar (o app caiu gravando) voltam a ser WAVs legíveis, e a pessoa é avisada.
     collectOrphanTakes (takeFolder());
 

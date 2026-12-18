@@ -428,6 +428,10 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
                         hit.start = t;
                         hit.length = juce::jmin (n.repeat, end - t);
                         hit.slide = hit.slide && k == 0;   // (29/12) só o primeiro golpe desliza; os outros são o rolo
+                        hit.pitch = curves::from (n.pitch, t - n.start);   // (29/12) cada golpe toca o trecho da curva que é dele
+                        hit.mod = curves::from (n.mod, t - n.start);
+                        curves::tidy (hit.pitch, curves::Kind::pitch);
+                        curves::tidy (hit.mod, curves::Kind::mod);
                         base.push_back (hit);
                         origin.push_back ({ -1, k, 100 });   // k: o humanizar sorteia cada golpe à parte
                     }

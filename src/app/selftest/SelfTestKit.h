@@ -165,6 +165,7 @@ void runFreezeSidechainSelfTest (SelfTestContext&);   // trilha com sidechain n√
 void runMidiGlideTempoSelfTest (SelfTestContext&);   // glide do 808 com a curva de andamento (29/12)
 void runQuantizeHalfwaySelfTest (SelfTestContext&);   // quantizar no meio do caminho entre duas linhas (29/12)
 void runRepeatSlideSelfTest (SelfTestContext&);   // note repeat numa nota com slide (29/12)
+void runRepeatCurvesSelfTest (SelfTestContext&);   // note repeat numa nota com curva (29/12)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

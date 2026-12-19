@@ -3,7 +3,7 @@
 #include "SelfTestKit.h"
 #include "../CrashReport.h"
 
-#include <cstdlib>
+#include <atomic>
 #include <filesystem>
 #include <thread>
 
@@ -16,10 +16,28 @@ struct HangWatch::Impl : juce::Thread
         : juce::Thread ("vigia do autoteste"), report (r), limit (l),
           mainThread ((unsigned long) (juce::pointer_sized_int) juce::Thread::getCurrentThreadId())
     {
+        // (31/12) a thread do registro nasce agora, com o processo são: criar uma thread na hora da travada precisa
+        // do loader lock (o aviso às DLLs), e a principal parada pode estar segurando ele (na leva 36, nem começou)
+        writer = std::thread ([this]
+        {
+            go.wait();
+
+            if (! stopping)
+                written = CrashReport::writeHangReport (mainThread);
+
+            done.signal();
+        });
+
         startThread();
     }
 
-    ~Impl() override   { stopThread (5000); }
+    ~Impl() override
+    {
+        stopThread (5000);
+        stopping = true;
+        go.signal();
+        writer.join();
+    }
 
     void run() override
     {
@@ -35,16 +53,11 @@ struct HangWatch::Impl : juce::Thread
             if (threadShouldExit() || juce::Time::getCurrentTime() - last < limit)
                 continue;
 
-            // o registro numa thread à parte, com prazo: se a principal parou segurando uma trava do Windows, o
-            // minidump pode empacar também, e o vigia não pode travar junto
-            std::filesystem::path written;
-            juce::WaitableEvent done;
-            std::thread ([&] { written = CrashReport::writeHangReport (mainThread); done.signal(); }).detach();
-            const bool finished = done.wait (60000);
-
-            // (31/12) os nomes das funções pelo PDB, com a thread principal já solta da suspensão
-            if (finished && ! written.empty())
-                CrashReport::addFunctionNames (written);
+            // o registro na thread de cima, com prazo, para o vigia nunca travar junto. (31/12) Quem grava é o vigia
+            // de quedas, de fora do processo, com os nomes das funções: aqui nada precisa do loader lock nem do heap
+            // enquanto a principal está parada (na leva 36 o registro de dentro empacou e o processo nem saiu).
+            go.signal();
+            const bool finished = done.wait (120000);
 
             report.appendText ("  FALHOU: TRAVOU: " + juce::String (juce::roundToInt (limit.inMinutes())) + " min sem linha nova"
                                    + " (a linha de cima é a última que passou). "
@@ -52,13 +65,18 @@ struct HangWatch::Impl : juce::Thread
                                                                           + juce::String (written.u8string().c_str())
                                                                     : juce::String ("O registro da thread principal não foi gravado."))
                                    + juce::newLine);
-            std::_Exit (1);   // a thread principal está parada: sem destrutores
+            CrashReport::endNow (1);   // a thread principal está parada: sem destrutores e sem o loader lock
         }
     }
 
     const juce::File report;
     const juce::RelativeTime limit;
     const unsigned long mainThread;
+
+    juce::WaitableEvent go, done;
+    std::atomic<bool> stopping { false };
+    std::filesystem::path written;
+    std::thread writer;
 };
 
 HangWatch::HangWatch (const juce::File& report, juce::RelativeTime limit)

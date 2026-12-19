@@ -503,6 +503,13 @@ namespace
     constexpr std::size_t widePathSize = 700;
     constexpr DWORD writerTimeoutMs = 20000;
 
+    /** (31/12) O pedido de registro de travada para o vigia: memória dividida com ele, aberta em startWatcher(). */
+    struct HangShared
+    {
+        volatile LONG threadId;   // a thread a registrar (escrita pelo app antes do pedido)
+        char stem[64];            // o nome do registro gravado (escrito pelo vigia antes do "feito"); vazio = não gravou
+    };
+
     // Tudo pré-alocado em install(): dentro do filtro não se aloca nada.
     struct Global
     {
@@ -519,6 +526,9 @@ namespace
         MiniDumpFn miniDump;
         HANDLE requestEvent, doneEvent, writerThread;
         DWORD writerThreadId;
+
+        HANDLE hangRequest, hangDone, hangShared;   // (31/12) o registro de travada feito pelo vigia, de fora
+        HangShared* hangView;
 
         volatile LONG busy;                // 1 = uma queda já está sendo registrada
         DWORD busyThread;
@@ -1010,9 +1020,20 @@ namespace
         {
             HANDLE self = nullptr;
 
+            // (31/12) o vigia também grava o registro de uma travada, de fora: lê a pilha e o minidump deste processo
+            // sem precisar de nada daqui (a thread parada pode estar com o loader lock ou o heap)
             if (! DuplicateHandle (GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(), &self,
-                                   SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, TRUE, 0))
+                                   SYNCHRONIZE | PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE, TRUE, 0)
+                && ! DuplicateHandle (GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(), &self,
+                                      SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, TRUE, 0))
                 return;
+
+            SECURITY_ATTRIBUTES inherit { sizeof (SECURITY_ATTRIBUTES), nullptr, TRUE };
+            g.hangRequest = CreateEventW (&inherit, TRUE, FALSE, nullptr);
+            g.hangDone = CreateEventW (&inherit, TRUE, FALSE, nullptr);
+            g.hangShared = CreateFileMappingW (INVALID_HANDLE_VALUE, &inherit, PAGE_READWRITE, 0, sizeof (HangShared), nullptr);
+            const bool hang = g.hangRequest != nullptr && g.hangDone != nullptr && g.hangShared != nullptr;
+            HANDLE handles[4] = { self, g.hangRequest, g.hangDone, g.hangShared };
 
             wchar_t exe[widePathSize];
             const auto widen = [] (const std::string& s)
@@ -1030,11 +1051,15 @@ namespace
             if (GetModuleFileNameW (nullptr, exe, (DWORD) widePathSize) != 0
                 && InitializeProcThreadAttributeList (list, 1, 0, &size))
             {
-                // só o handle do vigia passa para ele: nada de pipes ou arquivos deste processo presos lá
-                if (UpdateProcThreadAttribute (list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &self, sizeof (self), nullptr, nullptr))
+                // só os handles do vigia passam para ele: nada de pipes ou arquivos deste processo presos lá
+                if (UpdateProcThreadAttribute (list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, (hang ? 4 : 1) * sizeof (HANDLE), nullptr, nullptr))
                 {
-                    std::wstring command = L"\"" + std::wstring (exe) + L"\" " + widen (flag) + L" "
-                                           + std::to_wstring ((unsigned long long) reinterpret_cast<std::uintptr_t> (self)) + L" "
+                    const auto number = [] (HANDLE h) { return std::to_wstring ((unsigned long long) reinterpret_cast<std::uintptr_t> (h)); };
+                    // "processo:pedido:feito:memória" (o vigia de antes lia só o primeiro número)
+                    std::wstring command = L"\"" + std::wstring (exe) + L"\" " + widen (flag) + L" " + number (self)
+                                           + (hang ? L":" + number (g.hangRequest) + L":" + number (g.hangDone) + L":" + number (g.hangShared)
+                                                   : std::wstring())
+                                           + L" "
                                            + std::to_wstring (GetCurrentProcessId()) + L" \"" + std::wstring (g.folder) + L"\" \""
                                            + widen (g.version) + L"\"";
                     STARTUPINFOEXW startup {};
@@ -1047,6 +1072,10 @@ namespace
                     {
                         CloseHandle (process.hThread);
                         CloseHandle (process.hProcess);
+
+                        // com o vigia de pé, o registro de travada passa por ele (writeHangReport)
+                        if (hang)
+                            g.hangView = static_cast<HangShared*> (MapViewOfFile (g.hangShared, FILE_MAP_ALL_ACCESS, 0, 0, sizeof (HangShared)));
                     }
                 }
 
@@ -1140,14 +1169,222 @@ bool CrashReport::install (const Options& options)
     return true;
 }
 
+namespace
+{
+    /** (31/12) O registro de uma thread travada do app, feito pelo vigia, de fora: pausa a thread, lê a pilha dela e
+        grava o minidump do processo, e solta. De dentro do app isso travava junto quando a thread parada segurava o
+        loader lock (carregando ou descarregando uma DLL, um plugin) ou o heap: a dbghelp e a própria thread nova do
+        registro precisam dos dois. O `.txt` sai no mesmo formato do registro de dentro. */
+    bool recordHangFromOutside (HANDLE process, DWORD threadId, const std::filesystem::path& folder, const std::string& version,
+                                char* stemOut, std::size_t stemCapacity)
+    {
+        const HMODULE dbghelp = LoadLibraryExW (L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+
+        if (dbghelp == nullptr)
+            return false;
+
+        LoadLibraryExW (L"dbgcore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+
+        using SetOptionsFn = DWORD (WINAPI*) (DWORD);
+        using InitFn = BOOL (WINAPI*) (HANDLE, PCWSTR, BOOL);
+        using WalkFn = BOOL (WINAPI*) (DWORD, HANDLE, HANDLE, LPSTACKFRAME64, PVOID, PREAD_PROCESS_MEMORY_ROUTINE64,
+                                       PFUNCTION_TABLE_ACCESS_ROUTINE64, PGET_MODULE_BASE_ROUTINE64, PTRANSLATE_ADDRESS_ROUTINE64);
+        using CleanupFn = BOOL (WINAPI*) (HANDLE);
+        const auto proc = [dbghelp] (const char* name) { return reinterpret_cast<void*> (GetProcAddress (dbghelp, name)); };
+        const auto setOptions = reinterpret_cast<SetOptionsFn> (proc ("SymSetOptions"));
+        const auto init = reinterpret_cast<InitFn> (proc ("SymInitializeW"));
+        const auto walk = reinterpret_cast<WalkFn> (proc ("StackWalk64"));
+        const auto tableAccess = reinterpret_cast<PFUNCTION_TABLE_ACCESS_ROUTINE64> (proc ("SymFunctionTableAccess64"));
+        const auto moduleBase = reinterpret_cast<PGET_MODULE_BASE_ROUTINE64> (proc ("SymGetModuleBase64"));
+        const auto cleanup = reinterpret_cast<CleanupFn> (proc ("SymCleanup"));
+        const auto miniDump = reinterpret_cast<MiniDumpFn> (proc ("MiniDumpWriteDump"));
+
+        if (setOptions == nullptr || init == nullptr || walk == nullptr || tableAccess == nullptr || moduleBase == nullptr
+            || cleanup == nullptr || miniDump == nullptr)
+            return false;
+
+        const DWORD pid = GetProcessId (process);
+        const HANDLE thread = OpenThread (THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, threadId);
+
+        if (thread == nullptr)
+            return false;
+
+        // os módulos do app, o exe primeiro (a referência do "suspeito", como no registro de dentro)
+        std::vector<crashtext::ModuleRange> all;
+        {
+            std::vector<HMODULE> handles (1024);
+            DWORD needed = 0;
+
+            if (EnumProcessModulesEx (process, handles.data(), (DWORD) (handles.size() * sizeof (HMODULE)), &needed, LIST_MODULES_ALL))
+            {
+                handles.resize (std::min<std::size_t> (handles.size(), needed / sizeof (HMODULE)));
+
+                for (auto h : handles)
+                {
+                    MODULEINFO info {};
+                    wchar_t path[MAX_PATH] = {};
+
+                    if (! GetModuleInformation (process, h, &info, sizeof (info)) || GetModuleFileNameExW (process, h, path, MAX_PATH) == 0)
+                        continue;
+
+                    crashtext::ModuleRange m;
+                    m.base = (std::uint64_t) reinterpret_cast<std::uintptr_t> (info.lpBaseOfDll);
+                    m.size = info.SizeOfImage;
+                    WideCharToMultiByte (CP_UTF8, 0, path, -1, m.path, (int) sizeof (m.path), nullptr, nullptr);
+                    all.push_back (m);
+                }
+            }
+        }
+
+        SYSTEMTIME t {};
+        GetLocalTime (&t);
+        char stem[64] = {};
+        crashtext::stem (stem, sizeof (stem), t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, pid);
+        std::error_code error;
+        std::filesystem::create_directories (folder, error);
+        const auto dumpPath = folder / (std::string (stem) + ".dmp");
+
+        std::vector<std::uint64_t> frames;
+        bool dumped = false;
+
+        if (SuspendThread (thread) != (DWORD) -1)
+        {
+            setOptions (SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_FAIL_CRITICAL_ERRORS);
+            const bool symbols = init (process, nullptr, TRUE) != FALSE;   // as tabelas de unwind dos módulos de lá
+            CONTEXT context {};
+            context.ContextFlags = CONTEXT_FULL;
+
+            if (symbols && GetThreadContext (thread, &context))
+            {
+               #if defined (_M_X64)
+                STACKFRAME64 frame {};
+                frame.AddrPC.Offset = context.Rip;      frame.AddrPC.Mode = AddrModeFlat;
+                frame.AddrFrame.Offset = context.Rbp;   frame.AddrFrame.Mode = AddrModeFlat;
+                frame.AddrStack.Offset = context.Rsp;   frame.AddrStack.Mode = AddrModeFlat;
+
+                while ((int) frames.size() < crashtext::maxFrames
+                       && walk (IMAGE_FILE_MACHINE_AMD64, process, thread, &frame, &context, nullptr, tableAccess, moduleBase, nullptr)
+                       && frame.AddrPC.Offset != 0)
+                    frames.push_back (frame.AddrPC.Offset);
+               #endif
+            }
+
+            if (symbols)
+                cleanup (process);
+
+            // o minidump com todas as threads, com a travada ainda parada (o que segura a trava aparece nele)
+            const HANDLE file = CreateFileW (dumpPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+
+            if (file != INVALID_HANDLE_VALUE)
+            {
+                dumped = miniDump (process, pid, file, (MINIDUMP_TYPE) (MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules),
+                                   nullptr, nullptr, nullptr) != FALSE;
+                CloseHandle (file);
+
+                if (! dumped)
+                    DeleteFileW (dumpPath.c_str());
+            }
+
+            ResumeThread (thread);
+        }
+
+        CloseHandle (thread);
+
+        if (frames.empty() && ! dumped)
+            return false;
+
+        // cabem maxModules no .txt: o exe, os da pilha e depois os outros
+        std::vector<crashtext::ModuleRange> modules;
+        const auto keep = [&] (int i)
+        {
+            for (auto& m : modules)
+                if (m.base == all[(std::size_t) i].base)
+                    return;
+
+            if ((int) modules.size() < crashtext::maxModules)
+                modules.push_back (all[(std::size_t) i]);
+        };
+
+        if (! all.empty())
+            keep (0);
+
+        for (auto address : frames)
+            if (const int i = crashtext::findModule (all.data(), (int) all.size(), address); i >= 0)
+                keep (i);
+
+        for (int i = 0; i < (int) all.size(); ++i)
+            keep (i);
+
+        std::vector<int> frameModules;
+
+        for (auto address : frames)
+            frameModules.push_back (crashtext::findModule (modules.data(), (int) modules.size(), address));
+
+        const std::string dumpName = dumped ? std::string (stem) + ".dmp" : std::string();
+        crashtext::Facts f;
+        f.version = version.c_str();
+        f.year = t.wYear; f.month = t.wMonth; f.day = t.wDay; f.hour = t.wHour; f.minute = t.wMinute; f.second = t.wSecond;
+        f.pid = pid;
+        f.threadId = threadId;
+        f.code = crashtext::codeHang;
+        f.address = frames.empty() ? 0 : frames[0];
+        f.modules = modules.data();
+        f.moduleCount = (int) modules.size();
+        f.faultModule = frames.empty() ? -1 : frameModules[0];
+        f.frames = frames.data();
+        f.frameModules = frameModules.data();
+        f.frameCount = (int) frames.size();
+        f.dumpName = dumpName.c_str();
+
+        std::vector<char> text (64 * 1024);
+        const auto length = crashtext::format (text.data(), text.size(), f);
+        std::ofstream out (folder / (std::string (stem) + ".txt"), std::ios::binary);
+        out.write (text.data(), (std::streamsize) length);
+        out.close();
+
+        copyText (stemOut, stemCapacity, stem);
+        return true;
+    }
+}
+
 int CrashReport::runWatcher (const std::string& handleText, const std::string& pidText, const std::filesystem::path& folder,
                              const std::string& version)
 {
     try
     {
-        const auto process = reinterpret_cast<HANDLE> ((std::uintptr_t) std::stoull (handleText));
+        // "processo" ou "processo:pedido:feito:memória" (31/12: com o registro de travada)
+        std::vector<HANDLE> handles;
+
+        for (std::size_t from = 0; from <= handleText.size();)
+        {
+            const auto colon = std::min (handleText.find (':', from), handleText.size());
+            handles.push_back (reinterpret_cast<HANDLE> ((std::uintptr_t) std::stoull (handleText.substr (from, colon - from))));
+            from = colon + 1;
+        }
+
+        const auto process = handles[0];
         const auto pid = (std::uint32_t) std::stoul (pidText);
         DWORD code = 0;
+
+        if (handles.size() == 4)
+        {
+            auto* shared = static_cast<HangShared*> (MapViewOfFile (handles[3], FILE_MAP_ALL_ACCESS, 0, 0, sizeof (HangShared)));
+            copyText (g.version, sizeof (g.version), version.c_str());   // o addFunctionNames confere a versão do .txt
+
+            for (const HANDLE waits[2] = { process, handles[1] }; shared != nullptr;)
+            {
+                if (WaitForMultipleObjects (2, waits, FALSE, INFINITE) != WAIT_OBJECT_0 + 1)
+                    break;   // o app saiu (ou a espera falhou): segue para o código de saída
+
+                ResetEvent (handles[1]);
+                shared->stem[0] = 0;
+
+                if (recordHangFromOutside (process, (DWORD) shared->threadId, folder, version, shared->stem, sizeof (shared->stem)))
+                    CrashReport::addFunctionNames (folder / (std::string (shared->stem) + ".txt"));
+
+                SetEvent (handles[2]);
+            }
+        }
 
         if (WaitForSingleObject (process, INFINITE) != WAIT_OBJECT_0 || ! GetExitCodeProcess (process, &code))
             return 0;
@@ -1267,6 +1504,20 @@ std::filesystem::path CrashReport::writeHangReport (unsigned long threadId)
     if (! g.installed || threadId == GetCurrentThreadId())
         return {};
 
+    // (31/12) com o vigia de pé, quem grava é ele, de fora: aqui só se pede e se espera. Nada que precise do loader
+    // lock ou do heap enquanto a thread está parada (o registro de dentro travava junto, no autoteste da leva 36).
+    if (g.hangView != nullptr)
+    {
+        InterlockedExchange (&g.hangView->threadId, (LONG) threadId);
+        ResetEvent (g.hangDone);
+        SetEvent (g.hangRequest);
+
+        if (WaitForSingleObject (g.hangDone, 90000) != WAIT_OBJECT_0 || g.hangView->stem[0] == 0)
+            return {};
+
+        return std::filesystem::path (g.folder) / (std::string (g.hangView->stem) + ".txt");
+    }
+
     const HANDLE thread = OpenThread (THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, threadId);
 
     if (thread == nullptr)
@@ -1297,6 +1548,12 @@ std::filesystem::path CrashReport::writeHangReport (unsigned long threadId)
 
     CloseHandle (thread);
     return written;
+}
+
+void CrashReport::endNow (unsigned code) noexcept
+{
+    TerminateProcess (GetCurrentProcess(), code);
+    std::_Exit ((int) code);   // não chega aqui
 }
 
 bool CrashReport::addFunctionNames (const std::filesystem::path& textFile)
@@ -1349,7 +1606,7 @@ bool CrashReport::addFunctionNames (const std::filesystem::path& textFile)
             return false;
 
         std::string out;
-        bool named = false, inStack = false;
+        bool named = false, inStack = false, alreadyNamed = false;
         std::size_t pos = 0;
 
         if (load (session, nullptr, exe, nullptr, base, info.SizeOfImage, nullptr, 0) != 0)
@@ -1369,7 +1626,9 @@ bool CrashReport::addFunctionNames (const std::filesystem::path& textFile)
                 else if (inStack && body.empty())
                     inStack = false;
                 else if (const auto at = body.find (exeName + "+0x"); inStack && at != std::string::npos
-                                                                     && body.find (' ', at + exeName.size()) == std::string::npos)
+                                                                     && body.find (' ', at + exeName.size()) != std::string::npos)
+                    alreadyNamed = true;   // (31/12) o vigia já pôs o nome (registro de travada feito de fora)
+                else if (inStack && at != std::string::npos)
                 {
                     const auto offset = std::stoull (body.substr (at + exeName.size() + 3), nullptr, 16);
                     alignas (SYMBOL_INFOW) unsigned char buffer[sizeof (SYMBOL_INFOW) + 512 * sizeof (wchar_t)] = {};
@@ -1399,7 +1658,7 @@ bool CrashReport::addFunctionNames (const std::filesystem::path& textFile)
             if (std::ofstream o (textFile, std::ios::binary | std::ios::trunc); o)
                 o << out;
 
-        return named;
+        return named || alreadyNamed;
     }
     catch (...)
     {
@@ -1438,6 +1697,7 @@ void CrashReport::setLogFile (const std::filesystem::path&)      {}
 void CrashReport::setAudioDevice (const std::string&)            {}
 std::filesystem::path CrashReport::writeTestReport (const std::filesystem::path&)   { return {}; }
 std::filesystem::path CrashReport::writeHangReport (unsigned long)                  { return {}; }
+void CrashReport::endNow (unsigned code) noexcept                                    { std::_Exit ((int) code); }
 bool CrashReport::addFunctionNames (const std::filesystem::path&)                    { return false; }
 void CrashReport::prune (const std::filesystem::path&, std::size_t)                 {}
 void CrashReport::guardThisThreadStack() noexcept                {}

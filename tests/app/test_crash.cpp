@@ -545,6 +545,33 @@ static int runChild (const std::string& kind, const fs::path& folder)
         // (31/12) os nomes das funções pelo PDB ao lado do exe (o Release gera o PDB)
         return CrashReport::addFunctionNames (written) ? 0 : 94;
     }
+    else if (kind == "hang-loader-lock")
+    {
+        // (31/12, leva 37) a thread parada segura o loader lock, como uma presa carregando ou descarregando uma DLL (um
+        // plugin). O registro de dentro precisava dele (a dbghelp, a thread nova) e travava junto, sem gravar nada.
+        using LockFn = LONG (NTAPI*) (ULONG, PULONG, PVOID*);
+        const auto lock = reinterpret_cast<LockFn> (reinterpret_cast<void*> (GetProcAddress (GetModuleHandleW (L"ntdll.dll"), "LdrLockLoaderLock")));
+
+        if (lock == nullptr)
+            return 96;
+
+        std::atomic<unsigned long> stuck { 0 };
+        std::thread ([&stuck, lock]
+        {
+            PVOID cookie = nullptr;
+            lock (0, nullptr, &cookie);
+            stuck = GetCurrentThreadId();
+            Sleep (INFINITE);
+        }).detach();
+
+        while (stuck == 0)
+            Sleep (1);
+
+        Sleep (50);
+        const auto written = CrashReport::writeHangReport (stuck);
+        TerminateProcess (GetCurrentProcess(), written.empty() ? 93u : 0u);   // o return sairia pelo ExitProcess, que espera o loader lock
+        return 93;
+    }
 
     return 92;   // não caiu
 }
@@ -732,6 +759,19 @@ static void testChildren (const fs::path& work)
         }
 
         CHECK (! named.empty(), "a pilha sai com o nome da função pelo PDB (%s)", named.empty() ? "nenhum" : named.c_str());
+    }
+
+    std::printf ("Processo filho: thread travada segurando o loader lock (31/12)\n");
+    {
+        const auto folder = work / "hang-loader-lock";
+        fs::create_directories (folder);
+        const auto code = runSelf ("hang-loader-lock", folder, 60000);
+        const auto crash = CrashReport::lastCrash (folder / "quedas", false);
+        const auto dump = readAll (crash.dumpFile);
+        CHECK (code == 0 && crash.found && crash.kind == "travou" && contains (readAll (crash.textFile), "  00 0x")
+                 && dump.compare (0, 4, "MDMP") == 0,
+               "o registro sai de fora (o vigia), e o processo encerra (código 0x%lx, %s)", code,
+               crash.found ? crash.kind.c_str() : "sem registro");
     }
 
     std::printf ("Rodízio das quedas na instalação\n");

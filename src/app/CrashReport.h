@@ -70,6 +70,10 @@ struct CrashReport
         do autoteste, que chama de outra thread. Devolve o `.txt` (vazio se não instalado ou sem a thread). */
     static std::filesystem::path writeHangReport (unsigned long threadId);
 
+    /** (31/12) Encerra o processo já, com `code`, sem destrutores nem o aviso às DLLs (TerminateProcess). O _Exit
+        passa pelo ExitProcess, que precisa do loader lock: com a thread travada segurando ele, o processo não saía. */
+    [[noreturn]] static void endNow (unsigned code) noexcept;
+
     /** (31/12) Põe o nome da função nos quadros deste exe da pilha de um `.txt` ("WHYNOT LAB.exe+0x1289D2E
         juce::TemporaryFile::overwriteTargetFileWithTemporary+0xbe"), pelo PDB ao lado do exe. Só com o processo
         vivo e são, nunca dentro da queda: o vigia do autoteste depois do registro, e o app ao achar a queda da

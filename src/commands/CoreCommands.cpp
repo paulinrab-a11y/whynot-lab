@@ -197,7 +197,17 @@ void registerCoreCommands (CommandRegistry& r)
                      return CommandResult::fail ("Exportar um trecho precisa de \"background\": true."_t);
 
                  auto res = c.app.exportWav (juce::File (params::string (a, "path")), loops, what == "song");
-                 return res.wasOk() ? CommandResult::success() : CommandResult::fail (res.getErrorMessage());
+
+                 if (res.failed())
+                     return CommandResult::fail (res.getErrorMessage());
+
+                 // (31/12) o aviso do clipe, como no export.status do de fundo
+                 auto* o = new juce::DynamicObject();
+
+                 if (const auto warning = c.app.takeExportWarning(); warning.isNotEmpty())
+                     o->setProperty ("warning", warning);
+
+                 return CommandResult::success (juce::var (o));
              } });
 
     r.add ({ "project.rename", "Renomear projeto",

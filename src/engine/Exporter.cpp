@@ -501,4 +501,19 @@ juce::Result renderToWav (te::Engine& engine, SampleCache& cache, const Project&
     return job->run();
 }
 
+juce::Result renderToWav (te::Engine& engine, SampleCache& cache, const Project& project, const juce::File& projectFolder,
+                          bool song, int loops, const juce::File& outFile, const PluginCatalog* catalog,
+                          const RenderJob::Settings& settings, juce::String& warning)
+{
+    juce::Result error = juce::Result::ok();
+    auto job = RenderJob::prepare (engine, cache, project, projectFolder, song, loops, outFile, catalog, settings, error);
+
+    if (job == nullptr)
+        return error;
+
+    const auto result = job->run();
+    warning = result.wasOk() ? job->getWarning() : juce::String();
+    return result;
+}
+
 } // namespace whynot

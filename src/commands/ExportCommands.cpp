@@ -31,6 +31,20 @@ namespace
         return juce::var (o);
     }
 
+    // (31/12) o export direto devolve o aviso do clipe, como o export.status do de fundo. Chamar depois do export.
+    CommandResult exported (CommandContext& c, const juce::Result& r, const juce::File& f)
+    {
+        if (r.failed())
+            return CommandResult::fail (r.getErrorMessage());
+
+        auto v = pathResult (f);
+
+        if (const auto warning = c.app.takeExportWarning(); warning.isNotEmpty())
+            v.getDynamicObject()->setProperty ("warning", warning);
+
+        return CommandResult::success (v);
+    }
+
     // "what" e "loops" valem igual para WAV, MP3, MIDI e stems
     bool songFrom (CommandContext& c, const juce::var& a)
     {
@@ -106,8 +120,7 @@ void registerExportCommands (CommandRegistry& r)
                  if (params::has (a, "from") || params::has (a, "to"))
                      return CommandResult::fail ("Exportar um trecho precisa de \"background\": true."_t);
 
-                 return fromResult (c.app.exportMp3 (out, loopsFrom (a), songFrom (c, a), bitrate, params::boolean (a, "vbr", false)),
-                                    pathResult (out));
+                 return exported (c, c.app.exportMp3 (out, loopsFrom (a), songFrom (c, a), bitrate, params::boolean (a, "vbr", false)), out);
              } });
 
     r.add ({ "project.exportFlac", "Exportar FLAC"_t,
@@ -155,7 +168,7 @@ void registerExportCommands (CommandRegistry& r)
                  if (params::has (a, "from") || params::has (a, "to"))
                      return CommandResult::fail ("Exportar um trecho precisa de \"background\": true."_t);
 
-                 return fromResult (c.app.exportFlac (out, loopsFrom (a), songFrom (c, a), rate, bits), pathResult (out));
+                 return exported (c, c.app.exportFlac (out, loopsFrom (a), songFrom (c, a), rate, bits), out);
              } });
 
     r.add ({ "project.exportOgg", "Exportar OGG"_t,
@@ -203,7 +216,7 @@ void registerExportCommands (CommandRegistry& r)
                  if (params::has (a, "from") || params::has (a, "to"))
                      return CommandResult::fail ("Exportar um trecho precisa de \"background\": true."_t);
 
-                 return fromResult (c.app.exportOgg (out, loopsFrom (a), songFrom (c, a), rate, (int) quality), pathResult (out));
+                 return exported (c, c.app.exportOgg (out, loopsFrom (a), songFrom (c, a), rate, (int) quality), out);
              } });
 
     r.add ({ "project.exportMidi", "Exportar MIDI",

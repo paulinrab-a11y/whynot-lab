@@ -21,6 +21,7 @@
 #include "../record/RecordEngine.h"
 
 #include <optional>
+#include <utility>
 
 namespace whynot
 {
@@ -86,6 +87,7 @@ public:
     juce::Result openProject (const juce::File&) override;
     juce::Result saveProject (const juce::File&) override;
     juce::Result exportWav (const juce::File&, int loops, bool song) override;
+    juce::String takeExportWarning() override   { return std::exchange (exportWarning, {}); }
     double fileDurationSeconds (const juce::File&) const override;
 
     juce::Array<juce::PluginDescription> knownPlugins() const override;
@@ -447,6 +449,7 @@ private:
     std::unique_ptr<RecordEngine> recording;        // gravação (3.5); sai antes do Edit
     capture::Buffer captured;                       // Capture MIDI (bloco 3): as últimas notas tocadas ao vivo
     perf::PerformanceMonitor performanceMonitor;    // desempenho (3.5)
+    juce::String exportWarning;   // (31/12) o aviso do último export direto, para o comando devolver
     std::unique_ptr<ExportRunner> exportRunner;     // exportação em segundo plano; sai primeiro no destrutor
     std::unique_ptr<DeferredSync> deferredSync;     // remontagem do motor agrupada durante um arraste
     std::unique_ptr<library::ProjectLibrary> projectLibrary;   // tela Projetos: prévias e deck; sai primeiro no destrutor

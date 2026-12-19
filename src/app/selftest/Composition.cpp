@@ -272,9 +272,11 @@ void runCompositionSelfTest (SelfTestContext& ctx)
         const auto wavDemo = workFolder.getChildFile ("demo.wav");
         app.run ("project.exportWav", args ({ { "path", wavDemo.getFullPathName() } }));
         const auto demo = readWav (wavDemo);
-        rep.check (demo.valid && std::abs (demo.buffer.getNumSamples() / demo.sampleRate - 8 * 4 * beat) < 0.003 && peakDb (demo) < -0.5f,
-                   "música de 8 compassos exportada: "_t + juce::String (demo.valid ? demo.buffer.getNumSamples() / demo.sampleRate : 0.0, 3)
-                       + " s, pico " + juce::String (peakDb (demo), 1) + " dBFS");
+        // (31/12) o export direto também leva a cauda (o 808 do fim toca até acabar, até 10 s)
+        const double demoSeconds = demo.valid ? demo.buffer.getNumSamples() / demo.sampleRate : 0.0;
+        rep.check (demo.valid && demoSeconds > 8 * 4 * beat - 0.003 && demoSeconds < 8 * 4 * beat + 10.05 && peakDb (demo) < -0.5f,
+                   "música de 8 compassos exportada: "_t + juce::String (demoSeconds, 3) + " s (os 8 compassos, "
+                       + juce::String (8 * 4 * beat, 3) + " s, e a cauda), pico " + juce::String (peakDb (demo), 1) + " dBFS");
 
         const auto demoFile = workFolder.getChildFile ("Demo 3.2").getChildFile ("Demo 3.2.wnl");
         rep.check (app.run ("project.save", args ({ { "path", demoFile.getFullPathName() } })).ok, "salva o projeto de demonstração"_t);

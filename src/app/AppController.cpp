@@ -1431,13 +1431,26 @@ juce::Result AppController::renderRange (const Project& p, int fromTicks, int to
     return job->run();
 }
 
+// (31/12) o export direto com as regras do de fundo: a música inteira vai até o som acabar (até 10 s além do último
+// bloco); o padrão, no tamanho exato. Antes ele saía cortado no fim do bloco e sem o aviso do clipe.
+static RenderJob::Settings directExport (bool song, double sampleRate, int bitDepth)
+{
+    RenderJob::Settings s;
+    s.sampleRate = sampleRate;
+    s.bitDepth = bitDepth;
+    s.tailSeconds = song ? 10.0 : 0.0;
+    return s;
+}
+
 juce::Result AppController::exportWav (const juce::File& file, int loops, bool song)
 {
     stopAudition();
+    exportWarning = {};
 
     // o render monta um Edit próprio: os plugins de lá abrem com o estado atual dos daqui
     capturePluginStates();
-    return renderToWav (engine, cache, model.get(), model.projectFolder(), song, loops, file.withFileExtension ("wav"), catalog.get());
+    return renderToWav (engine, cache, model.get(), model.projectFolder(), song, loops, file.withFileExtension ("wav"), catalog.get(),
+                        directExport (song, 48000.0, 24), exportWarning);
 }
 
 //==============================================================================
@@ -2282,8 +2295,10 @@ juce::Result AppController::exportFlac (const juce::File& file, int loops, bool 
         return writable;
 
     capturePluginStates();
+    exportWarning = {};
     const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-flac", ".wav", false);
-    auto result = renderToWav (engine, cache, model.get(), model.projectFolder(), song, loops, wav, catalog.get(), sampleRate, bitDepth);
+    auto result = renderToWav (engine, cache, model.get(), model.projectFolder(), song, loops, wav, catalog.get(),
+                               directExport (song, sampleRate, bitDepth), exportWarning);
 
     if (result.wasOk())
         result = wavToFlac (wav, file, engine.getAudioFileFormatManager().readFormatManager);
@@ -2302,7 +2317,10 @@ juce::Result AppController::exportOgg (const juce::File& file, int loops, bool s
     capturePluginStates();
     // 32 float no WAV do meio: o Vorbis codifica em float, sem dither nem corte no caminho
     const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-ogg", ".wav", false);
-    auto result = renderToWav (engine, cache, model.get(), model.projectFolder(), song, loops, wav, catalog.get(), sampleRate, 32);
+    auto settings = directExport (song, sampleRate, 32);
+    settings.warnClip = true;   // o player corta o OGG acima de 0 dB
+    exportWarning = {};
+    auto result = renderToWav (engine, cache, model.get(), model.projectFolder(), song, loops, wav, catalog.get(), settings, exportWarning);
 
     if (result.wasOk())
         result = wavToOgg (wav, file, quality, engine.getAudioFileFormatManager().readFormatManager);
@@ -2332,7 +2350,9 @@ juce::Result AppController::exportMp3 (const juce::File& file, int loops, bool s
         return tagged;
 
     // Render em float (32 bits): nada é cortado em 0 dBFS antes do limitador de pico real.
-    auto result = renderToWav (engine, cache, model.get(), model.projectFolder(), song, loops, wav, catalog.get(), 44100.0, 32);
+    exportWarning = {};   // o MP3 passa pelo limitador: sem aviso de clipe
+    auto result = renderToWav (engine, cache, model.get(), model.projectFolder(), song, loops, wav, catalog.get(),
+                               directExport (song, 44100.0, 32), exportWarning);
     float limitedDb = 0.0f;
 
     if (result.wasOk() && tag.file != juce::File())   // tag do projeto (item 31): no começo e a cada N compassos
@@ -2519,6 +2539,7 @@ juce::var AppController::exportStems (const juce::File& folder, int loops, bool 
         return errorVar ("Não consegui criar a pasta "_t + folder.getFullPathName());
 
     juce::Array<juce::var> files;
+    juce::String stemWarning;
     juce::StringArray usedNames;
 
     for (auto& id : ids)
@@ -2535,7 +2556,14 @@ juce::var AppController::exportStems (const juce::File& folder, int loops, bool 
 
         usedNames.add (name);
         const auto out = folder.getChildFile (name + ".wav");
-        const auto result = renderToWav (engine, cache, stemProject (p, id, masterChain), model.projectFolder(), song, loops, out, catalog.get());
+        auto settings = directExport (song, 48000.0, 24);
+        settings.trimTail = false;   // os stems com a mesma cauda: todos do mesmo tamanho, alinhados
+        juce::String warning;
+        const auto result = renderToWav (engine, cache, stemProject (p, id, masterChain), model.projectFolder(), song, loops, out,
+                                         catalog.get(), settings, warning);
+
+        if (warning.isNotEmpty() && stemWarning.isEmpty())
+            stemWarning = track->name + ": " + warning;
 
         if (result.failed())
             return errorVar (track->name + ": " + result.getErrorMessage());
@@ -2550,6 +2578,10 @@ juce::var AppController::exportStems (const juce::File& folder, int loops, bool 
     auto o = new juce::DynamicObject();
     o->setProperty ("folder", folder.getFullPathName());
     o->setProperty ("files", files);
+
+    if (stemWarning.isNotEmpty())
+        o->setProperty ("warning", stemWarning);
+
     return juce::var (o);
 }
 

@@ -130,6 +130,11 @@ private:
     JUCE_DECLARE_NON_COPYABLE (RenderJob)
 };
 
+/** (31/12) O export direto (sem background: a IA, o MCP e o --render) com as mesmas regras do de fundo: a cauda da
+    música (settings.tailSeconds) e o aviso do clipe, que volta em warning (vazio = nada). */
+juce::Result renderToWav (te::Engine&, SampleCache&, const Project&, const juce::File& projectFolder, bool song, int loops,
+                          const juce::File& outFile, const PluginCatalog*, const RenderJob::Settings&, juce::String& warning);
+
 /** A thread de trabalho que roda o RenderJob::run() (e o que vem depois, como o LAME), e que o dono
     pode interromper ao fechar (caça de bugs do produtor, 21/10). O Tracktion monta e desmonta o grafo
     do render na thread de mensagem e espera por ela; se a thread de mensagem estiver parada no join

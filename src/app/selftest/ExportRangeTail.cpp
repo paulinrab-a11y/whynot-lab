@@ -67,4 +67,40 @@ void runExportRangeTailSelfTest (SelfTestContext& ctx)
                    + juce::String (2.0 * bar, 2) + ") e o som segue em 2,5 s (pico " + juce::String (late, 2) + ")");
 }
 
+// (31/12, leva 33) o export direto (sem background: a IA, o MCP e o --render) saía cortado no fim do último bloco e
+// jogava fora o aviso do clipe; o de fundo já tinha os dois
+void runExportDirectTailSelfTest (SelfTestContext& ctx)
+{
+    auto& rep = ctx.rep;
+    auto& app = ctx.app;
+
+    rep.section ("Exportar sem background: a cauda e o aviso do clipe (31/12)"_t);
+
+    const auto track = setupLongSound (ctx, "direto-cauda-3s.wav");
+    const auto out = ctx.work.getChildFile ("direto-cauda.wav");
+    out.deleteFile();
+    const auto plain = app.run ("project.exportWav", args ({ { "path", out.getFullPathName() }, { "what", "song" } }));
+    const auto wav = readWav (out);
+    const double seconds = wav.valid ? wav.buffer.getNumSamples() / wav.sampleRate : 0.0;
+    rep.check (plain.ok && seconds > 2.95 && seconds < 3.2 && plain.value["warning"].toString().isEmpty(),
+               "o WAV direto da música vai até o som acabar: "_t + juce::String (seconds, 2) + " s (o bloco tem 1,71 s, o som 3 s), sem aviso");
+
+    const auto stems = ctx.work.getChildFile ("direto-stems");
+    stems.deleteRecursively();
+    const auto st = app.run ("project.exportStems", args ({ { "folder", stems.getFullPathName() }, { "what", "song" } }));
+    const auto* stemFiles = st.value["files"].getArray();
+    const auto stem = stemFiles != nullptr && ! stemFiles->isEmpty() ? readWav (juce::File ((*stemFiles)[0]["path"].toString())) : Audio {};
+    const double stemSeconds = stem.valid ? stem.buffer.getNumSamples() / stem.sampleRate : 0.0;
+    rep.check (st.ok && stemSeconds > 2.95, "o stem direto também leva a cauda: "_t + juce::String (stemSeconds, 2) + " s");
+
+    app.run ("mixer.setVolume", args ({ { "track", "mx_master" }, { "db", 6.0 } }));
+    app.run ("mixer.setVolume", args ({ { "track", track }, { "db", 6.0 } }));
+    const auto hot = app.run ("project.exportWav", args ({ { "path", ctx.work.getChildFile ("direto-estourado.wav").getFullPathName() }, { "what", "song" } }));
+    const auto hotOgg = app.run ("project.exportOgg", args ({ { "path", ctx.work.getChildFile ("direto-estourado.ogg").getFullPathName() }, { "what", "song" } }));
+    rep.check (hot.ok && hot.value["warning"].toString().contains ("passou de 0 dB") && hotOgg.ok && hotOgg.value["warning"].toString().contains ("passou de 0 dB"),
+               "o WAV e o OGG diretos que passaram de 0 dB voltam com o aviso: \""_t + hot.value["warning"].toString().substring (0, 50)
+                   + "\" / \"" + hotOgg.value["warning"].toString().substring (0, 20) + "\"");
+    app.run ("project.new");
+}
+
 } // namespace whynot::selftest

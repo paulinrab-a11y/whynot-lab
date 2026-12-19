@@ -81,6 +81,7 @@ struct AppServices
     virtual juce::Result openProject (const juce::File&) = 0;
     virtual juce::Result saveProject (const juce::File&) = 0;   // File() = salvar no arquivo atual
     virtual juce::Result exportWav (const juce::File&, int loops, bool song) = 0;   // song = playlist; senão o padrão atual
+    virtual juce::String takeExportWarning()   { return {}; }   // (31/12) o aviso do último export direto (o WAV clipou); vazio = nada
 
     virtual void togglePanel (const juce::String& /*panel*/) {}
 

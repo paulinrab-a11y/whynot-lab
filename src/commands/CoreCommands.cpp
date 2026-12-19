@@ -443,15 +443,7 @@ void registerCoreCommands (CommandRegistry& r)
                      mx.id = makeId ("mx");
                      mx.name = copy.name;
                      mx.autoFor = copy.id;
-                     std::map<juce::String, juce::String> renamed;
-
-                     for (auto& ins : mx.inserts)
-                         ins.id = renamed[ins.id] = makeId ("fx");
-
-                     for (auto& macro : mx.macros)
-                         for (auto& link : macro.links)
-                             if (renamed.count (link.insert) != 0)
-                                 link.insert = renamed[link.insert];
+                     renewInsertIds (mx);   // (31/12) os controladores de pico e de fórmula seguem também
 
                      copy.output = mixerId = mx.id;
                      insertBeforeMaster (p, mx);

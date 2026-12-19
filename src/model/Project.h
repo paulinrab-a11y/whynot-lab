@@ -960,6 +960,30 @@ inline juce::String makeId (const juce::String& prefix)
     return prefix + "_" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt()).paddedLeft ('0', 8);
 }
 
+/** (31/12, leva 39) Ids novos para os efeitos de uma trilha copiada, com as ligações que apontam para eles: as dos
+    macros e as dos controladores de pico e de fórmula (Insert::targets). Ligação que ficava no id velho não move nada,
+    e o abrir do projeto a apaga. */
+inline void renewInsertIds (MixerTrack& mx)
+{
+    std::map<juce::String, juce::String> renamed;
+
+    for (auto& ins : mx.inserts)
+        ins.id = renamed[ins.id] = makeId ("fx");
+
+    auto relink = [&renamed] (std::vector<MacroLink>& links)
+    {
+        for (auto& link : links)
+            if (auto it = renamed.find (link.insert); it != renamed.end())
+                link.insert = it->second;
+    };
+
+    for (auto& macro : mx.macros)
+        relink (macro.links);
+
+    for (auto& ins : mx.inserts)
+        relink (ins.targets);
+}
+
 /** Cores dos canais (borda da placa de nome): laranja, branco e cinza da marca, mais tons deles. */
 inline juce::String channelColourForIndex (int index)
 {

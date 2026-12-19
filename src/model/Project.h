@@ -674,6 +674,18 @@ struct Project
         std::swap (markers, a.markers);
     }
 
+    /** (31/12, leva 40) Cada bloco da música, de todos os arranjos: o ativo mora em playlistItems, os outros na lista. */
+    template <typename F>
+    void forEachPlaylistItem (F&& f)
+    {
+        for (auto& i : playlistItems)
+            f (i);
+
+        for (auto& a : arrangements)
+            for (auto& i : a.playlistItems)
+                f (i);
+    }
+
     /** Passa a tocar o arranjo `index`: o atual volta para o lugar dele na lista. false se não existe ou já é ele. */
     bool selectArrangement (int index)
     {

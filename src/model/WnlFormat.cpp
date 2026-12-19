@@ -3828,10 +3828,17 @@ juce::Result save (Project& p, const juce::File& file, bool collectSamples, cons
             if (const auto r = collect (c.samplePath, &c.originalPath, "o sample"); r.failed())
                 return r;
 
-        // o arquivo próprio de um bloco (o consolidado sem canal novo, playlist fatia 6) vai junto, como o sample
-        for (auto& i : p.playlistItems)
-            if (const auto r = collect (i.file, nullptr, "o áudio do bloco"_t); r.failed())
-                return r;
+        // o arquivo próprio de um bloco (o consolidado sem canal novo, playlist fatia 6) vai junto, como o sample; (31/12,
+        // leva 40) também o dos outros arranjos, que no "salvar como" ficavam apontando para samples/ da pasta nova
+        auto blocks = juce::Result::ok();
+        p.forEachPlaylistItem ([&] (PlaylistItem& i)
+        {
+            if (blocks.wasOk())
+                blocks = collect (i.file, nullptr, "o áudio do bloco"_t);
+        });
+
+        if (blocks.failed())
+            return blocks;
     }
 
     juce::TemporaryFile temp (file);

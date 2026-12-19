@@ -333,8 +333,7 @@ juce::Result loadForNew (const juce::String& name, Project& out)
             c.samplePath = c.originalPath;
     }
 
-    for (auto& item : loaded.playlistItems)
-        item.file = absolutePath (item.file, templateFolder);
+    loaded.forEachPlaylistItem ([&] (PlaylistItem& item) { item.file = absolutePath (item.file, templateFolder); });   // todos os arranjos
 
     loaded.name = Project().name;   // "Sem título": o salvar troca pelo nome do arquivo
     wnl::normalise (loaded);

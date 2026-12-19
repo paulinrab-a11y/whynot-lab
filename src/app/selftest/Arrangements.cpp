@@ -124,6 +124,59 @@ void runArrangementsSelfTest (SelfTestContext& ctx)
         host.setLookAndFeel (nullptr);
     }
 
+    // (31/12, leva 40) "salvar como" noutra pasta com um bloco consolidado (o arquivo próprio do bloco) só num arranjo que
+    // não é o ativo: o arquivo vai junto para samples/ da pasta nova. Antes só iam os do arranjo ativo, e o bloco ficava
+    // apontando para samples/ da pasta nova, onde não estava: a voz sumia daquele arranjo.
+    {
+        app.run ("project.new");
+        const auto folderA = ctx.work.getChildFile ("arranjo-salvar-A"), folderB = ctx.work.getChildFile ("arranjo-salvar-B");
+        folderA.deleteRecursively();
+        folderB.deleteRecursively();
+        folderA.getChildFile ("samples").createDirectory();
+        folderB.createDirectory();
+
+        auto writeWav = [] (const juce::File& file)
+        {
+            juce::AudioBuffer<float> b (1, 48000);
+
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                b.setSample (0, i, 0.2f * std::sin ((float) i * 0.05f));
+
+            std::unique_ptr<juce::OutputStream> stream (file.createOutputStream().release());
+            juce::WavAudioFormat wav;
+
+            if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions {}.withSampleRate (48000.0).withNumChannels (1).withBitsPerSample (16)))
+                w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        };
+
+        const auto voice = folderA.getChildFile ("samples").getChildFile ("voz.wav");
+        const auto merged = folderA.getChildFile ("samples").getChildFile ("voz-consolidado.wav");
+        writeWav (voice);
+        writeWav (merged);
+
+        const bool savedA = app.run ("project.save", args ({ { "path", folderA.getChildFile ("musica.wnl").getFullPathName() } })).ok;
+        app.run ("arrangement.add", args ({ { "name", "Radio" } }));   // vazio, e passa a ser o ativo
+        const bool placed = app.run ("playlist.addItem", args ({ { "path", voice.getFullPathName() }, { "track", 1 }, { "start", 0 },
+                                                                { "file", merged.getFullPathName() } })).ok;
+        app.run ("project.save", args ({ { "path", folderA.getChildFile ("musica.wnl").getFullPathName() } }));
+        app.run ("arrangement.select", args ({ { "index", 0 } }));   // o bloco fica só no Radio, que não é o ativo
+        const bool savedB = app.run ("project.save", args ({ { "path", folderB.getChildFile ("musica.wnl").getFullPathName() } })).ok;
+
+        Project reopened;
+        const bool loaded = wnl::load (folderB.getChildFile ("musica.wnl"), reopened).wasOk();
+        juce::String file;
+
+        if (loaded && reopened.arrangements.size() == 2 && reopened.arrangements[1].playlistItems.size() == 1)
+            file = reopened.arrangements[1].playlistItems[0].file;
+
+        const auto resolved = juce::File::isAbsolutePath (file) ? juce::File (file) : folderB.getChildFile (file);
+        const bool copied = folderB.getChildFile ("samples").getChildFile ("voz-consolidado.wav").existsAsFile();
+
+        rep.check (savedA && placed && savedB && loaded && file.isNotEmpty() && resolved.existsAsFile() && resolved.isAChildOf (folderB) && copied,
+                   "salvar como noutra pasta: o bloco consolidado de um arranjo que não é o ativo vai junto para samples/ ("_t
+                       + (file.isNotEmpty() ? file : juce::String ("sem bloco")) + (resolved.existsAsFile() ? "" : ", faltando") + ")");
+    }
+
     app.run ("project.new");
 }
 

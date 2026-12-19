@@ -1165,14 +1165,15 @@ namespace
             }
         }
 
-        // o arquivo próprio de um bloco (o consolidado, playlist fatia 6): pelo nome, em samples/ e na pasta do projeto
-        for (auto& i : p.playlistItems)
+        // o arquivo próprio de um bloco (o consolidado, playlist fatia 6): pelo nome, em samples/ e na pasta do projeto;
+        // (31/12) em todos os arranjos
+        p.forEachPlaylistItem ([&] (PlaylistItem& i)
         {
             const auto current = juce::File::isAbsolutePath (i.file) ? juce::File (i.file) : projectFolder.getChildFile (i.file);
             const auto name = i.file.fromLastOccurrenceOf ("/", false, false).fromLastOccurrenceOf ("\\", false, false);
 
             if (i.file.isEmpty() || current.existsAsFile() || name.isEmpty())
-                continue;
+                return;
 
             for (auto& f : { projectFolder.getChildFile ("samples").getChildFile (name), projectFolder.getChildFile (name) })
             {
@@ -1183,7 +1184,7 @@ namespace
                     break;
                 }
             }
-        }
+        });
 
         for (auto& c : p.channels)
         {
@@ -3201,9 +3202,11 @@ juce::File AppController::writeAutosave (bool pluginsChanged)
                 l.samplePath = model.resolveSample (l.samplePath).getFullPathName().replaceCharacter ('\\', '/');
     }
 
-    for (auto& i : copy.playlistItems)   // o arquivo próprio do bloco (o consolidado, playlist fatia 6)
+    copy.forEachPlaylistItem ([this] (PlaylistItem& i)   // o arquivo próprio do bloco (o consolidado), em todos os arranjos
+    {
         if (i.file.isNotEmpty() && ! juce::File::isAbsolutePath (i.file))
             i.file = model.resolveSample (i.file).getFullPathName().replaceCharacter ('\\', '/');
+    });
 
     auto saved = target;
 

@@ -54,6 +54,17 @@ void runTimingKitSelfTest (SelfTestContext& ctx)
                    + juce::String (loaded.ratio, 2) + " com todos os núcleos ocupados (a conta menor: " + juce::String (calm.b, 2) + " ms parada, "
                    + juce::String (loaded.b, 2) + " ms ocupada)");
 
+    // (30/12) a thread que perde a vez no meio de um lado (como com o app do DJ aberto): 20 ms fora da CPU num lado só
+    // não mudam a razão, que conta o trabalho da thread, não o relógio
+    {
+        const auto preempted = medianRatio (5, [&] (int) { sink = sink + busyWork (200000); juce::Thread::sleep (20); },
+                                               [&] (int) { sink = sink + busyWork (200000); });
+        rep.check (preempted.ratio > 0.8 && preempted.ratio < 1.25 && preempted.best > 0.8 && preempted.best < 1.25,
+                   "a mesma conta com 20 ms de espera fora da CPU num lado só dá razão "_t + juce::String (preempted.ratio, 2)
+                       + " (a dos menores " + juce::String (preempted.best, 2) + "; no relógio seria "
+                       + juce::String (preempted.a / std::max (preempted.b, 1.0e-6), 1) + ")");
+    }
+
     // o prazo da exportação (ExportWait.h): com um prazo minúsculo, ela é cancelada e o relatório diz onde parou
     {
         auto& app = ctx.app;

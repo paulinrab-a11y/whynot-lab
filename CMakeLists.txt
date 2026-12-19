@@ -261,6 +261,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/BrowserFindStale.cpp
     src/app/selftest/LibraryKeySearch.cpp
     src/app/selftest/HangWatch.cpp
+    src/app/selftest/ThreadCycles.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

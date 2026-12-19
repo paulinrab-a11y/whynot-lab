@@ -1,5 +1,6 @@
 #include "RecordEngine.h"
 #include "RecordingGuide.h"
+#include "../common/FileWrite.h"
 
 namespace whynot
 {
@@ -209,7 +210,8 @@ void RecordEngine::saveSettings() const
     o->setProperty ("inputDevice", config.inputDevice);
     o->setProperty ("headphones", config.headphones);
     settingsFile().getParentDirectory().createDirectory();
-    settingsFile().replaceWithText (juce::JSON::toString (juce::var (o)));
+    // (31/12) com o gravacao.json aberto em outro programa a troca falhava calada: o ajuste de latência medido se perdia
+    writeTextFile (settingsFile(), juce::JSON::toString (juce::var (o)));
 }
 
 void RecordEngine::setAdjustMs (double ms)

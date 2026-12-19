@@ -1,5 +1,6 @@
 #include "ProjectLibrary.h"
 
+#include "../common/FileWrite.h"
 #include "../common/Text.h"
 #include "../dsp/LoudnessMeter.h"
 
@@ -1824,7 +1825,7 @@ void ProjectLibrary::saveIndex() const
     o->setProperty ("folders", folders);
 
     if (host.dataFolder.createDirectory())
-        indexFile().replaceWithText (juce::JSON::toString (root));
+        writeTextFile (indexFile(), juce::JSON::toString (root));   // (31/12) troca calada com o arquivo aberto
 }
 
 } // namespace whynot::library

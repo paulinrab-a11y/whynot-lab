@@ -1,4 +1,5 @@
 #include "KitGenerator.h"
+#include "../common/FileWrite.h"
 
 namespace whynot
 {
@@ -256,7 +257,7 @@ juce::Array<KitGenerator::Sound> KitGenerator::ensureKit (const juce::File& fold
     }
 
     if (regenerate)
-        versionFile.replaceWithText (kitVersion);
+        writeTextFile (versionFile, kitVersion);   // (31/12) troca calada: o kit seria refeito em toda abertura
 
     return sounds;
 }

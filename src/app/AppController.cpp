@@ -2,6 +2,7 @@
 #include "../ideas/Analysis.h"
 #include "AutomationRecording.h"
 #include "../automation/Macros.h"
+#include "../common/FileWrite.h"
 #include "../common/Log.h"
 #include "../dsp/FxCatalog.h"
 #include "../dsp/Master.h"
@@ -2510,7 +2511,7 @@ void AppController::setProducerTag (const juce::File& file)
     if (file == juce::File())
         store.deleteFile();
     else
-        store.replaceWithText (file.getFullPathName());
+        writeTextFile (store, file.getFullPathName());   // (31/12) troca calada com o arquivo aberto
 }
 
 juce::StringArray AppController::defaultStemTracks() const

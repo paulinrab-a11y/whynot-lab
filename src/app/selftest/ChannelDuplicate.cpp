@@ -6,6 +6,7 @@
 
 #include "SelfTestKit.h"
 #include "../../library/ProjectImport.h"
+#include "../../model/WnlFormat.h"
 
 namespace whynot::selftest
 {
@@ -151,7 +152,42 @@ void runChannelDuplicateSelfTest (SelfTestContext& ctx)
         const bool chainFollows = saved && loaded && followsOwnFilter (model.get(), otherTrack);
         app.run ("mixer.deleteChain", args ({ { "name", chainName } }));
 
+        // (31/12, leva 40) um .wnl antigo em que a trilha da cópia repete os ids dos efeitos do original (como saía antes
+        // da #195): ao abrir, os efeitos repetidos ganham ids novos, e o controlador, a automação do corte e o MIDI learn
+        // da cópia vão junto. Antes ficavam no id do efeito do original, que noutra trilha não acham nada.
+        bool fileFollows = false;
+        {
+            Project old = model.get();
+            const auto* orig = old.findMixer (track);
+            auto* dup = old.findMixer (copyTrack);
+
+            if (orig != nullptr && dup != nullptr && dup->inserts.size() == orig->inserts.size() && orig->inserts.size() >= 2)
+            {
+                const auto origFilter = orig->inserts.back().id;
+
+                for (size_t i = 0; i < dup->inserts.size(); ++i)
+                    dup->inserts[i].id = orig->inserts[i].id;
+
+                dup->inserts[dup->inserts.size() - 2].targets[0].insert = origFilter;
+                old.automation.push_back ({ "au_autoteste", { "insert", copyTrack, {}, origFilter, "cutoff" }, { { 0, 0.5f, 0.0f } }, {} });
+                old.midiMap.push_back ({ 0, 74, "insert", copyTrack, origFilter, "cutoff" });
+
+                Project opened;
+                const bool ok = wnl::fromJson (wnl::toJson (old), opened).wasOk();
+                const auto* openedDup = opened.findMixer (copyTrack);
+                const auto dupFilter = openedDup != nullptr ? openedDup->inserts.back().id : juce::String();
+                const auto* lane = opened.findLane ("au_autoteste");
+                const bool midi = std::any_of (opened.midiMap.begin(), opened.midiMap.end(), [&] (const MidiLink& l)
+                                               { return l.track == copyTrack && l.insert == dupFilter && l.cc == 74; });
+
+                fileFollows = ok && dupFilter != origFilter && followsOwnFilter (opened, copyTrack) && followsOwnFilter (opened, track)
+                              && lane != nullptr && lane->target.insert == dupFilter && midi;
+            }
+        }
+
         auto said = [] (bool ok) { return ok ? juce::String ("ok") : "solto"_t; };
+        rep.check (fileFollows, "arquivo com os ids dos efeitos repetidos noutra trilha: ao abrir, o controlador, a automação e o "_t
+                                "MIDI learn daquela trilha seguem o id novo ("_t + said (fileFollows) + ")");
         rep.check (linked && followsOwnFilter (model.get(), track) && copyFollows && importFollows && chainFollows,
                    "controlador de pico ligado ao filtro: a cópia do canal, o canal importado e a cadeia carregada movem o filtro da "
                    "trilha deles (cópia "_t + said (copyFollows) + ", importado " + said (importFollows) + ", cadeia " + said (chainFollows)

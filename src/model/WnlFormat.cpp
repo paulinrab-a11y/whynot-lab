@@ -328,11 +328,22 @@ static void normaliseMixing (Project& p)
         if ((int) m.inserts.size() > maxInserts)
             m.inserts.resize ((size_t) maxInserts);
 
+        // (31/12, leva 40) o efeito com id repetido de outra trilha ganha id novo, e as ligações desta trilha (macros e
+        // controladores) vão junto. Repetido na mesma trilha, as ligações ficam no primeiro, que é o que o motor acha.
+        std::map<juce::String, juce::String> renamed;
+        std::set<juce::String> here;
+
         for (auto& ins : m.inserts)
         {
+            const auto old = ins.id;
+
             while (ins.id.isEmpty() || insertIds.count (ins.id) > 0)
                 ins.id = makeId ("fx");
 
+            if (ins.id != old && old.isNotEmpty() && here.count (old) == 0)
+                renamed.emplace (old, ins.id);
+
+            here.insert (old);
             insertIds.insert (ins.id);
 
             if (ins.kind.isEmpty())
@@ -357,6 +368,21 @@ static void normaliseMixing (Project& p)
             if (ins.sidechain == m.id || ins.sidechain == masterTrackId || p.findMixer (ins.sidechain) == nullptr)
                 ins.sidechain = {};
         }
+
+        relinkInserts (m, renamed);
+
+        auto follow = [&] (const juce::String& track, juce::String& insert)   // automação e MIDI learn: trilha + efeito
+        {
+            if (track == m.id)
+                if (auto it = renamed.find (insert); it != renamed.end())
+                    insert = it->second;
+        };
+
+        for (auto& lane : p.automation)
+            follow (lane.target.track, lane.target.insert);
+
+        for (auto& link : p.midiMap)
+            follow (link.track, link.insert);
 
         macros::tidy (m);   // o rack (bloco 4c): só links para efeitos nativos que ficaram
 

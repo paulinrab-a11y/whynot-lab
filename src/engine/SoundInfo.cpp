@@ -1079,9 +1079,18 @@ void SoundInfoCache::save()
 
     file.getParentDirectory().createDirectory();
     juce::TemporaryFile temp (file);
+    const auto text = juce::JSON::toString (juce::var (root), juce::JSON::FormatOptions{}.withSpacing (juce::JSON::Spacing::none));
 
-    if (temp.getFile().replaceWithText (juce::JSON::toString (juce::var (root), juce::JSON::FormatOptions{}.withSpacing (juce::JSON::Spacing::none))))
-        temp.overwriteTargetFileWithTemporary();
+    if (temp.getFile().replaceWithText (text) && temp.overwriteTargetFileWithTemporary())
+        return;
+
+    // (31/12) a troca falha com o cache.json aberto em outro programa sem liberar a troca (o antivírus lendo o arquivo
+    // recém-gravado): o JUCE desiste calado em 0,5 s e o disco ficava com o cache velho. Na abertura seguinte o som
+    // parecia mudado e era lido de novo. Grava no lugar: pela metade, o load() só perde o cache.
+    juce::FileOutputStream out (file);
+
+    if (out.openedOk() && out.setPosition (0) && out.truncate().wasOk())
+        out.writeText (text, false, false, nullptr);
 }
 
 void SoundInfoCache::load()

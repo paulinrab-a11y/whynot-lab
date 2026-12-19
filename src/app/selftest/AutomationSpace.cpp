@@ -60,6 +60,33 @@ void runAutomationSpaceSelfTest (SelfTestContext& ctx)
                        + juce::String (early, 3) + ", " + juce::String (joined, 3) + ", " + juce::String (late, 3));
     }
 
+    // (31/12, leva 39) um riser de filtro: 0 -> 1 em 8 compassos com tensão 1 (segura embaixo e sobe no fim). O ponto de
+    // emenda tem tensão 0, e o resto do trecho curvo virava reta: o filtro abria muito antes.
+    {
+        auto riser = [&]
+        {
+            const auto lane = newLane();
+            app.run ("automation.setPoints", args ({ { "lane", lane }, { "points", juce::Array<juce::var> { args ({ { "t", 0 }, { "v", 0.0 }, { "tension", 1.0 } }),
+                                                                                                            point (8 * bar, 1.0) } } }));
+            return lane;
+        };
+        const float expected = (float) std::pow (0.75, 8.0);   // no compasso 6 do riser: 0,75 do tempo, 0,75^8 do caminho
+
+        const auto opened = riser();
+        const bool insertOk = app.run ("playlist.insertSpace", args ({ { "at", 4 }, { "length", 1 }, { "unit", "bars" } })).ok;
+        const float early = at (opened, 2 * bar), moved = at (opened, 7 * bar);
+
+        const auto cut = riser();
+        const bool removeOk = app.run ("playlist.removeSpace", args ({ { "from", 2 }, { "to", 3 }, { "unit", "bars" } })).ok;
+        const float pulled = at (cut, 5 * bar);
+
+        rep.check (insertOk && removeOk && std::abs (early - (float) std::pow (0.25, 8.0)) < 0.01f && std::abs (moved - expected) < 0.02f
+                       && std::abs (pulled - expected) < 0.02f,
+                   "riser com tensão: abrir um compasso no 5 e apagar o 3 deixam a curva igual (o que era o compasso 6: "_t
+                       + juce::String (moved, 3) + " e " + juce::String (pulled, 3) + ", esperado " + juce::String (expected, 3)
+                       + "; antes o resto virava reta, ~0,5)");
+    }
+
     app.run ("project.new");
 }
 

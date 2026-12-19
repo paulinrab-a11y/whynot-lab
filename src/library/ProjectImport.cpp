@@ -207,8 +207,7 @@ juce::Result importInto (Project& dest, const ImportSource& source, const Import
             mx.output = {};   // por ora o master; as saídas entre trilhas trazidas voltam abaixo
             mx.solo = mx.armed = mx.frozen = false;
 
-            for (auto& ins : mx.inserts)
-                ins.id = makeId ("fx");
+            renewInsertIds (mx);   // (31/12, leva 39) os macros e os controladores seguem os efeitos
 
             if (srcTrack != nullptr && ! srcTrack->isMaster())
                 trackIds[srcTrack->id] = mx.id;

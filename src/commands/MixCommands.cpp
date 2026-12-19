@@ -95,6 +95,7 @@ namespace
     std::vector<Insert> adoptChain (const Project& p, std::vector<Insert> chain, std::map<juce::String, juce::String>* renamed = nullptr)
     {
         std::vector<Insert> taken;
+        std::map<juce::String, juce::String> ids;
 
         for (auto& ins : chain)
         {
@@ -105,8 +106,7 @@ namespace
                 ins.id = newInsertId (p);
             while (std::any_of (taken.begin(), taken.end(), [&ins] (const Insert& t) { return t.id == ins.id; }));
 
-            if (renamed != nullptr)
-                (*renamed)[oldId] = ins.id;   // os links do rack da cadeia (bloco 4c) seguem o efeito
+            ids[oldId] = ins.id;   // os links do rack da cadeia (bloco 4c) seguem o efeito
 
             ins.sidechain = {};
 
@@ -123,6 +123,16 @@ namespace
 
             taken.push_back (ins);
         }
+
+        // (31/12, leva 39) os controladores de pico e de fórmula da cadeia seguem os efeitos também (antes ficavam no id
+        // velho: não moviam nada, e o normalise apagava a ligação)
+        for (auto& ins : taken)
+            for (auto& link : ins.targets)
+                if (auto it = ids.find (link.insert); it != ids.end())
+                    link.insert = it->second;
+
+        if (renamed != nullptr)
+            *renamed = ids;
 
         return taken;
     }

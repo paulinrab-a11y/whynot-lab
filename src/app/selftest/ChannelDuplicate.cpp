@@ -5,6 +5,7 @@
 // - canal que não existe falha; o desfazer tira a cópia e a trilha dela.
 
 #include "SelfTestKit.h"
+#include "../../library/ProjectImport.h"
 
 namespace whynot::selftest
 {
@@ -107,6 +108,56 @@ void runChannelDuplicateSelfTest (SelfTestContext& ctx)
     rep.check (model.get().findChannel (copyId) == nullptr && (int) model.get().channels.size() == channelsBefore
                    && (int) model.get().mixer.size() == mixerBefore,
                "desfazer tira a cópia e a trilha dela"_t);
+
+    // (31/12, leva 39) um controlador de pico que abre o filtro da trilha: na cópia e no importar, ele move o filtro da
+    // trilha nova. Antes ficava ligado ao id do filtro do original: não movia nada, e o abrir do projeto apagava a ligação.
+    {
+        const auto peak = app.run ("mixer.addInsert", args ({ { "track", track }, { "type", "peak" } })).value["insert"].toString();
+        const auto filter = app.run ("mixer.addInsert", args ({ { "track", track }, { "type", "filter" } })).value["insert"].toString();
+        const bool linked = app.run ("mixer.linkController", args ({ { "track", track }, { "controller", peak }, { "insert", filter },
+                                                                     { "param", "cutoff" } })).ok;
+        auto followsOwnFilter = [] (const Project& p, const juce::String& mixerId)   // o pico e o filtro são os 2 últimos
+        {
+            const auto* mx = p.findMixer (mixerId);
+
+            if (mx == nullptr || mx->inserts.size() < 2)
+                return false;
+
+            const auto& peakInsert = mx->inserts[mx->inserts.size() - 2];
+            return peakInsert.targets.size() == 1 && peakInsert.targets[0].insert == mx->inserts.back().id;
+        };
+
+        const auto copyTrack = app.run ("channel.duplicate", args ({ { "channel", ch } })).value["mixerTrack"].toString();
+        const bool copyFollows = followsOwnFilter (model.get(), copyTrack);
+
+        library::ImportSource source;
+        source.project = model.get();
+        Project dest = model.get();
+        library::ImportOptions options;
+        options.patterns.add (firstPattern);
+        library::ImportReport report;
+        const bool imported = library::importInto (dest, source, options, report).wasOk() && ! report.tracks.isEmpty();
+        bool importFollows = imported;
+
+        for (auto& t : report.tracks)
+            importFollows = importFollows && followsOwnFilter (dest, t);
+
+        // a cadeia salva (Minhas cadeias) e carregada noutra trilha: o mesmo
+        const juce::String chainName = "Autoteste pico e filtro"_t;
+        const bool saved = app.run ("mixer.saveChain", args ({ { "track", track }, { "name", chainName } })).ok;
+        const auto other = model.get().findChannel (app.run ("channel.addSynth").value["channel"].toString());
+        const auto otherTrack = other != nullptr ? other->output : juce::String();
+        const bool loaded = app.run ("mixer.loadChain", args ({ { "track", otherTrack }, { "name", chainName } })).ok;
+        const bool chainFollows = saved && loaded && followsOwnFilter (model.get(), otherTrack);
+        app.run ("mixer.deleteChain", args ({ { "name", chainName } }));
+
+        auto said = [] (bool ok) { return ok ? juce::String ("ok") : "solto"_t; };
+        rep.check (linked && followsOwnFilter (model.get(), track) && copyFollows && importFollows && chainFollows,
+                   "controlador de pico ligado ao filtro: a cópia do canal, o canal importado e a cadeia carregada movem o filtro da "
+                   "trilha deles (cópia "_t + said (copyFollows) + ", importado " + said (importFollows) + ", cadeia " + said (chainFollows)
+                       + "; antes ficavam ligados ao filtro do original)");
+    }
+
     app.run ("project.new");
 }
 

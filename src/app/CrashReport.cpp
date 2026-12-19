@@ -149,6 +149,7 @@ const char* describeCode (std::uint32_t code) noexcept
         case codeTerminate:         return "std::terminate";
         case codeAbort:             return "abort";
         case codeTest:              return "registro de teste (o app não caiu)";
+        case codeHang:              return "travou: a thread parou de andar (a pilha é onde ela estava)";
         default:                    break;
     }
 
@@ -164,6 +165,7 @@ const char* kindOf (std::uint32_t code) noexcept
         case codeTerminate:         return "terminate";
         case codeAbort:             return "abort";
         case codeTest:              return "teste";
+        case codeHang:              return "travou";
         default:                    break;
     }
 
@@ -1257,6 +1259,43 @@ std::filesystem::path CrashReport::writeTestReport (const std::filesystem::path&
     }
 }
 
+std::filesystem::path CrashReport::writeHangReport (unsigned long threadId)
+{
+    if (! g.installed || threadId == GetCurrentThreadId())
+        return {};
+
+    const HANDLE thread = OpenThread (THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, threadId);
+
+    if (thread == nullptr)
+        return {};
+
+    std::filesystem::path written;
+
+    if (SuspendThread (thread) != (DWORD) -1)
+    {
+        CONTEXT context = {};
+        context.ContextFlags = CONTEXT_FULL;
+
+        if (GetThreadContext (thread, &context))
+        {
+            EXCEPTION_RECORD record = {};
+            record.ExceptionCode = crashtext::codeHang;
+           #if defined (_M_X64)
+            record.ExceptionAddress = reinterpret_cast<void*> (context.Rip);
+           #endif
+
+            EXCEPTION_POINTERS pointers = { &record, &context };
+            writeCrashGuarded (&pointers, threadId);
+            written = std::filesystem::path (g.folder) / (std::string (g.stem) + ".txt");
+        }
+
+        ResumeThread (thread);
+    }
+
+    CloseHandle (thread);
+    return written;
+}
+
 void CrashReport::prune (const std::filesystem::path& folder, std::size_t keep)
 {
     pruneOld (folder, keep);
@@ -1287,6 +1326,7 @@ int CrashReport::runWatcher (const std::string&, const std::string&, const std::
 void CrashReport::setLogFile (const std::filesystem::path&)      {}
 void CrashReport::setAudioDevice (const std::string&)            {}
 std::filesystem::path CrashReport::writeTestReport (const std::filesystem::path&)   { return {}; }
+std::filesystem::path CrashReport::writeHangReport (unsigned long)                  { return {}; }
 void CrashReport::prune (const std::filesystem::path&, std::size_t)                 {}
 void CrashReport::guardThisThreadStack() noexcept                {}
 std::filesystem::path CrashReport::defaultFolder()               { return {}; }

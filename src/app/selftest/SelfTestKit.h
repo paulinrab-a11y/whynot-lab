@@ -179,6 +179,22 @@ void runReverseGainCurveSelfTest (SelfTestContext&);   // inverter espelha a cur
 void runAutomationSpaceSelfTest (SelfTestContext&);   // abrir e apagar espaço com automação (29/12, leva 31)
 void runBrowserFindStaleSelfTest (SelfTestContext&);   // navegador com som que mudou no disco (29/12, leva 31)
 void runLibraryKeySearchSelfTest (SelfTestContext&);   // busca de projetos por tom com bemol e maj (29/12, leva 31)
+
+/** (30/12, leva 32) O vigia do autoteste: se o relatório passa `limit` sem linha nova (a volta inteira leva uns
+    17 min, uma linha a cada 0,3 s), a thread principal travou. O vigia grava a pilha dela e um minidump com todas
+    as threads (CrashReport::writeHangReport, na pasta quedas ao lado do relatório), escreve a falha no relatório
+    e encerra o processo com código 1, em vez de deixar o autoteste parado até alguém matar. Crie na thread
+    principal, antes de tudo. */
+class HangWatch
+{
+public:
+    explicit HangWatch (const juce::File& report, juce::RelativeTime limit = juce::RelativeTime::minutes (10));
+    ~HangWatch();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+};
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

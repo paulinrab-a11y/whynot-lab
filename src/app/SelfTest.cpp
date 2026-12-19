@@ -21,6 +21,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
 
     Report rep;
     rep.file = reportFile;
+    HangWatch hangWatch (reportFile);   // (30/12) travou: registra a pilha e falha em vez de ficar parado
     workFolder.deleteRecursively();
     workFolder.createDirectory();
 

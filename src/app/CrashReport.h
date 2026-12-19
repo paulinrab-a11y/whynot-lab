@@ -65,6 +65,11 @@ struct CrashReport
         não instalado). */
     static std::filesystem::path writeTestReport (const std::filesystem::path& folder);
 
+    /** (30/12) A thread `threadId` deste processo travou: pausa ela, grava o registro com a pilha dela (código
+        codeHang) e o minidump com todas as threads, e solta de novo. Vai para a pasta do install(). Para o vigia
+        do autoteste, que chama de outra thread. Devolve o `.txt` (vazio se não instalado ou sem a thread). */
+    static std::filesystem::path writeHangReport (unsigned long threadId);
+
     /** Apaga as quedas mais antigas da pasta, deixando as `keep` mais novas (o install() faz isso). */
     static void prune (const std::filesystem::path& folder, std::size_t keep);
 
@@ -117,6 +122,7 @@ namespace crashtext
     constexpr std::uint32_t codeAbort            = 0xE0574E03u;
     constexpr std::uint32_t codeInvalidParameter = 0xC0000417u;   // STATUS_INVALID_CRUNTIME_PARAMETER
     constexpr std::uint32_t codeTest             = 0xE0574E04u;   // CrashReport::writeTestReport
+    constexpr std::uint32_t codeHang             = 0xE0574E05u;   // CrashReport::writeHangReport (30/12)
 
     constexpr int logTailLines = 50;   // linhas do fim do log que entram no .txt
 

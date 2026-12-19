@@ -12,6 +12,7 @@
 #include "../../src/common/Log.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -526,6 +527,18 @@ static int runChild (const std::string& kind, const fs::path& folder)
     else if (kind == "invalid")     { volatile std::FILE* f = nullptr; std::fclose (const_cast<std::FILE*> (f)); }
     else if (kind == "fastfail")    __fastfail (7);   // (29/12) FAST_FAIL_FATAL_APP_EXIT: o Windows encerra sem chamar o filtro
     else if (kind == "none")        return 0;
+    else if (kind == "hang-report")
+    {
+        // (30/12) o vigia do autoteste: uma thread parada numa espera, e outra grava o registro dela sem derrubar nada
+        std::atomic<unsigned long> stuck { 0 };
+        std::thread ([&stuck] { stuck = GetCurrentThreadId(); Sleep (INFINITE); }).detach();
+
+        while (stuck == 0)
+            Sleep (1);
+
+        Sleep (50);   // já dentro do Sleep
+        return CrashReport::writeHangReport (stuck).empty() ? 93 : 0;
+    }
 
     return 92;   // não caiu
 }
@@ -681,6 +694,21 @@ static void testChildren (const fs::path& work)
         fs::create_directories (folder);
         CHECK (runSelf ("none", folder) == 0, "instalar o registro não muda a saída normal");
         CHECK (! fs::exists (folder / "quedas"), "sem queda, nem a pasta de quedas é criada");
+    }
+
+    std::printf ("Processo filho: thread travada (o vigia do autoteste)\n");
+    {
+        const auto folder = work / "hang-report";
+        fs::create_directories (folder);
+        CHECK (runSelf ("hang-report", folder) == 0, "o registro da thread parada foi gravado e o processo seguiu");
+
+        const auto crash = CrashReport::lastCrash (folder / "quedas", false);
+        const auto text = readAll (crash.textFile);
+        const auto dump = readAll (crash.dumpFile);
+        CHECK (crash.found && crash.code == "0xE0574E05" && crash.kind == "travou" && contains (text, "  00 0x")
+                 && dump.size() > 1000 && dump.compare (0, 4, "MDMP") == 0,
+               "o .txt diz que travou (código %s, tipo \"%s\") com a pilha da thread parada, e o .dmp nasceu (%u KB)",
+               crash.code.c_str(), crash.kind.c_str(), (unsigned) (dump.size() / 1024));
     }
 
     std::printf ("Rodízio das quedas na instalação\n");

@@ -267,7 +267,8 @@ struct RecordedNote
 struct PatternTarget
 {
     int patternTicks = 3840;                    // tamanho do padrão
-    int loopTicks = 0;                          // 0 = sem loop; senão a linha do tempo volta ao 0 a cada loopTicks
+    int loopTicks = 0;                          // 0 = sem loop; senão a linha do tempo volta a loopStartTicks a cada loopTicks
+    int loopStartTicks = 0;                     // (31/12) onde a volta recomeça: a seleção de tempo no SONG
     std::vector<std::pair<int, int>> blocks;    // modo SONG: blocos do padrão na playlist (início, duração), em ticks
 };
 
@@ -312,23 +313,31 @@ inline std::vector<RecordedNote> notesForPattern (const std::vector<NoteEvent>& 
 
     for (auto& s : spans)
     {
-        if (s.start < regionStart || s.start >= regionEnd)
-            continue;
-
-        const double end = std::min (s.end, regionEnd);
         auto startTick = (int64_t) std::llround (tempo.toTicks (s.start));
-        const auto lengthTicks = std::max<int64_t> (1, std::llround (tempo.toTicks (end)) - startTick);
 
         if (startTick < 0)
             continue;
 
+        // (31/12) a volta antes do punch: o tempo das notas segue reto, e o punch vale em cada volta (como no
+        // loopPasses do áudio). Antes, toda nota da volta 2 em diante caía depois do punch out e sumia.
         int pass = 0;
+        double shift = 0.0;   // segundos entre a nota tocada e o lugar dela na volta
 
-        if (target.loopTicks > 0)
+        if (target.loopTicks > 0 && startTick >= target.loopStartTicks)
         {
-            pass = (int) (startTick / target.loopTicks);
-            startTick %= target.loopTicks;
+            const auto into = startTick - target.loopStartTicks;
+            pass = (int) (into / target.loopTicks);
+            startTick = target.loopStartTicks + into % target.loopTicks;
+            shift = s.start - tempo.toSeconds ((double) startTick);
         }
+
+        const double start = s.start - shift;
+
+        if (start < regionStart || start >= regionEnd)
+            continue;
+
+        const double end = std::min (s.end - shift, regionEnd);
+        const auto lengthTicks = std::max<int64_t> (1, std::llround (tempo.toTicks (end)) - startTick);
 
         int64_t anchor = 0;
 

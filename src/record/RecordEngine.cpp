@@ -854,6 +854,14 @@ juce::Result RecordEngine::begin (const Project& p, const juce::String& liveChan
 
     s.target.loopTicks = p.loop ? (p.songMode ? p.songEndTicks() : s.target.patternTicks) : 0;
 
+    // (31/12) com a volta conhecida (a seleção de tempo no loop), as notas dão a volta nela, não no 0: no SONG com
+    // seleção, todas as voltas viravam a volta 0
+    if (s.target.loopTicks > 0 && s.passEnd < record::noLimit && s.passEnd > s.loopStart)
+    {
+        s.target.loopStartTicks = (int) std::llround (s.tempo.toTicks (s.loopStart));
+        s.target.loopTicks = std::max (1, (int) std::llround (s.tempo.toTicks (s.passEnd)) - s.target.loopStartTicks);
+    }
+
     // Áudio: o take vai para um arquivo novo; o nome do canal segue o da trilha ("Voz take 2")
     juce::String audioProblem;
 

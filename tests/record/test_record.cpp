@@ -162,9 +162,21 @@ int main()
                    "na volta do loop cai no tick 1920; sem desligar, vai até o fim da gravação");
         }
 
-        // punch: só as que começam entre os ticks 900 e 3000
+        // punch: só as que começam entre os ticks 900 e 3000, em cada volta (31/12: a da volta 1, no tick 1920, ficava fora)
         const auto punched = notesForPattern (ev, tempo.toSeconds (6000), tempo.toSeconds (900), tempo.toSeconds (3000), tempo, pat);
-        CHECK (punched.size() == 1 && punched[0].start == 960, "punch deixa só a nota do meio");
+        CHECK (punched.size() == 2 && punched[0].start == 960 && punched[0].pass == 0 && punched[1].start == 1920 && punched[1].pass == 1,
+               "punch em cada volta: a nota do meio da volta 0 e a da volta 1 (%d notas)", (int) punched.size());
+
+        // (31/12) SONG com seleção em loop (compassos 3 e 4): a volta recomeça no 7680, e cada volta tem o seu número
+        PatternTarget selection;
+        selection.patternTicks = 3840;
+        selection.loopStartTicks = 7680;
+        selection.loopTicks = 3840;
+        const auto passes = notesForPattern ({ { tempo.toSeconds (7680 + 960), 60, 100, true }, { tempo.toSeconds (7680 + 1200), 60, 0, false },
+                                               { tempo.toSeconds (11520 + 960), 62, 100, true }, { tempo.toSeconds (11520 + 1200), 62, 0, false } },
+                                             tempo.toSeconds (15360), -noLimit, noLimit, tempo, selection);
+        CHECK (passes.size() == 2 && passes[0].pass == 0 && passes[1].pass == 1 && passes[1].start == 960 && passes[1].length == 240,
+               "loop na seleção: a segunda volta é a volta 1, no tick 960 do padrão");
 
         // nota que passa do fim do padrão é cortada no fim
         PatternTarget noLoop;

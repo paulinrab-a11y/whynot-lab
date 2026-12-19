@@ -85,6 +85,9 @@ public:
         // que sobra é cortado (abaixo de -90 dBFS); sem ele (os stems), todos ficam do mesmo tamanho.
         double tailSeconds = 0.0;
         bool trimTail = true;
+
+        // (30/12) avisar do clipe mesmo no WAV em float: o do meio do OGG, que o player corta acima de 0 dB ao tocar
+        bool warnClip = false;
     };
 
     static std::unique_ptr<RenderJob> prepare (te::Engine&, SampleCache&, const Project&, const juce::File& projectFolder,

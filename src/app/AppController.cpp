@@ -2663,6 +2663,7 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
         RenderJob::Settings rs = range;
         rs.sampleRate = request.sampleRate;
         rs.bitDepth = 32;
+        rs.warnClip = true;   // (30/12) o OGG estourado avisa, como o WAV e o FLAC
         steps.push_back ({ "Exportando OGG"_t,
                            [this, snapshot, folder, loops, song, wav, rs] (juce::Result& error)
                            { return RenderJob::prepare (engine, cache, snapshot, folder, song, loops, wav, catalog.get(), rs, error); },

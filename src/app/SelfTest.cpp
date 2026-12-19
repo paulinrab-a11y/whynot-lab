@@ -142,6 +142,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runLibraryKeySearchSelfTest (ctx);
     runMidiBendRestSelfTest (ctx);
     runExportRangeTailSelfTest (ctx);
+    runOggClipWarningSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

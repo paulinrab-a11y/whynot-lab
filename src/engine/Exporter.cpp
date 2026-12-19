@@ -268,7 +268,7 @@ std::unique_ptr<RenderJob> RenderJob::prepare (te::Engine& engine, SampleCache& 
     params.canRenderInMono = false;
     params.checkNodesForAudio = false;   // padrão vazio exporta silêncio, em vez de falhar
     params.ditheringEnabled = params.bitDepth == 16;   // 16 bits: ruído de dither em vez de distorção de quantização
-    job->checkClip = params.bitDepth != 32;   // em float o arquivo guarda acima de 0 dB; em 16 e 24 bits, corta
+    job->checkClip = params.bitDepth != 32 || settings.warnClip;   // em float o arquivo guarda acima de 0 dB; em 16 e 24 bits, corta
 
     job->renderStatus = std::make_unique<te::Edit::ScopedRenderStatus> (*job->edit, true);
     job->task = te::render_utils::createRenderTask (params, "Exportar WAV", &job->progress, nullptr);

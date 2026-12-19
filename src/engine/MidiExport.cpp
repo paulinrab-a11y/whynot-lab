@@ -110,6 +110,16 @@ juce::Result writeMidiFile (const Project& p, bool song, int loops, const juce::
         if (range != 2)
             addBendRange (seq, range);
 
+        // (30/12) o descanso, como o restPitch/restMod do projetor: num canal que tem curva em algum bloco, o bloco sem
+        // curva zera o pitch wheel e o CC1 no começo da primeira nota (antes, o bloco seguinte a um que terminou dobrado
+        // saía desafinado no arquivo)
+        auto hasCurve = [] (const std::vector<Note>& notes, curves::Kind k)
+        {
+            return std::any_of (notes.begin(), notes.end(), [k] (const Note& n) { return ! curves::of (n, k).empty() && n.length > 0; });
+        };
+        const bool anyPitch = std::any_of (blocks.begin(), blocks.end(), [&] (const auto& b) { return hasCurve (b.second, curves::Kind::pitch); });
+        const bool anyMod = std::any_of (blocks.begin(), blocks.end(), [&] (const auto& b) { return hasCurve (b.second, curves::Kind::mod); });
+
         for (auto& [start, notes] : blocks)
         {
             // as curvas: as mesmas contas do projetor (o que toca é o que sai). Antes das notas: no mesmo tick, o
@@ -119,6 +129,17 @@ juce::Result writeMidiFile (const Project& p, bool song, int loops, const juce::
 
             for (auto& e : curves::controlEvents (notes, curves::Kind::mod))
                 seq.addEvent (juce::MidiMessage::controllerEvent (1, 1, e.value), start + e.t);
+
+            if (! notes.empty())
+            {
+                const int first = std::min_element (notes.begin(), notes.end(), [] (const Note& a, const Note& b) { return a.start < b.start; })->start;
+
+                if (anyPitch && ! hasCurve (notes, curves::Kind::pitch))
+                    seq.addEvent (juce::MidiMessage::pitchWheel (1, 8192), start + first);
+
+                if (anyMod && ! hasCurve (notes, curves::Kind::mod))
+                    seq.addEvent (juce::MidiMessage::controllerEvent (1, 1, 0), start + first);
+            }
 
             // Na mesma tecla, a nota não pode passar do começo da próxima: o note-off atrasado (legato do
             // slide) cortaria a nota nova no programa que lê o MIDI.

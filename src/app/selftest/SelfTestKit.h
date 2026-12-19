@@ -195,6 +195,8 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl;
 };
+
+void runMidiBendRestSelfTest (SelfTestContext&);   // MIDI: o bloco sem curva não herda o bend do anterior (30/12, leva 32)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

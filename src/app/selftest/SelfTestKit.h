@@ -209,6 +209,7 @@ void runExportDirectTailSelfTest (SelfTestContext&);   // exportar sem backgroun
 void runPluginDuplicateStateSelfTest (SelfTestContext&);   // duplicar canal VST3 leva o timbre que está tocando (31/12, leva 33)
 void runReportLockedSelfTest (SelfTestContext&);   // o relatório anda com outro programa lendo o arquivo (31/12, leva 33)
 void runSoundCacheLockedSelfTest (SelfTestContext&);   // o cache de BPM e tom grava com o cache.json aberto (31/12, leva 34)
+void runTakeLockedSelfTest (SelfTestContext&);   // o take grava por cima de um arquivo aberto (31/12, leva 35)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

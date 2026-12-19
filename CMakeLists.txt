@@ -278,6 +278,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/ReportLocked.cpp
     src/app/selftest/OpenWithoutDelete.cpp
     src/app/selftest/SoundCacheLocked.cpp
+    src/app/selftest/TakeLocked.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

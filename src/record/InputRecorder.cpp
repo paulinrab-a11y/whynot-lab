@@ -1,4 +1,5 @@
 #include "InputRecorder.h"
+#include "../common/FileWrite.h"
 
 namespace whynot::record
 {
@@ -169,10 +170,18 @@ juce::Result InputRecorder::start (const juce::File& file, double sampleRate, in
         return juce::Result::fail ("Não consegui criar a pasta "_t + file.getParentDirectory().getFullPathName());
 
     file.deleteFile();
-    std::unique_ptr<juce::OutputStream> stream (file.createOutputStream().release());
+    auto opened = file.createOutputStream();
 
-    if (stream == nullptr)
+    if (opened == nullptr)
         return juce::Result::fail ("Não consegui criar o arquivo "_t + file.getFullPathName());
+
+    // (31/12) o take antigo pode ter ficado (aberto em outro programa, o apagar falhou): o stream abre no FIM dele e o
+    // take novo ia depois dos bytes velhos, com o cabeçalho do WAV no meio. Grava do começo, sem o que havia.
+    if (opened->getPosition() != 0 && ! (opened->setPosition (0) && opened->truncate().wasOk()))
+        return juce::Result::fail ("Não consegui gravar por cima do take antigo em "_t + file.getFullPathName()
+                                   + " (aberto em outro programa?)"_t);
+
+    std::unique_ptr<juce::OutputStream> stream (opened.release());
 
     auto* rawStream = stream.get();   // o writer fica dono do stream; o escritor usa para o FlushFileBuffers
     juce::WavAudioFormat wav;
@@ -219,10 +228,7 @@ juce::Result InputRecorder::start (const juce::File& file, double sampleRate, in
         o->setProperty ("track", takeInfo.trackName);
         o->setProperty ("startedAt", juce::Time::getCurrentTime().toISO8601 (true));
 
-        juce::TemporaryFile temp (markerFile);
-
-        if (temp.getFile().replaceWithText (juce::JSON::toString (json), false, false, "\n"))
-            temp.overwriteTargetFileWithTemporary();
+        writeTextFile (markerFile, juce::JSON::toString (json));   // (31/12) com o marcador velho aberto, a troca falhava calada
     }
     writer->startThread (juce::Thread::Priority::high);
 

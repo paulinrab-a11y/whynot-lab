@@ -145,6 +145,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runOggClipWarningSelfTest (ctx);
     runExportDirectTailSelfTest (ctx);
     runPluginDuplicateStateSelfTest (ctx);
+    runReportLockedSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

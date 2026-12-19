@@ -18,8 +18,19 @@ void Report::section (const juce::String& title)
 
 void Report::flush() const
 {
-    if (file != juce::File())
-        file.replaceWithText (lines.joinIntoString (juce::newLine) + juce::newLine);
+    if (file == juce::File())
+        return;
+
+    if (written == 0)
+        file.deleteFile();   // a volta nova começa num arquivo vazio
+
+    juce::String added;
+
+    for (int i = written; i < lines.size(); ++i)
+        added << lines[i] << juce::newLine;
+
+    if (added.isEmpty() || file.appendText (added, false, false, nullptr))
+        written = lines.size();
 }
 
 juce::var args (std::initializer_list<std::pair<const char*, juce::var>> kv)

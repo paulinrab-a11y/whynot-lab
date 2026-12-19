@@ -19,8 +19,14 @@ struct Report
     void check (bool ok, const juce::String& what);
     void section (const juce::String& title);
 
-    // grava a cada linha: se o processo cair no meio, o relatório mostra até onde chegou
+    // grava a cada linha: se o processo cair no meio, o relatório mostra até onde chegou. (31/12) Acrescenta só as
+    // linhas novas: reescrever o arquivo inteiro troca ele por um temporário, e a troca falha enquanto outro programa
+    // o tem aberto (quem lê o relatório, o antivírus); o JUCE tentava 5 vezes em 0,5 s e desistia calado. O
+    // relatório parava de andar e o autoteste seguia lento, linha a linha: era o "travou" da contagem (leva 32).
     void flush() const;
+
+private:
+    mutable int written = 0;   // linhas já gravadas no arquivo
 };
 
 /** O que todas as áreas recebem. Os dois últimos campos passam o resultado de uma área para outra. */
@@ -201,6 +207,7 @@ void runExportRangeTailSelfTest (SelfTestContext&);   // exportar um trecho que 
 void runOggClipWarningSelfTest (SelfTestContext&);   // OGG estourado avisa (30/12, leva 32)
 void runExportDirectTailSelfTest (SelfTestContext&);   // exportar sem background: a cauda e o aviso do clipe (31/12, leva 33)
 void runPluginDuplicateStateSelfTest (SelfTestContext&);   // duplicar canal VST3 leva o timbre que está tocando (31/12, leva 33)
+void runReportLockedSelfTest (SelfTestContext&);   // o relatório anda com outro programa lendo o arquivo (31/12, leva 33)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

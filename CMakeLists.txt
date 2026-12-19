@@ -265,6 +265,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/MidiBendRest.cpp
     src/app/selftest/ExportRangeTail.cpp
     src/app/selftest/OggClipWarning.cpp
+    src/app/selftest/PluginDuplicateState.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

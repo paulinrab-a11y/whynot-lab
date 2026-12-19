@@ -133,10 +133,12 @@ std::vector<CommandRegistry::Field> CommandRegistry::compileSchema (const juce::
 namespace
 {
     // Comandos que tiram um plugin do motor: o estado vivo dele precisa ir para o modelo antes da foto do desfazer.
+    // (31/12) E os que copiam o estado do modelo: duplicar o canal copiava o timbre da última leitura (o do salvar),
+    // não o que estava tocando.
     bool removesPlugins (const juce::String& id)
     {
         return id == "channel.remove" || id == "mixer.removeInsert" || id == "mixer.removeTrack" || id == "mixer.ungroup"
-            || id == "project.cleanup";
+            || id == "project.cleanup" || id == "channel.duplicate";
     }
 
     // Número que não é finito em qualquer nível de uma lista ou de um objeto (as notas de um pianoroll.addNotes,

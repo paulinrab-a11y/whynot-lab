@@ -200,6 +200,7 @@ void runMidiBendRestSelfTest (SelfTestContext&);   // MIDI: o bloco sem curva n�
 void runExportRangeTailSelfTest (SelfTestContext&);   // exportar um trecho que passa do último bloco (30/12, leva 32)
 void runOggClipWarningSelfTest (SelfTestContext&);   // OGG estourado avisa (30/12, leva 32)
 void runExportDirectTailSelfTest (SelfTestContext&);   // exportar sem background: a cauda e o aviso do clipe (31/12, leva 33)
+void runPluginDuplicateStateSelfTest (SelfTestContext&);   // duplicar canal VST3 leva o timbre que está tocando (31/12, leva 33)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

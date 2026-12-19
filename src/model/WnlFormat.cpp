@@ -3677,12 +3677,19 @@ juce::File keepOlderSchema (const juce::File& file, juce::String* error)
     if (version < 1 || version >= currentSchemaVersion)
         return {};
 
-    const auto backup = history.getChildFile (file.getFileNameWithoutExtension() + " (esquema " + juce::String (version) + ").wnl");
+    const auto name = file.getFileNameWithoutExtension() + " (esquema " + juce::String (version) + ")";
+    const auto first = history.getChildFile (name + ".wnl");
 
-    if (! backup.existsAsFile() && ! (backup.getParentDirectory().createDirectory() && file.copyFileTo (backup)))
-        return failed (backup);
+    // (31/12) a cópia que já existe só vale se for este mesmo original: o arquivo voltou a ser gravado no esquema velho
+    // (por um app antigo) e salvar aqui apagava essa versão sem cópia. Como no "app mais novo" acima: outro nome.
+    if (first.existsAsFile() && first.hasIdenticalContentTo (file))
+        return first;
 
-    return backup;
+    if (! history.createDirectory())
+        return failed (history);
+
+    const auto backup = history.getNonexistentChildFile (name, ".wnl", false);
+    return file.copyFileTo (backup) ? backup : failed (backup);
 }
 
 juce::Result save (Project& p, const juce::File& file, bool collectSamples, const juce::File& previousFolder, SaveReport* report)

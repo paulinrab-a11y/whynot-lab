@@ -226,6 +226,14 @@ void runCompositionSelfTest (SelfTestContext& ctx)
                        && oldFile.loadFileAsString().contains (currentTag),
                    "salvar converte para o esquema atual e guarda o original em history/"_t);
 
+        // (31/12) o arquivo volta ao esquema 2 com outro conteúdo (um app antigo gravou por cima): a cópia velha não serve
+        const auto oldJson2 = oldJson.replace ("\"offset\": 800", "\"offset\": 1600");
+        oldFile.replaceWithText (oldJson2, false, false, "\n");
+        const auto second = wnl::keepOlderSchema (oldFile);
+        rep.check (second.existsAsFile() && second != backup && second.loadFileAsString() == oldJson2 && backup.loadFileAsString() == oldJson,
+                   "o mesmo arquivo de novo no esquema 2, com outra versão: ganha outra cópia ("_t + second.getFileName()
+                       + ") e a primeira fica como estava");
+
         // Esquema 3 (antes do canal synth): abre igual e, ao salvar no 4, o original fica em history/.
         const auto json3 = currentJson.replace (currentTag, "\"schemaVersion\": 3");
         const auto file3 = workFolder.getChildFile ("Esquema 3").getChildFile ("Esquema 3.wnl");

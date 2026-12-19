@@ -356,13 +356,26 @@ inline int nearestGridLine (int t, int gridTicks)
 /** Quantizar com força (10/12; docs/fl-x-whynot-2026-12.md 2.2): o início de cada nota anda `strength` (0 a 1) do
     caminho até a linha da grade mais perto; com `ends`, o fim também (a nota nunca fica menor que 1/4 da grade).
     strength 1 = encaixa de vez, 0,5 = metade do caminho (aperta sem perder o balanço). Devolve quantas notas mudaram. */
-inline int quantize (std::vector<Note>& notes, const std::set<int>& ids, int gridTicks, float strength, bool ends)
+inline int quantize (std::vector<Note>& notes, const std::set<int>& ids, int gridTicks, float strength, bool ends, int patternTicks = 0)
 {
     if (gridTicks < 1)
         return 0;
 
     const float k = juce::jlimit (0.0f, 1.0f, strength);
     const auto toward = [gridTicks, k] (int t) { return t + juce::roundToInt ((float) (nearestGridLine (t, gridTicks) - t) * k); };
+
+    // (31/12) o começo nunca vai para o fim do padrão: a nota tocada um pouco antes do fim caía na linha do fim, fora
+    // do padrão, e ele crescia um compasso (o loop de 4 virava de 5). Fica na última linha de dentro.
+    const auto startToward = [&] (int t)
+    {
+        int line = nearestGridLine (t, gridTicks);
+
+        while (patternTicks > 0 && line >= patternTicks && t < patternTicks && line - gridTicks >= 0)
+            line -= gridTicks;
+
+        return t + juce::roundToInt ((float) (line - t) * k);
+    };
+
     int changed = 0;
 
     for (auto& n : notes)
@@ -370,7 +383,7 @@ inline int quantize (std::vector<Note>& notes, const std::set<int>& ids, int gri
         if (! picked (ids, n))
             continue;
 
-        const int start = juce::jmax (0, toward (n.start));
+        const int start = juce::jmax (0, startToward (n.start));
         const int length = ends ? juce::jmax (juce::jmax (1, gridTicks / 4), toward (n.end()) - start) : n.length;
 
         if (start != n.start || length != n.length)

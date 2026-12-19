@@ -151,6 +151,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runSessionMarkerLockedSelfTest (ctx);
     runSettingsLockedSelfTest (ctx);
     runPluginMissingNoticeSelfTest (ctx);
+    runQuantizeEdgeSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

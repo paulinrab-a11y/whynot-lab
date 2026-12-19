@@ -659,7 +659,7 @@ void registerCompositionCommands (CommandRegistry& r)
                          return CommandResult::fail ("Grade desconhecida: "_t + rate + ". Use 1/4, 1/8, 1/8t, 1/16, 1/16t, 1/32 ou 1/32t."_t);
 
                      changed = notetools::quantize (notes, ids, grids.at (rate), (float) params::number (a, "amount", 1.0),
-                                                    params::boolean (a, "ends", false));
+                                                    params::boolean (a, "ends", false), pat->lengthTicks());
                  }
                  else if (op == "humanize")
                  {

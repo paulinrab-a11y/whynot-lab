@@ -96,6 +96,30 @@ inline float laneValueAt (const AutomationLane& lane, int t)
     return automation::positionAt (pts, t, 0.0f);
 }
 
+/** (31/12, leva 39) O trecho com tensão que passa por `cut` vira retas curtas que seguem a curva (o bake, erro abaixo de
+    1% do knob), como no replaceRange. Abrir ou apagar espaço corta a curva ali e põe pontos de emenda de tensão 0: sem
+    isso, o resto do trecho curvo virava reta (um riser de filtro abria muito antes). */
+inline void bakeAcross (AutomationLane& lane, int cut)
+{
+    auto& pts = lane.points;
+
+    for (size_t i = 0; i + 1 < pts.size(); ++i)
+    {
+        if (! (pts[i].t < cut && cut < pts[i + 1].t && std::abs (pts[i].tension) >= 1.0e-4f))
+            continue;
+
+        const auto piece = automation::bake ({ { pts[i].t, pts[i].v, pts[i].tension }, { pts[i + 1].t, pts[i + 1].v, 0.0f } });
+        std::vector<AutomationPoint> between;
+
+        for (size_t k = 1; k + 1 < piece.size(); ++k)
+            between.push_back ({ piece[k].t, piece[k].v, 0.0f });
+
+        pts[i].tension = 0.0f;
+        pts.insert (pts.begin() + (std::ptrdiff_t) i + 1, between.begin(), between.end());
+        return;
+    }
+}
+
 /** O que um trecho de tempo mexeu: blocos cortados, apagados e deslocados. */
 struct SpaceEdit
 {
@@ -131,8 +155,10 @@ inline SpaceEdit removeSpace (Project& p, int from, int to)
     for (auto& lane : p.automation)
     {
         // (29/12) pontos de emenda: antes do trecho a curva soa como antes, e depois dele continua do valor que tinha
-        // em `to` (só apagar os pontos fazia a curva ir em rampa por cima do corte)
-        // shortcut: a emenda tem tensão 0; um trecho curvo cortado pela emenda vira quase-reta até ela
+        // em `to` (só apagar os pontos fazia a curva ir em rampa por cima do corte). (31/12) A emenda tem tensão 0: o
+        // trecho curvo que ela corta vira retas antes, e o que fica soa como antes.
+        bakeAcross (lane, from - 1);
+        bakeAcross (lane, to);
         const bool hasPoints = ! lane.points.empty();
         const float beforeCut = hasPoints ? laneValueAt (lane, from - 1) : 0.0f, atEnd = hasPoints ? laneValueAt (lane, to) : 0.0f;
         const bool pointAtEnd = std::any_of (lane.points.begin(), lane.points.end(), [to] (const AutomationPoint& pt) { return pt.t == to; });
@@ -208,7 +234,9 @@ inline bool insertSpace (Project& p, int at, int length, SpaceEdit& e)
     for (auto& lane : p.automation)
     {
         // (29/12) a curva para em `at` e fica parada no espaço novo; o resto anda junto (antes o trecho que passava
-        // por `at` esticava, e a curva antes de `at` mudava)
+        // por `at` esticava, e a curva antes de `at` mudava). (31/12) O trecho curvo que passa por `at` vira retas antes:
+        // o ponto de emenda tem tensão 0, e o resto da curva virava reta.
+        bakeAcross (lane, at);
         const bool crosses = std::any_of (lane.points.begin(), lane.points.end(), [at] (const AutomationPoint& pt) { return pt.t < at; })
                              && std::any_of (lane.points.begin(), lane.points.end(), [at] (const AutomationPoint& pt) { return pt.t > at; });
         const bool pointAt = std::any_of (lane.points.begin(), lane.points.end(), [at] (const AutomationPoint& pt) { return pt.t == at; });

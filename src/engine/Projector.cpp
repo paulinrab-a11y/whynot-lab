@@ -11,6 +11,7 @@
 #include "../dsp/Master.h"
 
 #include <map>
+#include <set>
 #include <tuple>
 
 // O esticar do áudio (PlaylistItem::stretch) usa o signalsmith-stretch do Tracktion, ligado no CMakeLists.txt.
@@ -1717,26 +1718,59 @@ void Projector::planSolo (const Project& p)
 
     // Com solo ativo, toca o que chega numa trilha em solo pela saída ou por envio: a voz que manda para
     // o bus de reverb em solo continua tocando (como no FL, com a voz seca junto; revisão de 22/10).
+    // (31/12) antes, cada pergunta chamava o reaches para cada trilha em solo, e as perguntas se repetiam por trilha,
+    // por passada e por canal: com 128 trilhas em solo o plano (que roda em todo sync) levava 108 ms (agora, 2 ms). Agora é
+    // uma caminhada só por pergunta: tudo que o som de `from` alcança pela saída e pelos envios (sem sidechain).
+    auto downstream = [&p] (const juce::String& from)
+    {
+        std::set<juce::String> seen;
+        auto pending = p.successors (from, false);
+
+        while (! pending.empty())
+        {
+            const auto id = pending.back();
+            pending.pop_back();
+
+            if (seen.insert (id).second)
+                for (auto& next : p.successors (id, false))
+                    pending.push_back (next);
+        }
+
+        return seen;
+    };
+
+    std::map<juce::String, bool> feedsMemo;
+
     auto feedsSoloed = [&] (const juce::String& id)
     {
-        for (auto& s : soloed)
-            if (id == s || p.reaches (id, s, false))
-                return true;
+        if (auto it = feedsMemo.find (id); it != feedsMemo.end())
+            return it->second;
 
-        return false;
+        bool feeds = soloed.contains (id);
+
+        if (! feeds)
+            for (auto& reached : downstream (id))
+                if (soloed.contains (reached)) { feeds = true; break; }
+
+        feedsMemo[id] = feeds;
+        return feeds;
     };
 
     // Uma trilha de mixer também precisa tocar se vem depois da trilha em solo (é por ela
     // que o som em solo chega ao master) ou se recebe um envio dela (o reverb da voz em solo).
-    // O sidechain não faz tocar: solar o kick não faz o 808 tocar.
-    auto carriesSoloed = [&] (const juce::String& id)
-    {
-        for (auto& s : soloed)
-            if (pathOf (s).contains (id) || p.reaches (s, id, false))
-                return true;
+    // O sidechain não faz tocar: solar o kick não faz o 808 tocar. O conjunto é montado uma vez para todas as perguntas.
+    std::set<juce::String> afterSoloed;
 
-        return false;
-    };
+    for (auto& s : soloed)
+    {
+        for (auto& id : pathOf (s))
+            afterSoloed.insert (id);
+
+        for (auto& id : downstream (s))
+            afterSoloed.insert (id);
+    }
+
+    auto carriesSoloed = [&] (const juce::String& id)   { return afterSoloed.count (id) != 0; };
 
     auto mutedOnPath = [&p] (const juce::StringArray& path)
     {

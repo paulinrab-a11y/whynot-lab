@@ -212,6 +212,7 @@ void runSoundCacheLockedSelfTest (SelfTestContext&);   // o cache de BPM e tom g
 void runTakeLockedSelfTest (SelfTestContext&);   // o take grava por cima de um arquivo aberto (31/12, leva 35)
 void runSessionMarkerLockedSelfTest (SelfTestContext&);   // a marca da sessão anota o autosave com o arquivo aberto (31/12, leva 35)
 void runSettingsLockedSelfTest (SelfTestContext&);   // a tag do produtor fica guardada com o arquivo aberto (31/12, leva 35)
+void runPluginMissingNoticeSelfTest (SelfTestContext&);   // VST3 que falta: o aviso e o preset guardado ao salvar (31/12, leva 36)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

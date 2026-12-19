@@ -379,6 +379,7 @@ private:
     void offerRecoveredTakes (int howMany);
     void collectOrphanTakes (const juce::File& folder);
     void addProjectNotice (const juce::String& text, bool warning);
+    juce::StringArray pluginsNotOpened() const;   // (31/12) VST3 do projeto que não abriram, canais e inserts
     void finishScan (const PluginCatalog::ScanReport&);
     juce::var describeReport (const PluginCatalog::ScanReport&) const;
     juce::File loadingMarker() const   { return dataFolder.getChildFile ("carregando-plugin.txt"); }

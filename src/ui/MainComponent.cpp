@@ -932,10 +932,14 @@ void MainComponent::timerCallback()
     }
 
     // o pé: o problema que continua valendo e a luz do teclado-piano (a StatusBar só repinta se mudar)
+    // (31/12) os inserts do mixer também (o plugin que falta num efeito não aparecia), e o texto diz "com problema": o
+    // motivo (sample ou plugin) vem logo depois
     const auto& problems = app.getProjector().sampleProblems();
-    statusBar.setStandingProblem (problems.size() == 0 ? juce::String()
-                                  : juce::String (problems.size()) + (problems.size() == 1 ? " canal sem sample: "_t : " canais sem sample: "_t)
-                                        + problems.getAllValues()[0]);
+    const auto& fx = app.getProjector().insertProblems();
+    const int standing = problems.size() + fx.size();
+    statusBar.setStandingProblem (standing == 0 ? juce::String()
+                                  : juce::String (standing) + (standing == 1 ? " problema: "_t : " problemas: "_t)
+                                        + (problems.size() > 0 ? problems.getAllValues()[0] : fx.getAllValues()[0]));
     statusBar.setLamp (typingKeyboard ? "Teclado-piano: "_t + noteNamePt (juce::jlimit (0, 127, 48 + 12 * typingOctave))
                                             + " · "_t + juce::String (typingVelocity)
                                       : juce::String());

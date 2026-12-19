@@ -1310,6 +1310,24 @@ juce::String AppController::newerAppSaveQuestion (const juce::File& target) cons
            + "Para não mexer nele, cancele e use Arquivo > Salvar nova versão."_t;
 }
 
+juce::StringArray AppController::pluginsNotOpened() const
+{
+    // os nomes dos VST3 do projeto que o Projector não conseguiu abrir: o instrumento dos canais e os inserts do mixer
+    juce::StringArray names;
+    const auto& p = model.get();
+
+    for (auto& c : p.channels)
+        if (c.isPlugin() && projector->sampleProblems().containsKey (c.id))
+            names.addIfNotAlreadyThere (c.plugin.name);
+
+    for (auto& m : p.mixer)
+        for (auto& ins : m.inserts)
+            if (ins.kind == "vst3" && projector->insertProblems().containsKey (ins.id))
+                names.addIfNotAlreadyThere (ins.plugin.name);
+
+    return names;
+}
+
 juce::Result AppController::openProject (const juce::File& file)
 {
     stopAudition();
@@ -1352,6 +1370,13 @@ juce::Result AppController::openProject (const juce::File& file)
     if (! report.unknownValues.isEmpty())
         addProjectNotice ("Este arquivo tem valores que esta versão não conhece e trocou pelo padrão ("_t
                               + firstOnes (report.unknownValues, 3) + "). Salvar por cima grava o padrão no lugar."_t, true);
+
+    // (31/12) plugin que não abriu (falta nesta máquina, bloqueado, com erro): o do canal só aparecia no pé como "sem
+    // sample", e o dos inserts do mixer em lugar nenhum. O aviso diz quais e que o preset fica guardado.
+    if (const auto missing = pluginsNotOpened(); ! missing.isEmpty())
+        addProjectNotice ((missing.size() == 1 ? "Um plugin não abriu: "_t : juce::String (missing.size()) + " plugins não abriram: "_t)
+                              + firstOnes (missing, 3) + ". O preset deles fica guardado no projeto, e salvar não perde: "_t
+                              + "instale o plugin ou escaneie (F8) e ele volta como estava."_t, true);
 
     // Takes que ficaram sem fechar (o app caiu gravando) voltam a ser WAVs legíveis, e a pessoa é avisada.
     collectOrphanTakes (takeFolder());

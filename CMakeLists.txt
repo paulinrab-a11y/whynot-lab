@@ -281,6 +281,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/TakeLocked.cpp
     src/app/selftest/SessionMarkerLocked.cpp
     src/app/selftest/SettingsLocked.cpp
+    src/app/selftest/PluginMissingNotice.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

@@ -138,7 +138,8 @@ function Tamanho-Coordenacao([string] $pasta) {
 
 # Cópia de uma árvore grande pelo robocopy, sem os .git (pasta ou arquivo) e sem os arquivos de -Excluir.
 function Copiar-Arvore([string] $origem, [string] $alvo, [string[]] $semArquivos) {
-    $argumentos = @($origem, $alvo, '/E', '/XD', '.git', '/XF', '.git') + $semArquivos + @('/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+    # (31/12) sem *.pdb: os VST3 de teste do build Release trazem o PDB dentro do bundle
+    $argumentos = @($origem, $alvo, '/E', '/XD', '.git', '/XF', '.git', '*.pdb') + $semArquivos + @('/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
     $ErrorActionPreference = 'Continue'
     & robocopy.exe @argumentos | Out-Null
     if ($LASTEXITCODE -ge 8) { Parar "o robocopy não conseguiu copiar $origem (código $LASTEXITCODE)" }
@@ -420,6 +421,11 @@ foreach ($i in $itens) {
     }
     else { Ok $i.NoPacote }
 }
+
+# (31/12) O Release gera o PDB ao lado do exe (as pilhas com nome de função): ele fica no build, nunca no pacote.
+$pdbs = @(Get-ChildItem -LiteralPath $Destino -Recurse -File -Force -Filter *.pdb | ForEach-Object { $_.FullName.Substring($Destino.Length + 1) })
+if ($pdbs.Count -gt 0) { Parar "o pacote ficou com PDB, que é só do build: $($pdbs -join ', '). Nada foi comprimido nem copiado." }
+Ok 'sem PDB no pacote (ele fica no build)'
 
 #------------------------------------------------------------------------------
 # Varredura de dados: e-mail e segredo no pacote (menos o código de terceiros) e no histórico do git.

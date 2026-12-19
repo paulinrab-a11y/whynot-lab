@@ -473,6 +473,9 @@ CrashReport::LastCrash CrashReport::lastCrash (const std::filesystem::path& fold
         crash.stem = newest;
         crash.textFile = textFile;
 
+        // (31/12) a queda desta mesma versão ganha os nomes das funções agora, com o processo são
+        addFunctionNames (textFile);
+
         if (const auto dump = folder / (newest + ".dmp"); std::filesystem::exists (dump, error))
             crash.dumpFile = dump;
 
@@ -1296,6 +1299,114 @@ std::filesystem::path CrashReport::writeHangReport (unsigned long threadId)
     return written;
 }
 
+bool CrashReport::addFunctionNames (const std::filesystem::path& textFile)
+{
+    try
+    {
+        std::string text;
+
+        if (std::ifstream in (textFile, std::ios::binary); in)
+            text.assign (std::istreambuf_iterator<char> (in), std::istreambuf_iterator<char>());
+
+        // de outra versão, os endereços não batem com este exe
+        if (const auto crash = crashtext::parse (text); ! crash.found || crash.version != g.version)
+            return false;
+
+        const HMODULE dbghelp = LoadLibraryExW (L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+
+        if (dbghelp == nullptr)
+            return false;
+
+        using SetOptionsFn = DWORD (WINAPI*) (DWORD);
+        using InitFn = BOOL (WINAPI*) (HANDLE, PCWSTR, BOOL);
+        using LoadFn = DWORD64 (WINAPI*) (HANDLE, HANDLE, PCWSTR, PCWSTR, DWORD64, DWORD, PMODLOAD_DATA, DWORD);
+        using FromAddrFn = BOOL (WINAPI*) (HANDLE, DWORD64, PDWORD64, PSYMBOL_INFOW);
+        using CleanupFn = BOOL (WINAPI*) (HANDLE);
+        const auto setOptions = reinterpret_cast<SetOptionsFn> (reinterpret_cast<void*> (GetProcAddress (dbghelp, "SymSetOptions")));
+        const auto init = reinterpret_cast<InitFn> (reinterpret_cast<void*> (GetProcAddress (dbghelp, "SymInitializeW")));
+        const auto load = reinterpret_cast<LoadFn> (reinterpret_cast<void*> (GetProcAddress (dbghelp, "SymLoadModuleExW")));
+        const auto fromAddr = reinterpret_cast<FromAddrFn> (reinterpret_cast<void*> (GetProcAddress (dbghelp, "SymFromAddrW")));
+        const auto cleanup = reinterpret_cast<CleanupFn> (reinterpret_cast<void*> (GetProcAddress (dbghelp, "SymCleanup")));
+
+        if (setOptions == nullptr || init == nullptr || load == nullptr || fromAddr == nullptr || cleanup == nullptr)
+            return false;
+
+        wchar_t exe[MAX_PATH] = {};
+        GetModuleFileNameW (nullptr, exe, MAX_PATH);
+        const std::filesystem::path exePath (exe);
+        const auto exeU8 = exePath.filename().u8string();
+        const std::string exeName (exeU8.begin(), exeU8.end());   // o .txt é UTF-8
+        const auto base = reinterpret_cast<DWORD64> (GetModuleHandleW (nullptr));
+        MODULEINFO info = {};
+        GetModuleInformation (GetCurrentProcess(), GetModuleHandleW (nullptr), &info, sizeof (info));
+
+        // uma sessão só nossa (um "processo" de mentira, sem invadir o atual): não mexe na de quem mais usa a dbghelp
+        static int sessionTag = 0;
+        const auto session = reinterpret_cast<HANDLE> (&sessionTag);
+        setOptions (SYMOPT_UNDNAME | SYMOPT_FAIL_CRITICAL_ERRORS);
+
+        if (! init (session, exePath.parent_path().c_str(), FALSE))
+            return false;
+
+        std::string out;
+        bool named = false, inStack = false;
+        std::size_t pos = 0;
+
+        if (load (session, nullptr, exe, nullptr, base, info.SizeOfImage, nullptr, 0) != 0)
+        {
+            while (pos < text.size())
+            {
+                auto end = text.find ('\n', pos);
+                end = end == std::string::npos ? text.size() : end + 1;
+                std::string line = text.substr (pos, end - pos);
+                pos = end;
+
+                const bool hasNewline = ! line.empty() && line.back() == '\n';
+                std::string body = hasNewline ? line.substr (0, line.size() - 1) : line;
+
+                if (body == "pilha:")
+                    inStack = true;
+                else if (inStack && body.empty())
+                    inStack = false;
+                else if (const auto at = body.find (exeName + "+0x"); inStack && at != std::string::npos
+                                                                     && body.find (' ', at + exeName.size()) == std::string::npos)
+                {
+                    const auto offset = std::stoull (body.substr (at + exeName.size() + 3), nullptr, 16);
+                    alignas (SYMBOL_INFOW) unsigned char buffer[sizeof (SYMBOL_INFOW) + 512 * sizeof (wchar_t)] = {};
+                    auto* symbol = reinterpret_cast<SYMBOL_INFOW*> (buffer);
+                    symbol->SizeOfStruct = sizeof (SYMBOL_INFOW);
+                    symbol->MaxNameLen = 512;
+                    DWORD64 displacement = 0;
+
+                    if (fromAddr (session, base + offset, &displacement, symbol))
+                    {
+                        char name[1024] = {};
+                        WideCharToMultiByte (CP_UTF8, 0, symbol->Name, -1, name, sizeof (name) - 1, nullptr, nullptr);
+                        char tail[32];
+                        std::snprintf (tail, sizeof (tail), "+0x%llx", (unsigned long long) displacement);
+                        body += std::string (" ") + name + tail;
+                        named = true;
+                    }
+                }
+
+                out += body + (hasNewline ? "\n" : "");
+            }
+        }
+
+        cleanup (session);
+
+        if (named)
+            if (std::ofstream o (textFile, std::ios::binary | std::ios::trunc); o)
+                o << out;
+
+        return named;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 void CrashReport::prune (const std::filesystem::path& folder, std::size_t keep)
 {
     pruneOld (folder, keep);
@@ -1327,6 +1438,7 @@ void CrashReport::setLogFile (const std::filesystem::path&)      {}
 void CrashReport::setAudioDevice (const std::string&)            {}
 std::filesystem::path CrashReport::writeTestReport (const std::filesystem::path&)   { return {}; }
 std::filesystem::path CrashReport::writeHangReport (unsigned long)                  { return {}; }
+bool CrashReport::addFunctionNames (const std::filesystem::path&)                    { return false; }
 void CrashReport::prune (const std::filesystem::path&, std::size_t)                 {}
 void CrashReport::guardThisThreadStack() noexcept                {}
 std::filesystem::path CrashReport::defaultFolder()               { return {}; }

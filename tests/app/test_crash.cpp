@@ -537,7 +537,13 @@ static int runChild (const std::string& kind, const fs::path& folder)
             Sleep (1);
 
         Sleep (50);   // já dentro do Sleep
-        return CrashReport::writeHangReport (stuck).empty() ? 93 : 0;
+        const auto written = CrashReport::writeHangReport (stuck);
+
+        if (written.empty())
+            return 93;
+
+        // (31/12) os nomes das funções pelo PDB ao lado do exe (o Release gera o PDB)
+        return CrashReport::addFunctionNames (written) ? 0 : 94;
     }
 
     return 92;   // não caiu
@@ -709,6 +715,23 @@ static void testChildren (const fs::path& work)
                  && dump.size() > 1000 && dump.compare (0, 4, "MDMP") == 0,
                "o .txt diz que travou (código %s, tipo \"%s\") com a pilha da thread parada, e o .dmp nasceu (%u KB)",
                crash.code.c_str(), crash.kind.c_str(), (unsigned) (dump.size() / 1024));
+
+        // (31/12) o quadro do próprio exe com o nome da função: "test_crash.exe+0x1234 nome+0x56"
+        std::string named;
+
+        for (std::size_t at = text.find (".exe+0x"); at != std::string::npos; at = text.find (".exe+0x", at + 1))
+        {
+            const auto lineEnd = text.find ('\n', at);
+            const auto rest = text.substr (at + 7, lineEnd == std::string::npos ? std::string::npos : lineEnd - at - 7);
+
+            if (const auto space = rest.find (' '); space != std::string::npos && rest.find ("+0x", space) != std::string::npos)
+            {
+                named = rest.substr (space + 1);
+                break;
+            }
+        }
+
+        CHECK (! named.empty(), "a pilha sai com o nome da função pelo PDB (%s)", named.empty() ? "nenhum" : named.c_str());
     }
 
     std::printf ("Rodízio das quedas na instalação\n");

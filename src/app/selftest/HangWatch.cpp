@@ -42,6 +42,10 @@ struct HangWatch::Impl : juce::Thread
             std::thread ([&] { written = CrashReport::writeHangReport (mainThread); done.signal(); }).detach();
             const bool finished = done.wait (60000);
 
+            // (31/12) os nomes das funções pelo PDB, com a thread principal já solta da suspensão
+            if (finished && ! written.empty())
+                CrashReport::addFunctionNames (written);
+
             report.appendText ("  FALHOU: TRAVOU: " + juce::String (juce::roundToInt (limit.inMinutes())) + " min sem linha nova"
                                    + " (a linha de cima é a última que passou). "
                                    + (finished && ! written.empty() ? "Pilha da thread principal e minidump: "

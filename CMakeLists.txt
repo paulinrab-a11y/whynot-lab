@@ -14,6 +14,15 @@ if(MSVC)
     # usuário do Windows de quem compilou (pedido do código aberto, 23/10). Sem a barra final, que escaparia aspas.
     file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}" whynot_source_native)
     add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/d1trimfile:${whynot_source_native}>")
+
+    # (31/12) O Release também gera o PDB, ao lado do exe no build: as pilhas do vigia do autoteste e das quedas
+    # (o .dmp) ganham nome de função. Sem perder otimização: o /DEBUG desliga o /OPT:REF e o /OPT:ICF se eles não
+    # vierem escritos. O /Z7 põe a informação no .obj (sem um .pdb de compilação disputado pelo build paralelo). O
+    # /PDBALTPATH grava no exe só o nome do PDB, não a pasta (que tem o usuário do Windows de quem compilou). O PDB
+    # NÃO vai no pacote: o montar-pacote.ps1 copia só o exe e confere.
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<IF:$<CONFIG:Release>,Embedded,$<$<CONFIG:Debug,RelWithDebInfo>:ProgramDatabase>>")
+    add_link_options("$<$<CONFIG:Release>:/DEBUG:FULL>" "$<$<CONFIG:Release>:/OPT:REF>" "$<$<CONFIG:Release>:/OPT:ICF>"
+                     "$<$<CONFIG:Release>:/PDBALTPATH:%_PDB%>")
 endif()
 
 #==============================================================================

@@ -70,6 +70,12 @@ struct CrashReport
         do autoteste, que chama de outra thread. Devolve o `.txt` (vazio se não instalado ou sem a thread). */
     static std::filesystem::path writeHangReport (unsigned long threadId);
 
+    /** (31/12) Põe o nome da função nos quadros deste exe da pilha de um `.txt` ("WHYNOT LAB.exe+0x1289D2E
+        juce::TemporaryFile::overwriteTargetFileWithTemporary+0xbe"), pelo PDB ao lado do exe. Só com o processo
+        vivo e são, nunca dentro da queda: o vigia do autoteste depois do registro, e o app ao achar a queda da
+        mesma versão na abertura seguinte. Sem PDB, de outra versão ou fora do Windows: não muda nada (false). */
+    static bool addFunctionNames (const std::filesystem::path& textFile);
+
     /** Apaga as quedas mais antigas da pasta, deixando as `keep` mais novas (o install() faz isso). */
     static void prune (const std::filesystem::path& folder, std::size_t keep);
 

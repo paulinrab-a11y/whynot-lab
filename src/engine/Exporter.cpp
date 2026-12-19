@@ -221,8 +221,10 @@ std::unique_ptr<RenderJob> RenderJob::prepare (te::Engine& engine, SampleCache& 
 
     if (rangeTo > rangeFrom)
     {
-        from = juce::jlimit (0.0, job->length, rangeFrom);
-        to = juce::jlimit (from, job->length, rangeTo);
+        // (30/12) o trecho pode passar do último bloco até onde a cauda vai (30 s): é o jeito natural de pegar o reverb
+        // do fim; antes ele era cortado no fim do bloco, e um trecho todo depois dele dava "fora da música"
+        from = juce::jlimit (0.0, job->length + 30.0, rangeFrom);
+        to = juce::jlimit (from, job->length + 30.0, rangeTo);
 
         if (to - from < 0.001)
         {

@@ -148,6 +148,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runReportLockedSelfTest (ctx);
     runSoundCacheLockedSelfTest (ctx);
     runTakeLockedSelfTest (ctx);
+    runSessionMarkerLockedSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

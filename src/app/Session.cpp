@@ -1,5 +1,6 @@
 #include "Session.h"
 
+#include "../common/FileWrite.h"
 #include "../common/Log.h"
 #include "../common/Text.h"
 
@@ -158,7 +159,11 @@ Session::~Session()
 
 void Session::noteAutosave (const juce::File& autosave, const juce::File& original)
 {
-    marker.replaceWithText (autosave.getFullPathName() + "\n" + original.getFullPathName() + "\n");
+    // (31/12) por cima da marca: com ela aberta em outro programa a troca falhava calada, e uma queda depois oferecia
+    // o autosave velho (ou nenhum)
+    if (! writeTextFile (marker, autosave.getFullPathName() + "\n" + original.getFullPathName() + "\n"))
+        whynot::log ("Não consegui anotar o autosave na marca da sessão: "_t + marker.getFullPathName());
+
     whynot::log ("Autosave: "_t + autosave.getFullPathName());
 }
 

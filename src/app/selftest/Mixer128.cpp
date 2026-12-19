@@ -6,7 +6,9 @@
 
 #include "SelfTestKit.h"
 #include "CpuClock.h"
+#include "TimingKit.h"
 #include "../../model/ProjectChange.h"
+#include "../../model/WnlFormat.h"
 #include "../../ui/MixerView.h"
 #include "../../ui/Theme.h"
 
@@ -79,7 +81,9 @@ void runMixer128SelfTest (SelfTestContext& ctx)
             paint.push_back (threadCpuMs() - a);
         }
 
-        rep.check (median (refresh) < 100.0 && median (paint) < 200.0,
+        // (31/12, leva 38) pintar as 128 faixas de uma vez (mais do que cabe numa tela) dá de 150 a 225 ms com a máquina
+        // ocupada: o limite pega só uma piora grande, não a carga do momento
+        rep.check (median (refresh) < 100.0 && median (paint) < 400.0,
                    "mixer na tela: atualizar "_t + ms (median (refresh)) + ", pintar inteiro " + ms (median (paint)) + " (CPU da thread)");
         host.removeChildComponent (&view);
         host.setLookAndFeel (nullptr);
@@ -108,6 +112,20 @@ void runMixer128SelfTest (SelfTestContext& ctx)
     const auto muteOff = massToggle ("mixer.setMute", false);
     rep.check (true, "solo nas 128: "_t + ms (soloOn.first) + " (mediana por clique " + ms (soloOn.second) + "), tirar " + ms (soloOff.first)
                          + "; mudo nas 128: " + ms (muteOn.first) + " (mediana " + ms (muteOn.second) + "), tirar " + ms (muteOff.first));
+
+    // (31/12, leva 38) a foto do desfazer de cada clique: o texto do projeto (~800 KB com 128 canais) era escrito
+    // inteiro, e os canais eram quase tudo (~60 ms por clique de solo). Com o texto guardado do que não mudou, a foto
+    // de um clique no mixer sai muito mais barata que a inteira, e igual byte a byte.
+    {
+        wnl::PatternJsonCache cache;
+        const auto first = wnl::toJson (model.get(), &cache);
+        const bool same = first == wnl::toJson (model.get()) && wnl::toJson (model.get(), &cache) == first;
+        const auto cached = medianRatio (9, [&] (int) { (void) wnl::toJson (model.get(), &cache); }, [&] (int) { (void) wnl::toJson (model.get()); });
+        rep.check (same && cached.best < 0.4,
+                   "a foto de um clique com o texto guardado: "_t + ms (cached.a) + " (inteira " + ms (cached.b) + ", "
+                       + juce::String (first.getNumBytesAsUTF8() / 1024) + " KB; razão dos menores " + juce::String (cached.best, 2)
+                       + ", mediana " + juce::String (cached.ratio, 2) + "), igual byte a byte");
+    }
 
     // o sync do mixer (o plano do solo junto) com as 128 em solo e sem nenhuma, intercalados
     {

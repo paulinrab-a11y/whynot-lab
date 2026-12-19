@@ -2211,10 +2211,29 @@ juce::String toJson (const Project& p, PatternJsonCache* cache)
     w.endObject();
 
     w.key ("channels").beginArray();
+    std::set<juce::String> writtenChannels;
 
     for (auto& c : p.channels)
     {
-        w.item().beginObject();
+        w.item();
+        std::size_t channelStart = 0;
+
+        // (31/12) o texto de um canal só depende dele: igual ao guardado, sai do guardado
+        if (cache != nullptr)
+        {
+            writtenChannels.insert (c.id);
+
+            if (const auto it = cache->channels.find (c.id); it != cache->channels.end() && it->second.first == c)
+            {
+                w.raw (it->second.second);
+                ++cache->channelHits;
+                continue;
+            }
+
+            channelStart = w.position();
+        }
+
+        w.beginObject();
         w.member ("id", c.id);
         w.member ("name", c.name);
         w.member ("kind", c.kind);
@@ -2396,7 +2415,17 @@ juce::String toJson (const Project& p, PatternJsonCache* cache)
             w.member ("armed", true);
 
         w.endObject();
+
+        if (cache != nullptr)
+        {
+            cache->channels[c.id] = { c, w.bytesFrom (channelStart) };
+            ++cache->channelMisses;
+        }
     }
+
+    if (cache != nullptr)   // canal apagado: o texto dele sai da memória
+        for (auto it = cache->channels.begin(); it != cache->channels.end();)
+            it = writtenChannels.count (it->first) == 0 ? cache->channels.erase (it) : std::next (it);
 
     w.endArray();
 

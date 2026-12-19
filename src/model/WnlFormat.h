@@ -19,12 +19,15 @@ juce::String toJson (const Project&);
 /** O texto de cada padrão do último toJson (carga, 12/12). Um padrão igual ao guardado (o == confere tudo), com os
     mesmos canais na mesma ordem, sai do texto guardado em vez de ser escrito de novo: num projeto de 100 canais e
     50 padrões, um comando muda um padrão e os outros 49 não. O texto sai igual, byte a byte. Não é thread-safe:
-    cada dono (o desfazer) tem o seu. */
+    cada dono (o desfazer) tem o seu. (31/12, leva 38) Os canais também: com 128 canais o texto deles era a maior parte
+    das 800 KB de cada foto, e um clique de solo escrevia tudo de novo (~60 ms). */
 struct PatternJsonCache
 {
     std::vector<juce::String> channelIds;
     std::map<juce::String, std::pair<Pattern, std::string>> patterns;   // id do padrão -> o padrão e o texto dele
     int hits = 0, misses = 0;
+    std::map<juce::String, std::pair<Channel, std::string>> channels;   // id do canal -> o canal e o texto dele
+    int channelHits = 0, channelMisses = 0;
 };
 
 juce::String toJson (const Project&, PatternJsonCache*);

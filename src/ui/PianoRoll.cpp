@@ -1732,6 +1732,22 @@ void PianoRollGrid::applyPan (float fromX, float toX, float y)
 
 void PianoRollGrid::nudgeSelection (int deltaTicks, int deltaKeys)
 {
+    // (31/12) a seleção anda junta, como no arrasto: a nota na borda (tecla 0 ou 127, começo do padrão) segura as
+    // outras. Antes cada uma parava sozinha, e o acorde no alto virava um monte de notas na mesma tecla.
+    for (int id : selected)
+    {
+        if (auto* n = findNote (id))
+        {
+            deltaTicks = juce::jmax (deltaTicks, -n->start);
+
+            if (n->key + deltaKeys < 0 || n->key + deltaKeys > 127)
+                deltaKeys = 0;   // um semitom ou uma oitava: ou anda tudo, ou nada
+        }
+    }
+
+    if (deltaTicks == 0 && deltaKeys == 0)
+        return;
+
     std::vector<Note> moved;
 
     for (int id : selected)

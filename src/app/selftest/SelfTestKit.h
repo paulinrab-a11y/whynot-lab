@@ -214,6 +214,7 @@ void runSessionMarkerLockedSelfTest (SelfTestContext&);   // a marca da sessão 
 void runSettingsLockedSelfTest (SelfTestContext&);   // a tag do produtor fica guardada com o arquivo aberto (31/12, leva 35)
 void runPluginMissingNoticeSelfTest (SelfTestContext&);   // VST3 que falta: o aviso e o preset guardado ao salvar (31/12, leva 36)
 void runQuantizeEdgeSelfTest (SelfTestContext&);   // quantizar perto do fim não aumenta o padrão (31/12, leva 36)
+void runTransposeEdgeSelfTest (SelfTestContext&);   // transpor e andar a seleção na borda: as notas andam juntas (31/12, leva 37)
 void runMixer128SelfTest (SelfTestContext&);   // mixer com 128 canais: tela, solo e mudo em massa, áudio (31/12, leva 37)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)

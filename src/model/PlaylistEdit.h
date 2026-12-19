@@ -7,7 +7,7 @@
 
 #include "Project.h"
 #include "NoteCurves.h"
-#include "../automation/AutomationMath.h"
+#include "../automation/AutomationTarget.h"
 
 #include <algorithm>
 #include <map>
@@ -32,17 +32,20 @@ inline PlaylistItem splitAt (const Project& p, PlaylistItem& item, int at)
 
     if (item.kind == "audio")
     {
-        right.offsetSeconds = roundToMicroseconds (item.offsetSeconds + item.fileSeconds (ticksToSeconds (at - item.start, p.bpm)));
+        // (31/12, leva 38) os segundos pelo mapa de andamento, como o motor põe o bloco: com a curva de andamento, o
+        // BPM do projeto cortava o arquivo no lugar errado, e o pedaço da direita repetia ou pulava um trecho
+        const double cutSeconds = automation::songSeconds (p, at) - automation::songSeconds (p, item.start);
+        right.offsetSeconds = roundToMicroseconds (item.offsetSeconds + item.fileSeconds (cutSeconds));
         right.fadeIn = 0.0;
-        right.fadeOut = juce::jmin (item.fadeOut, ticksToSeconds (right.length, p.bpm));
+        right.fadeOut = juce::jmin (item.fadeOut, automation::songSeconds (p, item.end()) - automation::songSeconds (p, at));
         item.fadeOut = 0.0;
-        item.fadeIn = juce::jmin (item.fadeIn, ticksToSeconds (at - item.start, p.bpm));
+        item.fadeIn = juce::jmin (item.fadeIn, cutSeconds);
 
         // (29/12) a curva de ganho conta do começo do bloco: o da direita a vê a partir do corte, e o da esquerda
         // acaba no valor que ela tinha ali (os dois pedaços herdavam a curva inteira, contada de novo do zero)
         if (! item.gainCurve.empty())
         {
-            const int cut = juce::roundToInt (ticksToSeconds (at - item.start, p.bpm) * 1000.0);
+            const int cut = juce::roundToInt (cutSeconds * 1000.0);
             right.gainCurve = curves::from (item.gainCurve, cut);
             const float there = curves::valueAt (item.gainCurve, cut);
             item.gainCurve.erase (std::remove_if (item.gainCurve.begin(), item.gainCurve.end(), [cut] (const CurvePoint& pt) { return pt.t >= cut; }),

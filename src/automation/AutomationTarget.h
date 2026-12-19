@@ -4,6 +4,7 @@
 #include "../dsp/FxCatalog.h"
 #include "../model/Project.h"
 
+#include <limits>
 #include <optional>
 
 namespace whynot::automation
@@ -117,6 +118,39 @@ inline std::vector<std::pair<int, double>> tempoMap (const Project& p)
             out.push_back ({ pt.t, (double) tempoRange().fromNormalised (pt.v) });
 
     return out;
+}
+
+/** (31/12, leva 38) Os segundos da música do começo até `tick`, pelo mapa de andamento, como o motor toca: entre dois
+    pontos de BPM diferente ele faz rampa em degraus de 1/4 de tempo (até 100, ver MidiExport). Sem a curva, o BPM do
+    projeto. Para o lado do modelo pôr o tempo do arquivo de áudio onde o motor põe o bloco (o corte, os takes). */
+inline double songSeconds (const Project& p, double tick)
+{
+    const auto map = tempoMap (p);
+
+    if (map.empty())
+        return ticksToSeconds (tick, p.bpm);
+
+    double seconds = 0.0;
+    auto piece = [&] (double from, double to, double bpm)   // o trecho [from, to) num BPM só, até `tick`
+    {
+        if (tick > from)
+            seconds += ticksToSeconds (juce::jmin (to, tick) - from, bpm);
+    };
+
+    piece (0.0, map.front().first, map.front().second);
+
+    for (size_t i = 0; i + 1 < map.size(); ++i)
+    {
+        const auto [t0, b0] = map[i];
+        const auto [t1, b1] = map[i + 1];
+        const int steps = b1 == b0 ? 1 : (int) juce::jlimit (1.0, 100.0, 4.0 * (t1 - t0) / ticksPerBeat);
+
+        for (int k = 0; k < steps; ++k)
+            piece (t0 + (t1 - t0) * (double) k / steps, t0 + (t1 - t0) * (double) (k + 1) / steps, b0 + (b1 - b0) * k / steps);
+    }
+
+    piece (map.back().first, std::numeric_limits<double>::max(), map.back().second);
+    return seconds;
 }
 
 } // namespace whynot::automation

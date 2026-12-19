@@ -226,7 +226,8 @@ inline juce::String adopt (Project& p, const juce::StringArray& newItems)
 inline bool continuous (const Project& p, const PlaylistItem& left, const PlaylistItem& right)
 {
     return left.ref == right.ref && left.stretch == right.stretch && left.reversed == right.reversed && left.pitch == right.pitch
-           && std::abs (right.offsetSeconds - (left.offsetSeconds + left.fileSeconds (ticksToSeconds (left.length, p.bpm)))) < 1.0e-4;
+           && std::abs (right.offsetSeconds - (left.offsetSeconds
+                                                + left.fileSeconds (automation::songSeconds (p, left.end()) - automation::songSeconds (p, left.start)))) < 1.0e-4;
 }
 
 /** O crossfade de um bloco do grupo que toca: quanto ele funde em cada ponta, em segundos (na entrada, o

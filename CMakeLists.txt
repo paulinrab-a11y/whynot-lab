@@ -285,6 +285,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/QuantizeEdge.cpp
     src/app/selftest/TransposeEdge.cpp
     src/app/selftest/Mixer128.cpp
+    src/app/selftest/TempoSplit.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

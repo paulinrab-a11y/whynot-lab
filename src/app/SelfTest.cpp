@@ -154,6 +154,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runQuantizeEdgeSelfTest (ctx);
     runTransposeEdgeSelfTest (ctx);
     runMixer128SelfTest (ctx);
+    runTempoSplitSelfTest (ctx);
     runCleanupSelfTest (ctx);
     runChannelColourSelfTest (ctx);
     runNoteChopSelfTest (ctx);

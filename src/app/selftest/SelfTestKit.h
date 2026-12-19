@@ -216,6 +216,7 @@ void runPluginMissingNoticeSelfTest (SelfTestContext&);   // VST3 que falta: o a
 void runQuantizeEdgeSelfTest (SelfTestContext&);   // quantizar perto do fim não aumenta o padrão (31/12, leva 36)
 void runTransposeEdgeSelfTest (SelfTestContext&);   // transpor e andar a seleção na borda: as notas andam juntas (31/12, leva 37)
 void runMixer128SelfTest (SelfTestContext&);   // mixer com 128 canais: tela, solo e mudo em massa, áudio (31/12, leva 37)
+void runTempoSplitSelfTest (SelfTestContext&);   // cortar áudio com a curva de andamento: o arquivo continua onde o motor corta (31/12, leva 38)
 void runCleanupSelfTest (SelfTestContext&);        // limpar o projeto (07/12)
 void runChannelColourSelfTest (SelfTestContext&);  // a cor do canal (07/12)
 void runNoteChopSelfTest (SelfTestContext&);       // picotar e flam no piano roll (07/12)

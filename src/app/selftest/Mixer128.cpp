@@ -163,17 +163,35 @@ void runMixer128SelfTest (SelfTestContext& ctx)
     }
 
     // o áudio: o render do padrão com os 128 canais, pelo grafo que toca ao vivo
+    // (21/12, leva 44) com as outras sessões compilando, deu 2531 ms (148%) numa rodada e passou na seguinte. A CPU do
+    // processo não salva: as threads do render giram esperando a vez e ela incha junto com a parede. Então: se passou
+    // do limite E os outros processos ocupavam mais de 60% da máquina, mede uma vez de novo. Render lento de verdade
+    // falha nas duas, e com a máquina calma não há segunda chance.
     {
-        juce::AudioBuffer<float> mix;
-        double rate = 0.0;
-        const auto start = nowMs();
-        const auto cpu0 = processCpuMs();
-        const bool rendered = app.renderMix (model.get(), false, mix, rate);
-        const double renderMs = std::min (nowMs() - start, processCpuMs() - cpu0);
-        const double audioMs = rendered && rate > 0.0 ? 1000.0 * mix.getNumSamples() / rate : 0.0;
-        const double load = audioMs > 0.0 ? renderMs / audioMs : 1.0;
+        double renderMs = 0.0, audioMs = 0.0, load = 1.0, others = 0.0;
+        bool rendered = false;
+        int rounds = 0;
+
+        do
+        {
+            juce::AudioBuffer<float> mix;
+            double rate = 0.0;
+            const auto start = nowMs();
+            const auto cpu0 = processCpuMs();
+            const auto m0 = machineBusyMs();
+            rendered = app.renderMix (model.get(), false, mix, rate);
+            const double wall = nowMs() - start, cpu = processCpuMs() - cpu0;
+            others = std::max (0.0, (machineBusyMs() - m0 - cpu) / std::max (1.0, wall * juce::SystemStats::getNumCpus()));
+            renderMs = std::min (wall, cpu);
+            audioMs = rendered && rate > 0.0 ? 1000.0 * mix.getNumSamples() / rate : 0.0;
+            load = audioMs > 0.0 ? renderMs / audioMs : 1.0;
+        }
+        while (++rounds < 2 && rendered && load >= 1.0 && others > 0.6);
+
         rep.check (rendered && load < 1.0, "render do padrão com 128 canais: "_t + juce::String (audioMs / 1000.0, 2) + " s de áudio em "
-                                               + ms (renderMs) + ", " + juce::String (100.0 * load, 1) + "% de um núcleo");
+                                               + ms (renderMs) + ", " + juce::String (100.0 * load, 1) + "% de um núcleo (outros processos: "
+                                               + juce::String (juce::roundToInt (100.0 * others)) + "% da máquina; " + juce::String (rounds) + " medida"
+                                               + (rounds > 1 ? "s)" : ")"));
     }
 
     app.run ("project.new");

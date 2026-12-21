@@ -138,7 +138,8 @@ namespace
     bool removesPlugins (const juce::String& id)
     {
         return id == "channel.remove" || id == "mixer.removeInsert" || id == "mixer.removeTrack" || id == "mixer.ungroup"
-            || id == "project.cleanup" || id == "channel.duplicate";
+            || id == "project.cleanup" || id == "channel.duplicate"
+            || id == "mixer.loadChain";   // (21/12, leva 43) trocar pela cadeia tira os plugins de antes do motor
     }
 
     // Número que não é finito em qualquer nível de uma lista ou de um objeto (as notas de um pianoroll.addNotes,

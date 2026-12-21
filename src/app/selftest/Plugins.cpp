@@ -257,6 +257,10 @@ void runPluginsSelfTest (SelfTestContext& ctx)
                 rep.check (std::abs (chainDrop) < 0.5f, "a cadeia salva leva o ganho de agora (0 dB), não o do último salvar: "_t
                                                              + juce::String (chainDrop, 2) + " dB");
 
+                app.run ("edit.undo");
+                const float chainUndoDrop = peakDb (render ("cadeia_desfeita.wav")) - peakDb (dry);
+                rep.check (std::abs (chainUndoDrop + 6.0f) < 0.5f,
+                           "trocar pela cadeia e dar Ctrl+Z volta o plugin com o ajuste de agora (-6 dB): "_t + juce::String (chainUndoDrop, 2) + " dB");
                 app.run ("mixer.deleteChain", args ({ { "name", "Leva 43 ganho" } }));
             }
         }

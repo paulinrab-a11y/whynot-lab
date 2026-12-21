@@ -63,6 +63,14 @@ void runFreezeGroupSendSelfTest (SelfTestContext& ctx)
                    + (projector.isFrozen (bus) ? "congelou, pico " + juce::String (busPeak, 1) + " dB" : "ao vivo: " + busProblem) + ")");
 
     app.run ("mixer.setFrozen", args ({ { "track", bus }, { "on", false } }));
+
+    // (21/12, leva 43) Trilha sem nada entrando: o motor recusa em inglês ("has nothing to freeze"); a tela diz em português.
+    const auto empty = app.run ("mixer.addTrack", args ({ { "name", "Vazia" } })).value["track"].toString();
+    app.run ("mixer.setFrozen", args ({ { "track", empty }, { "on", true } }));
+    const auto emptyProblem = projector.freezeProblems()[empty];
+    rep.check (! projector.isFrozen (empty) && emptyProblem.contains ("congelar") && ! emptyProblem.contains ("freeze"),
+               "a trilha vazia não congela, e a tela diz por quê em português: "_t + emptyProblem);
+
     app.run ("project.new");
 }
 

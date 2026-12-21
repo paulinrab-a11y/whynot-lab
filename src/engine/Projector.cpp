@@ -2442,7 +2442,12 @@ void Projector::syncFreeze (const Project& p)
 
         if (const auto result = track.setFrozen (true, te::Track::individualFreeze); result.failed())
         {
-            freezeIssues.set (m.id, result.getErrorMessage());
+            // o motor responde em inglês; as duas falhas dele ganham a frase da tela
+            // shortcut: compara o texto do Tracktion; se ele mudar a frase, volta o inglês (o resto segue igual)
+            const auto error = result.getErrorMessage();
+            freezeIssues.set (m.id, error.contains ("nothing to freeze") ? "Nada toca nesta trilha ainda: não há o que congelar."_t
+                                    : error.contains ("can't be frozen") ? "Um efeito desta trilha manda som para outra trilha: congelada, ela cortaria essa ligação. Ela segue tocando ao vivo."_t
+                                                                         : error);
             frozenSignatures.erase (m.id);
         }
         else

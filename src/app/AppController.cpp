@@ -1107,6 +1107,11 @@ juce::Result AppController::newProject()
     newerAppFeatures.clear();
     newerAppFile = juce::File();
     model.file = juce::File();
+    // (21/12, leva 43) Os plugins do projeto de antes saem primeiro: com os mesmos ids de canal e de insert (reabrir o
+    // mesmo arquivo, ou o mesmo template), o Projector reaproveitava a instância viva, e o timbre não salvo ficava.
+    Project none;
+    wnl::normalise (none);
+    projector->sync (none, model.projectFolder());
     pluginBaselinePending = true;
     model.replace (fresh);
     dirtyPlugins.clear();
@@ -1348,6 +1353,11 @@ juce::Result AppController::openProject (const juce::File& file)
 
     stop();
     model.file = file;
+    // (21/12, leva 43) Os plugins do projeto de antes saem primeiro: com os mesmos ids de canal e de insert (reabrir o
+    // mesmo arquivo, ou o mesmo template), o Projector reaproveitava a instância viva, e o timbre não salvo ficava.
+    Project none;
+    wnl::normalise (none);
+    projector->sync (none, model.projectFolder());
     pluginBaselinePending = true;   // os plugins que vieram com o projeto não contam como "adicionados nesta sessão"
     model.replace (std::move (loaded));
     registry.clearHistory();

@@ -227,6 +227,18 @@ void runPluginsSelfTest (SelfTestContext& ctx)
                 app.run ("project.open", args ({ { "path", insertProject.getFullPathName() } }));
                 const float reopenedDrop = peakDb (render ("insert_reaberto.wav")) - peakDb (dry);
                 rep.check (std::abs (reopenedDrop + 12.0f) < 0.5f, "reaberto, o insert continua em -12 dB: "_t + juce::String (reopenedDrop, 2) + " dB");
+
+                // (21/12, leva 43) Mexer no ganho sem salvar e reabrir o mesmo arquivo direto (sem projeto novo no meio):
+                // os ids batem, e o Projector reaproveitava o plugin vivo, com o ajuste descartado.
+                const auto reopenedId = model.get().findMixer (mx) != nullptr && ! model.get().findMixer (mx)->inserts.empty()
+                                            ? model.get().findMixer (mx)->inserts.back().id : juce::String();
+                app.run ("plugin.setParameter", args ({ { "track", mx }, { "insert", reopenedId }, { "parameter", "Ganho" }, { "value", 0.0 } }));
+                app.run ("project.open", args ({ { "path", insertProject.getFullPathName() } }));
+                const float discardedDrop = peakDb (render ("insert_descartado.wav")) - peakDb (dry);
+                rep.check (std::abs (discardedDrop + 12.0f) < 0.5f,
+                           "mexeu no ganho sem salvar e reabriu o mesmo arquivo: volta o -12 dB salvo, não o ajuste descartado: "_t
+                               + juce::String (discardedDrop, 2) + " dB");
+
             }
         }
     }

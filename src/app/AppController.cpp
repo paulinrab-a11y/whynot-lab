@@ -2581,10 +2581,7 @@ juce::var AppController::exportStems (const juce::File& folder, int loops, bool 
         if (track == nullptr || track->isMaster())
             continue;
 
-        auto name = safeFileName (projectTitle() + " - " + track->name);
-
-        for (int n = 2; usedNames.contains (name, true); ++n)
-            name = safeFileName (projectTitle() + " - " + track->name + " (" + juce::String (n) + ")");
+        const auto name = uniqueFileName (projectTitle() + " - " + track->name, usedNames);
 
         usedNames.add (name);
         const auto out = folder.getChildFile (name + ".wav");
@@ -2817,10 +2814,7 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
                 continue;
 
             // os mesmos nomes do exportStems
-            auto name = safeFileName (title + " - " + track->name);
-
-            for (int n = 2; usedNames.contains (name, true); ++n)
-                name = safeFileName (title + " - " + track->name + " (" + juce::String (n) + ")");
+            const auto name = uniqueFileName (title + " - " + track->name, usedNames);
 
             usedNames.add (name);
             const auto out = request.target.getChildFile (name + ".wav");
@@ -2930,10 +2924,7 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
                 if (track == nullptr || track->isMaster())
                     continue;
 
-                auto name = safeFileName (base + " - " + track->name);
-
-                for (int n = 2; usedNames.contains (name, true); ++n)
-                    name = safeFileName (base + " - " + track->name + " (" + juce::String (n) + ")");
+                const auto name = uniqueFileName (base + " - " + track->name, usedNames);
 
                 usedNames.add (name);
                 const auto out = stemsFolder.getChildFile (name + ".wav");

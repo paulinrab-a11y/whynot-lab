@@ -38,6 +38,11 @@ juce::Result renderToWav (te::Engine&, SampleCache&, const Project&, const juce:
     reservados (CON, PRN, AUX, NUL, COM0 a COM9, LPT0 a LPT9), que ganham um "_" ("AUX" vira "AUX_"). */
 juce::String safeFileName (const juce::String& name);
 
+/** (31/12, leva 41) O nome legal de `name` que ainda não está em `used` (sem diferença de maiúsculas): "Nome (2)",
+    "Nome (3)"... O sufixo entra depois de encurtar o nome, que o createLegalFileName corta em 128 caracteres: com o
+    sufixo no fim do nome longo, ele era cortado, o nome nunca mudava e o exportar dos stems travava o app. */
+juce::String uniqueFileName (const juce::String& name, const juce::StringArray& used);
+
 /** true se o nome (sem a extensão) é um dos nomes de aparelho que o Windows reserva. */
 bool isReservedFileName (const juce::String& fileName);
 

@@ -656,6 +656,18 @@ void runProducerSelfTest (SelfTestContext& ctx)
                            && safeFileName ("Beat 2 ") == "Beat 2" && safeFileName ("NUL - Kick") == "NUL - Kick" && safeFileName ("Lpt1") == "Lpt1_",
                        "o nome padrão foge dos reservados (AUX vira AUX_) e do ponto no fim ("_t + safeFileName ("AUX") + ", " + safeFileName ("con.final")
                            + ", " + safeFileName ("Beat.") + ")");
+
+            // (31/12, leva 41) três stems "Vocal" num projeto de nome longo: o nome passa de 128 caracteres, e o sufixo
+            // " (2)" posto no fim era cortado, o nome nunca mudava e o exportar dos stems travava o app
+            juce::StringArray used;
+            const auto longName = juce::String::repeatedString ("Beat de nome bem comprido ", 6) + "- Vocal";
+
+            for (int i = 0; i < 3; ++i)
+                used.add (uniqueFileName (longName, used));
+
+            used.removeDuplicates (true);
+            rep.check (used.size() == 3 && used[0].length() <= 128 && used[2].endsWith (" (3)"),
+                       "três stems com o mesmo nome longo: três arquivos (o terceiro termina em \" (3)\": "_t + used[used.size() - 1].getLastCharacters (12) + ")");
         }
 
         // arquivo só de leitura

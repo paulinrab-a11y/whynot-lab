@@ -51,6 +51,17 @@ juce::String safeFileName (const juce::String& name)
     return s;
 }
 
+juce::String uniqueFileName (const juce::String& name, const juce::StringArray& used)
+{
+    auto out = safeFileName (name);
+    const auto base = out.substring (0, 110).trimEnd();
+
+    for (int n = 2; used.contains (out, true); ++n)
+        out = safeFileName (base + " (" + juce::String (n) + ")");
+
+    return out;
+}
+
 namespace
 {
     constexpr int maxWindowsPath = 259;   // MAX_PATH sem o zero final: o app não pede os caminhos longos do Windows

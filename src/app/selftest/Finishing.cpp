@@ -223,6 +223,37 @@ void runFinishingSelfTest (SelfTestContext& ctx)
         app.run ("edit.undo");
     }
 
+    // (31/12, leva 41) o kick num grupo, e o grupo envia ao reverb: o stem do reverb é o envio do grupo. Antes o kick ia
+    // para a trilha muda no stem do reverb, o grupo ficava sem nada para enviar, e o reverb não saía em stem nenhum.
+    {
+        const auto kickTrack34 = model.get().findChannel (kick34)->output;
+        const auto group = app.run ("mixer.addTrack", args ({ { "name", "Grupo" } })).value["track"].toString();
+        const auto reverb = app.run ("mixer.addTrack", args ({ { "name", "Reverb" } })).value["track"].toString();
+        app.run ("mixer.setOutput", args ({ { "track", kickTrack34 }, { "output", group } }));
+        app.run ("mixer.setSend", args ({ { "track", group }, { "to", reverb }, { "db", -12.0 } }));
+
+        const auto groupStems = app.run ("project.exportStems", args ({ { "folder", workFolder.getChildFile ("34_grupo").getFullPathName() },
+                                                                       { "tracks", juce::Array<juce::var> { reverb, group } },
+                                                                       { "loops", 2 }, { "what", "pattern" } }));
+        const auto* files = groupStems.value["files"].getArray();
+        float drop = 0.0f, reverbPeak = -200.0f;
+
+        if (groupStems.ok && files != nullptr && files->size() == 2)
+        {
+            const auto reverbAudio = readWav (juce::File ((*files)[0]["path"].toString()));
+            const auto groupAudio = readWav (juce::File ((*files)[1]["path"].toString()));
+            reverbPeak = peakDb (reverbAudio);
+            drop = reverbPeak - peakDb (groupAudio);
+        }
+
+        rep.check (reverbPeak > -60.0f && std::abs (drop + 12.0f) < 1.0f,
+                   "kick no grupo que envia ao reverb: o stem do reverb é o envio de -12 dB do grupo (pico "_t
+                       + juce::String (reverbPeak, 1) + " dB, "_t + juce::String (drop, 2) + " dB do grupo)");
+
+        for (int i = 0; i < 4; ++i)
+            app.run ("edit.undo");
+    }
+
     // Cadeia do master: por padrão os stems saem sem ela, e a soma dá a mixagem com o master em bypass.
     // Com masterChain, cada stem passa sozinho pelo limitador (+12 dB) do master.
     {

@@ -2495,6 +2495,11 @@ namespace
             }
             else if (! outputPath (p, m.id).contains (stem))
             {
+                // (31/12, leva 41) a saída vai para quem manda para o stem (o kick no grupo que envia ao reverb): fica,
+                // e o grupo leva o som até o envio. Antes ia para a muda, e o reverb do grupo não saía em stem nenhum.
+                if (p.reaches (p.resolveOutput (m.output), stem, false))
+                    continue;
+
                 m.output = sink.id;   // chega só por envio
                 m.solo = true;
                 needsSink = true;

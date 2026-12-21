@@ -2239,10 +2239,21 @@ Projector::FreezeKey Projector::freezeKey (const Project& p, const MixerTrack& m
         key.mixer.push_back (copy);
     }
 
-    // (27/12) a curva de andamento também: ela muda onde as notas caem em segundos, e o congelado é em segundos
+    // (27/12) a curva de andamento também: ela muda onde as notas caem em segundos, e o congelado é em segundos.
+    // (31/12, leva 41) E as curvas de quem entra nela, que o render toca: o volume, o pan e os efeitos das trilhas do
+    // grupo congelado, e os parâmetros dos instrumentos dos canais. Antes, desenhar um fade na voz dentro do grupo
+    // congelado não mudava nada: o grupo seguia tocando o render velho.
     for (auto& lane : p.automation)
-        if ((lane.target.kind == "insert" && lane.target.track == m.id) || lane.target.kind == "tempo")
+    {
+        const auto& t = lane.target;
+        const bool own = t.kind == "insert" && t.track == m.id;
+        const bool inner = (t.kind == "insert" || t.kind == "mixer") && t.track != m.id && p.reaches (t.track, m.id, false);
+        const bool channel = t.kind == "channel"
+                             && std::any_of (key.channels.begin(), key.channels.end(), [&t] (const Channel& c) { return c.id == t.channel; });
+
+        if (own || inner || channel || t.kind == "tempo")
             key.automation.push_back (lane);
+    }
 
     return key;
 }

@@ -42,6 +42,26 @@ void runFreezeTempoCurveSelfTest (SelfTestContext& ctx)
                "a curva em 60 BPM faz a trilha congelar de novo, com as notas no tempo novo"_t);
 
     app.run ("channel.setFrozen", args ({ { "channel", kick }, { "on", false } }));
+
+    // (31/12, leva 41) o grupo congelado com o Kick dentro: um fade na curva de volume do Kick muda o som do grupo, que
+    // congela de novo. Antes a chave só olhava as curvas dos efeitos do próprio grupo, e ele seguia no render velho.
+    {
+        const auto group = app.run ("mixer.group", args ({ { "tracks", juce::Array<juce::var> { mx } } })).value["track"].toString();
+        app.run ("mixer.setFrozen", args ({ { "track", group }, { "on", true } }));
+        const auto before = ctx.work.getChildFile ("grupo-congelado-antes-do-fade.freeze");
+        before.deleteFile();
+        projector.freezeFileFor (group).copyFileTo (before);
+
+        const auto fade = app.run ("automation.addLane", args ({ { "target", args ({ { "kind", "mixer" }, { "track", mx }, { "param", "volume" } }) } }))
+                              .value["lane"].toString();
+        app.run ("automation.setPoints", args ({ { "lane", fade }, { "points", juce::Array<juce::var> { args ({ { "t", 0 }, { "v", 1.0 } }),
+                                                                                                       args ({ { "t", ticksPerBar4 * 2 }, { "v", 0.0 } }) } } }));
+        const auto after = projector.freezeFileFor (group);
+        rep.check (group.isNotEmpty() && projector.isFrozen (group) && before.existsAsFile() && after.existsAsFile() && ! after.hasIdenticalContentTo (before),
+                   "fade no volume do Kick dentro do grupo congelado: o grupo congela de novo, com o fade"_t);
+        app.run ("mixer.setFrozen", args ({ { "track", group }, { "on", false } }));
+    }
+
     app.run ("project.new");
 }
 

@@ -2341,6 +2341,46 @@ void Projector::syncFreeze (const Project& p)
             continue;
         }
 
+        // (20/12, leva 42) E o bus que recebe envio (o reverb da voz): o render do congelamento só toca quem chega
+        // pela saída, e o envio ficava de fora do som congelado. Ele segue ao vivo, e a tela diz por quê.
+        auto outputsInto = [&p, &m] (juce::String id)   // pela saída (o reaches conta os envios também)
+        {
+            for (int guard = 0; guard < 256 && id.isNotEmpty() && id != masterTrackId; ++guard)
+            {
+                if (id == m.id)
+                    return true;
+
+                auto* t = p.findMixer (id);
+
+                if (t == nullptr)
+                    break;
+
+                id = p.resolveOutput (t->output);
+            }
+
+            return false;
+        };
+
+        const auto sendsIn = std::find_if (p.mixer.begin(), p.mixer.end(), [&] (const MixerTrack& x)
+        {
+            return ! outputsInto (x.id)
+                   && std::any_of (x.sends.begin(), x.sends.end(), [&] (const Send& s) { return s.levelDb > -100.0f && outputsInto (s.to); });
+        });
+
+        if (sendsIn != p.mixer.end())
+        {
+            freezeIssues.set (m.id, "A trilha "_t + (sendsIn->name.isNotEmpty() ? sendsIn->name : sendsIn->id)
+                                        + " manda um envio para esta: congelada, ela calaria esse envio. Ela segue tocando ao vivo."_t);
+            switchOnInputs (m.id);
+
+            if (frozenNow)
+                (void) track.setFrozen (false, te::Track::individualFreeze);
+
+            frozenSignatures.erase (m.id);
+            pendingFreezes.erase (m.id);
+            continue;
+        }
+
         auto key = freezeKey (p, m);
 
         if (frozenNow && frozenSignatures.count (m.id) != 0 && frozenSignatures[m.id] == key)

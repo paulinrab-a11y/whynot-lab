@@ -33,6 +33,36 @@ void runFreezeGroupSendSelfTest (SelfTestContext& ctx)
                    + (problem.isEmpty() ? juce::String ("congelou, sem o envio da voz") : problem));
 
     app.run ("mixer.setFrozen", args ({ { "track", group }, { "on", false } }));
+
+    // (20/12, leva 42) O outro lado: congelar o próprio reverb, que recebe o envio da voz e a saída de um pad. O
+    // render do congelamento só toca quem sai por ele: o envio da voz ficava de fora do som congelado.
+    const auto pad = app.run ("channel.addSynth");
+    addNotes (app, pad.value["channel"].toString(), { noteVar (2.5, 1, 67, false) });
+    app.run ("mixer.setOutput", args ({ { "track", pad.value["mixerTrack"].toString() }, { "output", bus } }));
+    app.run ("mixer.setFrozen", args ({ { "track", bus }, { "on", true } }));
+    const auto busProblem = projector.freezeProblems()[bus];
+    float busPeak = -200.0f;
+
+    if (projector.isFrozen (bus))
+    {
+        std::unique_ptr<juce::AudioFormatReader> r (app.getEngine().getAudioFileFormatManager().readFormatManager.createReaderFor (projector.freezeFileFor (bus)));
+        Audio a;
+
+        if (r != nullptr)
+        {
+            a.buffer.setSize ((int) r->numChannels, (int) r->lengthInSamples);
+            r->read (&a.buffer, 0, (int) r->lengthInSamples, 0, true, true);
+            a.valid = true;
+            a.sampleRate = r->sampleRate;
+            busPeak = juce::Decibels::gainToDecibels (peakIn (a, 0.0, 0.2), -200.0f);   // só a voz toca aqui; o pad entra depois
+        }
+    }
+
+    rep.check (projector.isFrozen (bus) ? busPeak > -60.0f : busProblem.contains ("envio"),
+               "o reverb que recebe o envio da voz e a saída do pad: congelado, o envio entra no som; ou segue ao vivo e a tela diz por quê ("_t
+                   + (projector.isFrozen (bus) ? "congelou, pico " + juce::String (busPeak, 1) + " dB" : "ao vivo: " + busProblem) + ")");
+
+    app.run ("mixer.setFrozen", args ({ { "track", bus }, { "on", false } }));
     app.run ("project.new");
 }
 

@@ -239,6 +239,25 @@ void runPluginsSelfTest (SelfTestContext& ctx)
                            "mexeu no ganho sem salvar e reabriu o mesmo arquivo: volta o -12 dB salvo, não o ajuste descartado: "_t
                                + juce::String (discardedDrop, 2) + " dB");
 
+                // (21/12, leva 43) "Salvar minha cadeia" com o ganho mexido na hora (0 dB, sem salvar o projeto): a cadeia
+                // levava o estado do último salvar (-12 dB). E trocar pela cadeia e dar Ctrl+Z trazia o plugin de antes
+                // com o estado do modelo, não o de agora (-6 dB).
+                auto gainNow = [&] (double v)
+                {
+                    const auto* track = model.get().findMixer (mx);
+                    const auto id = track != nullptr && ! track->inserts.empty() ? track->inserts.back().id : juce::String();
+                    app.run ("plugin.setParameter", args ({ { "track", mx }, { "insert", id }, { "parameter", "Ganho" }, { "value", v } }));
+                };
+
+                gainNow (24.0 / 36.0);   // a faixa do Ganho é de -24 a +12 dB: 24/36 = 0 dB
+                app.run ("mixer.saveChain", args ({ { "track", mx }, { "name", "Leva 43 ganho" } }));
+                gainNow (18.0 / 36.0);   // -6 dB
+                app.run ("mixer.loadChain", args ({ { "track", mx }, { "name", "Leva 43 ganho" } }));
+                const float chainDrop = peakDb (render ("cadeia_carregada.wav")) - peakDb (dry);
+                rep.check (std::abs (chainDrop) < 0.5f, "a cadeia salva leva o ganho de agora (0 dB), não o do último salvar: "_t
+                                                             + juce::String (chainDrop, 2) + " dB");
+
+                app.run ("mixer.deleteChain", args ({ { "name", "Leva 43 ganho" } }));
             }
         }
     }

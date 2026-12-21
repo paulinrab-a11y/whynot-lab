@@ -1008,6 +1008,7 @@ void registerMixCommands (CommandRegistry& r)
                        { "name", "string", true, "Nome da cadeia (o mesmo nome substitui)"_t } }), false,
              [] (CommandContext& c, const juce::var& a)
              {
+                 c.app.captureLivePluginStates();   // (21/12, leva 43) o timbre de agora dos VST3 vai na cadeia, não o do último salvar
                  auto t = findTarget (c.model.data(), a, false);
 
                  if (t.track == nullptr)

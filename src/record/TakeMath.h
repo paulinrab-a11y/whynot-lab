@@ -269,7 +269,9 @@ struct PatternTarget
     int patternTicks = 3840;                    // tamanho do padrão
     int loopTicks = 0;                          // 0 = sem loop; senão a linha do tempo volta a loopStartTicks a cada loopTicks
     int loopStartTicks = 0;                     // (31/12) onde a volta recomeça: a seleção de tempo no SONG
-    std::vector<std::pair<int, int>> blocks;    // modo SONG: blocos do padrão na playlist (início, duração), em ticks
+    // modo SONG: blocos do padrão na playlist, em ticks; o offset é de onde o bloco começa dentro do padrão (o corte)
+    struct Block { int start = 0, length = 0, offset = 0; };
+    std::vector<Block> blocks;
 };
 
 /** Junta os "liga" e "desliga" em notas e as põe no padrão.
@@ -341,9 +343,9 @@ inline std::vector<RecordedNote> notesForPattern (const std::vector<NoteEvent>& 
 
         int64_t anchor = 0;
 
-        for (auto& [blockStart, blockLength] : target.blocks)
+        for (auto& [blockStart, blockLength, blockOffset] : target.blocks)
             if (startTick >= blockStart && startTick < (int64_t) blockStart + blockLength)
-                anchor = blockStart;
+                anchor = (int64_t) blockStart - blockOffset;
 
         RecordedNote n;
         n.start = (int) ((startTick - anchor) % pattern);

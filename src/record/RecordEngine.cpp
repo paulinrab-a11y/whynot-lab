@@ -851,7 +851,7 @@ juce::Result RecordEngine::begin (const Project& p, const juce::String& liveChan
                 // cairia num trecho onde o canal dela não toca)
                 if (item.kind == "pattern" && item.ref == pattern->id
                     && (item.channel.isEmpty() || s.notes.count (item.channel) != 0))
-                    s.target.blocks.push_back ({ item.start, item.length });
+                    s.target.blocks.push_back ({ item.start, item.length, item.patternOffset });
     }
 
     s.target.loopTicks = p.loop ? (p.songMode ? p.songEndTicks() : s.target.patternTicks) : 0;

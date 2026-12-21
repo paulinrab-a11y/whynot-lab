@@ -185,6 +185,16 @@ int main()
                                                tempo.toSeconds (5000), -noLimit, noLimit, tempo, noLoop);
         CHECK (longNote.size() == 1 && longNote[0].start == 3600 && longNote[0].length == 240, "nota no fim do padrão vai só até o fim");
 
+        // (21/12, leva 43) bloco cortado: o pedaço da direita começa no compasso 2 do padrão (offset 3840); a nota tocada
+        // 240 ticks depois do início dele cai no tick 3840 + 240 do padrão, onde o motor a toca
+        PatternTarget split;
+        split.patternTicks = 7680;
+        split.blocks = { { 3840, 3840, 3840 } };
+        const auto inSplit = notesForPattern ({ { tempo.toSeconds (3840 + 240), 60, 100, true }, { tempo.toSeconds (3840 + 480), 60, 0, false } },
+                                              tempo.toSeconds (7680), -noLimit, noLimit, tempo, split);
+        CHECK (inSplit.size() == 1 && inSplit[0].start == 3840 + 240, "bloco cortado: a nota entra no tick do padrão que toca ali (%d)",
+               inSplit.empty() ? -1 : inSplit[0].start);
+
         // modo SONG: conta a partir do bloco do padrão
         PatternTarget song;
         song.patternTicks = 3840;

@@ -120,6 +120,7 @@ public:
     /** (22/12) os dois lados, para o osciloscópio e o vetorscópio da janela */
     const SpectrumTap& scopeLeft() const noexcept    { return left; }
     const SpectrumTap& scopeRight() const noexcept   { return right; }
+    double sampleRate() const noexcept               { return rate; }   // (22/12) o afinador lê as derivações nesta taxa
     /** (23/12) o Medidor escondido no fim do master manda cada bloco para o gravador; nullptr = ninguém */
     void setSink (BlockSink* s) noexcept
     {

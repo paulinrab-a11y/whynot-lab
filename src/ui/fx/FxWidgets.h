@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "../../dsp/Processor.h"
+#include "../../dsp/SpectrumTap.h"
 
 #include <array>
 
@@ -150,6 +151,29 @@ public:
 
 private:
     float value = 1.0f;
+};
+
+/** (22/12, pesquisa FL/Ableton item 5) Afinador do Medidor: a nota que soa (nome em português), quanto ela está fora
+    em cents e uma agulha de -50 a +50, laranja quando cabe em ±5 cents. Quem tem as amostras chama setSignal 10
+    vezes por segundo, com o meio (L+R)/2; sem tom, a última nota fica meio segundo e some. */
+class TunerView : public juce::Component
+{
+public:
+    static constexpr float inTuneCents = 5.0f;
+
+    /** As últimas `count` amostras do meio, da mais antiga para a mais nova, na taxa `sampleRate`. */
+    void setSignal (const float* mid, int count, double sampleRate);
+    /** O meio das últimas ~170 ms (dois períodos do Mi grave do baixo) das duas derivações do Medidor, a qualquer taxa. */
+    void setFromTaps (const dsp::SpectrumTap& left, const dsp::SpectrumTap& right, double sampleRate);
+    void paint (juce::Graphics&) override;
+
+    bool hasNote() const noexcept   { return key >= 0; }
+    int noteKey() const noexcept    { return key; }
+    float noteCents() const noexcept { return cents; }
+
+private:
+    int key = -1, misses = 0;
+    float cents = 0.0f;
 };
 
 } // namespace whynot

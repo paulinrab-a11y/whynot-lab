@@ -555,7 +555,10 @@ namespace
             }
 
             if (meterProc != nullptr)
+            {
                 addAndMakeVisible (scope);   // (22/12) osciloscópio e vetorscópio, só no Medidor
+                addAndMakeVisible (tuner);   // (22/12) e o afinador em cima deles
+            }
         }
 
         void tick() override
@@ -586,6 +589,9 @@ namespace
                 {
                     scopeWritten = written;
                     scope.setSignal (l.data(), r.data());
+
+                    if (frame % 3 == 0)   // o afinador a 10 Hz: o YIN custa mais que o desenho
+                        tuner.setFromTaps (meterProc->scopeLeft(), meterProc->scopeRight(), meterProc->sampleRate());
                 }
             }
 
@@ -607,7 +613,12 @@ namespace
                 correlation.setBounds (getLocalBounds().reduced (2).removeFromBottom (30).removeFromRight (260));
 
             if (meterProc != nullptr)
-                scope.setBounds (scopeArea().toNearestInt());
+            {
+                auto area = scopeArea();
+                tuner.setBounds (area.removeFromTop (44.0f).toNearestInt());
+                area.removeFromTop (6.0f);
+                scope.setBounds (area.toNearestInt());
+            }
         }
 
         /** O canto direito, acima da linha dos botões: o osciloscópio e o vetorscópio. */
@@ -730,6 +741,7 @@ namespace
         ReductionMeter reduction;
         CorrelationMeter correlation;
         ScopeView scope;
+        TunerView tuner;
         std::uint32_t scopeWritten = 0;
     };
 

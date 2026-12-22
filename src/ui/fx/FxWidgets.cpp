@@ -1,5 +1,7 @@
 #include "FxWidgets.h"
 #include "../Theme.h"
+#include "../NoteNames.h"
+#include "../../dsp/PitchDetect.h"
 #include "../../dsp/Scope.h"
 
 namespace whynot
@@ -414,6 +416,95 @@ void CorrelationMeter::paint (juce::Graphics& g)
     g.drawText ("-1", label, juce::Justification::centredLeft);
     g.drawText ("CORRELAÇÃO "_t + juce::String (value, 2).replaceCharacter ('.', ','), label, juce::Justification::centred);
     g.drawText ("+1", label, juce::Justification::centredRight);
+}
+
+void TunerView::setSignal (const float* mid, int count, double sampleRate)
+{
+    // O YIN custa (período mais longo)²: decimado para ~24 kHz, o Mi grave do baixo (41 Hz) cabe em 600 amostras.
+    const int factor = juce::jmax (1, juce::roundToInt (sampleRate / 24000.0));
+    std::vector<float> x ((size_t) (count / factor));
+
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        float sum = 0.0f;
+        for (int k = 0; k < factor; ++k)
+            sum += mid[i * (size_t) factor + (size_t) k];
+        x[i] = sum / (float) factor;
+    }
+
+    dsp::PitchOptions options;
+    options.minHz = 38.0;    // Mi 1 do baixo, com folga
+    options.maxHz = 1400.0;  // a voz e a guitarra cabem; o chimbal não decide nota
+    const auto e = dsp::detectFramePitch (x.data(), x.size(), sampleRate / factor, options);
+    const int oldKey = key;
+    const float oldCents = cents;
+
+    if (e.found)
+    {
+        key = e.key;
+        cents = (float) e.cents;
+        misses = 0;
+    }
+    else if (++misses > 5)
+    {
+        key = -1;
+    }
+
+    if (key != oldKey || std::abs (cents - oldCents) > 0.2f)
+        repaint();
+}
+
+void TunerView::setFromTaps (const dsp::SpectrumTap& left, const dsp::SpectrumTap& right, double sampleRate)
+{
+    const int count = juce::jmin (dsp::SpectrumTap::size, 4096 * juce::jmax (1, juce::roundToInt (sampleRate / 24000.0)));
+    std::vector<float> l ((size_t) count), r ((size_t) count);
+    left.read (l.data(), count);
+    right.read (r.data(), count);
+
+    for (size_t i = 0; i < l.size(); ++i)
+        l[i] = 0.5f * (l[i] + r[i]);
+
+    setSignal (l.data(), count, sampleRate);
+}
+
+void TunerView::paint (juce::Graphics& g)
+{
+    using namespace theme;
+    auto r = getLocalBounds().toFloat();
+    g.setColour (colour::background.withAlpha (0.55f));
+    g.fillRoundedRectangle (r, metric::radius);
+    r.reduce (8.0f, 4.0f);
+
+    const bool inTune = hasNote() && std::abs (cents) <= inTuneCents;
+    auto name = r.removeFromLeft (64.0f);
+    g.setFont (numberFont (22.0f));
+    g.setColour (hasNote() ? colour::text : colour::textFaint);
+    g.drawText (hasNote() ? noteNamePt (key) : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), name, juce::Justification::centredLeft);
+
+    auto label = r.removeFromBottom (14.0f);
+    auto bar = r.withSizeKeepingCentre (r.getWidth(), 8.0f);
+    g.setColour (colour::raised);
+    g.fillRoundedRectangle (bar, 4.0f);
+
+    const float centre = bar.getCentreX();
+    g.setColour (colour::signalTint);
+    g.fillRect (juce::Rectangle<float> (bar.getWidth() * inTuneCents / 100.0f, bar.getHeight()).withCentre (bar.getCentre()));
+    g.setColour (colour::textFaint);
+    g.fillRect (centre - 0.5f, bar.getY() - 4.0f, 1.0f, bar.getHeight() + 8.0f);
+
+    if (hasNote())
+    {
+        const float x = centre + juce::jlimit (-50.0f, 50.0f, cents) / 50.0f * bar.getWidth() * 0.5f;
+        g.setColour (inTune ? colour::signal : colour::textDim);
+        g.fillRoundedRectangle (juce::Rectangle<float> (4.0f, bar.getHeight() + 10.0f).withCentre ({ x, bar.getCentreY() }), 2.0f);
+    }
+
+    g.setFont (captionFont());
+    g.setColour (colour::textFaint);
+    g.drawText ("-50", label, juce::Justification::centredLeft);
+    g.drawText (hasNote() ? "AFINADOR "_t + (cents >= 0.0f ? "+" : "") + juce::String (juce::roundToInt (cents)) + " cents"
+                          : "AFINADOR"_t, label, juce::Justification::centred);
+    g.drawText ("+50", label, juce::Justification::centredRight);
 }
 
 } // namespace whynot

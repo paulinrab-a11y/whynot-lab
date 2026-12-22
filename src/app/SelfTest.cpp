@@ -232,6 +232,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runPianoKeysLitSelfTest (ctx);
     runPlayheadHeardSelfTest (ctx);
     runMixerVolumeShownSelfTest (ctx);
+    runMeterTunerSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

@@ -294,6 +294,7 @@ void runPatternGateSelfTest (SelfTestContext&);       // gate de passos (21/12)
 void runPianoKeysLitSelfTest (SelfTestContext&);      // a tecla do piano roll acende enquanto a nota soa (leva 46)
 void runPlayheadHeardSelfTest (SelfTestContext&);     // a agulha na posição que se ouve (leva 46)
 void runMixerVolumeShownSelfTest (SelfTestContext&);  // subir o volume aparece no fader e no medidor (leva 46)
+void runMeterTunerSelfTest (SelfTestContext&);  // afinador no Medidor (leva 47, pesquisa FL/Ableton)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

@@ -123,12 +123,10 @@ inline std::vector<std::pair<int, double>> tempoMap (const Project& p)
 /** (31/12, leva 38) Os segundos da música do começo até `tick`, pelo mapa de andamento, como o motor toca: entre dois
     pontos de BPM diferente ele faz rampa em degraus de 1/4 de tempo (até 100, ver MidiExport). Sem a curva, o BPM do
     projeto. Para o lado do modelo pôr o tempo do arquivo de áudio onde o motor põe o bloco (o corte, os takes). */
-inline double songSeconds (const Project& p, double tick)
+inline double songSeconds (const std::vector<std::pair<int, double>>& map, double bpm, double tick)
 {
-    const auto map = tempoMap (p);
-
     if (map.empty())
-        return ticksToSeconds (tick, p.bpm);
+        return ticksToSeconds (tick, bpm);
 
     double seconds = 0.0;
     auto piece = [&] (double from, double to, double bpm)   // o trecho [from, to) num BPM só, até `tick`
@@ -151,6 +149,34 @@ inline double songSeconds (const Project& p, double tick)
 
     piece (map.back().first, std::numeric_limits<double>::max(), map.back().second);
     return seconds;
+}
+
+/** O mesmo, montando o mapa (para uma conta só; num laço, monte o mapa uma vez e use a de cima). */
+inline double songSeconds (const Project& p, double tick)
+{
+    return songSeconds (tempoMap (p), p.bpm, tick);
+}
+
+/** (21/12, leva 45) A conta inversa: o tick (com fração) em que a música chega a `seconds`, pelo mapa de andamento. Para
+    o lado do modelo pôr no tick certo o que vem em segundos (o ataque achado no arquivo de áudio). Sem a curva, o BPM
+    do projeto. O mapa só anda para a frente, então a busca pela metade basta. */
+inline double songTick (const std::vector<std::pair<int, double>>& map, double bpm, double seconds)
+{
+    if (map.empty() || ! (seconds > 0.0))
+        return secondsToTicks (juce::jmax (0.0, seconds), bpm);
+
+    double lo = 0.0, hi = (double) ticksPerBar4;
+
+    while (songSeconds (map, bpm, hi) < seconds && hi < 1.0e12)
+        hi *= 2.0;
+
+    for (int i = 0; i < 60 && hi - lo > 1.0e-4; ++i)
+    {
+        const double mid = 0.5 * (lo + hi);
+        (songSeconds (map, bpm, mid) < seconds ? lo : hi) = mid;
+    }
+
+    return 0.5 * (lo + hi);
 }
 
 /** (21/12, leva 44) Quanto o bloco toca, em segundos, pelo mapa de andamento (como o motor): o teto dos fades e da curva

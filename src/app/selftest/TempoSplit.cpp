@@ -3,6 +3,7 @@
 // pedaço da direita começava no segundo 4 do arquivo em vez do 8, e a voz repetia 4 s (e os últimos 4 s sumiam).
 
 #include "SelfTestKit.h"
+#include "../../model/PlaylistEdit.h"
 
 namespace whynot::selftest
 {
@@ -15,6 +16,8 @@ namespace
     // o volume do arquivo sobe reto de 0,05 a 0,25: o pico num ponto diz de que segundo do arquivo o som veio
     double levelAt (double fileSecond)   { return 0.05 + 0.2 * fileSecond / fileSeconds; }
 
+    bool writeWav (const juce::File& f, const juce::AudioBuffer<float>& b);
+
     bool writeRamp (const juce::File& f)
     {
         juce::AudioBuffer<float> b (1, (int) (fileSeconds * rate));
@@ -22,6 +25,11 @@ namespace
         for (int i = 0; i < b.getNumSamples(); ++i)
             b.setSample (0, i, (float) (levelAt (i / rate) * std::sin (juce::MathConstants<double>::twoPi * 440.0 * i / rate)));
 
+        return writeWav (f, b);
+    }
+
+    bool writeWav (const juce::File& f, const juce::AudioBuffer<float>& b)
+    {
         f.getParentDirectory().createDirectory();
         f.deleteFile();
         std::unique_ptr<juce::OutputStream> stream (f.createOutputStream().release());
@@ -86,6 +94,59 @@ void runTempoSplitSelfTest (SelfTestContext& ctx)
     const double heard = (level / juce::jmax (1.0e-6f, gain) - 0.05) / 0.2 * fileSeconds;
     rep.check (mix.valid && std::abs (heard - 10.0) < 0.5,
                "na música, aos 10 s toca o segundo "_t + juce::String (heard, 2) + " do arquivo (esperado 10)");
+
+    // (21/12, leva 45) picotar por ataque com a mesma curva (60, projeto em 120): estalos nos segundos 1, 3 e 5 do
+    // arquivo caem nos ticks de 1, 3 e 5 s da música (960, 2880, 4800). Pelo BPM do projeto caíam no dobro.
+    {
+        juce::AudioBuffer<float> b (1, (int) (8.0 * rate));
+        b.clear();
+
+        for (double at : { 1.0, 3.0, 5.0 })
+            for (int i = 0; i < 2400; ++i)
+                b.setSample (0, (int) (at * rate) + i, 0.8f * std::exp (-(float) i / 300.0f) * (i % 2 == 0 ? 1.0f : -1.0f));
+
+        const auto clicks = work.getChildFile ("estalos.wav");
+        const bool wroteClicks = writeWav (clicks, b);
+        const auto clip = app.run ("playlist.addItem", args ({ { "kind", "audio" }, { "path", clicks.getFullPathName() }, { "track", 3 }, { "start", 0 } }));
+        const auto chop = app.run ("playlist.chopItem", args ({ { "item", clip.value["item"].toString() } }));
+        juce::StringArray starts;
+        int hits = 0;
+
+        for (const auto& id : *chop.value["items"].getArray())
+            if (const auto* piece = model.get().findItem (id.toString()))
+            {
+                starts.add (juce::String (piece->start));
+
+                for (int want : { 960, 2880, 4800 })
+                    hits += std::abs (piece->start - want) <= ticksPerStep / 2 ? 1 : 0;
+            }
+
+        rep.check (wroteClicks && chop.ok && hits == 3, "picotar por ataque com a curva em 60: os cortes nos ticks de 1, 3 e 5 s (960, 2880, 4800): "_t
+                                                            + starts.joinIntoString (", "));
+    }
+
+    // e o crossfade automático: dois áudios na raia 4, com 1 compasso de sobra (4 s a 60 BPM; pelo BPM do projeto, 2)
+    {
+        const auto a1 = app.run ("playlist.addItem", args ({ { "kind", "audio" }, { "path", voice.getFullPathName() }, { "track", 4 },
+                                                             { "start", 0 }, { "length", 2 * ticksPerBar4 } }));
+        const auto a2 = app.run ("playlist.addItem", args ({ { "kind", "audio" }, { "path", voice.getFullPathName() }, { "track", 4 },
+                                                             { "start", ticksPerBar4 }, { "length", 2 * ticksPerBar4 } }));
+        const auto& q = model.get();
+        const auto* first = q.findItem (a1.value["item"].toString());
+        const auto* second = q.findItem (a2.value["item"].toString());
+        const double out = first != nullptr ? playlistedit::autoCrossfade (q, *first).out : -1.0;
+        const double in = second != nullptr ? playlistedit::autoCrossfade (q, *second).in : -1.0;
+        const auto all = playlistedit::autoCrossfades (q);
+        double outAll = -1.0;
+
+        for (size_t k = 0; k < q.playlistItems.size(); ++k)
+            if (first != nullptr && q.playlistItems[k].id == first->id)
+                outAll = all[k].out;
+
+        rep.check (std::abs (out - 4.0) < 0.001 && std::abs (in - 4.0) < 0.001 && std::abs (outAll - 4.0) < 0.001,
+                   "crossfade com a curva em 60: a sobra de 1 compasso dura 4 s ("_t + juce::String (out, 3) + " e " + juce::String (in, 3)
+                       + " s; os blocos de uma vez: " + juce::String (outAll, 3) + ")");
+    }
 }
 
 } // namespace whynot::selftest

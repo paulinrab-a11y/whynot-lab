@@ -311,19 +311,24 @@ inline Crossfade autoCrossfade (const Project& p, const PlaylistItem& item)
     if (item.kind != "audio" || ! p.itemSounds (item))
         return x;
 
+    // (21/12, leva 45) a sobra em segundos de música, pelo mapa de andamento (o motor usa estes segundos direto): pelo
+    // BPM do projeto, com a curva mais lenta, o fade acabava antes do fim da sobra e os dois tocavam cheios juntos
+    const auto map = automation::tempoMap (p);
+    const auto sec = [&] (int tick) { return automation::songSeconds (map, p.bpm, tick); };
+
     for (auto& o : p.playlistItems)
     {
         if (o.id == item.id || o.kind != "audio" || o.track != item.track || ! p.itemSounds (o))
             continue;
 
         if (o.start > item.start && o.start < item.end() && o.end() > item.end())   // o outro entra no fim deste
-            x.out = juce::jmax (x.out, ticksToSeconds (item.end() - o.start, p.bpm));
+            x.out = juce::jmax (x.out, sec (item.end()) - sec (o.start));
 
         if (item.start > o.start && item.start < o.end() && item.end() > o.end())   // este entra no fim do outro
-            x.in = juce::jmax (x.in, ticksToSeconds (o.end() - item.start, p.bpm));
+            x.in = juce::jmax (x.in, sec (o.end()) - sec (item.start));
     }
 
-    const double length = ticksToSeconds (item.length, p.bpm);
+    const double length = sec (item.end()) - sec (item.start);
     x.in = juce::jmin (x.in, length);
     x.out = juce::jmin (x.out, length - x.in);
     return x;
@@ -337,6 +342,8 @@ inline std::vector<Crossfade> autoCrossfades (const Project& p)
 {
     const auto& items = p.playlistItems;
     std::vector<Crossfade> result (items.size());
+    const auto map = automation::tempoMap (p);   // (21/12, leva 45) como no autoCrossfade
+    const auto sec = [&] (int tick) { return automation::songSeconds (map, p.bpm, tick); };
     std::map<juce::String, bool> laneOn;   // laneSounds percorre as raias: uma vez por raia
     std::vector<int> order;
 
@@ -388,7 +395,7 @@ inline std::vector<Crossfade> autoCrossfades (const Project& p)
                 const auto& o = items[(size_t) order[j]];
 
                 if (o.id != item.id && o.start > item.start && o.end() > item.end())
-                    x.out = juce::jmax (x.out, ticksToSeconds (item.end() - o.start, p.bpm));
+                    x.out = juce::jmax (x.out, sec (item.end()) - sec (o.start));
             }
 
             // este entra no fim do outro: o outro começa antes (estritamente), então está antes, na ordem
@@ -397,10 +404,10 @@ inline std::vector<Crossfade> autoCrossfades (const Project& p)
                 const auto& o = items[(size_t) order[j]];
 
                 if (o.id != item.id && item.start > o.start && item.start < o.end() && item.end() > o.end())
-                    x.in = juce::jmax (x.in, ticksToSeconds (o.end() - item.start, p.bpm));
+                    x.in = juce::jmax (x.in, sec (o.end()) - sec (item.start));
             }
 
-            const double length = ticksToSeconds (item.length, p.bpm);
+            const double length = sec (item.end()) - sec (item.start);
             x.in = juce::jmin (x.in, length);
             x.out = juce::jmin (x.out, length - x.in);
             result[(size_t) order[k]] = x;

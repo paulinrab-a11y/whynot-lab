@@ -439,11 +439,15 @@ void registerSliceCommands (CommandRegistry& r)
                      if (ch == nullptr)
                          return CommandResult::fail ("Canal do clipe não encontrado."_t);
 
-                     const double clipSeconds = ticksToSeconds (item->length, p.bpm);
+                     // (21/12, leva 45) pelo mapa de andamento, como o motor toca: com a curva em 60 e o projeto em 120, o
+                     // ataque no segundo 1 do arquivo caía no tick de 2 s, e a segunda metade do bloco nem era procurada
+                     const auto map = automation::tempoMap (p);
+                     const double clipSeconds = automation::itemSeconds (p, *item);
                      const double from = item->offsetSeconds, to = from + item->fileSeconds (clipSeconds);
+                     const double startSeconds = automation::songSeconds (map, p.bpm, item->start);
 
                      for (double at : onsetsIn (blockfile::playedOf (c.model, *ch, *item), from, to, sensitivityOf (a)))
-                         cuts.push_back (item->start + juce::roundToInt (secondsToTicks ((at - from) * item->stretch, p.bpm)));
+                         cuts.push_back (juce::roundToInt (automation::songTick (map, p.bpm, startSeconds + (at - from) * item->stretch)));
                  }
                  else if (mode == "beat" || mode == "bar")
                  {
@@ -515,12 +519,14 @@ void registerSliceCommands (CommandRegistry& r)
                  if (ch == nullptr)
                      return CommandResult::fail ("Canal do clipe não encontrado."_t);
 
-                 const double clipSeconds = ticksToSeconds (item->length, p.bpm);
+                 const auto map = automation::tempoMap (p);   // (21/12, leva 45) pelo mapa de andamento, como acima
+                 const double clipSeconds = automation::itemSeconds (p, *item);
                  const double from = item->offsetSeconds, to = from + item->fileSeconds (clipSeconds);
+                 const double startSeconds = automation::songSeconds (map, p.bpm, item->start);
                  std::vector<int> cuts;
 
                  for (double at : onsetsIn (blockfile::playedOf (c.model, *ch, *item), from, to, sensitivityOf (a)))
-                     cuts.push_back (item->start + juce::roundToInt (secondsToTicks ((at - from) * item->stretch, p.bpm)));
+                     cuts.push_back (juce::roundToInt (automation::songTick (map, p.bpm, startSeconds + (at - from) * item->stretch)));
 
                  // picota (como o playlist.chopItem), guardando os pedaços em ordem
                  std::vector<juce::String> pieces { itemId };

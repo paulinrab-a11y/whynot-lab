@@ -1072,6 +1072,30 @@ double AppController::positionInSteps() const
     return edit->tempoSequence.toBeats (edit->getTransport().getPosition()).inBeats() * (ticksPerBeat / (double) ticksPerStep);
 }
 
+double AppController::audibleSeconds() const
+{
+    auto& transport = edit->getTransport();
+
+    if (auto* context = transport.getCurrentPlaybackContext(); context != nullptr && transport.isPlaying())
+        return context->getAudibleTimelineTime().inSeconds();
+
+    return transport.getPosition().inSeconds();
+}
+
+double AppController::outputLatencySeconds() const
+{
+    if (auto* device = const_cast<te::Engine&> (engine).getDeviceManager().deviceManager.getCurrentAudioDevice())
+        if (const double rate = device->getCurrentSampleRate(); rate > 0.0)
+            return device->getOutputLatencyInSamples() / rate;
+
+    return 0.0;
+}
+
+double AppController::stepsAt (double seconds) const
+{
+    return edit->tempoSequence.toBeats (te::TimePosition::fromSeconds (juce::jmax (0.0, seconds))).inBeats() * (ticksPerBeat / (double) ticksPerStep);
+}
+
 double AppController::bpmAt (double seconds) const
 {
     return juce::jmax (1.0, edit->tempoSequence.getBpmAt (te::TimePosition::fromSeconds (juce::jmax (0.0, seconds))));

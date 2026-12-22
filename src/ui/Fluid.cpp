@@ -49,6 +49,34 @@ double PlayheadSmoother::update (double measured, double dt, double ticksPerSeco
 }
 
 //==============================================================================
+double HeardClock::update (double audibleSeconds, double nowSeconds, double latencySeconds) noexcept
+{
+    // o relógio menos a posição: no quadro logo depois de um bloco chegar, é o atraso da placa; nos outros, mais
+    const double seen = nowSeconds - audibleSeconds;
+
+    if (lastNow < 0.0 || std::abs (seen - offset) > 0.1)
+    {
+        windowStart = nowSeconds;   // começou, ou a posição pulou (laço, clique na régua, a placa travou)
+        windowMin = previousMin = seen;
+    }
+    else if (nowSeconds - windowStart > 0.25)
+    {
+        windowStart = nowSeconds;   // o mínimo de 0,25 a 0,5 s atrás: segue a placa que mudou de ritmo
+        previousMin = windowMin;
+        windowMin = seen;
+    }
+    else
+    {
+        windowMin = juce::jmin (windowMin, seen);
+    }
+
+    offset = juce::jmin (windowMin, previousMin);
+
+    lastNow = nowSeconds;
+    return juce::jmax (0.0, nowSeconds - offset - juce::jmax (0.0, latencySeconds));
+}
+
+//==============================================================================
 double Ramp::advance (double dt) noexcept
 {
     if (dt <= 0.0 || time <= 0.0)

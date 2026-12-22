@@ -230,6 +230,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runCpuBudgetSelfTest (ctx);
     runPatternGateSelfTest (ctx);
     runPianoKeysLitSelfTest (ctx);
+    runPlayheadHeardSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

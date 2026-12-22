@@ -995,10 +995,16 @@ void MainComponent::animateFrame (double dt)
     const int length = pattern != nullptr ? pattern->lengthSteps : 16;
     const bool playing = app.isPlaying();
 
-    // A posição do transporte só anda a cada bloco de áudio (~10 ms); entre um e outro a agulha segue no
-    // andamento, para andar lisa a 60 Hz ou mais (fluidez, 21/10).
-    const double ticks = playheadSmoother.update (playing ? app.positionInSteps() * ticksPerStep : -1.0, dt,
-                                                  p.bpm / 60.0 * ticksPerBeat);
+    // A agulha na posição que se ouve (leva 46): a do último bloco de áudio, andando no relógio, menos a latência da
+    // placa (HeardClock); o suavizador segura o tremor que sobra, no andamento de agora (com a curva de andamento).
+    if (! playing)
+        heardClock.reset();
+
+    const double heard = playing ? heardClock.update (app.audibleSeconds(), juce::Time::getMillisecondCounterHiRes() / 1000.0,
+                                                      app.outputLatencySeconds())
+                                 : -1.0;
+    const double ticks = playheadSmoother.update (playing ? app.stepsAt (heard) * ticksPerStep : -1.0, dt,
+                                                  (playing ? app.bpmAt (heard) : p.bpm) / 60.0 * ticksPerBeat);
 
     // No modo song o padrão não tem um "agora" único: o playhead fica só na playlist.
     rack.setPlayheadStep (playing && ! p.songMode ? ((int) std::floor (ticks / ticksPerStep + 1.0e-6)) % juce::jmax (1, length) : -1);

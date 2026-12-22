@@ -44,6 +44,22 @@ private:
     double shown = -1.0;
 };
 
+/** (leva 46) A posição que se ouve agora, em segundos da música. A posição do transporte do Tracktion só muda num
+    timer de 50 Hz (no Windows, de 16 em 16 ou de 31 em 31 ms) e é a do bloco que está sendo calculado, que só sai
+    da placa depois da latência de saída: a agulha andava aos trancos e à frente do som. Aqui: o relógio menos o
+    menor atraso visto entre o relógio e a posição do bloco de áudio no último meio segundo (o quadro que vê o bloco
+    logo que ele chega dá a fase da placa), menos a latência da placa. Um pulo da posição (laço, clique na régua) recomeça a conta. */
+class HeardClock
+{
+public:
+    /** audibleSeconds = a posição do último bloco; nowSeconds = o relógio de agora; latencySeconds = a saída da placa. */
+    double update (double audibleSeconds, double nowSeconds, double latencySeconds) noexcept;
+    void reset() noexcept   { lastNow = -1.0; }
+
+private:
+    double lastNow = -1.0, offset = 0.0, windowStart = 0.0, windowMin = 0.0, previousMin = 0.0;
+};
+
 /** Valor que segue um alvo com easing exponencial (sem passar do alvo): ~95 % em `seconds`. */
 class Ramp
 {

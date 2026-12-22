@@ -256,6 +256,7 @@ private:
     // Fluidez (21/10): a agulha e os medidores andam no VBlank da tela, não no Timer de 30 Hz. O relógio
     // é o último membro: sai primeiro, antes das telas que ele anima.
     fluid::PlayheadSmoother playheadSmoother;
+    fluid::HeardClock heardClock;   // a agulha na posição que se ouve (leva 46)
     fluid::FrameClock frames { *this, [this] (double, double dt) { animateFrame (dt); } };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)

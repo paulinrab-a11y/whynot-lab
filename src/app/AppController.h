@@ -59,6 +59,13 @@ public:
 
     /** Posição do transporte em passos do padrão atual (para o playhead). */
     double positionInSteps() const;
+    /** (leva 46) A posição do último bloco de áudio, em segundos (sem o timer de 50 Hz do transporte); parado, a do
+        transporte. Para a agulha, com fluid::HeardClock. */
+    double audibleSeconds() const;
+    /** A latência de saída da placa, em segundos: o bloco calculado agora só é ouvido depois disso. */
+    double outputLatencySeconds() const;
+    /** Segundos da música para passos, pelo mapa de tempo (o inverso de secondsAt, em passos). */
+    double stepsAt (double seconds) const;
     /** Onde um tick cai, em segundos, pelo mapa de tempo do motor (com a curva de andamento, 08/12). */
     double secondsAt (int ticks) const;
     double bpmAt (double seconds) const;   // o andamento que o motor toca ali (com a curva de andamento) (28/12)

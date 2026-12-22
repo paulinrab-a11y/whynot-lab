@@ -81,6 +81,14 @@ namespace
         return names.joinIntoString (" ");
     }
 
+    /** O compasso `i` da lista, ou vazio: indexar com [i] um var que não é lista derruba o Release (o comando volta só
+        "analyzing" quando a análise passa dos 20 s com a máquina cheia, como no build 182). */
+    juce::var barAt (const juce::var& bars, int i)
+    {
+        const auto* list = bars.getArray();
+        return list != nullptr && i >= 0 && i < list->size() ? list->getReference (i) : juce::var();
+    }
+
     /** Quantos compassos da resposta batem com a progressão (o compasso 1 é o primeiro acorde). */
     int barsRight (const juce::var& bars, const std::vector<ChordSpec>& chords, int count)
     {
@@ -155,17 +163,21 @@ void runBeatKeySelfTest (SelfTestContext& ctx)
         const auto v = r.value;
         rep.check (r.ok && v["state"] == "ready" && v["root"] == "A" && v["scale"] == "minor",
                    "o tom do beat: "_t + v["name"].toString() + " (" + juce::String (juce::roundToInt ((double) v["confidence"] * 100.0)) + "%)"
-                   + (r.ok ? juce::String() : " " + r.error));
+                   + (r.ok ? juce::String() : " " + r.error)
+                   + (v["state"] == "ready" ? juce::String() : ", estado \"" + v["state"].toString() + "\" depois de "
+                                                                 + juce::String (juce::roundToInt (waited)) + " ms de espera"));
         rep.check ((double) v["confidence"] >= 0.5 && (double) v["notesConfidence"] >= (double) v["confidence"],
                    "confiança "_t + v["confidence"].toString() + ", das notas (com o relativo) " + v["notesConfidence"].toString());
-        rep.check (std::abs ((double) v["tuningCents"]) < 5.0, "afinação perto de 440: "_t + v["tuningCents"].toString() + " cents");
+        // sem o campo (estado "analyzing") o var vazio vira 0 cents e a checagem passaria sem dado
+        rep.check (! v["tuningCents"].isVoid() && std::abs ((double) v["tuningCents"]) < 5.0,
+                   "afinação perto de 440: "_t + (v["tuningCents"].isVoid() ? juce::String ("sem dado") : v["tuningCents"].toString() + " cents"));
         rep.check (v["alternatives"].size() == 3 && v["relative"]["name"].toString() == "Dó maior"_t
                        && v["relative"]["explain"].toString().contains ("mesmas 7 notas"),
                    "3 alternativas e o relativo explicado: "_t + v["relative"]["explain"].toString());
 
         const int right = barsRight (v["bars"], aMinor, 8);
         rep.check (v["bars"].size() >= 8 && right >= 7, "acordes por compasso: "_t + chordsText (v["bars"]) + " (" + juce::String (right) + " de 8 certos)");
-        rep.check ((int) v["bars"][0]["start"] == 0 && (int) v["bars"][1]["start"] == 4 * ticksPerBeat, "cada compasso com o início em ticks"_t);
+        rep.check ((int) barAt (v["bars"], 0)["start"] == 0 && (int) barAt (v["bars"], 1)["start"] == 4 * ticksPerBeat, "cada compasso com o início em ticks"_t);
         rep.check (waited < 20000.0, "a espera do comando: "_t + juce::String (juce::roundToInt (waited)) + " ms");
 
         if (const auto result = analyzer != nullptr ? analyzer->find (wav) : nullptr)
@@ -198,8 +210,8 @@ void runBeatKeySelfTest (SelfTestContext& ctx)
 
         // o bloco começando no compasso 3: os acordes contam da música, não do arquivo
         const auto withStart = app.run ("audio.detectKey", args ({ { "path", wav.getFullPathName() }, { "start", 8 * ticksPerBeat } }));
-        rep.check (withStart.ok && (int) withStart.value["bars"][0]["bar"] == 3 && withStart.value["bars"][0]["chord"] == "Am",
-                   "com start no compasso 3, o primeiro acorde é o do compasso 3: "_t + withStart.value["bars"][0]["chord"].toString());
+        rep.check (withStart.ok && (int) barAt (withStart.value["bars"], 0)["bar"] == 3 && barAt (withStart.value["bars"], 0)["chord"] == "Am",
+                   "com start no compasso 3, o primeiro acorde é o do compasso 3: "_t + barAt (withStart.value["bars"], 0)["chord"].toString());
 
         const auto kick = channelId (model.get(), "Kick");
         rep.check (! app.run ("audio.detectKey", args ({ { "channel", kick } })).ok, "um kick curto não é beat: o comando recusa e explica"_t);

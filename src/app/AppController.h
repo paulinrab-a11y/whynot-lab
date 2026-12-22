@@ -136,6 +136,8 @@ public:
     /** O acorde das teclas apertadas agora (teclado do computador, live.note e controlador MIDI), para o visor
         do transporte; "" com menos de três notas (10/12). */
     juce::String liveChordName() const;
+    /** As teclas apertadas agora no canal ao vivo (teclado-piano, teclado MIDI, live.note): o piano roll acende. */
+    const std::set<int>& liveKeys() const noexcept   { return liveHeld; }
 
     void stepRecordNote (int key, int velocity, bool on);   // gravação passo a passo: põe a nota e anda o cursor
     KeyMap* keyMap() override                   { return &keys; }

@@ -1003,6 +1003,7 @@ void MainComponent::animateFrame (double dt)
     // No modo song o padrão não tem um "agora" único: o playhead fica só na playlist.
     rack.setPlayheadStep (playing && ! p.songMode ? ((int) std::floor (ticks / ticksPerStep + 1.0e-6)) % juce::jmax (1, length) : -1);
     pianoRoll.setPlayhead (playing && ! p.songMode ? std::fmod (ticks, (double) juce::jmax (1, length * ticksPerStep)) : -1.0);
+    pianoRoll.getGrid().refreshLitKeys();   // a tecla acende com o teclado-piano e o MIDI também parado
     playlist.setPlayhead (playing && p.songMode ? ticks : -1.0);
 }
 

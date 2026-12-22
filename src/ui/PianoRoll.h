@@ -11,6 +11,7 @@
 #include "../model/Project.h"
 #include "NoteNames.h"
 
+#include <bitset>
 #include <set>
 
 namespace whynot
@@ -47,6 +48,9 @@ public:
     void setSlideMode (bool on)              { slideMode = on; }
     bool getSlideMode() const noexcept       { return slideMode; }
     void setPlayhead (double ticks);         // < 0 = parado
+    /** A cada quadro: repinta o teclado só se mudou o que acende (a tecla clicada, as tocadas ao vivo no canal e as
+        notas que soam na agulha). */
+    void refreshLitKeys();
 
     /** Seguir a reprodução: tocando, quando a agulha sai da vista a tela pula uma página (TimelineFollow.h).
         Rolar ou dar zoom desliga sozinho até tocar de novo ou ligar aqui; a escolha do usuário fica gravada. */
@@ -180,6 +184,7 @@ private:
     const BeatHint* beatHintAt (double tick) const;
     void paintNotes (juce::Graphics&, juce::Rectangle<int>);
     void paintKeyboard (juce::Graphics&);
+    std::bitset<128> litKeys() const;
     void paintRuler (juce::Graphics&);
     void paintVelocity (juce::Graphics&);
     void paintCurves (juce::Graphics&, juce::Rectangle<int> lane);
@@ -234,6 +239,7 @@ private:
     static inline std::vector<Note> clipboard;   // Ctrl+C/Ctrl+V (inícios relativos à primeira nota)
     int lastDeltaTicks = 0, lastDeltaKeys = 0, lastLengthDelta = 0;
     int previewKey = -1;
+    std::bitset<128> litShown;               // o que o teclado mostrou aceso no último quadro
     int paintOrigin = 0;
     juce::Rectangle<float> rubberBand;
     std::set<int> selectionBefore;

@@ -1019,6 +1019,36 @@ void PianoRollGrid::paintRuler (juce::Graphics& g)
     }
 }
 
+std::bitset<128> PianoRollGrid::litKeys() const
+{
+    // (leva 46) como no FL: a tecla acende enquanto a nota soa, do clique, do teclado-piano, do teclado MIDI e do play
+    std::bitset<128> lit;
+
+    if (juce::isPositiveAndBelow (previewKey, 128))
+        lit.set ((size_t) previewKey);
+
+    if (channel.isNotEmpty() && channel == app.liveChannel())
+        for (int key : app.liveKeys())
+            if (juce::isPositiveAndBelow (key, 128))
+                lit.set ((size_t) key);
+
+    if (playhead >= 0.0)
+        for (auto& n : notes)
+            if (n.start <= playhead && playhead < n.end() && juce::isPositiveAndBelow (n.key, 128))
+                lit.set ((size_t) n.key);
+
+    return lit;
+}
+
+void PianoRollGrid::refreshLitKeys()
+{
+    if (const auto now = litKeys(); now != litShown)
+    {
+        litShown = now;
+        repaint (keyboardArea());
+    }
+}
+
 void PianoRollGrid::paintKeyboard (juce::Graphics& g)
 {
     using namespace theme;
@@ -1033,11 +1063,12 @@ void PianoRollGrid::paintKeyboard (juce::Graphics& g)
     const int top = yToKey ((float) kb.getY());
     const int bottom = yToKey ((float) kb.getBottom() - 1.0f);
     const int hoverKey = kb.toFloat().contains (hoverPos) ? yToKey (hoverPos.y) : -1;
+    const auto litNow = litKeys();
 
     for (int key = bottom; key <= top; ++key)
     {
         const auto row = juce::Rectangle<float> ((float) kb.getX(), keyToY (key), (float) kb.getWidth(), rowHeight);
-        const bool lit = key == previewKey;
+        const bool lit = juce::isPositiveAndBelow (key, 128) && litNow[(size_t) key];
 
         if (isBlackKey (key))
         {

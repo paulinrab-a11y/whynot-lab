@@ -229,6 +229,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runZipperCheckSelfTest (ctx);
     runCpuBudgetSelfTest (ctx);
     runPatternGateSelfTest (ctx);
+    runPianoKeysLitSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

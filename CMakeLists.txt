@@ -405,6 +405,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/CpuBudget.cpp
     src/app/selftest/CpuClock.cpp
     src/app/selftest/PatternGate.cpp
+    src/app/selftest/PianoKeysLit.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp

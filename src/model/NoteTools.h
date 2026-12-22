@@ -154,8 +154,10 @@ inline int setMuted (std::vector<Note>& notes, const std::set<int>& ids, bool mu
 }
 
 /** Humanizar: cada nota anda até `timingTicks` para os lados e a força muda até `velocityAmount`, ao acaso.
-    Nenhuma nota vai para antes do começo do padrão. */
-inline int humanize (std::vector<Note>& notes, const std::set<int>& ids, int timingTicks, int velocityAmount, juce::Random& rng)
+    Nenhuma nota vai para antes do começo do padrão, nem (21/12, leva 44) passa do fim dele, se estava dentro: com
+    `patternTicks`, a que ia até o fim andava para a frente e o padrão crescia um compasso. */
+inline int humanize (std::vector<Note>& notes, const std::set<int>& ids, int timingTicks, int velocityAmount, juce::Random& rng,
+                     int patternTicks = 0)
 {
     int changed = 0;
 
@@ -167,7 +169,15 @@ inline int humanize (std::vector<Note>& notes, const std::set<int>& ids, int tim
         const auto before = n;
         const int dt = timingTicks > 0 ? rng.nextInt (2 * timingTicks + 1) - timingTicks : 0;
         const int dv = velocityAmount > 0 ? rng.nextInt (2 * velocityAmount + 1) - velocityAmount : 0;
+        const bool inside = patternTicks > 0 && n.end() <= patternTicks;
         n.start = juce::jmax (0, n.start + dt);
+
+        if (inside)
+        {
+            n.start = juce::jmin (n.start, patternTicks - 1);
+            n.length = juce::jmin (n.length, patternTicks - n.start);
+        }
+
         n.velocity = juce::jlimit (1, 127, n.velocity + dv);
 
         if (! (n == before))
@@ -384,7 +394,12 @@ inline int quantize (std::vector<Note>& notes, const std::set<int>& ids, int gri
             continue;
 
         const int start = juce::jmax (0, startToward (n.start));
-        const int length = ends ? juce::jmax (juce::jmax (1, gridTicks / 4), toward (n.end()) - start) : n.length;
+        int length = ends ? juce::jmax (juce::jmax (1, gridTicks / 4), toward (n.end()) - start) : n.length;
+
+        // (21/12, leva 44) e o fim também: a nota que ia até o fim do padrão (o 808 segurado até a volta) andava para
+        // a frente com o começo, saía do padrão, e ele crescia um compasso. Ela continua terminando no fim.
+        if (patternTicks > 0 && n.end() <= patternTicks && start < patternTicks)
+            length = juce::jmin (length, patternTicks - start);
 
         if (start != n.start || length != n.length)
         {

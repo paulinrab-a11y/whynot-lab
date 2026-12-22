@@ -669,7 +669,7 @@ void registerCompositionCommands (CommandRegistry& r)
                      if (params::has (a, "seed"))
                          rng.setSeed ((juce::int64) params::number (a, "seed", 0));
 
-                     changed = notetools::humanize (notes, ids, juce::roundToInt (amount * 40.0), juce::roundToInt (amount * 20.0), rng);
+                     changed = notetools::humanize (notes, ids, juce::roundToInt (amount * 40.0), juce::roundToInt (amount * 20.0), rng, pat->lengthTicks());
                  }
                  else if (op == "arp")
                  {

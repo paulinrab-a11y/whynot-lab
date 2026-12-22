@@ -221,6 +221,21 @@ void runRenderPackSelfTest (SelfTestContext& ctx)
                        "o WAV limpo (44,1 kHz) e o MP3 com a tag"_t + exportReport (st));
             rep.check (stems.size() >= 2 && zipFile.existsAsFile() && zip.getNumEntries() == packFiles,
                        juce::String ((int) stems.size()) + " stems, e o zip com os "_t + juce::String (packFiles) + " arquivos da pasta"_t + exportReport (st));
+
+            // (21/12, leva 44) o mesmo pacote de novo, agora sem os stems: o zip levava a pasta inteira, com os stems
+            // da vez anterior que ficaram nela
+            const auto again = app.run ("project.exportPack", args ({ { "folder", packs.getFullPathName() }, { "stems", false } }));
+            const auto st2 = again.ok ? waitExport (app, 180.0) : juce::var();
+            juce::ZipFile zip2 (zipFile);
+            int stemEntries = 0;
+
+            for (int i = 0; i < zip2.getNumEntries(); ++i)
+                if (zip2.getEntry (i)->filename.contains ("/Stems/"))
+                    ++stemEntries;
+
+            rep.check (again.ok && (bool) st2["ok"] && zip2.getNumEntries() == 2 && stemEntries == 0,
+                       "de novo sem os stems: o zip leva só o WAV e o MP3 desta vez ("_t + juce::String (zip2.getNumEntries())
+                           + " arquivos, " + juce::String (stemEntries) + " stems velhos)" + exportReport (st2));
         }
         else
         {

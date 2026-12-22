@@ -2291,17 +2291,24 @@ namespace
         return juce::Result::ok();
     }
 
-    /** O zip do pacote: a pasta inteira, com o nome dela na frente dos caminhos. Grava num arquivo de lado e troca no
-        fim, para um zip pela metade nunca ficar com o nome certo. Thread de trabalho. */
-    juce::Result zipFolder (const juce::File& folder, const juce::File& zip)
+    /** O zip do pacote: os arquivos desta exportação, com o nome da pasta na frente dos caminhos. Grava num arquivo
+        de lado e troca no fim, para um zip pela metade nunca ficar com o nome certo. Thread de trabalho.
+        (21/12, leva 44) Só os desta vez: a pasta inteira levava os de antes (os stems de quando eles foram pedidos, o
+        de uma trilha renomeada, o MP3 sem tag de quando não havia tag). */
+    juce::Result zipFolder (const juce::File& folder, const juce::StringArray& files, const juce::File& zip)
     {
         juce::ZipFile::Builder builder;
         int count = 0;
 
-        for (const auto& entry : juce::RangedDirectoryIterator (folder, true, "*", juce::File::findFiles))
+        for (const auto& path : files)
         {
-            const auto relative = entry.getFile().getRelativePathFrom (folder).replaceCharacter ('\\', '/');
-            builder.addFile (entry.getFile(), 6, folder.getFileName() + "/" + relative);
+            const juce::File file (path);
+
+            if (! file.existsAsFile() || ! file.isAChildOf (folder))
+                continue;
+
+            const auto relative = file.getRelativePathFrom (folder).replaceCharacter ('\\', '/');
+            builder.addFile (file, 6, folder.getFileName() + "/" + relative);
             ++count;
         }
 
@@ -2960,12 +2967,17 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
         {
             const auto zip = request.target.getChildFile (base + ".zip");
             auto previous = steps.back().after;
-            steps.back().after = [previous, pack, zip] (const std::function<bool()>& shouldStop)
+            juce::StringArray files;
+
+            for (auto& step : steps)
+                files.add (step.file);
+
+            steps.back().after = [previous, pack, files, zip] (const std::function<bool()>& shouldStop)
             {
                 auto result = previous ? previous (shouldStop) : juce::Result::ok();
 
                 if (result.wasOk() && ! shouldStop())
-                    result = zipFolder (pack, zip);
+                    result = zipFolder (pack, files, zip);
 
                 return result;
             };

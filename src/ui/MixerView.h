@@ -56,6 +56,8 @@ private:
     void showMonitorMenu();   // botão direito no armar: monitorar a entrada (gravar voz)
     void toggleFrozen();
     void rename();
+    /** (leva 46) O volume que se ouve: o do fader ou, com a curva de volume valendo, o da curva sob a agulha. */
+    float heardVolumeDb() const;
 
     AppController& app;
     const juce::String trackId;

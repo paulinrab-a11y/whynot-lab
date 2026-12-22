@@ -407,6 +407,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/PatternGate.cpp
     src/app/selftest/PianoKeysLit.cpp
     src/app/selftest/PlayheadHeard.cpp
+    src/app/selftest/MixerVolumeShown.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp

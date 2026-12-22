@@ -9,6 +9,7 @@
 #include "../dsp/LoudnessMeter.h"
 #include "../engine/Projector.h"
 #include "../engine/WhynotFx.h"
+#include "../automation/AutomationTarget.h"
 
 #include <tuple>
 
@@ -58,9 +59,31 @@ float MixerStrip::reductionOf (const juce::String& fxType, const dsp::Processor&
     return std::isfinite (db) ? db : 0.0f;
 }
 
+float MixerStrip::heardVolumeDb() const
+{
+    const auto& p = app.getModel().get();
+    const auto* m = p.findMixer (trackId);
+    const auto* lane = p.laneFor ({ "mixer", trackId, {}, {}, "volume" });
+    auto* vol = app.getProjector().volumeFor (trackId);
+
+    if (m == nullptr || lane == nullptr || vol == nullptr || ! vol->volParam->isAutomationActive())
+        return m != nullptr ? m->volumeDb : volumeDb;
+
+    const auto range = automation::rangeFor (p, lane->target);
+    return range ? automation::valueAt (automation::pointsOf (*lane), *range, app.positionInSteps() * ticksPerStep, m->volumeDb) : m->volumeDb;
+}
+
 void MixerStrip::tick()
 {
     meter.tick();
+
+    // (leva 46) a curva de volume tocando: o fader e o número andam com ela (antes ficavam no valor do fader parado)
+    if (const float db = heardVolumeDb(); ! fader.isMouseButtonDown() && std::abs (db - volumeDb) > 0.01f)
+    {
+        volumeDb = db;
+        fader.setValue (db, juce::dontSendNotification);
+        repaint (0, getHeight() - 108, getWidth(), 18);
+    }
     float db = 0.0f;
 
     for (auto& id : dynamicsInserts)

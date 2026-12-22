@@ -293,6 +293,7 @@ void runCpuBudgetSelfTest (SelfTestContext&);         // orçamento de CPU: 40 t
 void runPatternGateSelfTest (SelfTestContext&);       // gate de passos (21/12)
 void runPianoKeysLitSelfTest (SelfTestContext&);      // a tecla do piano roll acende enquanto a nota soa (leva 46)
 void runPlayheadHeardSelfTest (SelfTestContext&);     // a agulha na posição que se ouve (leva 46)
+void runMixerVolumeShownSelfTest (SelfTestContext&);  // subir o volume aparece no fader e no medidor (leva 46)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

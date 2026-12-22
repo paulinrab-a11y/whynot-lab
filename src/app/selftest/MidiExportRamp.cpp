@@ -66,6 +66,48 @@ void runMidiExportRampSelfTest (SelfTestContext& ctx)
                                          + (where.isNotEmpty() ? where : juce::String ("todas iguais")) + ")"
                                          + (exported.ok ? juce::String() : ": " + exported.error));
 
+    // (leva 45) dois blocos do mesmo padrão que se sobrepõem em faixas diferentes: a nota longa do primeiro não pode
+    // cortar a do segundo. O corte na mesma tecla valia só dentro de cada bloco, e quem lia o MIDI pareava o note-off
+    // do primeiro com a nota do segundo, que saía com metade do tamanho (e sobrava um note-off solto).
+    {
+        app.run ("project.new");
+        app.run ("transport.setBpm", args ({ { "bpm", 120.0 } }));
+        const auto lead = app.run ("channel.addSynth").value["channel"].toString();
+        addNotes (app, lead, { noteVar (0, 4.0, 64, false) });   // 1 compasso inteiro = 2 s
+        app.run ("playlist.addItem", args ({ { "track", 1 }, { "start", 0 }, { "length", 1 }, { "unit", "bars" } }));
+        app.run ("playlist.addItem", args ({ { "track", 2 }, { "start", 2 }, { "length", 4 }, { "unit", "beats" } }));
+        app.run ("transport.setSongMode", args ({ { "on", true } }));
+
+        const auto overlap = ctx.work.getChildFile ("sobreposto.mid");
+        overlap.deleteFile();
+        const auto ex = app.run ("project.exportMidi", args ({ { "path", overlap.getFullPathName() }, { "what", "song" } }));
+        juce::MidiFile m;
+        juce::FileInputStream st (overlap);
+        const bool ok = ex.ok && st.openedOk() && m.readFrom (st);
+        m.convertTimestampTicksToSeconds();
+        int ons = 0, offs = 0;
+        double second = -1.0;
+
+        for (int t = 0; t < m.getNumTracks(); ++t)
+        {
+            juce::MidiMessageSequence seq (*m.getTrack (t));
+            seq.updateMatchedPairs();
+
+            for (auto* e : seq)
+            {
+                ons += e->message.isNoteOn() ? 1 : 0;
+                offs += e->message.isNoteOff() ? 1 : 0;
+
+                if (e->message.isNoteOn() && std::abs (e->message.getTimeStamp() - 1.0) < 0.01 && e->noteOffObject != nullptr)
+                    second = e->noteOffObject->message.getTimeStamp() - e->message.getTimeStamp();
+            }
+        }
+
+        rep.check (ok && ons == 2 && offs == 2 && std::abs (second - 2.0) < 0.01,
+                   "blocos sobrepostos no MIDI: a nota do segundo bloco dura 2 s e nenhum note-off sobra ("_t + juce::String (second, 3)
+                       + " s; " + juce::String (ons) + " note-ons, " + juce::String (offs) + " note-offs)" + (ex.ok ? juce::String() : ": " + ex.error));
+    }
+
     app.run ("project.new");
 }
 

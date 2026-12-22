@@ -120,6 +120,11 @@ juce::Result writeMidiFile (const Project& p, bool song, int loops, const juce::
         const bool anyPitch = std::any_of (blocks.begin(), blocks.end(), [&] (const auto& b) { return hasCurve (b.second, curves::Kind::pitch); });
         const bool anyMod = std::any_of (blocks.begin(), blocks.end(), [&] (const auto& b) { return hasCurve (b.second, curves::Kind::mod); });
 
+        // Na mesma tecla, a nota não pode passar do começo da próxima: o note-off atrasado (legato do slide) cortaria a
+        // nota nova no programa que lê o MIDI. (leva 45) No canal inteiro, não só dentro do bloco: dois blocos que se
+        // sobrepõem em faixas diferentes também se cortam.
+        std::map<int, std::vector<std::pair<int, const Note*>>> byKey;
+
         for (auto& [start, notes] : blocks)
         {
             // as curvas: as mesmas contas do projetor (o que toca é o que sai). Antes das notas: no mesmo tick, o
@@ -141,33 +146,29 @@ juce::Result writeMidiFile (const Project& p, bool song, int loops, const juce::
                     seq.addEvent (juce::MidiMessage::controllerEvent (1, 1, 0), start + first);
             }
 
-            // Na mesma tecla, a nota não pode passar do começo da próxima: o note-off atrasado (legato do
-            // slide) cortaria a nota nova no programa que lê o MIDI.
-            std::map<int, std::vector<std::pair<int, const Note*>>> byKey;
-
             for (auto& n : notes)
-                byKey[n.key].push_back ({ n.start, &n });
+                byKey[n.key].push_back ({ start + n.start, &n });
+        }
 
-            for (auto& [key, list] : byKey)
+        for (auto& [key, list] : byKey)
+        {
+            std::stable_sort (list.begin(), list.end(), [] (const auto& a, const auto& b) { return a.first < b.first; });
+
+            for (size_t i = 0; i < list.size(); ++i)
             {
-                std::stable_sort (list.begin(), list.end(), [] (const auto& a, const auto& b) { return a.first < b.first; });
+                const auto& n = *list[i].second;
+                const int on = list[i].first;
 
-                for (size_t i = 0; i < list.size(); ++i)
-                {
-                    const auto& n = *list[i].second;
+                if (i + 1 < list.size() && list[i + 1].first <= on)
+                    continue;   // duas notas na mesma tecla e no mesmo tick (passo + piano roll, ou dois blocos): fica a última
 
-                    if (i + 1 < list.size() && list[i + 1].first <= n.start)
-                        continue;   // duas notas na mesma tecla e no mesmo tick (passo + piano roll): fica a última
+                int length = juce::jmax (1, n.length);
 
-                    int length = juce::jmax (1, n.length);
+                if (i + 1 < list.size())
+                    length = juce::jmax (1, juce::jmin (length, list[i + 1].first - on));
 
-                    if (i + 1 < list.size())
-                        length = juce::jmax (1, juce::jmin (length, list[i + 1].first - n.start));
-
-                    const double on = start + n.start;
-                    seq.addEvent (juce::MidiMessage::noteOn (1, key, (juce::uint8) juce::jlimit (1, 127, n.velocity)), on);
-                    seq.addEvent (juce::MidiMessage::noteOff (1, key), on + length);
-                }
+                seq.addEvent (juce::MidiMessage::noteOn (1, key, (juce::uint8) juce::jlimit (1, 127, n.velocity)), on);
+                seq.addEvent (juce::MidiMessage::noteOff (1, key), on + length);
             }
         }
 

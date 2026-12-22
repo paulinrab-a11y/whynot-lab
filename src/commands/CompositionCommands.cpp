@@ -1,3 +1,4 @@
+#include "../automation/AutomationTarget.h"
 #include "CommandRegistry.h"
 #include "../model/LaneStack.h"
 #include "../model/PlaylistEdit.h"
@@ -1596,7 +1597,7 @@ void registerCompositionCommands (CommandRegistry& r)
                              if (pt.isObject() && pt.hasProperty ("ms") && pt.hasProperty ("db") && std::isfinite ((double) pt["ms"]) && std::isfinite ((double) pt["db"]))
                                  pts.push_back ({ (int) std::lround ((double) pt["ms"]), (float) (double) pt["db"] });
 
-                         item.gainCurve = tidyGainCurve (pts, juce::roundToInt (ticksToSeconds (item.length, p.bpm) * 1000.0));
+                         item.gainCurve = tidyGainCurve (pts, juce::roundToInt (automation::itemSeconds (p, item) * 1000.0));
                      }
                  }
                  else

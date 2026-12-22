@@ -68,6 +68,15 @@ void runTempoSplitSelfTest (SelfTestContext& ctx)
                "o pedaço da direita continua do segundo 8 do arquivo, onde o motor põe o corte ("_t + juce::String (offset, 3)
                    + " s; pelo BPM do projeto saía 4)");
 
+    // (21/12, leva 44) o fade cabe no bloco que o motor toca: o pedaço da esquerda (2 compassos) dura 8 s a 60 BPM.
+    // Pelo BPM do projeto ele durava 4, e o fade de 6 s encolhia para 4
+    app.run ("audio.setFades", args ({ { "item", left }, { "out", 6.0 } }));
+    const auto* leftItem = model.get().findItem (left);
+    const double fade = leftItem != nullptr ? leftItem->fadeOut : -1.0;
+    rep.check (std::abs (fade - 6.0) < 0.001, "o fade de saída de 6 s no bloco de 8 s (a 60 BPM) fica com 6 s ("_t + juce::String (fade, 3)
+                                                 + " s; pelo BPM do projeto saía 4)");
+    app.run ("audio.setFades", args ({ { "item", left }, { "out", 0.0 } }));   // o render abaixo mede o nível sem fade
+
     // de ouvido: aos 10 s da música toca o segundo 10 do arquivo (com o erro, o 6)
     const auto wav = work.getChildFile ("corte.wav");
     app.run ("project.exportWav", args ({ { "path", wav.getFullPathName() }, { "what", "song" } }));

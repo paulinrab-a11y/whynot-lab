@@ -10,6 +10,7 @@
 //   fades com curva, mudo e travar), tudo num passo de desfazer;
 // - playlist.gotoMarker e playlist.selectMarkers: pular de marcador em marcador, e o trecho (ou o laço) entre dois.
 
+#include "../automation/AutomationTarget.h"
 #include "CommandRegistry.h"
 #include "../model/PlaylistEdit.h"
 #include "../record/BlockFile.h"
@@ -602,7 +603,7 @@ void registerPlaylistEditCommands (CommandRegistry& r)
                      }
                      else if (! reduce)
                      {
-                         const double half = ticksToSeconds (i.length, p.bpm) / 2.0;
+                         const double half = automation::itemSeconds (p, i) / 2.0;
 
                          for (auto& q : regions)
                          {
@@ -716,7 +717,7 @@ void registerPlaylistEditCommands (CommandRegistry& r)
                      item->pitch = (float) (std::round (total * 100.0) / 100.0);
                  }
 
-                 const double length = ticksToSeconds (item->length, p.bpm);
+                 const double length = automation::itemSeconds (p, *item);
 
                  if (params::has (a, "fadeIn"))
                      item->fadeIn = roundToMicroseconds (juce::jlimit (0.0, length, number ("fadeIn")));

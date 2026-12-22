@@ -828,7 +828,9 @@ static void normaliseActive (Project& p)
         i.tape = i.kind == "audio" && i.tape;
 
         // ganho e fades do bloco (gravar voz): só no áudio, e os fades cabem no bloco
-        const double blockSeconds = ticksToSeconds (i.length, p.bpm);
+        // (21/12, leva 44) o bloco dura o que o motor toca, pelo mapa de andamento: com o projeto em 120 e a curva em
+        // 60, o bloco de 2 compassos dura 8 s, e o fade de 6 s encolhia para 4 (a curva de ganho, junto)
+        const double blockSeconds = i.kind == "audio" ? automation::itemSeconds (p, i) : 0.0;
         i.gainDb = i.kind == "audio" ? clampClipGain (i.gainDb) : 0.0f;
         i.fadeIn = i.kind == "audio" && std::isfinite (i.fadeIn) ? roundToMicroseconds (juce::jlimit (0.0, blockSeconds, i.fadeIn)) : 0.0;
         i.fadeOut = i.kind == "audio" && std::isfinite (i.fadeOut) ? roundToMicroseconds (juce::jlimit (0.0, juce::jmax (0.0, blockSeconds - i.fadeIn), i.fadeOut)) : 0.0;

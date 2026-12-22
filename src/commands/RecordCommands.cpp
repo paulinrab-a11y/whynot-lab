@@ -1,5 +1,6 @@
 // Comandos da gravação (entrega 3.5): armar, REC, punch, latência, notas com tempo e o take.
 
+#include "../automation/AutomationTarget.h"
 #include "CommandRegistry.h"
 #include "../record/BlockFile.h"
 #include "../record/ReversedAudio.h"
@@ -649,7 +650,7 @@ void registerRecordCommands (CommandRegistry& r)
                      }
                  }
 
-                 item->gainCurve = tidyGainCurve (pts, juce::roundToInt (ticksToSeconds (item->length, p.bpm) * 1000.0));
+                 item->gainCurve = tidyGainCurve (pts, juce::roundToInt (automation::itemSeconds (p, *item) * 1000.0));
 
                  juce::Array<juce::var> out;
 
@@ -681,7 +682,7 @@ void registerRecordCommands (CommandRegistry& r)
                      return CommandResult::fail ("Bloco de áudio não encontrado."_t);
 
                  // os dois cabem no bloco (o normalise confere de novo)
-                 const double length = ticksToSeconds (item->length, p.bpm);
+                 const double length = automation::itemSeconds (p, *item);
 
                  if (params::has (a, "in"))
                      item->fadeIn = roundToMicroseconds (juce::jlimit (0.0, length, params::number (a, "in", 0.0)));
@@ -829,7 +830,7 @@ void registerRecordCommands (CommandRegistry& r)
                  // motor pula o atraso do codificador no começo do original; no invertido ele fica no fim, então
                  // sai da conta nos dois sentidos
                  const double priming = mp3EncoderDelaySeconds (source);
-                 const double segment = item->fileSeconds (ticksToSeconds (item->length, p.bpm));
+                 const double segment = item->fileSeconds (automation::itemSeconds (p, *item));
                  item->offsetSeconds = roundToMicroseconds (juce::jmax (0.0, seconds - priming - (item->offsetSeconds + segment)));
                  item->reversed = ! item->reversed;
                  std::swap (item->fadeIn, item->fadeOut);
@@ -838,7 +839,7 @@ void registerRecordCommands (CommandRegistry& r)
                  // (29/12) a curva de ganho vai junto com o som, como os fades: o ponto em t passa para (duração - t)
                  if (! item->gainCurve.empty())
                  {
-                     const int blockMs = juce::roundToInt (ticksToSeconds (item->length, p.bpm) * 1000.0);
+                     const int blockMs = juce::roundToInt (automation::itemSeconds (p, *item) * 1000.0);
                      std::vector<CurvePoint> mirrored;
 
                      for (auto it = item->gainCurve.rbegin(); it != item->gainCurve.rend(); ++it)

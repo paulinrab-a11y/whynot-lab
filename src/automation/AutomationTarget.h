@@ -153,4 +153,16 @@ inline double songSeconds (const Project& p, double tick)
     return seconds;
 }
 
+/** (21/12, leva 44) Quanto o bloco toca, em segundos, pelo mapa de andamento (como o motor): o teto dos fades e da curva
+    de ganho. Pelo BPM do projeto, com a curva em 60 e o projeto em 120, o bloco de 8 s contava 4 e o fade de 6 s
+    encolhia. Sem a curva, o BPM do projeto. */
+inline double itemSeconds (const Project& p, const PlaylistItem& i)
+{
+    if (p.laneFor (tempoTarget()) == nullptr)
+        return ticksToSeconds (i.length, p.bpm);
+
+    const double played = songSeconds (p, i.end()) - songSeconds (p, i.start);
+    return std::isfinite (played) && played > 0.0 ? played : ticksToSeconds (i.length, p.bpm);
+}
+
 } // namespace whynot::automation

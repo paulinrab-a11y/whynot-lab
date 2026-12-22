@@ -451,6 +451,52 @@ void runAutomationRecordSelfTest (SelfTestContext& ctx)
         parent.removeChildComponent (&lanes);
     }
 
+    //--------------------------------------------------------------------------
+    // (leva 45) o macro na passada: os parâmetros ligados a ele voltam ao de antes (base) e o próprio macro tem que
+    // voltar junto; senão o knob do macro mostra uma posição que não é a do parâmetro dele.
+    rep.section ("Automação completa: gravar mexendo no macro"_t);
+    {
+        app.run ("project.new");
+        app.run ("transport.setSongMode", args ({ { "on", true } }));
+        const auto rack = app.run ("mixer.addTrack", args ({ { "name", "Rack" } })).value["track"].toString();
+        const auto eq = app.run ("mixer.addInsert", args ({ { "track", rack }, { "type", "eq" } })).value["insert"].toString();
+        const bool mapped = app.run ("mixer.mapMacro", args ({ { "track", rack }, { "macro", 1 }, { "insert", eq }, { "param", "highGain" } })).ok;
+        app.run ("automation.setRecording", args ({ { "on", true } }));
+        const int lapsBefore = recorder->lapsWritten();
+
+        at (0);
+        app.getCommands().beginGesture ("Macro"_t);
+
+        for (int i = 0; i <= 40; ++i)
+        {
+            app.run ("mixer.setMacro", args ({ { "track", rack }, { "macro", 1 }, { "value", i / 40.0 } }));
+            at (i * 96);
+        }
+
+        app.getCommands().endGesture();
+        at (-1);
+
+        AutomationTarget gain;
+        gain.kind = "insert";
+        gain.track = rack;
+        gain.insert = eq;
+        gain.param = "highGain";
+        const auto* m = model.get().findMixer (rack);
+        const float macro = m != nullptr && ! m->macros.empty() ? m->macros[0].value : -1.0f;
+        float db = -99.0f;
+
+        if (m != nullptr)
+            for (auto& ins : m->inserts)
+                if (ins.id == eq && ins.params.count ("highGain") > 0)
+                    db = ins.params.at ("highGain");
+
+        rep.check (mapped && recorder->lapsWritten() == lapsBefore + 1 && model.get().laneFor (gain) != nullptr && std::abs (db) < 0.01f
+                       && std::abs (macro) < 1.0e-4f,
+                   "gravar mexendo no macro: o agudo do EQ ganha curva e, fora dela, o agudo e o macro voltam ao de antes (agudo "_t
+                       + juce::String (db, 2) + " dB, macro " + juce::String (macro, 3) + ")");
+        app.run ("automation.setRecording", args ({ { "on", false } }));
+    }
+
     recorder->clock = realClock;   // o relógio de mentira sai com o teste
 }
 

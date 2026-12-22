@@ -108,6 +108,7 @@ private:
 
     std::map<juce::String, Native> natives;   // o valor de cada controle nativo no começo da volta
     std::map<te::AutomatableParameter*, std::pair<AutomationTarget, float>> plugins;   // o mesmo, para os VST3
+    std::map<juce::String, std::vector<float>> macroValues;   // a posição dos macros de cada trilha no começo da volta
     std::map<juce::String, Touch> touched;    // por AutomationTarget::key()
 };
 

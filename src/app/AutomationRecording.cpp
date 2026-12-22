@@ -186,6 +186,11 @@ void AutomationRecording::snapshot()
 {
     natives = nativeValues();
     plugins = pluginValues();
+    macroValues.clear();
+
+    for (auto& m : app.getModel().get().mixer)
+        for (auto& mac : m.macros)
+            macroValues[m.id].push_back (mac.value);
     resnapshot = false;
 }
 
@@ -453,6 +458,19 @@ void AutomationRecording::finishLap (std::optional<int> endTick)
 
     if (! passes.isEmpty())
     {
+        // (leva 45) o macro volta ao de antes da volta, como os parâmetros que ele move (o base da passada). Antes do
+        // recordPass: o macro põe os parâmetros ligados na posição dele, e o base da passada fica por cima.
+        juce::Array<juce::var> back;
+
+        for (auto& [track, values] : macroValues)
+            if (const auto* m = p.findMixer (track))
+                for (size_t i = 0; i < values.size() && i < m->macros.size(); ++i)
+                    if (std::abs (m->macros[i].value - values[i]) >= sameValue)
+                        back.add (object ({ { "track", track }, { "macro", (int) i + 1 }, { "value", values[i] } }));
+
+        for (auto& a : back)   // depois de ler: o comando troca o modelo que p lê
+            app.run ("mixer.setMacro", a);
+
         const auto result = app.run ("automation.recordPass", object ({ { "passes", passes } }));
         wrote = result.ok;
 

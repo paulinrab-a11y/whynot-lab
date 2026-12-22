@@ -542,6 +542,17 @@ bool AppController::isAutomationRecording() const
     return automationRecording != nullptr && automationRecording->isArmed();
 }
 
+juce::Array<juce::var> AppController::capturedAutomation() const
+{
+    return automationRecording != nullptr ? automationRecording->capturedPasses() : juce::Array<juce::var>();
+}
+
+void AppController::clearCapturedAutomation()
+{
+    if (automationRecording != nullptr)
+        automationRecording->clearCaptured();
+}
+
 AppController::~AppController()
 {
     registry.beforeCommand = nullptr;

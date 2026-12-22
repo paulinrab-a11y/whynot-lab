@@ -78,6 +78,7 @@ namespace whynot::changescope
         { "playlist.setLaneInput",  change::playlist | change::mixer },
         // "base" escreve o volume, o pan ou o parâmetro do efeito nativo da trilha (setBase)
         { "automation.recordPass",  change::playlist | change::mixer },
+        { "automation.capture",     change::playlist | change::mixer },   // (22/12) o mesmo recordPass, com o que foi capturado
 
         // o normalise apaga as curvas de automação dos efeitos que saíram
         { "mixer.removeInsert", change::mixer | change::playlist },

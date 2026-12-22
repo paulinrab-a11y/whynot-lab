@@ -276,6 +276,87 @@ void registerAutomationCommands (CommandRegistry& r)
                  return CommandResult::success (object ({ { "lanes", lanes }, { "recording", c.app.isAutomationRecording() } }));
              } });
 
+    // uma ou mais passadas viram curva (o automation.recordPass e o automation.capture)
+    const auto recordPasses = [] (CommandContext& c, const juce::var& a)
+    {
+        auto& p = c.model.data();
+        auto* passes = a["passes"].getArray();
+
+        if (passes == nullptr || passes->isEmpty())
+            return CommandResult::fail ("Informe as passadas em \"passes\"."_t);
+
+        const bool reduce = params::boolean (a, "reduce", true);
+        juce::Array<juce::var> written;
+
+        for (auto& pass : *passes)
+        {
+            const auto t = targetFrom (pass["target"]);
+            const auto range = automation::rangeFor (p, t);
+            auto* list = pass["points"].getArray();
+
+            if (! range.has_value())
+                return CommandResult::fail ("Alvo de automação não encontrado (veja automation.targets)."_t);
+
+            if (list == nullptr || list->isEmpty())
+                return CommandResult::fail ("Cada passada precisa de pontos em \"points\"."_t);
+
+            if (auto* plugin = pluginFor (c.app, t); plugin != nullptr && t.param.getIntValue() >= plugin->getParameters().size())
+                return CommandResult::fail ("Esse plugin não tem o parâmetro "_t + t.param + ".");
+
+            std::vector<automation::Point> points;
+
+            for (auto& pt : *list)
+            {
+                const float v = pt.hasProperty ("v") ? (float) field (pt, "v", 0.0)
+                                                     : range->toNormalised ((float) field (pt, "value", range->min));
+                points.push_back ({ toTicks (a, field (pt, "t", 0.0)), v });
+            }
+
+            points = automation::cleanPoints (std::move (points), maxTimelineTicks);
+
+            if (points.empty())
+                return CommandResult::fail ("Os pontos ficaram fora da música."_t);
+
+            if (reduce)
+                points = automation::reduce (points);
+
+            const int from = pass.hasProperty ("from") ? toTicks (a, field (pass, "from", 0.0)) : points.front().t;
+            const int to = pass.hasProperty ("to") ? toTicks (a, field (pass, "to", 0.0)) : points.back().t;
+
+            if (to < from)
+                return CommandResult::fail ("\"to\" vem antes de \"from\"."_t);
+
+            if (std::none_of (points.begin(), points.end(), [from, to] (const automation::Point& pt) { return pt.t >= from && pt.t <= to; }))
+                return CommandResult::fail ("Nenhum ponto da passada cai entre \"from\" e \"to\"."_t);
+
+            auto* lane = [&]() -> AutomationLane*
+            {
+                for (auto& l : p.automation)
+                    if (l.target.key() == t.key())
+                        return &l;
+
+                AutomationLane fresh;
+                fresh.id = makeId ("au");
+                fresh.target = t;
+                p.automation.push_back (fresh);
+                return &p.automation.back();
+            }();
+
+            std::vector<automation::Point> old = automation::pointsOf (*lane);
+            lane->points.clear();
+
+            for (auto& pt : automation::replaceRange (old, points, from, to))
+                lane->points.push_back ({ pt.t, pt.v, pt.tension });
+
+            if (pass.hasProperty ("base"))
+                setBase (p, t, (float) field (pass, "base", 0.0));
+
+            written.add (object ({ { "lane", lane->id }, { "points", (int) lane->points.size() }, { "from", from }, { "to", to } }));
+        }
+
+        return CommandResult::success (object ({ { "lanes", written } }));
+    };
+
     r.add ({ "automation.recordPass", "Gravar automação"_t,
              schema ({ { "passes", "array", true, "Lista de { target, points: [{ t, v | value }], from?, to?, base? }: o que um controle fez numa "
                                                   "passada. A curva do alvo (criada se não existe) troca o trecho de from a to (padrão: do primeiro ao "
@@ -283,84 +364,25 @@ void registerAutomationCommands (CommandRegistry& r)
                                                   "na unidade do parâmetro) é o valor do knob fora da curva, para volume, pan e efeito nativo"_t },
                        { "unit", "string", false, "Unidade de t, from e to: ticks (padrão), steps, beats ou bars"_t },
                        { "reduce", "boolean", false, "Reduzir os pontos (padrão true): tira os que a reta entre os vizinhos explica (0,4% do knob)"_t } }), true,
-             [] (CommandContext& c, const juce::var& a)
+             [recordPasses] (CommandContext& c, const juce::var& a) { return recordPasses (c, a); } });
+
+    // (22/12, pesquisa FL/Ableton item 7) Capturar automação: o que os controles fizeram com a música tocando no SONG e o
+    // modo de gravar desligado vira curva, como se tivesse sido gravado. Um passo de desfazer.
+    r.add ({ "automation.capture", "Capturar automação"_t, schema ({}), true,
+             [recordPasses] (CommandContext& c, const juce::var&)
              {
-                 auto& p = c.model.data();
-                 auto* passes = a["passes"].getArray();
+                 const auto passes = c.app.capturedAutomation();
 
-                 if (passes == nullptr || passes->isEmpty())
-                     return CommandResult::fail ("Informe as passadas em \"passes\"."_t);
+                 if (passes.isEmpty())
+                     return CommandResult::fail ("Nada para capturar: com a música tocando no SONG e o AUTO desligado, mexa num fader, "
+                                                 "num pan ou num knob de efeito, e capture depois."_t);
 
-                 const bool reduce = params::boolean (a, "reduce", true);
-                 juce::Array<juce::var> written;
+                 auto result = recordPasses (c, object ({ { "passes", passes } }));
 
-                 for (auto& pass : *passes)
-                 {
-                     const auto t = targetFrom (pass["target"]);
-                     const auto range = automation::rangeFor (p, t);
-                     auto* list = pass["points"].getArray();
+                 if (result.ok)
+                     c.app.clearCapturedAutomation();   // capturar de novo sem mexer não repete a mesma curva
 
-                     if (! range.has_value())
-                         return CommandResult::fail ("Alvo de automação não encontrado (veja automation.targets)."_t);
-
-                     if (list == nullptr || list->isEmpty())
-                         return CommandResult::fail ("Cada passada precisa de pontos em \"points\"."_t);
-
-                     if (auto* plugin = pluginFor (c.app, t); plugin != nullptr && t.param.getIntValue() >= plugin->getParameters().size())
-                         return CommandResult::fail ("Esse plugin não tem o parâmetro "_t + t.param + ".");
-
-                     std::vector<automation::Point> points;
-
-                     for (auto& pt : *list)
-                     {
-                         const float v = pt.hasProperty ("v") ? (float) field (pt, "v", 0.0)
-                                                              : range->toNormalised ((float) field (pt, "value", range->min));
-                         points.push_back ({ toTicks (a, field (pt, "t", 0.0)), v });
-                     }
-
-                     points = automation::cleanPoints (std::move (points), maxTimelineTicks);
-
-                     if (points.empty())
-                         return CommandResult::fail ("Os pontos ficaram fora da música."_t);
-
-                     if (reduce)
-                         points = automation::reduce (points);
-
-                     const int from = pass.hasProperty ("from") ? toTicks (a, field (pass, "from", 0.0)) : points.front().t;
-                     const int to = pass.hasProperty ("to") ? toTicks (a, field (pass, "to", 0.0)) : points.back().t;
-
-                     if (to < from)
-                         return CommandResult::fail ("\"to\" vem antes de \"from\"."_t);
-
-                     if (std::none_of (points.begin(), points.end(), [from, to] (const automation::Point& pt) { return pt.t >= from && pt.t <= to; }))
-                         return CommandResult::fail ("Nenhum ponto da passada cai entre \"from\" e \"to\"."_t);
-
-                     auto* lane = [&]() -> AutomationLane*
-                     {
-                         for (auto& l : p.automation)
-                             if (l.target.key() == t.key())
-                                 return &l;
-
-                         AutomationLane fresh;
-                         fresh.id = makeId ("au");
-                         fresh.target = t;
-                         p.automation.push_back (fresh);
-                         return &p.automation.back();
-                     }();
-
-                     std::vector<automation::Point> old = automation::pointsOf (*lane);
-                     lane->points.clear();
-
-                     for (auto& pt : automation::replaceRange (old, points, from, to))
-                         lane->points.push_back ({ pt.t, pt.v, pt.tension });
-
-                     if (pass.hasProperty ("base"))
-                         setBase (p, t, (float) field (pass, "base", 0.0));
-
-                     written.add (object ({ { "lane", lane->id }, { "points", (int) lane->points.size() }, { "from", from }, { "to", to } }));
-                 }
-
-                 return CommandResult::success (object ({ { "lanes", written } }));
+                 return result;
              } });
 
     r.add ({ "automation.setTension", "Curvar a automação"_t,

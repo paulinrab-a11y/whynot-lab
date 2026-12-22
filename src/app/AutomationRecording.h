@@ -31,6 +31,11 @@ class AppController;
     - Com o punch ligado, só fica o que foi mexido entre o início e o fim do punch.
     - Qualquer outra edição no meio fecha a volta antes (o Ctrl+Z desfaz a volta que acabou de ser gravada).
 
+    Capturar automação (22/12, pesquisa FL/Ableton item 7; o "Capture Automation" do Live 13): com o modo DESLIGADO e a
+    música tocando no SONG, o app guarda o que os controles nativos fizeram (fader, pan, knob de efeito nativo, e o
+    controlador e as macros que os movem) na passada que está tocando, ou na última que teve algum movimento.
+    automation.capture escreve isso como se tivesse sido gravado (um passo de desfazer). Comandos da IA não contam.
+
     Tudo na thread de mensagem. O autoteste troca o relógio (clock) e chama poll() direto, sem placa de som. */
 class AutomationRecording : private juce::Timer,
                             private te::ParameterChangeHandler::Listener
@@ -68,6 +73,13 @@ public:
     /** Quantas passadas já gravou (para o autoteste e a tela). */
     int lapsWritten() const noexcept   { return laps; }
 
+    /** O que dá para capturar (modo desligado): as passadas no formato do automation.recordPass, da passada tocando se
+        ela já mexeu em algo, senão da última que mexeu. Vazio = nada. */
+    juce::Array<juce::var> capturedPasses() const;
+
+    /** Esquece o que foi capturado (depois que o automation.capture escreveu). */
+    void clearCaptured();
+
 private:
     struct Native
     {
@@ -94,6 +106,10 @@ private:
     void snapshot();
     void openLap();
     void touch (const AutomationTarget&, bool native, float before, te::AutomatableParameter* param);
+    void measure (int tick, std::map<juce::String, Touch>& into, bool capturing);
+    void pollCapture (std::optional<int> tick);
+    void endCapturePass();
+    juce::Array<juce::var> passesOf (const std::map<juce::String, Touch>&, int endTick, bool punch) const;
     void applyHold();
 
     AppController& app;
@@ -110,6 +126,10 @@ private:
     std::map<te::AutomatableParameter*, std::pair<AutomationTarget, float>> plugins;   // o mesmo, para os VST3
     std::map<juce::String, std::vector<float>> macroValues;   // a posição dos macros de cada trilha no começo da volta
     std::map<juce::String, Touch> touched;    // por AutomationTarget::key()
+
+    // captura (modo desligado): a passada tocando e a última que mexeu em algo, com o tick onde cada uma parou
+    std::map<juce::String, Touch> captureLive, captureReady;
+    int captureReadyEnd = -1;
 };
 
 } // namespace whynot

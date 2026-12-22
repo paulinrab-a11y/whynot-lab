@@ -134,6 +134,7 @@ namespace
         Entry { "audio.tuneToScale",          ok() },   // afinação nota a nota (27/10)
         Entry { "audio.warpToProject",        ok() },
         Entry { "automation.addLane",         ok() },
+        Entry { "automation.capture",         ok() },   // (22/12) o que a pessoa mexeu tocando vira curva, com desfazer
         Entry { "automation.list",            ok() },
         Entry { "automation.recordPass",      ok() },   // (26/10) uma passada gravada, com desfazer
         Entry { "automation.removeLane",      ok() },

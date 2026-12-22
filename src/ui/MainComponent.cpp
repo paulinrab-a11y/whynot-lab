@@ -1278,6 +1278,13 @@ void MainComponent::buildActions()
               const auto result = app.run ("record.captureMidi");
               showStatus (result.ok ? juce::String ((int) result.value["notes"]) + " notas capturadas no padrão atual."_t : result.error, ! result.ok);
           } },
+        { "automation.capture",    [this]
+          {
+              // (22/12) o que os controles fizeram tocando no SONG, com o AUTO desligado, vira curva
+              const auto result = app.run ("automation.capture");
+              showStatus (result.ok ? "Automação capturada ("_t + juce::String (result.value["lanes"].size()) + " curvas). Ctrl+Z desfaz." : result.error,
+                          ! result.ok);
+          } },
         { "record.logger",         [this]
           {
               // gravador sempre ligado (07/12): a entrada escolhida fica na memória, para salvar o que acabou de passar

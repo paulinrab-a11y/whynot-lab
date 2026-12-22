@@ -288,6 +288,11 @@ struct AppServices
     virtual bool canRecordAutomation() const   { return false; }
     virtual void setAutomationRecording (bool) {}
     virtual bool isAutomationRecording() const   { return false; }
+
+    // Capturar automação (22/12): o que os controles fizeram tocando no SONG com o modo desligado, no formato das
+    // passadas do automation.recordPass. Vazio = nada (ou sem gravador).
+    virtual juce::Array<juce::var> capturedAutomation() const   { return {}; }
+    virtual void clearCapturedAutomation() {}
 };
 
 struct CommandContext
@@ -402,10 +407,11 @@ public:
 
     /** (26/10) Troca o nome do passo do gesto aberto (gravar automação: a volta que começou dentro do arrasto do fader
         sai como "Gravar automação", não como "Volume"). */
-    void renameGesture (const juce::String& name)   { if (gestureDepth > 0) undoManager->setCurrentTransactionName (name); }
+    void renameGesture (const juce::String& name)   { if (gestureDepth > 0) { gestureTitle = name; undoManager->setCurrentTransactionName (name); } }
 
     /** (26/10) O nome do gesto aberto (vazio fora de um gesto), quantos estão abertos, e se um lote está rodando. */
-    juce::String gestureName() const   { return gestureDepth > 0 ? undoManager->getCurrentTransactionName() : juce::String(); }
+    // o nome guardado aqui: antes do primeiro comando, o getCurrentTransactionName do JUCE ainda dá o passo anterior
+    juce::String gestureName() const   { return gestureDepth > 0 ? gestureTitle : juce::String(); }
     int gestureLevels() const noexcept   { return gestureDepth; }
 
     /** Só para o autoteste (26/12): passos do desfazer ainda na memória, de todos os registros. */
@@ -460,6 +466,7 @@ private:
     std::unique_ptr<juce::UndoManager> undoManager = makeUndoManager();
     static std::unique_ptr<juce::UndoManager> makeUndoManager()   { return std::make_unique<juce::UndoManager> (64 * 1024 * 1024, 30); }
     int gestureDepth = 0;
+    juce::String gestureTitle;   // o nome do gesto aberto (o gestureName)
     std::optional<Project> gestureStart;   // o projeto antes do primeiro comando do gesto
     int batchDepth = 0;   // > 0 dentro de um runBatch: o run() não empilha desfazer (o lote empilha um só)
     juce::String historyError;         // a foto que não abriu no undo() ou redo() em andamento

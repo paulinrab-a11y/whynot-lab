@@ -132,6 +132,13 @@ curva a rampa como nas outras raias. Antes do primeiro ponto vale o primeiro; de
 - Para a IA: `automation.recordPass { passes: [{ target, points, from?, to?, base? }] }` escreve uma passada do mesmo jeito (um passo de desfazer), e `automation.setTension { lane, t, tension }` curva um trecho. O `automation.setPoints` aceita `tension` em cada ponto, e o `automation.list` devolve a tensão e se o modo de gravar está ligado.
 - **Limites:** sem controlador MIDI de verdade nem placa de som no autoteste (o relógio é de mentira e o VST3 é mexido pelo parâmetro do Tracktion, como a janela do plugin faz). Não ouvido. O valor de antes da curva de um VST3 vale na sessão: salvar com a curva tocando grava no plugin o valor da curva.
 
+### Capturar automação (22/12)
+
+- Com o **AUTO desligado** e a música tocando no **SONG**, o app guarda o que a mão fez no fader, no pan e nos knobs de efeito nativo (e no controlador ligado a eles). **Capturar automação** (paleta de comandos, Ctrl+Shift+P, ou `automation.capture`) escreve isso como se tivesse sido gravado: a mesma curva, o knob de volta ao de antes de mexer e um Ctrl+Z que tira tudo.
+- Vale a passada que está tocando, se ela já mexeu em algo; senão, a última que mexeu. Uma passada sem movimento não apaga a anterior. Capturar de novo sem mexer recusa, para não repetir a curva.
+- Os comandos da IA não contam como mão. No PAT nada é guardado, como no AUTO. O punch não vale aqui: a captura escreve a passada inteira, do primeiro toque ao fim dela.
+- Ainda não captura parâmetro de VST3 (só os controles nativos).
+
 ### Tocar no modo PAT (decidido: não, 27/10)
 
 Hoje a curva não toca no PAT, como no FL. A curva está em ticks da **música**, e o PAT toca um padrão em loop a partir do tick 0: tocar a curva lá faria um padrão de 1 compasso ouvir só o comecinho da automação da música, o que não corresponde a nada que a pessoa montou. Fazer o certo pediria uma curva por padrão (a automação dentro do padrão), que é outra coisa: um campo novo no padrão e outra raia no piano roll ou no rack. Por isso o comportamento não mudou: o usuário decidiu (27/10) manter a automação tocando só no SONG.

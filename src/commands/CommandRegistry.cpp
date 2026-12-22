@@ -620,7 +620,10 @@ void CommandRegistry::beginGesture (const juce::String& name)
         beforeAnything();
 
     if (gestureDepth++ == 0)
+    {
+        gestureTitle = name;
         undoManager->beginNewTransaction (name);
+    }
 }
 
 void CommandRegistry::endGesture()

@@ -52,6 +52,7 @@ AutomationRecording::AutomationRecording (AppController& a) : app (a)
     };
 
     app.getEdit().getParameterChangeHandler().addListener (*this);
+    startTimer (20);   // (22/12) sempre: desligado, a medida alimenta a captura
 }
 
 int AutomationRecording::transportTick() const
@@ -72,16 +73,12 @@ void AutomationRecording::setArmed (bool on)
         return;
 
     if (! on)
-    {
         finishLap();
-        passActive = false;
-        stopTimer();
-    }
+    else
+        endCapturePass();
 
+    passActive = false;   // a próxima medida começa a passada do outro modo, com a foto dos valores de agora
     armed = on;
-
-    if (armed)
-        startTimer (20);
 }
 
 //==============================================================================
@@ -204,8 +201,26 @@ bool AutomationRecording::fromAi() const
 
 void AutomationRecording::beforeCommand (const juce::String& id)
 {
-    if (! armed || committing)
+    if (committing)
         return;
+
+    if (! armed)
+    {
+        // captura: só a mão no controle conta; qualquer outra edição (a IA, o próprio automation.capture) muda os
+        // valores sem ser movimento, e a medida seguinte compara com a foto nova
+        if (id == "project.new" || id == "project.open")
+        {
+            clearCaptured();
+            passActive = false;
+        }
+
+        const auto* info = app.getCommands().find (id);
+
+        if (! (isControl (id) && ! fromAi()) && ((info != nullptr && info->changesModel) || id.startsWith ("edit.") || id.startsWith ("project.")))
+            resnapshot = true;   // só edição: um comando que só lê não pode refazer a foto por cima do movimento da mão
+
+        return;
+    }
 
     if (isControl (id) && ! fromAi())
     {
@@ -302,13 +317,16 @@ void AutomationRecording::pluginParameterChanged (te::AutomatableParameter& para
 //==============================================================================
 void AutomationRecording::poll()
 {
-    if (! armed)
-        return;
-
     std::optional<int> tick;
 
     if (clock)
         tick = clock();
+
+    if (! armed)
+    {
+        pollCapture (tick);
+        return;
+    }
 
     if (! tick.has_value())
     {
@@ -351,6 +369,14 @@ void AutomationRecording::poll()
     if (resnapshot && ! lapOpen)
         snapshot();
 
+    measure (*tick, touched, false);
+
+    if (holdDirty)
+        applyHold();
+}
+
+void AutomationRecording::measure (int tick, std::map<juce::String, Touch>& into, bool capturing)
+{
     // controles nativos: o valor no modelo mudou desde o começo da volta = a pessoa mexeu
     const auto now = nativeValues();
 
@@ -358,19 +384,27 @@ void AutomationRecording::poll()
     {
         const auto before = natives.find (key);
 
-        if (before == natives.end())
-            continue;   // trilha ou efeito que entrou no meio da volta
+        if (before == natives.end() || into.count (key) > 0)
+            continue;   // trilha ou efeito que entrou no meio da volta, ou controle já mexido
 
-        if (touched.count (key) == 0
-            && std::abs (n.range.toNormalised (n.value) - before->second.range.toNormalised (before->second.value)) >= sameValue)
+        if (std::abs (n.range.toNormalised (n.value) - before->second.range.toNormalised (before->second.value)) < sameValue)
+            continue;
+
+        if (capturing)
+        {
+            Touch t;
+            t.target = n.target;
+            t.before = before->second.value;
+            into[key] = std::move (t);
+        }
+        else
+        {
             touch (n.target, true, before->second.value, nullptr);
+        }
     }
 
-    if (holdDirty)
-        applyHold();
-
     // a medida: a posição do knob de cada controle mexido, neste tick
-    for (auto& [key, t] : touched)
+    for (auto& [key, t] : into)
     {
         float v = 0.0f;
 
@@ -391,24 +425,79 @@ void AutomationRecording::poll()
             v = juce::jlimit (0.0f, 1.0f, t.param->getCurrentNormalisedValue());
         }
 
-        if (! t.samples.empty() && t.samples.back().t >= *tick)
+        if (! t.samples.empty() && t.samples.back().t >= tick)
             t.samples.back().v = v;
         else
-            t.samples.push_back ({ *tick, v });
+            t.samples.push_back ({ tick, v });
     }
 }
 
-void AutomationRecording::finishLap (std::optional<int> endTick)
+//==============================================================================
+void AutomationRecording::pollCapture (std::optional<int> tick)
 {
-    if (! lapOpen || committing)
-        return;
+    if (! tick.has_value())
+    {
+        if (passActive)
+        {
+            endCapturePass();
+            passActive = false;
+        }
 
-    const juce::ScopedValueSetter<bool> busy (committing, true);
+        return;
+    }
+
+    if (! passActive || *tick + ticksPerStep < lastTick)   // o play, ou o loop voltando ao começo: outra passada
+    {
+        if (passActive)
+            endCapturePass();
+
+        passActive = true;
+        lastTick = *tick;
+        snapshot();
+        return;
+    }
+
+    lastTick = juce::jmax (lastTick, *tick);
+
+    if (resnapshot)
+        snapshot();
+
+    measure (*tick, captureLive, true);
+}
+
+void AutomationRecording::endCapturePass()
+{
+    // a passada que mexeu em algo vira a capturável; uma sem movimento não apaga a anterior
+    if (std::any_of (captureLive.begin(), captureLive.end(), [] (const auto& kv) { return ! kv.second.samples.empty(); }))
+    {
+        captureReady = std::move (captureLive);
+        captureReadyEnd = lastTick;
+    }
+
+    captureLive.clear();
+}
+
+juce::Array<juce::var> AutomationRecording::capturedPasses() const
+{
+    if (std::any_of (captureLive.begin(), captureLive.end(), [] (const auto& kv) { return ! kv.second.samples.empty(); }))
+        return passesOf (captureLive, lastTick, false);
+
+    return passesOf (captureReady, captureReadyEnd, false);
+}
+
+void AutomationRecording::clearCaptured()
+{
+    captureLive.clear();
+    captureReady.clear();
+    captureReadyEnd = -1;
+}
+
+juce::Array<juce::var> AutomationRecording::passesOf (const std::map<juce::String, Touch>& source, int endTick, bool punch) const
+{
     const auto& p = app.getModel().get();
     juce::Array<juce::var> passes;
-    juce::StringArray names;
 
-    for (auto& [key, t] : touched)
+    for (auto& [key, t] : source)
     {
         auto samples = t.samples;
 
@@ -416,13 +505,13 @@ void AutomationRecording::finishLap (std::optional<int> endTick)
             continue;
 
         // o último valor segura até o fim da volta
-        int from = samples.front().t, to = juce::jmax (samples.back().t, endTick.value_or (lastTick));
+        int from = samples.front().t, to = juce::jmax (samples.back().t, endTick);
 
         if (to > samples.back().t)
             samples.push_back ({ to, samples.back().v });
 
         // punch: só o trecho entre o início e o fim, com o valor de cada borda medido nela (sem rampa até a curva antiga)
-        if (p.punchOn && p.punchOut > p.punchIn)
+        if (punch && p.punchOn && p.punchOut > p.punchIn)
         {
             const float atIn = automation::positionAt (samples, p.punchIn, 0.0f), atOut = automation::positionAt (samples, p.punchOut, 0.0f);
             const bool coversIn = from <= p.punchIn && to >= p.punchIn, coversOut = from <= p.punchOut && to >= p.punchOut;
@@ -453,6 +542,19 @@ void AutomationRecording::finishLap (std::optional<int> endTick)
 
         passes.add (pass);
     }
+
+    return passes;
+}
+
+void AutomationRecording::finishLap (std::optional<int> endTick)
+{
+    if (! lapOpen || committing)
+        return;
+
+    const juce::ScopedValueSetter<bool> busy (committing, true);
+    const auto& p = app.getModel().get();
+    const auto passes = passesOf (touched, endTick.value_or (lastTick), true);
+    juce::StringArray names;
 
     bool wrote = false;
 

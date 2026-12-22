@@ -295,6 +295,7 @@ void runPianoKeysLitSelfTest (SelfTestContext&);      // a tecla do piano roll a
 void runPlayheadHeardSelfTest (SelfTestContext&);     // a agulha na posição que se ouve (leva 46)
 void runMixerVolumeShownSelfTest (SelfTestContext&);  // subir o volume aparece no fader e no medidor (leva 46)
 void runMeterTunerSelfTest (SelfTestContext&);  // afinador no Medidor (leva 47, pesquisa FL/Ableton)
+void runAutomationCaptureSelfTest (SelfTestContext&);   // capturar automação sem o AUTO (leva 48, pesquisa FL/Ableton)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

@@ -306,6 +306,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Favorites.cpp
     src/app/selftest/Finishing.cpp
     src/app/selftest/FlacExport.cpp
+    src/app/selftest/FluidMixer.cpp
     src/app/selftest/Fluidity.cpp
     src/app/selftest/FollowRhythm.cpp
     src/app/selftest/GainReduction.cpp

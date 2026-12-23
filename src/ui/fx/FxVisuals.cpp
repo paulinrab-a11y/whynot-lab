@@ -157,12 +157,12 @@ namespace
             setRepaintsOnMouseActivity (true);
         }
 
-        void tick() override
+        void tick (double) override
         {
             if (auto* eq = dynamic_cast<dsp::EqProcessor*> (&plugin.getHost().processor()))
                 spectrum.update (eq->spectrum());
 
-            repaint();
+            redraw();
         }
 
         void paint (juce::Graphics& g) override
@@ -364,7 +364,7 @@ namespace
     public:
         explicit CompVisual (WhynotFxPlugin& p) : FxVisual (p)   { addAndMakeVisible (reduction); }
 
-        void tick() override
+        void tick (double) override
         {
             const auto& proc = plugin.getHost().processor();
             reduction.setReduction (plugin.getHost().isBypassed() ? 0.0f : proc.meter (dsp::CompressorProcessor::gainReduction));
@@ -373,7 +373,7 @@ namespace
             if (std::abs (in - inputDb) > 0.2f)
             {
                 inputDb = in;
-                repaint();
+                redraw();
             }
         }
 
@@ -465,14 +465,14 @@ namespace
     public:
         explicit SatVisual (WhynotFxPlugin& p) : FxVisual (p) {}
 
-        void tick() override
+        void tick (double) override
         {
             const float c = plugin.getHost().processor().meter (dsp::SaturatorProcessor::compensation);
 
             if (std::abs (c - compensation) > 0.1f)
             {
                 compensation = c;
-                repaint();
+                redraw();
             }
         }
 
@@ -561,7 +561,7 @@ namespace
             }
         }
 
-        void tick() override
+        void tick (double) override
         {
             auto* m = meter();
 
@@ -595,7 +595,7 @@ namespace
                 }
             }
 
-            repaint();
+            redraw();
         }
 
         void resized() override
@@ -757,7 +757,7 @@ namespace
             history.fill ({});
         }
 
-        void tick() override
+        void tick (double) override
         {
             const auto& proc = plugin.getHost().processor();
             using T = dsp::TuneProcessor;
@@ -778,7 +778,7 @@ namespace
             framesWithVoice = now.voiced ? (int) history.size() : std::max (0, framesWithVoice - 1);
 
             if (framesWithVoice > 0 || now.voiced != wasVoiced)
-                repaint();
+                redraw();
 
             wasVoiced = now.voiced;
         }
@@ -1021,7 +1021,7 @@ namespace
 
         void resized() override   { correlation.setBounds (getLocalBounds().reduced (16, 0).removeFromBottom (36)); }
 
-        void tick() override
+        void tick (double) override
         {
             const auto& proc = plugin.getHost().processor();
             const auto& type = plugin.getFxType();
@@ -1057,7 +1057,7 @@ namespace
             if (std::abs (v - level) > 0.05f)
             {
                 level = v;
-                repaint();
+                redraw();
             }
         }
 
@@ -1285,7 +1285,7 @@ namespace
 
         void resized() override   { correlation.setBounds (getLocalBounds().reduced (16, 0).removeFromBottom (36)); }
 
-        void tick() override
+        void tick (double) override
         {
             const auto& proc = plugin.getHost().processor();
             const bool off = plugin.getHost().isBypassed();
@@ -1308,7 +1308,7 @@ namespace
             if (changed)
             {
                 meters = now;
-                repaint();
+                redraw();
             }
         }
 
@@ -1485,7 +1485,7 @@ namespace
     public:
         explicit MultibandVisual (WhynotFxPlugin& p) : FxVisual (p) {}
 
-        void tick() override
+        void tick (double) override
         {
             const auto& proc = plugin.getHost().processor();
             bool changed = false;
@@ -1498,7 +1498,7 @@ namespace
             }
 
             if (changed)
-                repaint();
+                redraw();
         }
 
         void paint (juce::Graphics& g) override
@@ -1582,7 +1582,7 @@ namespace
             compMeter.setBounds (r.removeFromLeft (36));
         }
 
-        void tick() override
+        void tick (double) override
         {
             if (! isConsole())
                 return;

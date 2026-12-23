@@ -134,7 +134,10 @@ class ReductionMeter : public juce::Component
 public:
     explicit ReductionMeter (float maxDb = 24.0f) : range (maxDb) {}
 
-    void setReduction (float db);
+    /** dt = segundos desde a leitura anterior (o pico fica 1,5 s e desce a 15 dB/s, em qualquer taxa de quadros). */
+    void setReduction (float db, double dt = 1.0 / 30.0);
+    float getShown() const noexcept   { return current; }
+    float getPeakHold() const noexcept   { return peakHold; }
     void paint (juce::Graphics&) override;
 
 private:

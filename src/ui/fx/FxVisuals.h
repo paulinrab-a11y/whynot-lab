@@ -8,7 +8,7 @@ namespace whynot
 {
 
 /** A parte "viva" da janela de um efeito: curva do EQ com o espectro, curva do compressor,
-    medidores de loudness... Lê os medidores do plugin (atomics) a 30 Hz e desenha a partir
+    medidores de loudness... Lê os medidores do plugin (atomics) a cada quadro e desenha a partir
     dos valores do modelo. Pode mexer em parâmetros (arrastar um ponto do EQ). */
 class FxVisual : public juce::Component
 {
@@ -18,8 +18,11 @@ public:
     /** Valores atuais, na ordem dos parâmetros do efeito. */
     virtual void setValues (const std::vector<float>& v)   { values = v; repaint(); }
 
-    /** 30 vezes por segundo, para medidores. */
-    virtual void tick() {}
+    /** A cada quadro da tela, para medidores; dt = segundos desde o anterior. */
+    virtual void tick (double /*dt*/) {}
+
+    /** Quantas vezes o tick pediu para redesenhar o visual (o autoteste confere que parado não pede nada). */
+    int getRedraws() const noexcept   { return redraws; }
 
     std::function<void (int index, float value)> onParam;
     std::function<void()> onGestureStart, onGestureEnd;
@@ -31,9 +34,11 @@ public:
 protected:
     float value (const char* id) const;
     int indexOf (const char* id) const   { return plugin.getInfo().indexOf (id); }
+    void redraw()   { ++redraws; repaint(); }
 
     WhynotFxPlugin& plugin;
     std::vector<float> values;
+    int redraws = 0;
 };
 
 } // namespace whynot

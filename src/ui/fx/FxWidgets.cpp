@@ -274,7 +274,7 @@ void ParamControl::resized()
 }
 
 //==============================================================================
-void ReductionMeter::setReduction (float db)
+void ReductionMeter::setReduction (float db, double)
 {
     db = juce::jlimit (0.0f, range, db);
 

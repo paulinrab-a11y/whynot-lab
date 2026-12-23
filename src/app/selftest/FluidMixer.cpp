@@ -1,0 +1,276 @@
+// Autoteste da fluidez do mixer e das janelas de efeito (23/12, pedido do Paulo: "o bagulho não pode ficar todo travado").
+// - O Demo 3.2 tocando com EQ e compressor em todas as trilhas, mais 40 trilhas vazias (muitas faixas), e 8 visuais de
+//   efeito abertos ao mesmo tempo (EQ com espectro, compressor, medidor): quanto custa um quadro (mixer + visuais + o que
+//   eles pedem para repintar). Meta: 8 ms ou menos (um quadro de 60 Hz tem 16,7 ms; sobra para o resto).
+// - Parado (sem áudio novo), nenhum visual pede para redesenhar: CPU parado não gasta com a tela.
+// - Os medidores andam no relógio, não no número de quadros: o mesmo segundo a 30 e a 144 Hz dá o mesmo desenho
+//   (o visual passou do Timer de 30 Hz para o quadro da tela, que pode ser 60, 120 ou 144 Hz).
+// - Abrir e fechar a janela de um efeito, e pintar o mixer inteiro (o que rolar o mixer repinta).
+// Os números entram no relatório (antes e depois ficam na PR).
+
+#include "SelfTestKit.h"
+#include "../../engine/Projector.h"
+#include "../../engine/WhynotFx.h"
+#include "../../ui/MixerView.h"
+#include "../../ui/Theme.h"
+#include "../../ui/fx/FxEditor.h"
+#include "../../ui/fx/FxVisuals.h"
+#include "../../ui/fx/FxWidgets.h"
+
+#include <algorithm>
+#include <vector>
+
+namespace whynot::selftest
+{
+
+namespace
+{
+    double nowMs()   { return juce::Time::getMillisecondCounterHiRes(); }
+    juce::String ms (double v)   { return juce::String (v, v < 10.0 ? 2 : 1) + " ms"; }
+    void pump (int milliseconds)   { juce::MessageManager::getInstance()->runDispatchLoopUntil (milliseconds); }
+
+    template <typename F>
+    double medianMs (int n, F&& f)
+    {
+        std::vector<double> times;
+
+        for (int i = 0; i < n; ++i)
+        {
+            const auto t0 = nowMs();
+            f (i);
+            times.push_back (nowMs() - t0);
+        }
+
+        std::sort (times.begin(), times.end());
+        return times.empty() ? 0.0 : times[times.size() / 2];
+    }
+
+    double percentile (std::vector<double> v, double p)
+    {
+        if (v.empty())
+            return 0.0;
+
+        std::sort (v.begin(), v.end());
+        return v[(size_t) juce::jlimit (0, (int) v.size() - 1, (int) std::ceil (p * (double) v.size()) - 1)];
+    }
+
+    /** O ReductionMeter depois de 12 dB e `seconds` de silêncio, lido a `hz` quadros por segundo: { mostrado, pico }. */
+    std::pair<float, float> reductionAfter (double hz, double seconds)
+    {
+        ReductionMeter meter;
+        meter.setSize (40, 200);
+        meter.setReduction (12.0f, 1.0 / hz);
+
+        for (int i = 0; i < (int) std::round (seconds * hz); ++i)
+            meter.setReduction (0.0f, 1.0 / hz);
+
+        return { meter.getShown(), meter.getPeakHold() };
+    }
+}
+
+void runFluidMixerSelfTest (SelfTestContext& ctx)
+{
+    auto& rep = ctx.rep;
+    auto& app = ctx.app;
+    auto& model = ctx.model;
+
+    rep.section ("Fluidez: mixer e janelas de efeito (23/12)"_t);
+
+    // Os medidores no relógio: 1 s e 2,5 s depois de 12 dB, a 30, 60 e 144 quadros por segundo
+    {
+        juce::String line;
+        bool same = true;
+
+        for (double seconds : { 1.0, 2.5 })
+        {
+            const auto at30 = reductionAfter (30.0, seconds);
+
+            for (double hz : { 60.0, 144.0 })
+            {
+                const auto other = reductionAfter (hz, seconds);
+                same = same && std::abs (other.second - at30.second) < 0.6f && std::abs (other.first - at30.first) < 0.01f;
+                line << juce::String (seconds, 1) << " s a " << juce::String ((int) hz) << " Hz: pico " << juce::String (other.second, 1)
+                     << " dB (a 30 Hz, " << juce::String (at30.second, 1) << "); ";
+            }
+        }
+
+        rep.check (same, "medidor de redução: o mesmo tempo de pico e de queda em qualquer taxa de quadros ("_t + line.trimEnd() + ")");
+    }
+
+    // O projeto: o Demo 3.2 (tem som) com EQ e compressor em cada trilha, e 40 trilhas vazias
+    const bool demo = ctx.demoProject.existsAsFile() && app.run ("project.open", args ({ { "path", ctx.demoProject.getFullPathName() } })).ok;
+
+    if (! demo)
+        app.run ("project.new");
+
+    juce::StringArray soundTracks;
+
+    for (auto& m : model.get().mixer)
+        if (! m.isMaster())
+            soundTracks.add (m.id);
+
+    juce::Array<std::pair<juce::String, juce::String>> eqs, comps;
+
+    for (auto& id : soundTracks)
+    {
+        const auto eq = app.run ("mixer.addInsert", args ({ { "track", id }, { "type", "eq" } }));
+        const auto comp = app.run ("mixer.addInsert", args ({ { "track", id }, { "type", "comp" } }));
+
+        if (eq.ok)
+            eqs.add ({ id, eq.value["insert"].toString() });
+
+        if (comp.ok)
+            comps.add ({ id, comp.value["insert"].toString() });
+    }
+
+    for (int i = 0; i < 40; ++i)
+        app.run ("mixer.addTrack", args ({ { "name", "Vazia " + juce::String (i + 1) } }));
+
+    const auto masterMeter = app.run ("mixer.addInsert", args ({ { "track", masterTrackId }, { "type", "meter" } }));
+    const int tracks = (int) model.get().mixer.size();
+    rep.check (tracks >= 41 && ! eqs.isEmpty(), juce::String (tracks) + " trilhas no mixer, " + juce::String (eqs.size()) + " com EQ e compressor"
+                                                     + (demo ? " (Demo 3.2 tocando)" : " (sem o Demo 3.2: projeto novo, sem som)"));
+
+    // As telas, fora da área de trabalho (não rouba o foco de ninguém)
+    theme::LookAndFeel laf;
+    juce::Component host;
+    host.setLookAndFeel (&laf);
+    host.setSize (1920, 1080);
+
+    MixerView mixerView (app);
+    host.addAndMakeVisible (mixerView);
+    mixerView.setBounds (0, 0, 1920, 560);
+    mixerView.refresh (model.get());
+
+    // 8 visuais de efeito abertos: os EQs das trilhas com som, um compressor e o medidor do master
+    juce::OwnedArray<FxVisual> visuals;
+
+    auto open = [&] (const juce::String& track, const juce::String& insert)
+    {
+        auto* fx = app.getProjector().fxFor (track, insert);
+        const auto* m = model.get().findMixer (track);
+        const auto* ins = m != nullptr ? m->findInsert (insert) : nullptr;
+
+        if (fx == nullptr || ins == nullptr || visuals.size() >= 8)
+            return;
+
+        if (auto v = FxVisual::create (*fx))
+        {
+            std::vector<float> values;
+
+            for (auto& prm : fx->getInfo().params)
+            {
+                const auto it = ins->params.find (juce::String (prm.id));
+                values.push_back (it != ins->params.end() ? it->second : prm.def);
+            }
+
+            v->setValues (values);
+            host.addAndMakeVisible (*v);
+            const int i = visuals.size();
+            v->setBounds ((i % 4) * 480, 560 + (i / 4) * 260, 480, juce::jlimit (40, 260, FxVisual::heightFor (fx->getFxType())));
+            visuals.add (v.release());
+        }
+    };
+
+    for (int i = 0; i < eqs.size() && visuals.size() < 6; ++i)
+        open (eqs[i].first, eqs[i].second);
+
+    if (! comps.isEmpty())
+        open (comps[0].first, comps[0].second);
+
+    if (masterMeter.ok)
+        open (masterTrackId, masterMeter.value["insert"].toString());
+
+    // Um quadro: o mixer anda, cada visual lê os medidores, e os que pediram redesenho são pintados
+    auto frame = [&] (double dt)
+    {
+        mixerView.tick();
+        int painted = 0;
+
+        for (auto* v : visuals)
+        {
+            const int before = v->getRedraws();
+            v->tick (dt);
+
+            if (v->getRedraws() != before)
+            {
+                (void) v->createComponentSnapshot (v->getLocalBounds(), true, 1.0f);
+                ++painted;
+            }
+        }
+
+        return painted;
+    };
+
+    (void) mixerView.createComponentSnapshot (mixerView.getLocalBounds(), true, 1.0f);   // aquece os caches de fonte
+
+    // Tocando: 3 s de quadros de 60 Hz (o tempo do pump não conta, só o trabalho do quadro)
+    app.run ("transport.play");
+    std::vector<double> playing;
+    int paintedPlaying = 0;
+    pump (300);
+
+    for (int i = 0; i < 180; ++i)
+    {
+        pump (16);
+        const auto t0 = nowMs();
+        paintedPlaying += frame (1.0 / 60.0);
+        playing.push_back (nowMs() - t0);
+    }
+
+    app.run ("transport.stop");
+    const double p95 = percentile (playing, 0.95);
+    rep.check (p95 <= 8.0, "tocando, "_t + juce::String (visuals.size()) + " visuais abertos e " + juce::String (tracks) + " trilhas: um quadro custa "
+                               + ms (percentile (playing, 0.5)) + " (mediana), " + ms (p95) + " (95%), " + ms (percentile (playing, 1.0))
+                               + " (o pior); " + juce::String (paintedPlaying) + " pinturas de visual em 180 quadros. Meta: 8 ms");
+
+    // Parado: depois de 3 s para o espectro e os medidores caírem, 2 s de quadros não pedem nenhum redesenho
+    pump (100);
+
+    for (int i = 0; i < 180; ++i)
+        frame (1.0 / 60.0);
+
+    std::vector<double> idle;
+    int redrawsIdle = 0;
+
+    for (int i = 0; i < 120; ++i)
+    {
+        const auto t0 = nowMs();
+        redrawsIdle += frame (1.0 / 60.0);
+        idle.push_back (nowMs() - t0);
+    }
+
+    rep.check (redrawsIdle == 0, "parado: "_t + juce::String (redrawsIdle) + " redesenhos de visual em 2 s (devia ser 0); um quadro custa "
+                                     + ms (percentile (idle, 0.5)));
+
+    // Pintar o mixer inteiro (o que rolar repinta) e uma faixa só
+    const double tFull = medianMs (5, [&] (int) { (void) mixerView.createComponentSnapshot (mixerView.getLocalBounds(), true, 1.0f); });
+    const double tStrip = medianMs (9, [&] (int) { (void) mixerView.createComponentSnapshot ({ 0, 0, 96, mixerView.getHeight() }, true, 1.0f); });
+    rep.check (true, "mixer 1920x560 com "_t + juce::String (tracks) + " trilhas: pintar inteiro " + ms (tFull) + ", uma faixa " + ms (tStrip));
+
+    // Abrir, pintar e fechar a janela de um efeito (EQ e medidor)
+    auto openClose = [&] (const juce::String& track, const juce::String& insert)
+    {
+        auto* fx = app.getProjector().fxFor (track, insert);
+
+        if (fx == nullptr)
+            return -1.0;
+
+        return medianMs (7, [&] (int)
+        {
+            FxEditor editor (app, *fx);
+            (void) editor.createComponentSnapshot (editor.getLocalBounds(), true, 1.0f);
+        });
+    };
+
+    const double tEq = eqs.isEmpty() ? -1.0 : openClose (eqs[0].first, eqs[0].second);
+    const double tMeter = masterMeter.ok ? openClose (masterTrackId, masterMeter.value["insert"].toString()) : -1.0;
+    rep.check (tEq >= 0.0, "abrir, pintar e fechar a janela de um efeito: EQ "_t + ms (tEq) + ", medidor " + ms (tMeter));
+
+    visuals.clear();
+    host.removeChildComponent (&mixerView);
+    host.setLookAndFeel (nullptr);
+    app.run ("project.new");
+}
+
+} // namespace whynot::selftest

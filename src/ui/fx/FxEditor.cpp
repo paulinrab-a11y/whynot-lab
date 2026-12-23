@@ -416,7 +416,7 @@ void FxEditor::refresh()
 void FxEditor::timerCallback()
 {
     if (visual != nullptr)
-        visual->tick();
+        visual->tick (1.0 / 30.0);
 
     // O knob que "age agora" ganha arco laranja: o limiar quando há redução de ganho.
     const auto& fxType = plugin.getFxType();

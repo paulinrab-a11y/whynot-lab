@@ -267,6 +267,30 @@ void runFluidMixerSelfTest (SelfTestContext& ctx)
     const double tMeter = masterMeter.ok ? openClose (masterTrackId, masterMeter.value["insert"].toString()) : -1.0;
     rep.check (tEq >= 0.0, "abrir, pintar e fechar a janela de um efeito: EQ "_t + ms (tEq) + ", medidor " + ms (tMeter));
 
+    // Um passo do fader com a janela do EQ aberta (o comando, a janela que escuta o projeto e o mixer atualizado), e um
+    // passo no rack (não é do mixer: a janela não tem nada a refazer)
+    if (auto* fx = eqs.isEmpty() ? nullptr : app.getProjector().fxFor (eqs[0].first, eqs[0].second))
+    {
+        FxEditor editor (app, *fx);
+        host.addAndMakeVisible (editor);
+        const auto track = eqs[0].first;
+        const double tFader = medianMs (15, [&] (int i)
+        {
+            app.run ("mixer.setVolume", args ({ { "track", track }, { "db", -6.0 - 0.1 * i } }));
+            mixerView.refresh (model.get());
+        });
+
+        const auto* ch = model.get().channels.empty() ? nullptr : &model.get().channels.front();
+        const juce::String channel = ch != nullptr ? ch->id : juce::String();
+        const double tStep = channel.isEmpty() ? -1.0 : medianMs (15, [&] (int i)
+        {
+            app.run ("steps.set", args ({ { "channel", channel }, { "index", i % 16 }, { "on", i % 2 == 0 } }));
+        });
+
+        rep.check (true, "com a janela do EQ aberta: um passo do fader (comando + mixer) "_t + ms (tFader) + ", um passo no rack " + ms (tStep));
+        host.removeChildComponent (&editor);
+    }
+
     visuals.clear();
     host.removeChildComponent (&mixerView);
     host.setLookAndFeel (nullptr);

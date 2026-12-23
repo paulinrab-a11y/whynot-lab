@@ -25,6 +25,8 @@ public:
 
     void refresh (const Project&);
     void setPlayheadStep (int step);
+    /** A área que a agulha no passo `step` repinta (autoteste da fluidez: o custo de um quadro). */
+    juce::Rectangle<int> playheadColumn (int step) const;
     /** O começo do play no PAT (29/10), em ticks dentro do padrão; a marca fica sobre o passo (só quando não é o
         começo). -1 esconde (no SONG). */
     void setPatternStart (int ticks);

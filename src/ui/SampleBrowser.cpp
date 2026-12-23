@@ -518,6 +518,23 @@ int SampleBrowser::rowOf (const juce::File& f) const
     return -1;
 }
 
+void SampleBrowser::showOnlyFolderForTest (const juce::File& folder)
+{
+    if (folder == juce::File())
+    {
+        if (! roots.empty())
+            expanded.erase (roots.front().folder.getFullPathName());
+
+        rebuildRoots();
+        rebuildRows();
+        return;
+    }
+
+    roots = { { folder, folder.getFileName(), false } };
+    expanded.insert (folder.getFullPathName());
+    rebuildRows();
+}
+
 void SampleBrowser::toggle (int row)
 {
     const auto key = rows[(size_t) row].file.getFullPathName();

@@ -215,29 +215,28 @@ void ChannelRack::setSelectedChannel (const juce::String& id)
     repaint();
 }
 
+juce::Rectangle<int> ChannelRack::playheadColumn (int s) const
+{
+    if (s < 0 || rows.empty())
+        return {};
+
+    // o quadrado do passo, com o aro da agulha, e a linha da prévia das notas (proporcional à linha)
+    const int top = headerHeight - 14, bottom = headerHeight + (int) rows.size() * rowHeight;
+    const auto b = gridBounds (0, s);
+    const auto inner = notesBounds (0).toFloat().reduced (5.0f, 4.0f);
+    const int lineX = (int) (inner.getX() + inner.getWidth() * (float) s / (float) juce::jmax (1, numSteps));
+    return juce::Rectangle<int> (b.getX() - 4, top, b.getWidth() + 8, bottom - top)
+               .getUnion ({ lineX - 2, top, 6, bottom - top });
+}
+
 void ChannelRack::setPlayheadStep (int step)
 {
     if (step != playhead)
     {
         // só as duas colunas que mudam (a de antes e a de agora), não o rack inteiro (fluidez, 21/10)
-        const int top = headerHeight - 14, bottom = headerHeight + (int) rows.size() * rowHeight;
-
-        auto column = [&] (int s) -> juce::Rectangle<int>
-        {
-            if (s < 0 || rows.empty())
-                return {};
-
-            // o quadrado do passo, com o aro da agulha, e a linha da prévia das notas (proporcional à linha)
-            const auto b = gridBounds (0, s);
-            const auto inner = notesBounds (0).toFloat().reduced (5.0f, 4.0f);
-            const int lineX = (int) (inner.getX() + inner.getWidth() * (float) s / (float) juce::jmax (1, numSteps));
-            return juce::Rectangle<int> (b.getX() - 4, top, b.getWidth() + 8, bottom - top)
-                       .getUnion ({ lineX - 2, top, 6, bottom - top });
-        };
-
-        repaint (column (playhead));
+        repaint (playheadColumn (playhead));
         playhead = step;
-        repaint (column (playhead));
+        repaint (playheadColumn (playhead));
     }
 
     // este tique vem do timer da tela: serve também para o armado ficar vermelho enquanto grava

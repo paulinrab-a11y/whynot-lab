@@ -73,6 +73,10 @@ public:
 
     /** Para o autoteste: a linha desse arquivo ou pasta (-1 = não está na lista) e a lista. */
     int rowOf (const juce::File&) const;
+
+    /** Para o autoteste: a árvore mostra só esta pasta, aberta, como se a pessoa clicasse para abrir (nada vai para as
+        configurações do usuário). Pasta vazia volta às pastas de verdade. */
+    void showOnlyFolderForTest (const juce::File&);
     juce::ListBox& getList() noexcept        { return list; }
 
 private:

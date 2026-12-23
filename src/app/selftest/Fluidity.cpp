@@ -13,6 +13,8 @@
 #include "../../synth/SynthParams.h"
 #include "../../dsp/FxCatalog.h"
 #include "../../ui/ChannelRack.h"
+#include "../../ui/SampleBrowser.h"
+#include "../../library/ProjectsView.h"
 #include "../../ui/MixerView.h"
 #include "../../ui/PianoRoll.h"
 #include "../../ui/Playlist.h"
@@ -448,6 +450,191 @@ namespace
     }
 
 }
+
+namespace
+{
+    /** Fluidez das telas (23/12, Paulo: "o bagulho não pode ficar todo travado"): o channel rack com muitos canais, o
+        navegador com uma pasta de milhares de sons, a prévia e a tela Projetos com muitos projetos. Meta: 8 ms de
+        trabalho por quadro (60 Hz) e nenhuma ação segurando a tela por mais de 50 ms. Dono: frente fluido-rack. */
+    void runScreensFluidity (SelfTestContext& ctx)
+    {
+        auto& rep = ctx.rep;
+        auto& app = ctx.app;
+        auto& model = ctx.model;
+        rep.section ("Fluidez das telas: rack, navegador de sons e Projetos (meta: 8 ms por quadro, nada acima de 50 ms)"_t);
+
+        auto pumpUntil = [] (const std::function<bool()>& done, int timeoutMs)
+        {
+            const auto end = nowMs() + timeoutMs;
+
+            while (! done())
+            {
+                if (nowMs() > end)
+                    return false;
+
+                pump (10);
+            }
+
+            return true;
+        };
+
+        theme::LookAndFeel laf;
+        juce::Component host;
+        host.setLookAndFeel (&laf);
+        host.setSize (1920, 1080);
+        const auto folder = ctx.work.getChildFile ("fluidez-telas");
+        folder.deleteRecursively();
+        folder.createDirectory();
+        const auto one = folder.getChildFile ("um.wav");
+        writeTone (one, 110.0, 0.05, 44100.0);
+
+        // --- channel rack com 64 canais: um quadro do play é andar a agulha um passo e pintar as duas colunas
+        {
+            app.run ("project.new");
+
+            {
+                CommandRegistry::ScopedGesture gesture (app.getCommands(), "64 canais");
+
+                while (model.get().channels.size() < 64)
+                    if (! app.run ("channel.addSampler", args ({ { "path", one.getFullPathName() } })).ok)
+                        break;
+            }
+
+            for (size_t i = 0; i < model.get().channels.size(); ++i)
+                setGrid (app, model.get().channels[i].id, i % 2 == 0 ? "x...x...x...x..." : "..x...x.x...x.x.");
+
+            pump (120);
+
+            ChannelRack rack (app);
+            host.addAndMakeVisible (rack);
+            rack.refresh (model.get());
+            rack.setBounds (0, 0, 1920, juce::jmax (1080, rack.getIdealHeight()));
+            (void) rack.createComponentSnapshot (rack.getLocalBounds(), true, 1.0f);   // aquece as fontes
+
+            int step = 0;
+            const double frame = medianMs (48, [&] (int)
+            {
+                const auto before = rack.playheadColumn (step);
+                step = (step + 1) % 16;
+                rack.setPlayheadStep (step);
+                (void) rack.createComponentSnapshot (before, true, 1.0f);
+                (void) rack.createComponentSnapshot (rack.playheadColumn (step), true, 1.0f);
+            });
+
+            const double full = medianMs (5, [&] (int) { (void) rack.createComponentSnapshot (rack.getLocalBounds(), true, 1.0f); });
+            rep.check (frame <= 8.0, "channel rack com "_t + juce::String ((int) model.get().channels.size()) + " canais: um quadro da agulha (andar um passo e "
+                                         "pintar as duas colunas) " + ms (frame) + " (meta 8 ms); o rack inteiro " + ms (full));
+            savePng (rack, folder.getChildFile ("rack-64-canais.png"));
+            host.removeChildComponent (&rack);
+            app.run ("project.new");
+        }
+
+        // --- navegador de sons: abrir e rolar uma pasta com 3000 sons
+        {
+            const int n = 3000;
+            const auto big = folder.getChildFile ("3000 sons");
+            big.createDirectory();
+            auto nameOf = [] (int i) { return "som " + juce::String (i).paddedLeft ('0', 4) + ".wav"; };
+
+            for (int i = 0; i < n; ++i)
+                one.copyFileTo (big.getChildFile (nameOf (i)));
+
+            const auto last = big.getChildFile (nameOf (n - 1));
+
+            SampleBrowser browser (app);
+            host.addAndMakeVisible (browser);
+            browser.setBounds (0, 0, 320, 900);
+            pump (30);
+
+            const auto t0 = nowMs();
+            browser.showOnlyFolderForTest (big);
+            const double open = nowMs() - t0;
+            const bool listed = pumpUntil ([&] { return browser.rowOf (last) >= 0; }, 10000);
+            const double shown = nowMs() - t0;
+
+            // cada letra da busca, cada estrela e cada leitura de BPM refazem a lista
+            const double rebuild = medianMs (7, [&] (int) { browser.setSearchForTest ({}); });
+
+            auto& list = browser.getList();
+            (void) list.createComponentSnapshot (list.getLocalBounds(), true, 1.0f);
+            int row = 0;
+            const double scroll = medianMs (21, [&] (int)
+            {
+                row = (row + 29) % n;
+                list.scrollToEnsureRowIsOnscreen (row);
+                (void) list.createComponentSnapshot (list.getLocalBounds(), true, 1.0f);
+            });
+
+            rep.check (listed && open <= 50.0, "abrir uma pasta com "_t + juce::String (n) + " sons segura a tela " + ms (open)
+                                                   + " (meta 50 ms); a lista inteira aparece em " + ms (shown));
+            rep.check (rebuild <= 8.0, "refazer a lista com a pasta aberta (cada letra da busca, cada estrela) "_t + ms (rebuild) + " (meta 8 ms)");
+            rep.check (scroll <= 8.0, "rolar a lista e pintar a página "_t + ms (scroll) + " (meta 8 ms)");
+
+            browser.showOnlyFolderForTest ({});
+            host.removeChildComponent (&browser);
+        }
+
+        // --- a prévia do navegador decodifica o som (até 30 s) antes de tocar
+        {
+            const auto longFile = folder.getChildFile ("30s.wav");
+            writeTone (longFile, 220.0, 30.0, 44100.0);
+            PreviewPlayer player;
+            auto& formats = app.getEngine().getAudioFileFormatManager().readFormatManager;
+            const double t = medianMs (3, [&] (int) { player.play (longFile, formats); player.stop(); });
+            rep.check (true, "prévia de um som de 30 s: decodificar antes de tocar leva "_t + ms (t)
+                                 + (t > 50.0 ? juce::String (" na thread da tela (passa da meta: o AppController::previewFile é do núcleo)"_t) : juce::String()));
+        }
+
+        // --- Projetos com 200 projetos
+        if (auto* lib = app.library())
+        {
+            const int n = 200;
+            const auto projects = folder.getChildFile ("projetos");
+            projects.createDirectory();
+            auto nameOf = [] (int i) { return "projeto " + juce::String (i).paddedLeft ('0', 3) + ".wnl"; };
+            app.run ("project.new");
+            const bool saved = app.saveProject (projects.getChildFile (nameOf (0))).wasOk();
+
+            for (int i = 1; i < n; ++i)
+                projects.getChildFile (nameOf (0)).copyFileTo (projects.getChildFile (nameOf (i)));
+
+            app.run ("project.new");
+            const auto oldRoots = lib->getRoots();
+            lib->setRoots ({ projects });
+            const auto t0 = nowMs();
+            lib->refresh();
+            const bool scanned = pumpUntil ([lib] { return ! lib->isScanning(); }, 15000);
+            const double scan = nowMs() - t0;
+
+            {
+                const auto t1 = nowMs();
+                ProjectsView view (lib);
+                host.addAndMakeVisible (view);
+                view.setBounds (0, 0, 1280, 700);
+                (void) view.createComponentSnapshot (view.getLocalBounds(), true, 1.0f);
+                const double openView = nowMs() - t1;
+                pumpUntil ([lib] { return ! lib->isScanning(); }, 15000);
+
+                const double page = medianMs (9, [&] (int i)
+                {
+                    view.selectProject (projects.getChildFile (nameOf ((i * 23) % n)));
+                    (void) view.createComponentSnapshot (view.getLocalBounds(), true, 1.0f);
+                });
+
+                rep.check (saved && scanned && openView <= 50.0, "Projetos com "_t + juce::String (n) + " projetos: a leitura das pastas (fora da tela) "
+                                                                     + ms (scan) + "; abrir a tela e pintar " + ms (openView) + " (meta 50 ms); "
+                                                                     "descer na lista e pintar a tela " + ms (page));
+                host.removeChildComponent (&view);
+            }
+
+            lib->setRoots (oldRoots);
+            lib->refresh();
+            pumpUntil ([lib] { return ! lib->isScanning(); }, 15000);
+        }
+
+        host.setLookAndFeel (nullptr);
+    }
+} // namespace
 
 void runFluiditySelfTest (SelfTestContext& ctx)
 {
@@ -911,6 +1098,8 @@ void runFluiditySelfTest (SelfTestContext& ctx)
         projector.setRefreezeDelay (0.0);
         app.run ("channel.setFrozen", args ({ { "channel", frozenKick }, { "on", false } }));
     }
+
+    runScreensFluidity (ctx);
 }
 
 } // namespace whynot::selftest

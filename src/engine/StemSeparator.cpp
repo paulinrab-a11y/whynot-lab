@@ -1,4 +1,5 @@
 #include "StemSeparator.h"
+#include "../common/StopThread.h"
 
 namespace whynot
 {
@@ -102,7 +103,7 @@ StemSeparator::~StemSeparator()
 {
     cancelPendingUpdate();
     cancel();
-    stopThread (60000);   // um trecho do modelo em andamento termina antes de a thread sair
+    whynot::stopThreadWithoutKilling (*this, 60000);   // um trecho do modelo em andamento termina antes de a thread sair
 }
 
 bool StemSeparator::engineBuilt() noexcept

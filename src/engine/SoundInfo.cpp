@@ -4,6 +4,7 @@
 #include "../common/Text.h"
 #include "../ideas/KeyDetect.h"
 #include "../record/BeatTempo.h"
+#include "../common/StopThread.h"
 
 #include <limits>
 
@@ -778,7 +779,7 @@ SoundInfoCache::~SoundInfoCache()
     stopping = true;
     signalThreadShouldExit();
     wake.signal();
-    stopThread (15000);   // um HD externo dormindo leva alguns segundos para acordar; matar a thread é o último caso
+    whynot::stopThreadWithoutKilling (*this, 15000);   // um HD externo dormindo leva alguns segundos para acordar
     cancelPendingUpdate();
     save();
 }

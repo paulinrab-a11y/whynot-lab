@@ -1,4 +1,5 @@
 #include "SampleCache.h"
+#include "../common/StopThread.h"
 
 #include <chrono>
 
@@ -17,7 +18,10 @@ SampleCache::~SampleCache()
     shared->board.cancelAll();     // quem esperava sai aqui, na thread de mensagem, sem ser chamado
 
     if (pool != nullptr)
+    {
         pool->removeAllJobs (true, 20000);   // a decodificação confere o shouldExit a cada bloco de 65536 amostras
+        whynot::stopPoolWithoutKilling (*pool, 5000);
+    }
 }
 
 //==============================================================================

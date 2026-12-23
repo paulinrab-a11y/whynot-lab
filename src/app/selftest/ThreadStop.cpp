@@ -86,7 +86,7 @@ void runThreadStopSelfTest (SelfTestContext& ctx)
     auto& rep = ctx.rep;
     auto& app = ctx.app;
 
-    rep.section ("Parar threads sem matar (loader lock, 23/12, leva 50b)"_t);
+    rep.section ("Parar threads sem matar (loader lock, 23/12, levas 50b e 50c)"_t);
 
     CaptureLog log;
 
@@ -119,6 +119,35 @@ void runThreadStopSelfTest (SelfTestContext& ctx)
 
     rep.check (log.count ("killing thread by force") == 0 && newThreadRuns(),
                "abrir e fechar o navegador de sons 8 vezes: nenhuma thread morta à força, e threads novas seguem nascendo"_t);
+
+    // O ~juce::ThreadPool espera 5 s pelos trabalhos e mata a thread 500 ms depois (leva 50c). Um trabalho que leva
+    // 7 s sem conferir o pedido de parar (uma decodificação num HD dormindo, por exemplo) passa desse prazo.
+    {
+        auto started = std::make_shared<std::atomic<bool>> (false);
+        auto finished = std::make_shared<std::atomic<bool>> (false);
+        const auto t0 = juce::Time::getMillisecondCounter();
+
+        {
+            juce::ThreadPool pool (juce::ThreadPoolOptions().withThreadName ("WHYNOT teste: pool").withNumberOfThreads (1));
+            pool.addJob ([started, finished]
+            {
+                *started = true;
+                juce::Thread::sleep (7000);
+                *finished = true;
+            });
+
+            while (! *started)
+                juce::Thread::sleep (2);
+
+            pool.removeAllJobs (true, 50);
+            whynot::stopPoolWithoutKilling (pool, 50);
+        }
+
+        rep.check (*finished && log.count ("killing thread by force") == 0 && log.count ("pool demora a sair") == 1,
+                   "um pool com um trabalho de 7 s que ignora o pedido de parar: o pool espera o trabalho, sem TerminateThread ("_t
+                       + juce::String (juce::Time::getMillisecondCounter() - t0) + " ms)");
+        rep.check (newThreadRuns(), "e threads novas seguem nascendo depois do pool"_t);
+    }
 }
 
 } // namespace whynot::selftest

@@ -15,12 +15,43 @@ namespace whynot
 namespace selftest { void runCommandParamsSelfTest (SelfTestContext&); }   // parâmetros conferidos no registro e desfazer com foto que não abre
 namespace selftest { void runUpdateSelfTest (SelfTestContext&); }          // (05/12) atualização automática, com release falsa numa pasta
 
+namespace
+{
+    /** (23/12, leva 50c) O log do JUCE, com a hora, num arquivo ao lado do relatório. Um stopThread com prazo que mata
+        uma thread escreve "!! killing thread by force !!" por aqui: a hora diz em que linha do relatório foi. A travada
+        de 23/12 no ui.screenshot deixou o loader lock órfão sem dizer quem, e sem isto o dump não conta. */
+    struct TimedLog final : juce::Logger
+    {
+        TimedLog (const juce::File& f, const selftest::Report& r) : file (f), report (r), previous (juce::Logger::getCurrentLogger())
+        {
+            file.replaceWithText ({});
+            juce::Logger::setCurrentLogger (this);
+        }
+
+        ~TimedLog() override   { juce::Logger::setCurrentLogger (previous); }
+
+        void logMessage (const juce::String& message) override
+        {
+            const juce::ScopedLock sl (lock);
+            // a linha do relatório onde o autoteste está (shortcut: lido de outra thread sem trava; só um número, para achar a seção)
+            file.appendText (juce::Time::getCurrentTime().formatted ("%H:%M:%S") + " [linha " + juce::String (report.lines.size()) + "] "
+                                 + message + juce::newLine);
+        }
+
+        const juce::File file;
+        const selftest::Report& report;
+        juce::Logger* previous;
+        juce::CriticalSection lock;
+    };
+}
+
 int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
 {
     using namespace selftest;
 
     Report rep;
     rep.file = reportFile;
+    TimedLog juceLog (reportFile.withFileExtension ("log"), rep);
     HangWatch hangWatch (reportFile);   // (30/12) travou: registra a pilha e falha em vez de ficar parado
     workFolder.deleteRecursively();
     workFolder.createDirectory();

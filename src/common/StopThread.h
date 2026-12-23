@@ -2,6 +2,11 @@
 
 #include <JuceHeader.h>
 
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <vector>
+
 namespace whynot
 {
 
@@ -25,6 +30,48 @@ inline void stopThreadWithoutKilling (juce::Thread& thread, int warnAfterMs)
         juce::Logger::writeToLog ("A thread \"" + thread.getThreadName() + "\" demora a sair: esperando, sem matar");
         thread.waitForThreadToExit (-1);
     }
+}
+
+/** Para as threads de um juce::ThreadPool sem matá-las (23/12, leva 50c). O ~ThreadPool espera 5 s pelos trabalhos e
+    depois dá 500 ms a cada thread antes de chamar o TerminateThread: o mesmo risco do loader lock do stopThread acima.
+    Aqui cada thread do pool pega um trabalho que pede a saída dela; depois a gente espera cada uma sair, sem prazo.
+    Chame antes de destruir o pool, com os trabalhos já cancelados (removeAllJobs): o destrutor acha as threads paradas. */
+inline void stopPoolWithoutKilling (juce::ThreadPool& pool, int warnAfterMs)
+{
+    struct Gate
+    {
+        std::mutex m;
+        std::condition_variable cv;
+        std::vector<juce::Thread*> threads;
+    };
+
+    auto gate = std::make_shared<Gate>();
+    const auto n = (size_t) pool.getNumThreads();
+
+    // cada trabalho segura a thread dele até todas chegarem: assim nenhuma thread pega dois
+    for (size_t i = 0; i < n; ++i)
+        pool.addJob ([gate, n]
+        {
+            std::unique_lock l (gate->m);
+            auto* self = juce::Thread::getCurrentThread();
+            self->signalThreadShouldExit();   // o laço do pool sai depois deste trabalho
+            gate->threads.push_back (self);
+            gate->cv.notify_all();
+            gate->cv.wait (l, [&] { return gate->threads.size() >= n; });
+        });
+
+    {
+        std::unique_lock l (gate->m);
+
+        if (! gate->cv.wait_for (l, std::chrono::milliseconds (warnAfterMs), [&] { return gate->threads.size() >= n; }))
+        {
+            juce::Logger::writeToLog ("Um trabalho do pool demora a sair: esperando, sem matar");
+            gate->cv.wait (l, [&] { return gate->threads.size() >= n; });
+        }
+    }
+
+    for (auto* t : gate->threads)
+        t->waitForThreadToExit (-1);
 }
 
 } // namespace whynot

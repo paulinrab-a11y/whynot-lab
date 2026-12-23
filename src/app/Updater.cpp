@@ -515,7 +515,7 @@ Checker::~Checker()
     *alive = false;
 
     if (worker != nullptr)
-        worker->stopThread (15000);
+        whynot::stopThreadWithoutKilling (*worker, 15000);
 }
 
 void Checker::run (std::function<void()> job)

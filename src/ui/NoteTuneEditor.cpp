@@ -1,6 +1,7 @@
 #include "NoteTuneEditor.h"
 #include "NoteNames.h"
 #include "WindowOwner.h"
+#include "../common/StopThread.h"
 
 namespace whynot
 {
@@ -193,6 +194,7 @@ NoteTuneEditor::~NoteTuneEditor()
     app.getModel().removeListener (this);
     cancelled = true;   // a análise confere a cada 256 quadros e para
     worker.removeAllJobs (true, 10000);
+    whynot::stopPoolWithoutKilling (worker, 5000);
 }
 
 //==============================================================================

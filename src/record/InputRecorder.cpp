@@ -1,5 +1,6 @@
 #include "InputRecorder.h"
 #include "../common/FileWrite.h"
+#include "../common/StopThread.h"
 
 namespace whynot::record
 {
@@ -253,7 +254,7 @@ InputRecorder::Take InputRecorder::stop (bool waitForAudioThread)
     for (int i = 0; waitForAudioThread && i < 250 && blocks.load (std::memory_order_seq_cst) - seen < 2; ++i)
         juce::Thread::sleep (2);
 
-    writer->stopThread (30000);   // esvazia a fila e fecha o arquivo
+    whynot::stopThreadWithoutKilling (*writer, 30000);   // esvazia a fila e fecha o arquivo
     markerFile.deleteFile();      // fechou limpo: não há o que recuperar
     markerFile = juce::File();
     takeInfo = {};

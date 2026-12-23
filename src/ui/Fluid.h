@@ -60,6 +60,13 @@ private:
     double lastNow = -1.0, offset = 0.0, windowStart = 0.0, windowMin = 0.0, previousMin = 0.0;
 };
 
+/** Quanto do caminho até o alvo andar num quadro de dt segundos, para ~95 % em `secondsTo95`. Depende do tempo, não do
+    número de quadros: a 60 ou a 144 Hz o movimento leva o mesmo tempo. */
+inline double easeStep (double dt, double secondsTo95) noexcept
+{
+    return dt <= 0.0 ? 0.0 : secondsTo95 <= 0.0 ? 1.0 : 1.0 - std::exp (-3.0 * dt / secondsTo95);
+}
+
 /** Valor que segue um alvo com easing exponencial (sem passar do alvo): ~95 % em `seconds`. */
 class Ramp
 {

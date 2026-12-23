@@ -11,6 +11,7 @@
 #include "../model/Project.h"
 
 #include <map>
+#include <optional>
 #include <set>
 
 namespace whynot
@@ -48,6 +49,11 @@ public:
     double getScrollTicks() const noexcept   { return scrollTicks; }
     void setPlayhead (double ticks);   // < 0 = parado
     void setNeedle (int ticks);        // a agulha com o transporte parado, no SONG; < 0 = não mostra
+
+    /** (leva 53) Um quadro da tela, chamado pelo MainComponent no VBlank com a playlist à vista: anda a rolagem e o zoom
+        até o alvo, desliza o bloco arrastado e aplica o último movimento do mouse. Sem quadros chegando (autoteste,
+        janela escondida) tudo vai direto ao alvo, como antes. */
+    void animate (double dt);
 
     /** Seguir a reprodução: tocando, quando a agulha sai da vista a tela pula uma página (TimelineFollow.h).
         Rolar ou dar zoom desliga sozinho até tocar de novo ou ligar aqui; a escolha do usuário fica gravada. */
@@ -181,6 +187,7 @@ private:
         bool takeRow = false;   // o pedaço de um take na sub-raia dele (o grupo está aberto); senão, no comp ou sozinho
         bool single = false;    // bloco por canal (16/11): toca um canal só; a pílula do cabeçalho leva a cor dele
         juce::Colour stripe;
+        float slideX = 0.0f, slideY = 0.0f, slideW = 0.0f;   // leva 53: quanto falta (px) para o desenho chegar no lugar novo
     };
 
     struct Thumb
@@ -196,6 +203,34 @@ private:
     void clampScroll();
     void notifyViewChanged();
     void followPlayhead (bool started);
+
+    // leva 53: a vista desliza até o alvo em vez de pular (rodinha, zoom, pular página, enquadrar)
+    struct Goal { double scroll = 0.0, y = 0.0; float px = 0.0f; };
+    Goal goal;
+    bool gliding = false, followGlide = false;   // followGlide: quem pediu foi o seguir a agulha, não a pessoa
+    double lastFrameMs = -1.0;
+    bool animated() const;
+    Goal view() const noexcept   { return gliding ? goal : Goal { scrollTicks, scrollY, pxPerTick }; }   // onde a vista vai parar
+    Goal clamped (Goal) const;
+    void glideTo (Goal);
+    void viewMoved();
+
+    // leva 53: arrastar mexe só no desenho; o comando (que refaz o grafo do motor) roda ao soltar ou ao parar o mouse
+    struct Shown { int start, track, length; };
+    std::optional<juce::MouseEvent> dragEvent;
+    std::map<juce::String, Shown> dragShown;
+    bool dragWaiting = false, committing = false, sliding = false;
+    double dragRest = 0.0;
+    void applyDrag (const juce::MouseEvent&);
+    bool showDragged (const PlaylistItem&, int start, int track, int length);
+    void slideDragged();   // leva os blocos ao lugar do dragShown, deslizando de onde o desenho está
+    void commitDrag();
+
+    // leva 53: nomes já medidos e montados (montar o texto era a maior parte do quadro no zoom)
+    struct Label { juce::GlyphArrangement glyphs; float width = 0.0f; };
+    std::map<juce::String, Label> blockLabels, barLabels;
+    const Label& labelFor (std::map<juce::String, Label>&, const juce::String&, const juce::Font&);
+    std::vector<juce::String> laneSilences;   // o laneSilence de cada raia, uma vez por paint
 
     juce::Rectangle<int> gridArea() const;
     juce::Rectangle<int> headerArea() const;
@@ -423,6 +458,7 @@ public:
     void refresh (const Project&);
     void setPlayhead (double ticks)   { grid.setPlayhead (ticks); lanes.setPlayhead (ticks); }
     void setNeedle (int ticks)        { grid.setNeedle (ticks); }
+    void animate (double dt)          { grid.animate (dt); }
 
     std::function<void (const juce::String&, bool isError)> onStatus;
     std::function<void (const juce::String& pattern)> onOpenPattern;

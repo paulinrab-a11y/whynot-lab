@@ -411,6 +411,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/MeterTuner.cpp
     src/app/selftest/AutomationCapture.cpp
     src/app/selftest/ThreadStop.cpp
+    src/app/selftest/PlaylistGlide.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp

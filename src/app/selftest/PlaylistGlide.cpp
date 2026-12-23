@@ -1,0 +1,346 @@
+// Autoteste da playlist lisa (23/12, leva 53; pedido do Paulo: "ficar liso, todas as animações serem bem lisinhas").
+// Um projeto com 40 raias e 800 blocos, sem janela, com quadros de 60 Hz chamados à mão (PlaylistGrid::animate):
+// - rolar e dar zoom andam em passos pequenos até o alvo, em vez de pular tudo num quadro;
+// - arrastar um bloco não roda comando a cada passo do mouse (o motor refazia o grafo no meio do gesto);
+// - o trabalho de um quadro inteiro (andar e pintar 1920x1080) cabe em 8 ms. A conta é em ciclos da própria thread
+//   (TimingKit.h): os outros builds rodando ao mesmo tempo não mudam o resultado.
+
+#include "SelfTestKit.h"
+#include "TimingKit.h"
+#include "../../model/WnlFormat.h"
+#include "../../ui/Playlist.h"
+#include "../../ui/Theme.h"
+
+namespace whynot::selftest
+{
+
+namespace
+{
+    constexpr double frame60 = 1.0 / 60.0, frameBudgetMs = 8.0;
+
+    juce::String ms (double v)   { return juce::String (v, 2).replaceCharacter ('.', ',') + " ms"; }
+
+    juce::MouseEvent mouseAt (juce::Component& c, juce::Point<float> p, juce::Point<float> down, juce::ModifierKeys mods)
+    {
+        const auto now = juce::Time::getCurrentTime();
+        return { juce::Desktop::getInstance().getMainMouseSource(), p, mods,
+                 juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                 juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY,
+                 &c, &c, now, down, now, 1, p != down };
+    }
+
+    void wheel (PlaylistGrid& c, float notches, juce::ModifierKeys mods)
+    {
+        juce::MouseWheelDetails w;
+        w.deltaX = 0.0f;
+        w.deltaY = 0.14f * notches;
+        w.isReversed = w.isSmooth = w.isInertial = false;
+        const juce::Point<float> p { 900.0f, 500.0f };
+        c.mouseWheelMove (mouseAt (c, p, p, mods), w);
+    }
+
+    /** 40 raias, 800 blocos (760 de padrão, 40 de áudio), 8 padrões com 6 canais tocando. */
+    Project manyLanes (const Project& base, const juce::File& tone)
+    {
+        Project p = base;
+        p.patterns.clear();
+        p.playlistTracks.clear();
+        p.playlistItems.clear();
+        std::vector<juce::String> players;
+
+        for (auto& c : p.channels)
+            if (! c.isAudio() && players.size() < 6)
+                players.push_back (c.id);
+
+        Channel audio;
+        audio.id = "ch_liso";
+        audio.name = "Voz lisa";
+        audio.kind = "audio";
+        audio.samplePath = tone.getFullPathName();
+        p.channels.push_back (audio);
+
+        for (int k = 0; k < 8; ++k)
+        {
+            Pattern pat;
+            pat.id = "pt_liso" + juce::String (k);
+            pat.name = "Padrão longo "_t + juce::String (k + 1);
+            pat.lengthSteps = 16;
+
+            for (size_t c = 0; c < players.size(); ++c)
+            {
+                int id = 1;
+
+                for (int n = 0; n < 16; ++n)
+                    pat.notes[players[c]].push_back ({ id++, n * ticksPerStep, ticksPerStep / 2, 40 + (n * 5 + k * 3 + (int) c) % 36, 100, false });
+            }
+
+            p.patterns.push_back (pat);
+        }
+
+        p.currentPattern = p.patterns.front().id;
+
+        for (int lane = 0; lane < 40; ++lane)
+        {
+            const auto id = "pl_liso" + juce::String (lane);
+            p.playlistTracks.push_back ({ id, "Raia "_t + juce::String (lane + 1) });
+
+            for (int bar = 0; bar < 20; ++bar)
+            {
+                PlaylistItem i;
+                i.id = "it_liso" + juce::String (lane * 100 + bar);
+                i.track = id;
+                i.start = bar * ticksPerBar4;
+                i.length = ticksPerBar4;
+
+                if (bar == 7)
+                {
+                    i.kind = "audio";
+                    i.ref = audio.id;
+                }
+                else
+                {
+                    i.ref = p.patterns[(size_t) (lane + bar) % p.patterns.size()].id;
+                }
+
+                p.playlistItems.push_back (i);
+            }
+        }
+
+        return p;
+    }
+
+    /** Quadros medidos: o menor e a mediana, em ms de CPU da própria thread. */
+    struct FrameCost { double best = 0.0, median = 0.0; };
+
+    template <typename F>
+    FrameCost costOf (int frames, double cyclesPerMs, F&& oneFrame)
+    {
+        std::vector<double> costs;
+
+        for (int i = 0; i < frames; ++i)
+        {
+            const auto c0 = threadCycles();
+            oneFrame (i);
+            costs.push_back ((threadCycles() - c0) / cyclesPerMs);
+        }
+
+        std::sort (costs.begin(), costs.end());
+        return { costs.front(), costs[costs.size() / 2] };
+    }
+
+    double measureCyclesPerMs()
+    {
+        double best = 0.0;
+
+        for (int i = 0; i < 9; ++i)   // o maior: a rodada em que a thread não perdeu a vez
+        {
+            const auto c0 = threadCycles();
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            while (juce::Time::getMillisecondCounterHiRes() - t0 < 4.0) {}
+            best = juce::jmax (best, (threadCycles() - c0) / (juce::Time::getMillisecondCounterHiRes() - t0));
+        }
+
+        return best;
+    }
+}
+
+void runPlaylistGlideSelfTest (SelfTestContext& ctx)
+{
+    auto& rep = ctx.rep;
+    auto& app = ctx.app;
+    auto& model = ctx.model;
+
+    rep.section ("Playlist lisa: 40 raias e 800 blocos (leva 53)"_t);
+
+    app.run ("project.new");
+    const auto folder = ctx.work.getChildFile ("playlist-lisa");
+    folder.createDirectory();
+    const auto tone = folder.getChildFile ("tom.wav");
+    {
+        juce::AudioBuffer<float> b (1, 44100);
+
+        for (int i = 0; i < b.getNumSamples(); ++i)
+            b.setSample (0, i, 0.3f * std::sin ((float) i * 0.03f));
+
+        std::unique_ptr<juce::OutputStream> stream (tone.createOutputStream().release());
+        juce::WavAudioFormat wav;
+        auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (44100.0).withNumChannels (1).withBitsPerSample (16));
+        rep.check (w != nullptr && w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()), "WAV de 1 s para os blocos de áudio"_t);
+    }
+
+    const auto file = folder.getChildFile ("Muitas raias.wnl");
+    file.replaceWithText (wnl::toJson (manyLanes (model.get(), tone)));
+    const auto opened = app.run ("project.open", args ({ { "path", file.getFullPathName() } }));
+    rep.check (opened.ok && model.get().playlistItems.size() == 800 && model.get().playlistTracks.size() == 40,
+               "o projeto abre: "_t + juce::String ((int) model.get().playlistItems.size()) + " blocos em "
+                   + juce::String ((int) model.get().playlistTracks.size()) + " raias " + opened.error);
+
+    theme::LookAndFeel laf;
+    juce::Component host;
+    host.setLookAndFeel (&laf);
+    host.setSize (1920, 1080);
+    PlaylistGrid grid (app);
+    host.addAndMakeVisible (grid);
+    grid.setBounds (host.getLocalBounds());
+    grid.refresh (model.get());
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (300);   // as miniaturas de onda
+
+    const juce::Image screen (juce::Image::ARGB, 1920, 1080, true, juce::NativeImageType());
+    auto paint = [&] (juce::Rectangle<int> dirty)
+    {
+        juce::Graphics g (screen);
+        g.reduceClipRegion (dirty);
+        grid.paintEntireComponent (g, true);
+    };
+
+    const auto all = grid.getLocalBounds();
+    const juce::ModifierKeys none, ctrl (juce::ModifierKeys::ctrlModifier);
+    const double cyclesPerMs = measureCyclesPerMs();
+
+    for (int i = 0; i < 5; ++i)
+        paint (all);
+
+    // ---- o custo de um quadro
+    const auto still = costOf (30, cyclesPerMs, [&] (int) { paint (all); });
+    const auto scroll = costOf (60, cyclesPerMs, [&] (int i) { if (i % 6 == 0) wheel (grid, i < 30 ? -1.0f : 1.0f, none); grid.animate (frame60); paint (all); });
+    const auto zoom = costOf (60, cyclesPerMs, [&] (int i) { if (i % 6 == 0) wheel (grid, i < 30 ? 1.0f : -1.0f, ctrl); grid.animate (frame60); paint (all); });
+    const auto column = costOf (60, cyclesPerMs, [&] (int i) { paint ({ 600 + 7 * i, 0, 5, all.getHeight() }); });
+    rep.check (true, "um quadro (o menor / a mediana, em ms de CPU): parada "_t + ms (still.best) + " / " + ms (still.median) + ", rolando "
+                         + ms (scroll.best) + " / " + ms (scroll.median) + ", no zoom " + ms (zoom.best) + " / " + ms (zoom.median)
+                         + ", a coluna da agulha " + ms (column.best) + " / " + ms (column.median));
+
+    rep.check (juce::jmax (still.best, scroll.best, zoom.best) <= frameBudgetMs, "rolar, dar zoom e pintar a tela inteira cabem em 8 ms por quadro"_t);
+
+    // ---- a rodinha: passos pequenos até o mesmo lugar de quem vai direto
+    PlaylistGrid direct (app);   // sem quadros: o caminho de sempre
+    direct.setBounds (all);
+    direct.refresh (model.get());
+
+    auto settle = [&] { for (int i = 0; i < 120; ++i) grid.animate (frame60); };
+    settle();
+    grid.zoomToRange (0, 8 * ticksPerBar4);
+    direct.zoomToRange (0, 8 * ticksPerBar4);
+    settle();
+
+    auto glide = [&] (double dt, auto&& value, double& biggestStep)
+    {
+        double last = value();
+        int frames = 0;
+        biggestStep = 0.0;
+
+        for (int i = 1; i <= 400; ++i)
+        {
+            grid.animate (dt);
+
+            if (const double now = value(); now != last)
+            {
+                biggestStep = juce::jmax (biggestStep, std::abs (now - last));
+                last = now;
+                frames = i;
+            }
+        }
+
+        return frames;
+    };
+
+    const juce::ModifierKeys shift (juce::ModifierKeys::shiftModifier);
+    auto scrollPx = [&] { return grid.getScrollTicks() * grid.getPxPerTick(); };
+    double from = scrollPx(), step60 = 0.0, step144 = 0.0;
+    wheel (grid, -3.0f, shift);
+    wheel (direct, -3.0f, shift);
+    const int frames60 = glide (frame60, scrollPx, step60);
+    const double moved = scrollPx() - from;
+    rep.check (moved > 200.0 && step60 < moved * 0.45 && frames60 >= 5,
+               "rolar "_t + juce::String (moved, 0) + " px: "_t + juce::String (frames60) + " quadros, o maior passo com "_t + juce::String (step60, 0)
+                   + " px (antes, tudo num quadro)"_t);
+    rep.check (juce::approximatelyEqual (grid.getScrollTicks(), direct.getScrollTicks()), "e para no mesmo lugar de antes"_t);
+
+    wheel (grid, 3.0f, shift);
+    const int frames144 = glide (1.0 / 144.0, scrollPx, step144);
+    rep.check (step144 < step60 && std::abs (frames144 / 144.0 - frames60 / 60.0) < 0.06,
+               "num monitor de 144 Hz leva o mesmo tempo ("_t + juce::String (frames144 / 0.144, 0) + " ms contra " + juce::String (frames60 / 0.06, 0)
+                   + " ms), com passos menores (" + juce::String (step144, 0) + " px)");
+
+    // ---- o zoom: o que está debaixo do mouse não sai do lugar
+    wheel (direct, 3.0f, shift);
+    wheel (grid, -5.0f, shift);
+    wheel (direct, -5.0f, shift);
+    settle();
+    auto tickAtMouse = [&] { return grid.getScrollTicks() + (900.0 - 150.0) / grid.getPxPerTick(); };
+    const double anchor = tickAtMouse(), pxBefore = grid.getPxPerTick();
+    double drift = 0.0, zoomStep = 0.0;
+    wheel (grid, 2.0f, ctrl);
+    wheel (grid, 2.0f, ctrl);
+    wheel (direct, 2.0f, ctrl);
+    wheel (direct, 2.0f, ctrl);
+    const int zoomFrames = glide (frame60, [&] { drift = juce::jmax (drift, std::abs (tickAtMouse() - anchor) * grid.getPxPerTick()); return (double) grid.getPxPerTick(); }, zoomStep);
+    const double zoomed = grid.getPxPerTick() - pxBefore;
+    rep.check (zoomFrames >= 5 && zoomed > 0.0 && zoomStep < zoomed * 0.45 && drift < 1.0,
+               "zoom de 4 cliques em "_t + juce::String (zoomFrames) + " quadros; o ponto debaixo do mouse anda no máximo "_t + juce::String (drift, 2) + " px");
+    rep.check (std::abs (grid.getPxPerTick() / direct.getPxPerTick() - 1.0f) < 1.0e-4f
+                   && std::abs (grid.getScrollTicks() - direct.getScrollTicks()) * grid.getPxPerTick() < 1.0,
+               "e chega no mesmo zoom de antes"_t);
+
+    // ---- arrastar um bloco: a tela segue o mouse, o motor só é refeito no fim
+    grid.zoomToRange (0, 8 * ticksPerBar4);
+    settle();
+
+    struct Changes final : ProjectModel::Listener
+    {
+        explicit Changes (PlaylistGrid& g) : grid (g) {}
+        void projectChanged (const ProjectModel& m) override   { ++count; grid.refresh (m.get()); }   // como a janela faz
+        PlaylistGrid& grid;
+        int count = 0;
+    } changes (grid);
+
+    model.addListener (&changes);
+    const juce::ModifierKeys left (juce::ModifierKeys::leftButtonModifier);
+    const auto id = model.get().playlistItems.front().id;
+    const int length = model.get().playlistItems.front().length;
+    const float barPx = (float) ticksPerBar4 * grid.getPxPerTick();
+    const juce::Point<float> down { 150.0f + barPx * 0.5f, 28.0f + 40.0f };
+    grid.mouseDown (mouseAt (grid, down, down, left));
+    const int before = changes.count;
+    const juce::Point<float> to = down.translated (barPx * 2.0f, 54.0f);
+    double dragCost = 0.0;
+    std::vector<double> dragCosts;
+
+    for (int i = 1; i <= 32; ++i)
+    {
+        const auto at = down + (to - down) * ((float) i / 32.0f);
+
+        for (int k = 0; k < 4; ++k)   // o mouse manda vários eventos por quadro
+            grid.mouseDrag (mouseAt (grid, at.translated ((float) k * 0.1f, 0.0f), down, left));
+
+        const auto c0 = threadCycles();
+        grid.animate (frame60);
+        dragCosts.push_back ((threadCycles() - c0) / cyclesPerMs);
+    }
+
+    std::sort (dragCosts.begin(), dragCosts.end());
+    dragCost = dragCosts.back();
+    const int during = changes.count - before;
+    rep.check (during == 0, "arrastar um bloco por 32 quadros e 128 eventos do mouse: "_t + juce::String (during)
+                                + " comandos no meio do gesto (cada um refaz o grafo do motor); o quadro mais caro, sem pintar, "_t + ms (dragCost));
+
+    for (int i = 0; i < 12; ++i)
+        grid.animate (frame60);
+
+    const auto* resting = model.get().findItem (id);
+    rep.check (changes.count - before == 1 && resting != nullptr && resting->start == 2 * ticksPerBar4,
+               "parou o mouse sem soltar: em 0,2 s o som acompanha, com um comando só"_t);
+    grid.mouseDrag (mouseAt (grid, to.translated (barPx, 0.0f), down, left));   // solta antes do quadro seguinte
+    grid.mouseUp (mouseAt (grid, to.translated (barPx, 0.0f), down, left));
+    const auto* dropped = model.get().findItem (id);
+    rep.check (dropped != nullptr && dropped->start == 3 * ticksPerBar4 && dropped->length == length && dropped->track == model.get().playlistTracks[1].id,
+               "soltar deixa o bloco onde o mouse soltou (compasso 4, raia 2)"_t);
+    app.run ("edit.undo");
+    const auto* undone = model.get().findItem (id);
+    rep.check (undone != nullptr && undone->start == 0 && undone->track == model.get().playlistTracks[0].id, "e um Ctrl+Z desfaz o gesto inteiro"_t);
+    model.removeListener (&changes);
+
+    host.setLookAndFeel (nullptr);
+    app.run ("project.new");
+}
+
+} // namespace whynot::selftest

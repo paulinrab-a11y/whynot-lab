@@ -194,6 +194,7 @@ private:
     {
         juce::File file;
         double seconds = 0.0;
+        bool missing = false;   // visto uma vez ao abrir: perguntar ao disco no paint travava com o arquivo na rede
         std::unique_ptr<juce::AudioThumbnail> thumbnail;
     };
 

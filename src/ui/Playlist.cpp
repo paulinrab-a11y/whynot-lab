@@ -259,7 +259,9 @@ void PlaylistGrid::refresh (const Project& p)
         t.seconds = app.fileDurationSeconds (t.file);
         t.thumbnail = std::make_unique<juce::AudioThumbnail> (512, app.getEngine().getAudioFileFormatManager().readFormatManager, thumbCache);
 
-        if (t.file.existsAsFile())
+        t.missing = ! t.file.existsAsFile();
+
+        if (! t.missing)
             t.thumbnail->setSource (new juce::FileInputSource (t.file));
 
         t.thumbnail->addChangeListener (this);
@@ -437,9 +439,12 @@ juce::String PlaylistGrid::getBrushName() const
     return brushName;
 }
 
-void PlaylistGrid::changeListenerCallback (juce::ChangeBroadcaster*)
+void PlaylistGrid::changeListenerCallback (juce::ChangeBroadcaster* source)
 {
-    repaint();
+    for (auto& b : blocks)   // uma onda carregou mais um pedaço: só os blocos dela
+        if (b.audio)
+            if (const auto it = thumbs.find (thumbKeyOf (b.item)); it != thumbs.end() && it->second.thumbnail.get() == source)
+                repaint (blockBounds (b).getSmallestIntegerContainer().expanded (2));
 }
 
 void PlaylistGrid::setPlayhead (double ticks)
@@ -2144,7 +2149,7 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
         {
             g.setColour (colour::textDim);
             g.setFont (font (12.0f));
-            g.drawText (thumbs.count (thumbKeyOf (b.item)) != 0 && ! thumbs.at (thumbKeyOf (b.item)).file.existsAsFile() ? "arquivo não encontrado"_t : "carregando"_t,
+            g.drawText (thumbs.count (thumbKeyOf (b.item)) != 0 && thumbs.at (thumbKeyOf (b.item)).missing ? "arquivo não encontrado"_t : "carregando"_t,
                         body, juce::Justification::centredLeft, true);
         }
     }
@@ -2916,11 +2921,17 @@ void PlaylistGrid::sliceAt (juce::Point<float> pos)
 
 void PlaylistGrid::mouseMove (const juce::MouseEvent& e)
 {
-    hoverPos = e.position;
-    updateCursor();
+    // a linha da tesoura: só a coluna de antes e a de agora
+    auto repaintSlice = [this]
+    {
+        if (tool == Tool::slice)
+            repaint ((int) tickToX (snapNearest (xToTick (hoverPos.x))) - 2, 0, 5, getHeight());
+    };
 
-    if (tool == Tool::slice)
-        repaint();
+    repaintSlice();
+    hoverPos = e.position;
+    repaintSlice();
+    updateCursor();
 
     // takes: o pedaço apagado e a pílula acendem com o mouse em cima
     juce::String over;

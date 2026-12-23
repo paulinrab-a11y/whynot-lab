@@ -2930,8 +2930,8 @@ void Projector::syncInsertList (MixerBinding& b, te::PluginList& list, const Mix
                         modulations[target].push_back ({ ib.plugin, index, link.min, link.max });
     }
 
-    for (auto& [fx, list] : modulations)
-        fx->setModulations (list);
+    for (auto& [fx, mods] : modulations)
+        fx->setModulations (mods);
 }
 
 } // namespace whynot

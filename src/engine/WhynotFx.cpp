@@ -261,20 +261,20 @@ void WhynotFxPlugin::setModulations (const std::vector<Modulation>& list)
 
     modPublished = list;
     const auto& fx = host.info();
-    auto state = std::make_unique<ModState>();
+    auto mods = std::make_unique<ModState>();
 
     for (auto& m : list)
     {
         auto* src = dynamic_cast<WhynotFxPlugin*> (m.source.get());
 
-        if (state->count >= maxModulations || src == nullptr || src == this || ! juce::isPositiveAndBelow (m.index, juce::jmin ((int) fx.params.size(), maxAutomated)))
+        if (mods->count >= maxModulations || src == nullptr || src == this || ! juce::isPositiveAndBelow (m.index, juce::jmin ((int) fx.params.size(), maxAutomated)))
             continue;
 
-        state->links[(size_t) state->count++] = { src, m.index, m.min, m.max };
-        state->keep.push_back (m.source);
+        mods->links[(size_t) mods->count++] = { src, m.index, m.min, m.max };
+        mods->keep.push_back (m.source);
     }
 
-    modPending = std::move (state);   // o mais novo vence: um pendente mais velho é apagado aqui
+    modPending = std::move (mods);   // o mais novo vence: um pendente mais velho é apagado aqui
     timerCallback();
 
     if (modPending != nullptr && ! isTimerRunning())
@@ -338,12 +338,12 @@ void WhynotFxPlugin::applyModulation() noexcept
     // Thread de áudio, depois da automação: a curva ganha do controlador (o parâmetro com curva fica com ela).
     const auto& fx = host.info();
     std::array<bool, maxAutomated> now {};
-    const auto* state = modSlot.current();
-    const int n = state != nullptr ? state->count : 0;
+    const auto* mods = modSlot.current();
+    const int n = mods != nullptr ? mods->count : 0;
 
     for (int i = 0; i < n; ++i)
     {
-        const auto& link = state->links[(size_t) i];
+        const auto& link = mods->links[(size_t) i];
         auto* src = link.source;
         const int index = link.index;
 

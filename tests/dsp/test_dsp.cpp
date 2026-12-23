@@ -1088,7 +1088,6 @@ static void testSmoothChanges()
 static void testTransientSplit()
 {
     std::printf ("Separador de ataque e corpo\n");
-    constexpr double rate = 48000.0, pi = 3.14159265358979;
 
     const auto makeHits = []
     {

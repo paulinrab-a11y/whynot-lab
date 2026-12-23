@@ -128,8 +128,8 @@ void runChannelDuplicateSelfTest (SelfTestContext& ctx)
             return peakInsert.targets.size() == 1 && peakInsert.targets[0].insert == mx->inserts.back().id;
         };
 
-        const auto copyTrack = app.run ("channel.duplicate", args ({ { "channel", ch } })).value["mixerTrack"].toString();
-        const bool copyFollows = followsOwnFilter (model.get(), copyTrack);
+        const auto copyTrackId = app.run ("channel.duplicate", args ({ { "channel", ch } })).value["mixerTrack"].toString();
+        const bool copyFollows = followsOwnFilter (model.get(), copyTrackId);
 
         library::ImportSource source;
         source.project = model.get();
@@ -159,7 +159,7 @@ void runChannelDuplicateSelfTest (SelfTestContext& ctx)
         {
             Project old = model.get();
             const auto* orig = old.findMixer (track);
-            auto* dup = old.findMixer (copyTrack);
+            auto* dup = old.findMixer (copyTrackId);
 
             if (orig != nullptr && dup != nullptr && dup->inserts.size() == orig->inserts.size() && orig->inserts.size() >= 2)
             {
@@ -169,18 +169,18 @@ void runChannelDuplicateSelfTest (SelfTestContext& ctx)
                     dup->inserts[i].id = orig->inserts[i].id;
 
                 dup->inserts[dup->inserts.size() - 2].targets[0].insert = origFilter;
-                old.automation.push_back ({ "au_autoteste", { "insert", copyTrack, {}, origFilter, "cutoff" }, { { 0, 0.5f, 0.0f } }, {} });
-                old.midiMap.push_back ({ 0, 74, "insert", copyTrack, origFilter, "cutoff" });
+                old.automation.push_back ({ "au_autoteste", { "insert", copyTrackId, {}, origFilter, "cutoff" }, { { 0, 0.5f, 0.0f } }, {} });
+                old.midiMap.push_back ({ 0, 74, "insert", copyTrackId, origFilter, "cutoff" });
 
                 Project opened;
                 const bool ok = wnl::fromJson (wnl::toJson (old), opened).wasOk();
-                const auto* openedDup = opened.findMixer (copyTrack);
+                const auto* openedDup = opened.findMixer (copyTrackId);
                 const auto dupFilter = openedDup != nullptr ? openedDup->inserts.back().id : juce::String();
                 const auto* lane = opened.findLane ("au_autoteste");
                 const bool midi = std::any_of (opened.midiMap.begin(), opened.midiMap.end(), [&] (const MidiLink& l)
-                                               { return l.track == copyTrack && l.insert == dupFilter && l.cc == 74; });
+                                               { return l.track == copyTrackId && l.insert == dupFilter && l.cc == 74; });
 
-                fileFollows = ok && dupFilter != origFilter && followsOwnFilter (opened, copyTrack) && followsOwnFilter (opened, track)
+                fileFollows = ok && dupFilter != origFilter && followsOwnFilter (opened, copyTrackId) && followsOwnFilter (opened, track)
                               && lane != nullptr && lane->target.insert == dupFilter && midi;
             }
         }

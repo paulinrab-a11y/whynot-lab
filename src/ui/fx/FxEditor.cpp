@@ -176,6 +176,29 @@ FxEditor::FxEditor (AppController& a, WhynotFxPlugin& p)
     bypassButton.onClick = [this] { app.run ("mixer.setInsertBypass", args ({ { "track", trackId }, { "insert", insertId } })); };
     addAndMakeVisible (bypassButton);
 
+    abButton.setTooltip ("A/B: guarda dois ajustes deste efeito e alterna entre eles. O primeiro B nasce igual ao A. "
+                         "Botão direito: copiar este lado para o outro, ou desligar o A/B"_t);
+    abButton.onClick = [this]
+    {
+        if (juce::ModifierKeys::currentModifiers.isPopupMenu())
+        {
+            juce::PopupMenu menu;
+            menu.addItem (1, "Copiar este lado para o outro"_t);
+            menu.addItem (2, "Desligar o A/B (fica este lado)"_t);
+            menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&abButton),
+                                [safe = juce::Component::SafePointer<FxEditor> (this)] (int choice)
+                                {
+                                    if (safe != nullptr && choice > 0)
+                                        safe->app.run ("mixer.insertAB", args ({ { "track", safe->trackId }, { "insert", safe->insertId },
+                                                                                  { "action", choice == 1 ? "copy" : "off" } }));
+                                });
+            return;
+        }
+
+        app.run ("mixer.insertAB", args ({ { "track", trackId }, { "insert", insertId } }));
+    };
+    addAndMakeVisible (abButton);
+
     if (std::string_view (info.type) == "formula")   // controlador de fórmula (20/12)
     {
         formulaEditor.setTextToShowWhenEmpty (juce::String::fromUTF8 (dsp::FormulaControllerProcessor::defaultFormula), theme::colour::textFaint);
@@ -351,6 +374,8 @@ void FxEditor::refresh()
     bypassed = ins->bypass;
     bypassButton.setButtonText (bypassed ? "Desligado" : "Ligado");
     bypassButton.setToggleState (! bypassed, juce::dontSendNotification);
+    abButton.setButtonText (! ins->other ? "A/B" : ins->onB ? "B" : "A");
+    abButton.setToggleState (ins->onB, juce::dontSendNotification);
 
     const auto user = usermix::isUserPresetId (ins->preset) ? usermix::findPreset (info.type, ins->preset) : std::nullopt;
     const auto* preset = ins->preset.isEmpty() || user ? nullptr : dsp::findPreset (info.type, ins->preset.toStdString());
@@ -735,6 +760,8 @@ void FxEditor::resized()
     auto header = r.removeFromTop (headerHeight).reduced (metric::pad, 12);
 
     bypassButton.setBounds (header.removeFromRight (104));
+    header.removeFromRight (metric::gap);
+    abButton.setBounds (header.removeFromRight (48));
     header.removeFromRight (metric::gap);
     presetButton.setBounds (header.removeFromRight (190));
 

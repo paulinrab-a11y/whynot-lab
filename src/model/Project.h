@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <vector>
 
 namespace whynot
@@ -343,6 +344,10 @@ struct Insert
     // ("targets"; não sobe o esquema). Em qualquer outro efeito fica vazio.
     std::vector<MacroLink> targets;
     juce::String formula;   // controlador de fórmula (20/12): a conta; vazio = a padrão; opcional no .wnl, só no tipo "formula"
+    // A/B de ajustes (23/12, leva 51): os parâmetros do outro lado; sem valor = sem A/B. Só em efeito nativo.
+    // onB diz qual lado está em params. Opcional no .wnl ("ab"; não sobe o esquema).
+    std::optional<std::map<juce::String, float>> other;
+    bool onB = false;
 
     bool operator== (const Insert&) const = default;
 };

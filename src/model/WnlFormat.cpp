@@ -362,7 +362,25 @@ static void normaliseMixing (Project& p)
                                 clean[param.id] = param.clamp (it->second);
 
                     ins.params = std::move (clean);
+
+                    if (ins.other)   // A/B (leva 51): o outro lado passa pela mesma limpeza
+                    {
+                        std::map<juce::String, float> cleanOther;
+
+                        for (auto& param : info->params)
+                            if (! param.hidden)
+                                if (auto it = ins.other->find (param.id); it != ins.other->end())
+                                    cleanOther[param.id] = param.clamp (it->second);
+
+                        ins.other = std::move (cleanOther);
+                    }
                 }
+            }
+
+            if (ins.kind != "whynot" || ! ins.other)   // A/B só em efeito nativo
+            {
+                ins.other.reset();
+                ins.onB = false;
             }
 
             if (ins.sidechain == m.id || ins.sidechain == masterTrackId || p.findMixer (ins.sidechain) == nullptr)
@@ -1792,6 +1810,19 @@ juce::String toJsonReference (const Project& p)
                     set (params, juce::Identifier (id), roundTo (value, 4));
 
             set (io, "params", params);
+
+            if (ins.other)   // A/B (leva 51): opcional, igual ao toJsonReference
+            {
+                auto ab = obj(), other = obj();
+                set (ab, "side", juce::String (ins.onB ? "B" : "A"));
+
+                for (auto& [id, value] : *ins.other)
+                    set (other, juce::Identifier (id), roundTo (value, 4));
+
+                set (ab, "other", other);
+                set (io, "ab", ab);
+            }
+
             inserts.add (io);
         }
 
@@ -2883,6 +2914,20 @@ juce::String toJson (const Project& p, PatternJsonCache* cache)
                     w.key (id).value (rounded (value, 4));
 
             w.endObject();
+
+            if (ins.other)   // A/B (leva 51): opcional, igual ao toJson
+            {
+                w.key ("ab").beginObject();
+                w.member ("side", juce::String (ins.onB ? "B" : "A"));
+                w.key ("other").beginObject();
+
+                for (auto& [id, value] : *ins.other)
+                    w.key (id).value (rounded (value, 4));
+
+                w.endObject();
+                w.endObject();
+            }
+
             w.endObject();
         }
 
@@ -3286,6 +3331,19 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                         for (auto& prop : params->getProperties())
                             if (prop.value.isDouble() || prop.value.isInt() || prop.value.isInt64() || prop.value.isBool())
                                 ins.params[prop.name.toString()] = finiteFloat ((double) prop.value);   // efeito desconhecido e VST3 guardam o valor como veio
+
+                    if (auto* ab = io["ab"].getDynamicObject())   // A/B (leva 51); o normalise confere
+                    {
+                        std::map<juce::String, float> other;
+
+                        if (auto* values = ab->getProperty ("other").getDynamicObject())
+                            for (auto& prop : values->getProperties())
+                                if (prop.value.isDouble() || prop.value.isInt() || prop.value.isInt64() || prop.value.isBool())
+                                    other[prop.name.toString()] = finiteFloat ((double) prop.value);
+
+                        ins.other = std::move (other);
+                        ins.onB = ab->getProperty ("side").toString() == "B";
+                    }
 
                     if (ins.type.isNotEmpty())
                         m.inserts.push_back (ins);

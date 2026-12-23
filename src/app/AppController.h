@@ -245,6 +245,8 @@ public:
     bool isAutomationRecording() const override;
     juce::Array<juce::var> capturedAutomation() const override;
     void clearCapturedAutomation() override;
+    void rememberCapturedPluginBases() override;
+    void forgetCapturedPluginBases() override;
     AutomationRecording* automationRecorder() noexcept   { return automationRecording.get(); }
 
     /** Um aviso para o pé da janela: o MIDI learn (aprendendo, ligado, parado), a automação criada pelo botão direito. */

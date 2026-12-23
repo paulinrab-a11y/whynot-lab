@@ -2169,6 +2169,12 @@ void Projector::rememberPluginBase (const AutomationTarget& target, float value)
             pluginBases[param.get()] = { param, param->getPlugin(), juce::jlimit (0.0f, 1.0f, value) };
 }
 
+void Projector::forgetPluginBase (const AutomationTarget& target)
+{
+    if (auto param = parameterFor (target); param != nullptr && automated.count (param.get()) == 0)
+        pluginBases.erase (param.get());
+}
+
 std::optional<float> Projector::pluginBaseFor (const AutomationTarget& target) const
 {
     if (auto param = parameterFor (target))

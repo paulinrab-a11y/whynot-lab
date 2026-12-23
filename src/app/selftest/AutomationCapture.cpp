@@ -154,6 +154,64 @@ void runAutomationCaptureSelfTest (SelfTestContext& ctx)
     rep.check (mid.ok && model.get().laneFor (pan) != nullptr, "capturar com a música ainda tocando pega a passada de agora: a curva do pan"_t);
     at (-1);
 
+    // (VST3) a mão no knob do plugin, tocando com o AUTO desligado: capturar escreve a curva dele, e apagar a curva
+    // devolve o knob ao valor de antes da passada
+    juce::String gainId;
+
+    if (const auto listed = app.run ("plugins.list"); auto* list = listed.value["plugins"].getArray())
+        for (auto& d : *list)
+            if (d["name"].toString() == "WHYNOT Teste Ganho")
+                gainId = d["id"].toString();
+
+    const auto insAdded = gainId.isNotEmpty() ? app.run ("mixer.addPluginInsert", args ({ { "track", mx }, { "plugin", gainId } }))
+                                              : CommandResult::fail ("sem plugin");
+    const auto ins = insAdded.value["insert"].toString();
+    auto* plugin = ins.isNotEmpty() ? app.getProjector().insertPlugin (mx, ins) : nullptr;
+    auto gainParam = plugin != nullptr ? plugin->getAutomatableParameterByID ("0") : nullptr;
+    rep.check (insAdded.ok && gainParam != nullptr, "o WHYNOT Teste Ganho entra como efeito na trilha (parâmetro 0)"_t
+                                                        + (insAdded.ok ? juce::String() : ": " + insAdded.error));
+
+    if (gainParam != nullptr)
+    {
+        gainParam->setParameter (0.25f, juce::sendNotification);
+        at (0);
+
+        for (int i = 0; i <= 40; ++i)
+        {
+            gainParam->setParameter (0.25f + 0.5f * (float) i / 40.0f, juce::sendNotification);   // como a mão no knob do plugin
+            at (i * 48);
+        }
+
+        at (-1);
+        const auto gainCaptured = app.run ("automation.capture");
+        AutomationTarget g;
+        g.kind = "insert";
+        g.track = mx;
+        g.insert = ins;
+        g.param = "0";
+        const auto* gainLane = model.get().laneFor (g);
+        const auto gainPoints = gainLane != nullptr ? automation::pointsOf (*gainLane) : std::vector<automation::Point>();
+        rep.check (gainCaptured.ok && gainLane != nullptr && std::abs (automation::positionAt (gainPoints, 960, 0.0f) - 0.5f) < 0.02f,
+                   "mexer no knob do VST3 tocando, sem o AUTO, e capturar escreve a curva dele ("_t + juce::String ((int) gainPoints.size())
+                       + " pontos, 0,5 no meio)" + (gainCaptured.ok ? juce::String() : " " + gainCaptured.error));
+
+        // a captura que não escreve esquece a base que guardou; com a curva no lugar, a base é dela e fica
+        auto& projector = app.getProjector();
+        projector.forgetPluginBase (g);
+        const auto keptBase = projector.pluginBaseFor (g);
+
+        if (gainLane != nullptr)
+            app.run ("automation.removeLane", args ({ { "lane", gainLane->id } }));
+
+        rep.check (std::abs (gainParam->getCurrentValue() - 0.25f) < 0.01f,
+                   "apagar a curva capturada: o VST3 volta ao 0,25 de antes da passada ("_t + juce::String (gainParam->getCurrentValue(), 2) + ")");
+
+        projector.rememberPluginBase (g, 0.1f);
+        projector.forgetPluginBase (g);
+        rep.check (keptBase.has_value() && std::abs (*keptBase - 0.25f) < 0.01f && ! projector.pluginBaseFor (g).has_value(),
+                   "captura que não escreve: a base guardada do VST3 sem curva é esquecida (com curva, fica a 0,25 dela)"_t);
+    }
+
     recorder->clock = realClock;
 }
 

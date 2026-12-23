@@ -80,6 +80,11 @@ public:
     /** Esquece o que foi capturado (depois que o automation.capture escreveu). */
     void clearCaptured();
 
+    /** Antes de escrever a captura: o VST3 capturado guarda o valor de antes da passada, para voltar a ele quando a
+        curva sair (sem isso, a primeira curva guardaria o valor de agora, o do fim da mão). */
+    void rememberCapturedBases();
+    void forgetCapturedBases();   // a captura não escreveu
+
 private:
     struct Native
     {

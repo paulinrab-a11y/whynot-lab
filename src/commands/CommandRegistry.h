@@ -293,6 +293,9 @@ struct AppServices
     // passadas do automation.recordPass. Vazio = nada (ou sem gravador).
     virtual juce::Array<juce::var> capturedAutomation() const   { return {}; }
     virtual void clearCapturedAutomation() {}
+    // (23/12) antes de escrever a captura: o VST3 capturado volta ao valor de antes da passada quando a curva sair
+    virtual void rememberCapturedPluginBases() {}
+    virtual void forgetCapturedPluginBases() {}   // a captura não escreveu: a base guardada não fica sobrando
 };
 
 struct CommandContext

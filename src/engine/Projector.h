@@ -75,6 +75,10 @@ public:
     void rememberPluginBase (const AutomationTarget&, float value);
     std::optional<float> pluginBaseFor (const AutomationTarget&) const;
 
+    /** Desfaz o rememberPluginBase de um parâmetro que ficou sem curva (a captura que não escreveu). Com curva, a base
+        é dela e fica. */
+    void forgetPluginBase (const AutomationTarget&);
+
     /** O Projector está pondo valores nos parâmetros (o sync, a curva que sai): não é a pessoa mexendo. */
     bool isApplyingParameters() const noexcept   { return applyingParameters; }
 

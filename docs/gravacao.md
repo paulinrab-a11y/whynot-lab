@@ -134,10 +134,10 @@ curva a rampa como nas outras raias. Antes do primeiro ponto vale o primeiro; de
 
 ### Capturar automação (22/12)
 
-- Com o **AUTO desligado** e a música tocando no **SONG**, o app guarda o que a mão fez no fader, no pan e nos knobs de efeito nativo (e no controlador ligado a eles). **Capturar automação** (paleta de comandos, Ctrl+Shift+P, ou `automation.capture`) escreve isso como se tivesse sido gravado: a mesma curva, o knob de volta ao de antes de mexer e um Ctrl+Z que tira tudo.
+- Com o **AUTO desligado** e a música tocando no **SONG**, o app guarda o que a mão fez no fader, no pan e nos knobs de efeito nativo (e no controlador ligado a eles) e nos parâmetros de um VST3 mexidos na janela do plugin (23/12). **Capturar automação** (paleta de comandos, Ctrl+Shift+P, ou `automation.capture`) escreve isso como se tivesse sido gravado: a mesma curva, o knob de volta ao de antes de mexer e um Ctrl+Z que tira tudo.
 - Vale a passada que está tocando, se ela já mexeu em algo; senão, a última que mexeu. Uma passada sem movimento não apaga a anterior. Capturar de novo sem mexer recusa, para não repetir a curva.
 - Os comandos da IA não contam como mão. No PAT nada é guardado, como no AUTO. O punch não vale aqui: a captura escreve a passada inteira, do primeiro toque ao fim dela.
-- Ainda não captura parâmetro de VST3 (só os controles nativos).
+- Num VST3, apagar a curva capturada devolve o parâmetro ao valor de antes da passada, como no AUTO.
 
 ### Tocar no modo PAT (decidido: não, 27/10)
 

@@ -297,7 +297,7 @@ void AutomationRecording::pluginParameterChanged (te::AutomatableParameter& para
     if (isFollowingAutomation || ! juce::MessageManager::existsAndIsCurrentThread())
         return;
 
-    if (! armed || ! passActive || committing || app.getProjector().isApplyingParameters())
+    if (! passActive || committing || app.getProjector().isApplyingParameters())
         return;
 
     if (dynamic_cast<te::ExternalPlugin*> (param.getPlugin()) == nullptr || ! clock || ! clock().has_value())
@@ -307,6 +307,23 @@ void AutomationRecording::pluginParameterChanged (te::AutomatableParameter& para
 
     if (known == plugins.end())
         return;   // plugin que entrou depois do começo da volta: o snapshot seguinte o conhece
+
+    if (! armed)
+    {
+        // captura (AUTO desligado): o knob do VST3 mexido pela mão entra na passada; a medida segue no measure
+        const auto key = known->second.first.key();
+
+        if (fromAi() || captureLive.count (key) > 0 || std::abs (param.getCurrentValue() - known->second.second) < sameValue)
+            return;
+
+        Touch t;
+        t.target = known->second.first;
+        t.native = false;
+        t.before = known->second.second;
+        t.param = &param;
+        captureLive[key] = std::move (t);
+        return;
+    }
 
     if (std::abs (param.getCurrentValue() - known->second.second) < sameValue && touched.count (known->second.first.key()) == 0)
         return;
@@ -483,6 +500,23 @@ juce::Array<juce::var> AutomationRecording::capturedPasses() const
         return passesOf (captureLive, lastTick, false);
 
     return passesOf (captureReady, captureReadyEnd, false);
+}
+
+void AutomationRecording::rememberCapturedBases()
+{
+    const bool live = std::any_of (captureLive.begin(), captureLive.end(), [] (const auto& kv) { return ! kv.second.samples.empty(); });
+
+    for (auto& [key, t] : live ? captureLive : captureReady)
+        if (! t.native && ! t.samples.empty())
+            app.getProjector().rememberPluginBase (t.target, t.before);
+}
+
+void AutomationRecording::forgetCapturedBases()
+{
+    for (auto* touches : { &captureLive, &captureReady })
+        for (auto& [key, t] : *touches)
+            if (! t.native)
+                app.getProjector().forgetPluginBase (t.target);
 }
 
 void AutomationRecording::clearCaptured()

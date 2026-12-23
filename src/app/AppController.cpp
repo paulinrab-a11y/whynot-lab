@@ -553,6 +553,18 @@ void AppController::clearCapturedAutomation()
         automationRecording->clearCaptured();
 }
 
+void AppController::rememberCapturedPluginBases()
+{
+    if (automationRecording != nullptr)
+        automationRecording->rememberCapturedBases();
+}
+
+void AppController::forgetCapturedPluginBases()
+{
+    if (automationRecording != nullptr)
+        automationRecording->forgetCapturedBases();
+}
+
 AppController::~AppController()
 {
     registry.beforeCommand = nullptr;

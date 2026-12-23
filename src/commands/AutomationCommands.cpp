@@ -377,10 +377,13 @@ void registerAutomationCommands (CommandRegistry& r)
                      return CommandResult::fail ("Nada para capturar: com a música tocando no SONG e o AUTO desligado, mexa num fader, "
                                                  "num pan ou num knob de efeito, e capture depois."_t);
 
+                 c.app.rememberCapturedPluginBases();   // antes: a primeira curva do VST3 guardaria o valor do fim da mão
                  auto result = recordPasses (c, object ({ { "passes", passes } }));
 
                  if (result.ok)
-                     c.app.clearCapturedAutomation();   // capturar de novo sem mexer não repete a mesma curva
+                     c.app.clearCapturedAutomation();
+                 else
+                     c.app.forgetCapturedPluginBases();   // capturar de novo sem mexer não repete a mesma curva
 
                  return result;
              } });

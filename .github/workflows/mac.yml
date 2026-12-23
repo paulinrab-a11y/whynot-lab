@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  actions: read   # o passo de comparação baixa o zip do último run verde da main
 
 concurrency:
   group: mac-${{ github.ref }}
@@ -80,6 +81,42 @@ jobs:
           echo "Autoteste do Mac: $n falha(s)" >> "$GITHUB_STEP_SUMMARY"
           [ "$n" -eq 0 ] || echo "::warning::autoteste do Mac com $n falha(s) (veja o artefato autoteste-mac)"
           exit 0
+
+      # Só em PR: o app deste build e o da main (zip do último run verde), cada um com uma pasta pessoal limpa,
+      # abertos com janela e parados: a CPU média depois de 25 s e uma captura da tela. Sem placa de som no runner,
+      # nada toca; isto confere que a janela não some nem pisca e que parado não gasta mais que a main.
+      - name: Janela aberta parada (este build contra a main)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          mkdir -p janela
+          id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow mac.yml --branch main --status success --limit 1 --json databaseId -q '.[0].databaseId')
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n WHYNOT-LAB-mac -D "$RUNNER_TEMP/main"
+          ditto -x -k "$RUNNER_TEMP/main/WHYNOT-LAB-mac.zip" "$RUNNER_TEMP/main/app"
+          medir () {   # $1 = o .app, $2 = o nome
+            mkdir -p "$RUNNER_TEMP/casa-$2/Library"
+            HOME="$RUNNER_TEMP/casa-$2" "$1/Contents/MacOS/WHYNOT LAB" > "janela/$2.log" 2>&1 &
+            pid=$!
+            sleep 25
+            screencapture -x "janela/$2.png"
+            cpu=$(top -l 4 -s 5 -pid "$pid" -stats cpu | grep -E '^[0-9.]+$' | tail -3 | awk '{s+=$1} END {if (NR) printf "%.1f", s/NR; else print "?"}')
+            kill "$pid"; wait "$pid" 2>/dev/null
+            echo "$2: CPU com a janela parada ${cpu}% (média de 3 amostras de 5 s)" | tee -a janela/resumo.txt
+          }
+          medir "$RUNNER_TEMP/main/app/WHYNOT LAB.app" main
+          medir "$(find build -name 'WHYNOT LAB.app' -maxdepth 4 | head -1)" pr
+          cat janela/resumo.txt >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: janela-mac
+          path: janela
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:

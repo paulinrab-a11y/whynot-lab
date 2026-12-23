@@ -410,6 +410,8 @@ set(WHYNOT_SOURCES
     src/app/selftest/MixerVolumeShown.cpp
     src/app/selftest/MeterTuner.cpp
     src/app/selftest/AutomationCapture.cpp
+    src/app/selftest/ProcessThreads.cpp
+    src/app/selftest/RenderThreads.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp

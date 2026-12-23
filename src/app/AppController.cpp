@@ -63,6 +63,13 @@ namespace
         // atraso deles some da escuta. Fora disso ficam no grafo (desligar e religar não remonta nada).
         bool shouldBypassedPluginsBeRemovedFromPlaybackGraph() override   { return removeBypassed; }
 
+        // (23/12, leva 50) render offline numa thread só: o ~NodeRenderContext desmonta o player multithread na
+        // thread de mensagem, e o join das threads dele ficou preso para sempre com a máquina cheia. Ao vivo, todas.
+        int getNumberOfCPUsToUseForAudio() override
+        {
+            return isOfflineRenderThread() ? 1 : te::EngineBehaviour::getNumberOfCPUsToUseForAudio();
+        }
+
         const bool headless;
         const PluginCatalog& catalog;
         bool removeBypassed = false;

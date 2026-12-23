@@ -234,6 +234,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runMixerVolumeShownSelfTest (ctx);
     runMeterTunerSelfTest (ctx);
     runAutomationCaptureSelfTest (ctx);
+    runRenderThreadsSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

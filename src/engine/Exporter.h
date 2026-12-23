@@ -74,6 +74,13 @@ juce::Result checkWritableTarget (const juce::File& file, bool keepExisting = fa
     bugs do produtor, 21/10): o proxy é um WAV que só um Timer da thread de mensagem começa, e o render
     esperava por ele para sempre quando rodava nela (a exportação antiga, o --render e os comandos sem
     "background"). Sem proxy, o clipe é lido direto do arquivo. */
+class RenderJob;
+
+/** Verdadeiro na thread que está rodando um RenderJob (23/12, leva 50): o EngineBehaviour do app dá uma CPU só ao
+    render offline, e o player do Tracktion não cria threads de trabalho. O destrutor do player multithread espera
+    essas threads na thread de mensagem, e com a máquina cheia o join ficou preso para sempre. */
+bool isOfflineRenderThread() noexcept;
+
 class RenderJob
 {
 public:

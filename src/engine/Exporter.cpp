@@ -5,6 +5,13 @@
 namespace whynot
 {
 
+namespace
+{
+    thread_local bool offlineRender = false;   // ver isOfflineRenderThread
+}
+
+bool isOfflineRenderThread() noexcept   { return offlineRender; }
+
 //==============================================================================
 bool isReservedFileName (const juce::String& fileName)
 {
@@ -282,7 +289,10 @@ std::unique_ptr<RenderJob> RenderJob::prepare (te::Engine& engine, SampleCache& 
     job->checkClip = params.bitDepth != 32 || settings.warnClip;   // em float o arquivo guarda acima de 0 dB; em 16 e 24 bits, corta
 
     job->renderStatus = std::make_unique<te::Edit::ScopedRenderStatus> (*job->edit, true);
-    job->task = te::render_utils::createRenderTask (params, "Exportar WAV", &job->progress, nullptr);
+    {
+        const juce::ScopedValueSetter<bool> offline (offlineRender, true);
+        job->task = te::render_utils::createRenderTask (params, "Exportar WAV", &job->progress, nullptr);
+    }
 
     if (job->task == nullptr)
     {
@@ -311,8 +321,12 @@ juce::Result RenderJob::run()
     if (task == nullptr)
         return juce::Result::fail ("Não consegui preparar o render."_t);
 
-    while (! cancelled && task->runJob() == juce::ThreadPoolJob::jobNeedsRunningAgain)
-    {}
+    {
+        const juce::ScopedValueSetter<bool> offline (offlineRender, true);   // o grafo nasce e sai aqui dentro
+
+        while (! cancelled && task->runJob() == juce::ThreadPoolJob::jobNeedsRunningAgain)
+        {}
+    }
 
     // Cancelado (Parar ou o app fechando): a tarefa ainda segura o grafo, e desmontá-lo pede a thread
     // de mensagem, que pode estar esperando esta aqui. Ela sai no destrutor, junto com o arquivo.

@@ -1,4 +1,5 @@
 #include "DeckPlayer.h"
+#include "../common/StopThread.h"
 
 #include <limits>
 
@@ -143,7 +144,7 @@ class DeckPlayer::Reader : public juce::Thread
 {
 public:
     Reader() : juce::Thread ("WHYNOT decks: leitura")   { startThread (juce::Thread::Priority::high); }
-    ~Reader() override                                  { stopThread (3000); }
+    ~Reader() override                                  { whynot::stopThreadWithoutKilling (*this, 3000); }
 
     void add (const std::shared_ptr<Stream>& s)
     {

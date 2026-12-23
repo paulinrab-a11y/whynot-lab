@@ -27,6 +27,7 @@
 #include "../library/SoundTags.h"
 #include "../model/WnlFormat.h"
 #include "../record/RecordEngine.h"
+#include "../common/StopThread.h"
 
 namespace whynot
 {
@@ -586,7 +587,7 @@ AppController::~AppController()
         engine.getDeviceManager().deviceManager.removeAudioCallback (&preview);
 
     if (scanThread != nullptr)
-        scanThread->stopThread (5000);   // o scan mata o processo filho ao ser cancelado
+        whynot::stopThreadWithoutKilling (*scanThread, 5000);   // o scan mata o processo filho ao ser cancelado
 
     model.removeListener (this);
     recording = nullptr;   // descarta uma gravação em andamento e sai da placa antes do Edit
@@ -1987,7 +1988,7 @@ void AppController::finishScan (const PluginCatalog::ScanReport& report)
 {
     if (scanThread != nullptr)
     {
-        scanThread->stopThread (1000);
+        whynot::stopThreadWithoutKilling (*scanThread, 1000);
         scanThread = nullptr;
     }
 

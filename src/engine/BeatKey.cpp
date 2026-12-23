@@ -2,6 +2,7 @@
 
 #include "../common/Text.h"
 #include "../ideas/Theory.h"
+#include "../common/StopThread.h"
 
 namespace whynot
 {
@@ -79,7 +80,7 @@ BeatKeyAnalyzer::~BeatKeyAnalyzer()
     cancel = true;
     signalThreadShouldExit();
     notify();
-    stopThread (5000);
+    whynot::stopThreadWithoutKilling (*this, 5000);
     cancelPendingUpdate();
 }
 

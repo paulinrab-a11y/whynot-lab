@@ -9,6 +9,7 @@
 #include "../common/SafeJson.h"
 #include "../common/Text.h"
 #include "../model/WnlFormat.h"
+#include "../common/StopThread.h"
 
 #include <algorithm>
 
@@ -118,8 +119,8 @@ struct ControlServer::Connection : juce::Thread
         writer.waitForThreadToExit (500);   // deixa o close sair
         signalThreadShouldExit();
         shutdownSocket();
-        writer.stopThread (2000);
-        stopThread (3000);
+        whynot::stopThreadWithoutKilling (writer, 2000);
+        whynot::stopThreadWithoutKilling (*this, 3000);
     }
 
     void run() override
@@ -524,7 +525,7 @@ void ControlServer::stop()
 
     signalThreadShouldExit();
     listener.close();
-    stopThread (3000);
+    whynot::stopThreadWithoutKilling (*this, 3000);
 
     std::vector<std::unique_ptr<Connection>> closing;
 

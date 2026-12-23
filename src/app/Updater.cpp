@@ -2,6 +2,7 @@
 
 #include "Session.h"
 #include "../common/Text.h"
+#include "../common/StopThread.h"
 
 #include <map>
 
@@ -523,7 +524,7 @@ void Checker::run (std::function<void()> job)
         return;
 
     if (worker != nullptr)
-        worker->stopThread (1000);
+        whynot::stopThreadWithoutKilling (*worker, 1000);
 
     worker = std::make_unique<Worker> (std::move (job));
     worker->startThread (juce::Thread::Priority::low);

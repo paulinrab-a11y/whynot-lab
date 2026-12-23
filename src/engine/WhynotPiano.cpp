@@ -1,4 +1,5 @@
 #include "WhynotPiano.h"
+#include "../common/StopThread.h"
 
 namespace whynot
 {
@@ -57,7 +58,7 @@ WhynotPianoPlugin::WhynotPianoPlugin (te::PluginCreationInfo info) : te::Plugin 
 WhynotPianoPlugin::~WhynotPianoPlugin()
 {
     if (streamer != nullptr)
-        streamer->stopThread (2000);
+        whynot::stopThreadWithoutKilling (*streamer, 2000);
 
     notifyListenersOfDeletion();
 }

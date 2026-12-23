@@ -4,6 +4,7 @@
 #include "Theme.h"
 #include "fx/FxWidgets.h"
 #include "../app/AppController.h"
+#include "../common/StopThread.h"
 
 namespace whynot
 {
@@ -144,7 +145,7 @@ SampleBrowser::~SampleBrowser()
         cache->onAnalysed = nullptr;
 
     if (indexer != nullptr)
-        indexer->stopThread (3000);
+        whynot::stopThreadWithoutKilling (*indexer, 3000);
 
     list.setModel (nullptr);
 }
@@ -534,7 +535,7 @@ void SampleBrowser::toggle (int row)
 void SampleBrowser::startIndexing()
 {
     if (indexer != nullptr)
-        indexer->stopThread (3000);
+        whynot::stopThreadWithoutKilling (*indexer, 3000);
 
     juce::Array<juce::File> folders;
     for (auto& r : roots)
@@ -737,7 +738,7 @@ void SampleBrowser::updateFilterButton()
 void SampleBrowser::setIndexForTest (juce::Array<juce::File> files)
 {
     if (indexer != nullptr)
-        indexer->stopThread (3000);   // o índice das pastas de verdade não chega por cima
+        whynot::stopThreadWithoutKilling (*indexer, 3000);   // o índice das pastas de verdade não chega por cima
 
     auto tags = autoTagsFor (files);
     indexReady (std::move (files), std::move (tags));

@@ -1,5 +1,6 @@
 #include "IsolatedPlugin.h"
 #include "../common/Text.h"
+#include "../common/StopThread.h"
 
 #if JUCE_WINDOWS
  #ifndef WIN32_LEAN_AND_MEAN
@@ -798,7 +799,7 @@ namespace
 
         ~Worker() override
         {
-            stopThread (2000);
+            whynot::stopThreadWithoutKilling (*this, 2000);
             window.reset();
 
             if (plugin != nullptr)

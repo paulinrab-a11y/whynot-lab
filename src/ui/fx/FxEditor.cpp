@@ -197,6 +197,7 @@ FxEditor::FxEditor (AppController& a, WhynotFxPlugin& p)
 
         app.run ("mixer.insertAB", args ({ { "track", trackId }, { "insert", insertId } }));
     };
+    abButton.setTriggeredOnMouseDown (true);   // ao soltar, currentModifiers já perdeu o botão direito
     addAndMakeVisible (abButton);
 
     if (std::string_view (info.type) == "formula")   // controlador de fórmula (20/12)

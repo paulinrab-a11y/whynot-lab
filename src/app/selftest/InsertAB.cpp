@@ -5,6 +5,7 @@
 #include "SelfTestKit.h"
 #include "../../engine/WhynotFx.h"
 #include "../../model/WnlFormat.h"
+#include "../../ui/fx/FxEditor.h"
 
 namespace whynot::selftest
 {
@@ -85,6 +86,44 @@ void runInsertABSelfTest (SelfTestContext& ctx)
     rep.check (off.ok && off.value["side"].toString().isEmpty() && ! model.get().findMixer (mx)->findInsert (comp)->other && modelThreshold() == -30.0f
                    && ! wnl::toJson (model.get()).contains ("\"ab\""),
                "off: fica o lado de agora, o A/B sai e o .wnl não ganha campo"_t);
+
+    if (auto* fx = app.getProjector().fxFor (mx, comp))
+    {
+        FxEditor editor (app, *fx);
+        editor.setSize (760, 460);
+        juce::Component* button = nullptr;
+
+        for (auto* child : editor.getChildren())
+            if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText() == "A/B")
+                button = b;
+
+        // a ordem do JUCE no Windows: ao soltar, currentModifiers perde o botão antes do mouseUp
+        auto click = [&] (juce::ModifierKeys mods)
+        {
+            const auto before = juce::ModifierKeys::currentModifiers;
+            const juce::Point<float> p (5.0f, 5.0f);
+            const auto now = juce::Time::getCurrentTime();
+            const juce::MouseEvent e (juce::Desktop::getInstance().getMainMouseSource(), p, mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                      button, button, now, p, now, 1, false);
+            juce::ModifierKeys::currentModifiers = mods;
+            button->mouseDown (e);
+            juce::ModifierKeys::currentModifiers = {};
+            button->mouseUp (e);
+            juce::PopupMenu::dismissAllActiveMenus();
+            juce::ModifierKeys::currentModifiers = before;
+        };
+        auto hasAB = [&] { return model.get().findMixer (mx)->findInsert (comp)->other.has_value(); };
+
+        rep.check (button != nullptr, "o editor do efeito mostra o botão A/B"_t);
+
+        if (button != nullptr)
+        {
+            click (juce::ModifierKeys (juce::ModifierKeys::rightButtonModifier));
+            rep.check (! hasAB(), "clique direito no A/B abre o menu, sem trocar de lado"_t);
+            click (juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier));
+            rep.check (hasAB(), "clique esquerdo no A/B troca de lado"_t);
+        }
+    }
 
     rep.check (! ab ("misturar").ok, "action desconhecida é recusada"_t);
 }

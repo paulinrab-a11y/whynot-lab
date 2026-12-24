@@ -563,6 +563,13 @@ static int runChild (const std::string& kind, const fs::path& folder)
         TerminateThread (crasher, 0);
         Sleep (INFINITE);
     }
+    else if (kind == "stack-guarantee")
+    {
+        // (24/12) a reserva de pilha de uma thread que nasceu depois do install(), em KB (pedir 0 só lê o valor)
+        ULONG bytes = 0;
+        std::thread ([&bytes] { SetThreadStackGuarantee (&bytes); }).join();
+        return (int) (bytes / 1024);
+    }
     else if (kind == "hang-report")
     {
         // (30/12) o vigia do autoteste: uma thread parada numa espera, e outra grava o registro dela sem derrubar nada
@@ -788,6 +795,15 @@ static void testChildren (const fs::path& work)
         fs::create_directories (folder);
         CHECK (runSelf ("none", folder) == 0, "instalar o registro não muda a saída normal");
         CHECK (! fs::exists (folder / "quedas"), "sem queda, nem a pasta de quedas é criada");
+    }
+
+    std::printf ("Processo filho: reserva de pilha numa thread nova\n");
+    {
+        // (24/12) sem ela, o "stack-thread" às vezes morria sem registro ou travava com o .dmp em 0 KB
+        const auto folder = work / "stack-guarantee";
+        fs::create_directories (folder);
+        const auto kb = runSelf ("stack-guarantee", folder);
+        CHECK (kb == 64, "uma thread nova já nasce com a reserva de pilha para o filtro (%lu KB)", kb);
     }
 
     std::printf ("Processo filho: thread travada (o vigia do autoteste)\n");

@@ -1714,9 +1714,32 @@ void CrashReport::prune (const std::filesystem::path& folder, std::size_t keep)
 
 void CrashReport::guardThisThreadStack() noexcept
 {
-    ULONG bytes = 64 * 1024;
+    // 64 KB, ou 1/8 da pilha numa thread de pilha pequena (de plugin, por exemplo): a reserva sai do que ela pode usar
+    ULONG_PTR low = 0, high = 0;
+    GetCurrentThreadStackLimits (&low, &high);
+    ULONG bytes = (ULONG) std::min<ULONG_PTR> (64 * 1024, (high - low) / 8);
     SetThreadStackGuarantee (&bytes);
 }
+
+namespace
+{
+    /** (24/12) Toda thread que nasce depois do install() ganha a reserva de pilha. Sem ela, um estouro de pilha
+        fora da thread principal deixava o filtro sem pilha: às vezes o processo morria com 0xC0000005 sem
+        registro nenhum, às vezes travava com o .dmp em 0 KB (visto no CI e aqui, no "stack-thread"). */
+    void NTAPI guardNewThread (PVOID, DWORD reason, PVOID) noexcept
+    {
+        if (reason == DLL_THREAD_ATTACH && g.installed)
+            CrashReport::guardThisThreadStack();
+    }
+}
+
+// a chamada de TLS do executável: o Windows chama a cada thread que nasce, antes do código dela
+#pragma comment (linker, "/INCLUDE:_tls_used")
+#pragma comment (linker, "/INCLUDE:whynotGuardNewThread")
+#pragma const_seg (".CRT$XLW")
+extern "C" extern const PIMAGE_TLS_CALLBACK whynotGuardNewThread;
+extern "C" const PIMAGE_TLS_CALLBACK whynotGuardNewThread = guardNewThread;
+#pragma const_seg ()
 
 std::filesystem::path CrashReport::defaultFolder()
 {

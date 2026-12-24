@@ -98,6 +98,115 @@ private:
 };
 
 //==============================================================================
+/** A pré-escuta decodifica fora da tela (achado N1, 23/12): um MP3 ou FLAC longo, ou um arquivo no OneDrive ou num
+    disco lento, segurava a tela a cada clique ou seta na lista. Só o pedido mais novo vale: um clique em outro som
+    interrompe a leitura do anterior entre um segundo e o próximo. */
+class SampleBrowser::PreviewLoader : public juce::Thread
+{
+public:
+    PreviewLoader (juce::AudioFormatManager& formatsToUse, juce::Component::SafePointer<SampleBrowser> ownerToNotify)
+        : juce::Thread ("WHYNOT previa de sons"), formats (formatsToUse), owner (ownerToNotify)
+    {
+    }
+
+    void request (const juce::File& file, double bpm, int generation)
+    {
+        {
+            const juce::ScopedLock sl (lock);
+            wanted = file;
+            wantedBpm = bpm;
+            wantedGeneration = generation;
+        }
+
+        notify();
+    }
+
+    void cancel (int generation)
+    {
+        const juce::ScopedLock sl (lock);
+        wanted = juce::File();
+        wantedGeneration = generation;
+    }
+
+    void run() override
+    {
+        while (! threadShouldExit())
+        {
+            juce::File file;
+            double bpm = 140.0;
+            int generation = 0;
+
+            {
+                const juce::ScopedLock sl (lock);
+                file = std::exchange (wanted, juce::File());
+                bpm = wantedBpm;
+                generation = wantedGeneration;
+            }
+
+            if (file == juce::File())
+            {
+                wait (-1);
+                continue;
+            }
+
+            juce::AudioBuffer<float> audio;
+            double rate = 0.0;
+
+            if (midipreview::isMidiFile (file))
+            {
+                rate = 48000.0;
+                audio = midipreview::render (file, rate, bpm);   // as notas num timbre simples, no andamento do arquivo
+            }
+            else if (std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+                     reader != nullptr && reader->sampleRate > 0.0 && reader->lengthInSamples > 0)
+            {
+                rate = reader->sampleRate;
+                const auto numFrames = (int) juce::jmin (reader->lengthInSamples, (juce::int64) (maxSeconds * rate));
+                const int channels = (int) juce::jlimit (1u, 2u, reader->numChannels);
+                audio.setSize (channels, numFrames);
+                const int chunk = (int) rate;   // um segundo por vez: entre um e outro, vê se veio um clique mais novo
+
+                for (int pos = 0; pos < numFrames; pos += chunk)
+                {
+                    if (threadShouldExit() || superseded (generation))
+                        break;
+
+                    reader->read (&audio, pos, juce::jmin (chunk, numFrames - pos), pos, true, channels > 1);
+                }
+            }
+
+            if (threadShouldExit())
+                return;
+
+            if (superseded (generation))
+                continue;
+
+            juce::MessageManager::callAsync ([target = owner, generation, file, audio = std::move (audio), rate]() mutable
+            {
+                if (target != nullptr)
+                    target->previewDecoded (generation, file, std::move (audio), rate);
+            });
+        }
+    }
+
+private:
+    bool superseded (int generation) const
+    {
+        const juce::ScopedLock sl (lock);
+        return wantedGeneration != generation;
+    }
+
+    static constexpr double maxSeconds = 30.0;   // o mesmo teto do PreviewPlayer (ele também corta)
+
+    juce::AudioFormatManager& formats;
+    juce::Component::SafePointer<SampleBrowser> owner;
+    juce::CriticalSection lock;
+    juce::File wanted;
+    double wantedBpm = 140.0;
+    int wantedGeneration = 0;
+};
+
+//==============================================================================
 /** Lê todas as pastas em segundo plano e devolve a lista de sons para a busca. */
 class SampleBrowser::Indexer : public juce::Thread
 {
@@ -233,6 +342,9 @@ SampleBrowser::~SampleBrowser()
 
     if (lister != nullptr)
         whynot::stopThreadWithoutKilling (*lister, 3000);
+
+    if (previewLoader != nullptr)
+        whynot::stopThreadWithoutKilling (*previewLoader, 3000);
 
     list.setModel (nullptr);
 }
@@ -1026,11 +1138,49 @@ void SampleBrowser::preview (int row)
     if (! juce::isPositiveAndBelow (row, (int) rows.size()) || rows[(size_t) row].kind != Kind::file)
         return;
 
-    const auto& file = rows[(size_t) row].file;
+    startPreview (rows[(size_t) row].file);
+}
 
-    if (app.previewFile (file))
+void SampleBrowser::previewFileForTest (const juce::File& file)
+{
+    startPreview (file);
+}
+
+void SampleBrowser::startPreview (const juce::File& file)
+{
+    // a tela só faz o pedido: a linha acende na hora, o som de antes para, e o novo começa quando a leitura acabar
+    if (previewing)
     {
-        previewPath = file.getFullPathName();
+        app.stopPreview();
+        previewing = false;
+    }
+
+    previewPath = file.getFullPathName();
+    previewLoading = true;
+
+    if (previewLoader == nullptr)
+    {
+        previewLoader = std::make_unique<PreviewLoader> (app.getEngine().getAudioFileFormatManager().readFormatManager,
+                                                         juce::Component::SafePointer<SampleBrowser> (this));
+        previewLoader->startThread (juce::Thread::Priority::high);
+    }
+
+    previewLoader->request (file, app.getModel().get().bpm, ++previewGeneration);
+    list.repaint();
+}
+
+void SampleBrowser::previewDecoded (int generation, const juce::File& file, juce::AudioBuffer<float> audio, double sampleRate)
+{
+    if (generation != previewGeneration)
+        return;   // um clique mais novo já pediu outro som
+
+    previewLoading = false;
+
+    if (onPreviewDecodedForTest)
+        onPreviewDecodedForTest (file, audio.getNumSamples(), sampleRate);
+
+    if (audio.getNumSamples() > 0 && app.previewBuffer (std::move (audio), sampleRate))
+    {
         previewing = true;
 
         if (! frames.isActive())
@@ -1337,7 +1487,7 @@ void SampleBrowser::paintListBoxItem (int row, juce::Graphics& g, int width, int
     area.removeFromLeft (4);
 
     // o som que está tocando na prévia acende em laranja
-    const bool sounding = n.kind == Kind::file && previewing && n.file.getFullPathName() == previewPath;
+    const bool sounding = n.kind == Kind::file && (previewing || previewLoading) && n.file.getFullPathName() == previewPath;
     const auto ink = sounding ? colour::signal : (selected ? colour::text : colour::textDim);
     icons::draw (g, isFolder ? Icon::folder : midipreview::isMidiFile (n.file) ? Icon::note : Icon::wave, area.removeFromLeft (16).toFloat().withSizeKeepingCentre (16.0f, 16.0f), ink);
     area.removeFromLeft (8);
@@ -1574,10 +1724,18 @@ void SampleBrowser::visibilityChanged()
         rebuildRows();
         startIndexing();
     }
-    else if (previewing)
+    else
     {
-        app.stopPreview();
-        previewing = false;
+        if (previewLoader != nullptr)
+            previewLoader->cancel (++previewGeneration);   // o painel fechou: a prévia que lia não toca mais
+
+        previewLoading = false;
+
+        if (previewing)
+        {
+            app.stopPreview();
+            previewing = false;
+        }
     }
 }
 

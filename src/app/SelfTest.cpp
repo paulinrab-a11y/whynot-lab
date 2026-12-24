@@ -267,6 +267,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runAutomationCaptureSelfTest (ctx);
     runThreadStopSelfTest (ctx);
     runPlaylistGlideSelfTest (ctx);
+    runInsertABSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

@@ -55,7 +55,7 @@ private:
     const dsp::FxInfo& info;
     const juce::String trackId, insertId;
 
-    juce::TextButton presetButton, bypassButton;
+    juce::TextButton presetButton, bypassButton, abButton;   // abButton: A/B de ajustes (leva 51)
     juce::ComboBox sidechainBox;
     juce::TextEditor formulaEditor;   // controlador de fórmula (20/12): a conta
     juce::StringArray sidechainIds;

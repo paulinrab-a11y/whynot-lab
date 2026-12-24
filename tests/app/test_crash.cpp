@@ -33,6 +33,7 @@
  #endif
  #include <windows.h>
  #include <crtdbg.h>
+ #include <tlhelp32.h>
 #endif
 
 using namespace whynot;
@@ -485,12 +486,29 @@ static __declspec (noinline) void writeNull()
 
 static void throwInNoexcept() noexcept   { throw std::runtime_error ("sem catch"); }
 
+/** As threads deste processo agora. */
+static std::vector<DWORD> threadIds()
+{
+    std::vector<DWORD> ids;
+    const HANDLE snapshot = CreateToolhelp32Snapshot (TH32CS_SNAPTHREAD, 0);
+    THREADENTRY32 entry { sizeof (entry) };
+
+    for (BOOL more = Thread32First (snapshot, &entry); more; more = Thread32Next (snapshot, &entry))
+        if (entry.th32OwnerProcessID == GetCurrentProcessId())
+            ids.push_back (entry.th32ThreadID);
+
+    CloseHandle (snapshot);
+    return ids;
+}
+
 static int runChild (const std::string& kind, const fs::path& folder)
 {
     SetErrorMode (SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
 
     sessionlog::start (folder / "logs");
     whynot::log ("filho do teste: " + kind);
+
+    const auto threadsBefore = threadIds();
 
     if (! CrashReport::install ({ folder / "quedas", "9.9.9-teste", 5, "--vigiar-queda" }))
         return 90;
@@ -527,6 +545,31 @@ static int runChild (const std::string& kind, const fs::path& folder)
     else if (kind == "invalid")     { volatile std::FILE* f = nullptr; std::fclose (const_cast<std::FILE*> (f)); }
     else if (kind == "fastfail")    __fastfail (7);   // (29/12) FAST_FAIL_FATAL_APP_EXIT: o Windows encerra sem chamar o filtro
     else if (kind == "none")        return 0;
+    else if (kind == "crash-thread-dies")
+    {
+        // (24/12) a thread que caiu morre no meio do registro, antes do TerminateProcess: o processo fica de pé.
+        // A thread do registro (a que o install() criou) fica suspensa; a que caiu espera por ela e morre aqui.
+        for (const auto id : threadIds())
+            if (std::find (threadsBefore.begin(), threadsBefore.end(), id) == threadsBefore.end())
+                if (const HANDLE thread = OpenThread (THREAD_SUSPEND_RESUME, FALSE, id))
+                    SuspendThread (thread);
+
+        const HANDLE crasher = CreateThread (nullptr, 0, [] (void*) -> DWORD { writeNull(); return 0; }, nullptr, 0, nullptr);
+
+        if (crasher == nullptr)
+            return 95;
+
+        Sleep (3000);   // bem dentro dos 20 s que ela espera pelo registro
+        TerminateThread (crasher, 0);
+        Sleep (INFINITE);
+    }
+    else if (kind == "stack-guarantee")
+    {
+        // (24/12) a reserva de pilha de uma thread que nasceu depois do install(), em KB (pedir 0 só lê o valor)
+        ULONG bytes = 0;
+        std::thread ([&bytes] { SetThreadStackGuarantee (&bytes); }).join();
+        return (int) (bytes / 1024);
+    }
     else if (kind == "hang-report")
     {
         // (30/12) o vigia do autoteste: uma thread parada numa espera, e outra grava o registro dela sem derrubar nada
@@ -721,12 +764,46 @@ static void testChildren (const fs::path& work)
                "o vigia anotou a queda sem filtro: código %s, versão %s", crash.code.c_str(), crash.version.c_str());
     }
 
+    // (24/12) o processo que trava no meio da queda: o vigia encerra no prazo, com o código da queda
+    std::printf ("Processo filho: a thread que caiu morre no meio do registro\n");
+    {
+        const auto folder = work / "crash-thread-dies";
+        fs::create_directories (folder);
+        SetEnvironmentVariableW (L"WHYNOT_VIGIA_PRAZO_MS", L"5000");   // o filho e o vigia herdam
+        const auto exitCode = runSelf ("crash-thread-dies", folder, 60000);
+        SetEnvironmentVariableW (L"WHYNOT_VIGIA_PRAZO_MS", nullptr);
+        CHECK (exitCode == 0xC0000005ul, "o vigia encerrou o processo pendurado com o código da queda (0x%08lX)", exitCode);
+
+        std::string text;
+
+        for (int i = 0; i < 100 && ! contains (text, "o vigia o encerrou depois de 5 s"); ++i, Sleep (100))
+        {
+            text.clear();
+            std::error_code error;
+
+            for (fs::directory_iterator it (folder / "quedas", error), end; ! error && it != end; it.increment (error))
+                if (it->path().extension() == ".txt")
+                    text += readAll (it->path());
+        }
+
+        CHECK (contains (text, "o vigia o encerrou depois de 5 s"), "o registro diz que o vigia encerrou o app");
+    }
+
     std::printf ("Processo filho: sem queda\n");
     {
         const auto folder = work / "none";
         fs::create_directories (folder);
         CHECK (runSelf ("none", folder) == 0, "instalar o registro não muda a saída normal");
         CHECK (! fs::exists (folder / "quedas"), "sem queda, nem a pasta de quedas é criada");
+    }
+
+    std::printf ("Processo filho: reserva de pilha numa thread nova\n");
+    {
+        // (24/12) sem ela, o "stack-thread" às vezes morria sem registro ou travava com o .dmp em 0 KB
+        const auto folder = work / "stack-guarantee";
+        fs::create_directories (folder);
+        const auto kb = runSelf ("stack-guarantee", folder);
+        CHECK (kb == 64, "uma thread nova já nasce com a reserva de pilha para o filtro (%lu KB)", kb);
     }
 
     std::printf ("Processo filho: thread travada (o vigia do autoteste)\n");

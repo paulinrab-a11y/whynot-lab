@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace whynot::selftest
@@ -191,42 +192,54 @@ void runDragPathSelfTest (SelfTestContext& ctx)
         std::vector<double> runs, screens, syncs, totals;
         juce::String parts;   // onde o motor gastou, no último passo
 
+        std::optional<CommandRegistry::ScopedGesture> gesture;
+        gesture.emplace (app.getCommands(), juce::String ("Arrastar ") + g.name);
+        const auto start = nowMs();
+
+        // 40 passos, ou o que couber em 20 s (no mínimo 5): um passo lento não segura a seção por 10 minutos
+        for (int i = 0; i < 40 && (i < 5 || nowMs() - start < 20000.0); ++i)
         {
-            CommandRegistry::ScopedGesture gesture (app.getCommands(), juce::String ("Arrastar ") + g.name);
-
-            for (int i = 0; i < 40; ++i)
-            {
-                const auto a = nowMs();
-                g.step (i);
-                const auto b = nowMs();
-                screen.flushRefreshForTest();   // a tela de cada passo, como se cada passo caísse no seu quadro
-                const auto c = nowMs();
-                app.flushDeferredSyncForTest();   // e a remontagem do motor no mesmo quadro
-                const auto d = nowMs();
-                runs.push_back (b - a);
-                screens.push_back (c - b);
-                syncs.push_back (d - c);
-                totals.push_back (d - a);
-            }
-
-            for (auto& [name, t] : app.getProjector().lastSyncTimes)
-                if (t >= 0.05)
-                    parts << (parts.isEmpty() ? "" : ", ") << juce::String::fromUTF8 (name) << " " << ms (t);
-
-            // no meio do gesto, depois da remontagem do passo: um sync completo não pode mudar o motor
-            const auto during = engineState (app);
-            app.getProjector().sync (model.get(), model.projectFolder(), change::all);
-            rep.check (engineState (app) == during, juce::String ("depois de arrastar ") + g.name
-                                                        + ", o motor fica igual ao de um sync completo (o som é o do projeto)"_t);
+            const auto a = nowMs();
+            g.step (i);
+            const auto b = nowMs();
+            screen.flushRefreshForTest();   // a tela de cada passo, como se cada passo caísse no seu quadro
+            const auto c = nowMs();
+            app.flushDeferredSyncForTest();   // e a remontagem do motor no mesmo quadro
+            const auto d = nowMs();
+            runs.push_back (b - a);
+            screens.push_back (c - b);
+            syncs.push_back (d - c);
+            totals.push_back (d - a);
         }
 
-        app.flushDeferredSyncForTest();
-        pump (40);
+        for (auto& [name, t] : app.getProjector().lastSyncTimes)
+            if (t >= 0.05)
+                parts << (parts.isEmpty() ? "" : ", ") << juce::String::fromUTF8 (name) << " " << ms (t);
 
+        // os passos saem no relatório antes de soltar: se o soltar travar, o tempo dos passos já está lá
         const double total = median (totals);
-        rep.check (total <= 8.0, juce::String ("arrastar ") + g.name + ": " + ms (total) + " por passo (comando "_t + ms (median (runs))
-                                     + ", telas " + ms (median (screens)) + ", motor " + ms (median (syncs)) + "; pior passo "_t
-                                     + ms (*std::max_element (totals.begin(), totals.end())) + "; motor: " + parts + ")");
+        rep.check (total <= 8.0, juce::String ("arrastar ") + g.name + ": " + ms (total) + " por passo em " + juce::String ((int) totals.size())
+                                     + " passos (comando "_t + ms (median (runs)) + ", telas " + ms (median (screens)) + ", motor "
+                                     + ms (median (syncs)) + "; pior passo "_t + ms (*std::max_element (totals.begin(), totals.end()))
+                                     + "; motor: " + parts + ")");
+
+        // no meio do gesto, depois da remontagem do passo: um sync completo não pode mudar o motor
+        const auto during = engineState (app);
+        app.getProjector().sync (model.get(), model.projectFolder(), change::all);
+        rep.check (engineState (app) == during, juce::String ("depois de arrastar ") + g.name
+                                                    + ", o motor fica igual ao de um sync completo (o som é o do projeto)"_t);
+
+        // o soltar, medido à parte: fim do gesto (foto do desfazer), telas e o sync completo do fim
+        const auto r0 = nowMs();
+        gesture.reset();
+        const auto r1 = nowMs();
+        screen.flushRefreshForTest();
+        app.flushDeferredSyncForTest();
+        const auto r2 = nowMs();
+        pump (40);
+        const auto r3 = nowMs();
+        rep.check (true, juce::String ("soltar ") + g.name + ": " + ms (r2 - r0) + " (fim do gesto "_t + ms (r1 - r0)
+                             + ", telas e motor " + ms (r2 - r1) + "; fila de mensagens depois " + ms (r3 - r2) + ")");
     }
 
     // a comparação enxerga um motor velho: um volume mudado no modelo sem avisar ninguém tem de aparecer

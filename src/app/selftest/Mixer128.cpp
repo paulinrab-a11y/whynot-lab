@@ -41,7 +41,7 @@ void runMixer128SelfTest (SelfTestContext& ctx)
 
     app.run ("project.new");
     constexpr int count = 128;
-    const auto prepareStart = nowMs();
+    const auto t0 = nowMs();
     juce::StringArray tracks;
 
     for (int i = 0; i < count; ++i)

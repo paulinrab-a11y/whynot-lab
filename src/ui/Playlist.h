@@ -201,6 +201,7 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void scrollBarMoved (juce::ScrollBar*, double) override;
     void updateScrollBars();
+    void takeScrollBars();
     void clampScroll();
     void notifyViewChanged();
     void followPlayhead (bool started);

@@ -281,6 +281,49 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
                    && std::abs (grid.getScrollTicks() - direct.getScrollTicks()) * grid.getPxPerTick() < 1.0,
                "e chega no mesmo zoom de antes"_t);
 
+    // ---- a barra de rolagem na mão, tocando: a barra avisa por mensagem, e o quadro que chega antes não pode desfazer
+    for (auto* view : { &direct, &grid })   // sem quadros (o pulo de página de sempre) e com a página deslizando
+    {
+        juce::ScrollBar* bar = nullptr;
+
+        for (auto* child : view->getChildren())
+            if (auto* s = dynamic_cast<juce::ScrollBar*> (child); s != nullptr && ! s->isVertical())
+                bar = s;
+
+        const bool wasFollowing = view->isFollowing();
+        view->zoomToRange (0, 4 * ticksPerBar4);
+        settle();
+        view->setFollowing (true);
+        view->setPlayhead (ticksPerBar4);
+        const double held = 16.0 * ticksPerBar4;
+
+        if (view == &grid)   // a agulha saiu da vista: a página já está deslizando quando a mão chega
+        {
+            view->setPlayhead (6 * ticksPerBar4);
+            grid.animate (frame60);
+        }
+
+        const double pageAt = view->getScrollTicks();
+
+        if (bar != nullptr)
+            bar->setCurrentRangeStart (held);   // o que o arrasto da barra faz; o aviso ainda está na fila
+
+        if (view == &grid)
+            grid.animate (frame60);
+
+        view->setPlayhead (6 * ticksPerBar4 + ticksPerStep);
+        const double after = view->getScrollTicks();
+        settle();
+        view->setPlayhead (6 * ticksPerBar4 + 2 * ticksPerStep);
+        settle();
+        rep.check (bar != nullptr && juce::approximatelyEqual (after, held) && juce::approximatelyEqual (view->getScrollTicks(), held) && ! view->isFollowing(),
+                   juce::String (view == &grid ? "com a página deslizando"_t : "no pulo de página"_t) + ", arrastar a barra de rolagem tocando pega na primeira: do compasso "_t
+                       + juce::String (pageAt / ticksPerBar4 + 1.0, 1) + " para o "_t + juce::String (view->getScrollTicks() / ticksPerBar4 + 1.0, 1)
+                       + " (pedido 17,0), e o seguir desliga"_t);
+        view->setPlayhead (-1.0);
+        view->setFollowing (wasFollowing);
+    }
+
     // ---- arrastar um bloco: a tela segue o mouse, o motor só é refeito no fim
     grid.zoomToRange (0, 8 * ticksPerBar4);
     settle();

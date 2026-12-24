@@ -494,14 +494,17 @@ void PlaylistGrid::setPlayhead (double ticks)
 
 void PlaylistGrid::followPlayhead (bool started)
 {
+    takeScrollBars();
+
     if (gliding && followGlide)
     {
-        gliding = ! isMouseButtonDown();   // a página está deslizando; um gesto de edição para a tela onde ela está
+        gliding = ! isMouseButtonDown (true);   // a página está deslizando; um gesto de edição para a tela onde ela está
         return;
     }
 
-    // roda a cada quadro (animateFrame): só contas, nada de alocação. O mouse apertado na grade é um gesto de edição.
-    const auto r = follower.step (playhead, started, isMouseButtonDown(), scrollTicks, (double) pxPerTick,
+    // roda a cada quadro (animateFrame): só contas, nada de alocação. O mouse apertado na grade é um gesto de edição;
+    // apertado numa barra de rolagem (true: conta os filhos), a tela também não foge da mão.
+    const auto r = follower.step (playhead, started, isMouseButtonDown (true), scrollTicks, (double) pxPerTick,
                                   gridArea().getWidth() / (double) pxPerTick);
 
     if (r.stateChanged && onFollowChanged)
@@ -1477,8 +1480,17 @@ void PlaylistGrid::clampScroll()
     scrollTicks = v.scroll;
 }
 
+void PlaylistGrid::takeScrollBars()
+{
+    // A barra avisa por mensagem, depois. Sem buscar antes, o quadro que mexe na vista escrevia a posição velha por
+    // cima e aquele passo do arrasto sumia (24/12: tocando, o primeiro arrasto da barra não pegou).
+    hScroll.handleUpdateNowIfNeeded();
+    vScroll.handleUpdateNowIfNeeded();
+}
+
 void PlaylistGrid::updateScrollBars()
 {
+    takeScrollBars();
     const juce::ScopedValueSetter<bool> guard (updatingScrollBars, true);
     const auto g = gridArea();
     vScroll.setRangeLimits (0.0, juce::jmax ((double) g.getHeight(), contentHeight()), juce::dontSendNotification);
@@ -1505,7 +1517,7 @@ void PlaylistGrid::scrollBarMoved (juce::ScrollBar* bar, double start)
     if (updatingScrollBars)
         return;
 
-    gliding = false;   // a barra na mão manda
+    gliding = followGlide = false;   // a barra na mão manda
 
     if (bar == &vScroll) scrollY = start;
     else                 scrollTicks = start;

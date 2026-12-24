@@ -65,7 +65,8 @@ void runPluginsSelfTest (SelfTestContext& ctx)
                 if (entry["file"].toString().contains ("WHYNOT Teste Trava")) hangReason = entry["reason"];
             }
 
-            rep.check (crashReason.isNotEmpty(), "plugin que quebra ao ser lido fica bloqueado: "_t + crashReason);
+            // o plugin escreve no endereço 0: acesso inválido no Windows (0xC0000005) e no Mac (SIGSEGV pelo _exit do filho)
+            rep.check (crashReason.contains ("acesso inválido"_t), "plugin que quebra ao ser lido fica bloqueado: "_t + crashReason);
             rep.check (hangReason.contains ("não respondeu"_t), "plugin que trava fica bloqueado por tempo: "_t + hangReason);
 
             const auto t1 = juce::Time::getMillisecondCounterHiRes();

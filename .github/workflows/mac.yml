@@ -144,7 +144,7 @@ jobs:
         run: |
           mkdir -p quedas
           find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -maxdepth 2 \( -name '*.ips' -o -name '*.crash' \) \
-               -newer CMakeLists.txt -exec cp {} quedas/ \; 2>/dev/null
+               -newer CMakeLists.txt -exec cp {} quedas/ \; 2>/dev/null || true   # pasta que falta não derruba o job
           ls -la quedas
           for f in quedas/*; do
             [ -f "$f" ] || continue

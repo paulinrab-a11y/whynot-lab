@@ -31,6 +31,7 @@ namespace
             case 128 + SIGABRT: return "derrubou o processo de scan (abortou)"_t;
             case 128 + SIGILL:
             case 128 + SIGTRAP: return "derrubou o processo de scan (instrução inválida)"_t;
+            case 128 + SIGFPE:  return "derrubou o processo de scan (erro de conta, como divisão por zero)"_t;
            #endif
             default:           break;
         }

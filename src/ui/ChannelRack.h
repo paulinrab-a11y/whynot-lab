@@ -25,6 +25,10 @@ public:
 
     void refresh (const Project&);
     void setPlayheadStep (int step);
+    /** A área que a agulha no passo `step` repinta (autoteste da fluidez: o custo de um quadro). */
+    juce::Rectangle<int> playheadColumn (int step) const;
+    /** O que o hover com o mouse neste ponto acende, e portanto o que se repinta quando ele entra ou sai (autoteste). */
+    juce::Rectangle<int> hoverRepaintArea (juce::Point<int> mouse) const   { return hoverArea (hitTest (mouse)); }
     /** O começo do play no PAT (29/10), em ticks dentro do padrão; a marca fica sobre o passo (só quando não é o
         começo). -1 esconde (no SONG). */
     void setPatternStart (int ticks);
@@ -121,6 +125,7 @@ private:
 
     void layoutRows();
     Hit hitTest (juce::Point<int>) const;
+    juce::Rectangle<int> hoverArea (const Hit&) const;
     juce::Rectangle<int> rowBounds (int row) const;
     juce::Rectangle<int> muteBounds (int row) const;
     juce::Rectangle<int> armBounds (int row) const;

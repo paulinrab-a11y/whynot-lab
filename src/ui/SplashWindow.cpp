@@ -7,7 +7,7 @@ namespace whynot
 namespace
 {
     constexpr juce::uint32 minimumMs = 900;    // abaixo disso a logo só pisca
-    constexpr float fadeStep = 1.0f / 15.0f;   // 15 quadros a 60 Hz: 0,25 s
+    constexpr double fadeMs = 250.0;           // pelo relógio: liso em qualquer taxa de quadros
 }
 
 SplashWindow::SplashWindow()
@@ -48,13 +48,24 @@ void SplashWindow::fadeOut (std::function<void()> onGone)
     juce::Timer::callAfterDelay (wait, [safe]
     {
         if (safe != nullptr)
+        {
+            safe->fadeStartMs = juce::Time::getMillisecondCounterHiRes();
             safe->startTimerHz (60);
+        }
     });
 }
 
 void SplashWindow::timerCallback()
 {
-    const float alpha = getAlpha() - fadeStep;
+    fadeFrame();
+}
+
+void SplashWindow::fadeFrame()
+{
+    if (fadeStartMs < 0.0)
+        return;
+
+    const auto alpha = (float) (1.0 - (juce::Time::getMillisecondCounterHiRes() - fadeStartMs) / fadeMs);
 
     if (alpha > 0.0f)
     {
@@ -62,6 +73,7 @@ void SplashWindow::timerCallback()
         return;
     }
 
+    fadeStartMs = -1.0;
     stopTimer();
     setVisible (false);
 

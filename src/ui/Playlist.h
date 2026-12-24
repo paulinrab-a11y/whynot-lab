@@ -55,6 +55,10 @@ public:
         janela escondida) tudo vai direto ao alvo, como antes. */
     void animate (double dt);
 
+    /** Leva 53: a memória das imagens dos blocos iguais. */
+    size_t getPictureBytes() const noexcept   { return pictureBytes; }
+    size_t pictureLimit = 64 * 1024 * 1024;   // passou disto, o quadro seguinte recomeça só com os blocos à vista
+
     /** Seguir a reprodução: tocando, quando a agulha sai da vista a tela pula uma página (TimelineFollow.h).
         Rolar ou dar zoom desliga sozinho até tocar de novo ou ligar aqui; a escolha do usuário fica gravada. */
     bool isFollowing() const noexcept   { return follower.isOn(); }
@@ -176,7 +180,17 @@ private:
 
     /** Miniatura de um padrão: posição em ticks e faixa vertical (0..1) de cada nota ou passo. */
     struct Mark { int start, length; float y, h; };
-    struct Picture { juce::Image image; juce::Point<float> size; float scale = 0.0f; };   // o miolo de um bloco, já desenhado
+    // o miolo de um bloco já desenhado, com o que obriga a refazer: tamanho, escala do monitor e cores do tema
+    struct Picture
+    {
+        juce::Image image;
+        juce::Point<float> size;
+        float scale = 0.0f;
+        juce::Colour ink, seam;
+
+        size_t bytes() const   { return (size_t) image.getWidth() * (size_t) image.getHeight() * 4; }
+    };
+    size_t pictureBytes = 0;   // de todas as imagens guardadas
     struct Preview
     {
         int lengthTicks = ticksPerBar4;

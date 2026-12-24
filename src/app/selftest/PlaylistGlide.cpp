@@ -211,6 +211,53 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
 
     rep.check (juce::jmax (still.best, scroll.best, zoom.best) <= frameBudgetMs, "rolar, dar zoom e pintar a tela inteira cabem em 8 ms por quadro"_t);
 
+    // ---- a imagem dos blocos iguais: refaz com o tema e a escala do monitor, e não cresce sem fim
+    {
+        for (int i = 0; i < 120; ++i)
+            grid.animate (frame60);
+
+        paint (all);
+        const auto oneScreen = grid.getPictureBytes();
+        auto redNotes = [&]   // no miolo do primeiro bloco
+        {
+            const juce::Image::BitmapData px (screen, juce::Image::BitmapData::readOnly);
+            int n = 0;
+
+            for (int y = 50; y < 76; ++y)
+                for (int x = 160; x < 240; ++x)
+                    if (const auto c = px.getPixelColour (x, y); c.getRed() > c.getBlue() + 60)
+                        ++n;
+
+            return n;
+        };
+        const int before = redNotes();
+        {
+            const juce::ScopedValueSetter<juce::Colour> otherTheme (theme::colour::textDim, juce::Colours::red);
+            paint (all);
+        }
+        const int after = redNotes();
+        rep.check (before == 0 && after > 50, "trocar o tema troca a cor das notas nos blocos ("_t + juce::String (after) + " pixels)");
+
+        paint (all);
+        {
+            juce::Graphics g (screen);
+            g.addTransform (juce::AffineTransform::scale (2.0f));
+            grid.paintEntireComponent (g, true);
+        }
+        const auto doubled = grid.getPictureBytes();
+        rep.check (oneScreen > 0 && doubled > oneScreen * 3 && doubled < oneScreen * 5,
+                   "num monitor a 200% as imagens são refeitas com o dobro da nitidez ("_t + juce::String ((int) (oneScreen / 1024)) + " KB, "
+                       + juce::String ((int) (doubled / 1024)) + " KB)");
+
+        paint (all);
+        const auto limit = grid.pictureLimit;
+        grid.pictureLimit = 1;
+        paint (all);
+        paint (all);
+        rep.check (grid.getPictureBytes() == oneScreen && oneScreen < limit, "passou do teto de memória: solta tudo e guarda só o que está à vista"_t);
+        grid.pictureLimit = limit;
+    }
+
     // ---- a rodinha: passos pequenos até o mesmo lugar de quem vai direto
     PlaylistGrid direct (app);   // sem quadros: o caminho de sempre
     direct.setBounds (all);

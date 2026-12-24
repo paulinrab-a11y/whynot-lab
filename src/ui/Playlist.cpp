@@ -218,6 +218,7 @@ void PlaylistGrid::refresh (const Project& p)
         brushName = brushOnly != nullptr ? brushOnly->name + " · "_t + pat->name : pat->name;
 
     previews.clear();
+    pictureBytes = 0;
 
     for (auto& pat : p.patterns)
         previews[pat.id] = buildPreview (p, pat);
@@ -1547,6 +1548,14 @@ void PlaylistGrid::paint (juce::Graphics& g)
     const auto dirtyArea = dirty.getIntersection (area);
     laneSilences.assign (tracks.size(), {});
 
+    if (pictureBytes > pictureLimit)
+    {
+        for (auto& [key, preview] : previews)
+            preview.pictures.clear();
+
+        pictureBytes = 0;
+    }
+
     for (int i = firstRow; i <= lastRow && i < (int) tracks.size(); ++i)
         laneSilences[(size_t) i] = laneSilence (tracks[(size_t) i].id);
 
@@ -2144,9 +2153,13 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                     const float stretch = pic.image.isValid() ? body.getWidth() / pic.size.x : 0.0f;
                     const bool fits = std::abs (body.getWidth() - pic.size.x) < 0.05f || (gliding && stretch > 0.5f && stretch < 2.0f);
 
-                    if (! pic.image.isValid() || ! fits || ! juce::approximatelyEqual (pic.scale, scale) || std::abs (body.getHeight() - pic.size.y) > 0.05f)
+                    if (! pic.image.isValid() || ! fits || ! juce::approximatelyEqual (pic.scale, scale) || std::abs (body.getHeight() - pic.size.y) > 0.05f
+                        || pic.ink != colour::textDim || pic.seam != colour::shade)
                     {
-                        pic = { juce::Image (juce::Image::ARGB, w, h, true, juce::NativeImageType()), { body.getWidth(), body.getHeight() }, scale };
+                        pictureBytes -= pic.bytes();
+                        pic = { juce::Image (juce::Image::ARGB, w, h, true, juce::NativeImageType()), { body.getWidth(), body.getHeight() }, scale,
+                                colour::textDim, colour::shade };
+                        pictureBytes += pic.bytes();
                         juce::Graphics to (pic.image);
                         to.addTransform (juce::AffineTransform::translation (-body.getX(), -body.getY()).scaled (scale));
                         drawNotes (to, body);

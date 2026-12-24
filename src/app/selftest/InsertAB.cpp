@@ -26,7 +26,7 @@ void runInsertABSelfTest (SelfTestContext& ctx)
     };
     auto modelThreshold = [&]
     {
-        const auto* ins = model.get().findInsert (comp);
+        const auto* ins = model.get().findMixer (mx)->findInsert (comp);
 
         if (ins == nullptr)
             return 999.0f;
@@ -65,24 +65,24 @@ void runInsertABSelfTest (SelfTestContext& ctx)
         const auto json = wnl::toJson (model.get());
         Project loaded;
         const bool read = wnl::fromJson (json, loaded).wasOk();
-        const auto* a = model.get().findInsert (comp);
-        const auto* b = loaded.findInsert (comp);
+        const auto* a = model.get().findMixer (mx)->findInsert (comp);
+        const auto* b = loaded.findMixer (mx) != nullptr ? loaded.findMixer (mx)->findInsert (comp) : nullptr;
         rep.check (read && json == wnl::toJsonReference (model.get()) && json.contains ("\"ab\"") && b != nullptr && a != nullptr
                        && b->onB && b->other == a->other && b->params == a->params,
                    "o .wnl guarda os dois lados e qual está tocando (toJson e toJsonReference iguais)"_t);
     }
 
-    rep.check (app.run ("edit.undo").ok && modelThreshold() == -10.0f && ! model.get().findInsert (comp)->onB,
+    rep.check (app.run ("edit.undo").ok && modelThreshold() == -10.0f && ! model.get().findMixer (mx)->findInsert (comp)->onB,
                "Ctrl+Z desfaz a troca: volta o A, com -10 dB"_t);
     app.run ("edit.redo");
 
-    rep.check (ab ("copy").ok && model.get().findInsert (comp)->other == model.get().findInsert (comp)->params,
+    rep.check (ab ("copy").ok && model.get().findMixer (mx)->findInsert (comp)->other == model.get().findMixer (mx)->findInsert (comp)->params,
                "copy: o outro lado fica igual a este"_t);
     ab ("toggle");
     rep.check (modelThreshold() == -30.0f, "depois do copy, trocar de lado não muda o som (-30 dB nos dois)"_t);
 
     const auto off = ab ("off");
-    rep.check (off.ok && off.value["side"].toString().isEmpty() && ! model.get().findInsert (comp)->other && modelThreshold() == -30.0f
+    rep.check (off.ok && off.value["side"].toString().isEmpty() && ! model.get().findMixer (mx)->findInsert (comp)->other && modelThreshold() == -30.0f
                    && ! wnl::toJson (model.get()).contains ("\"ab\""),
                "off: fica o lado de agora, o A/B sai e o .wnl não ganha campo"_t);
 

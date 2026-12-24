@@ -2,6 +2,7 @@
 #include "StemsUi.h"
 #include "../engine/MidiPreview.h"
 #include "Theme.h"
+#include "../common/SettingsFolder.h"
 #include "fx/FxWidgets.h"
 #include "../app/AppController.h"
 #include "../common/StopThread.h"
@@ -150,7 +151,7 @@ SampleBrowser::SampleBrowser (AppController& a) : app (a)
     juce::PropertiesFile::Options options;
     options.applicationName = "Navegador";
     options.filenameSuffix = ".settings";
-    options.folderName = "WHYNOT LAB";
+    options.folderName = settingsFolderName();
     options.osxLibrarySubFolder = "Application Support";
     settings = std::make_unique<juce::PropertiesFile> (options);
 

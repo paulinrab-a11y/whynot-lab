@@ -371,6 +371,19 @@ void DeviceSettings::refreshGuide()
 
 void DeviceSettings::timerCallback()
 {
+    // os quadros da tela chegaram (VBlank, 23/12): eles andam o medidor; o Timer de 30 Hz, que no Windows chega em
+    // 31 ou 47 ms, fica só para quando não há tela (autoteste)
+    if (frames.isActive())
+    {
+        stopTimer();
+        return;
+    }
+
+    meterFrame (1.0 / 30.0);
+}
+
+void DeviceSettings::meterFrame (double dt)
+{
     // o medidor com alvo: o pico da entrada escolhida (gravando ou não), com queda suave e o pico segurado 1,5 s
     auto* rec = app.recorder();
 
@@ -379,15 +392,21 @@ void DeviceSettings::timerCallback()
 
     const float peak = rec->takeInputPeak (1);
     const float db = peak > 1.0e-5f ? 20.0f * std::log10 (peak) : -100.0f;
-    meterDb = juce::jmax (db, meterDb - 1.5f);   // ~45 dB por segundo de queda
+    meterDb = juce::jmax (db, meterDb - 45.0f * (float) dt);   // 45 dB por segundo de queda, em qualquer taxa de quadros
 
-    if (db >= meterHoldDb || --meterHoldTicks <= 0)
+    if (db >= meterHoldDb || (meterHoldSeconds -= dt) <= 0.0)
     {
         meterHoldDb = db >= meterHoldDb ? db : meterDb;
-        meterHoldTicks = 45;
+        meterHoldSeconds = 1.5;
     }
 
-    repaint (meterArea.expanded (0, 20));
+    // em silêncio nada muda: nada de repintar a cada quadro
+    if (std::abs (meterDb - paintedDb) > 0.05f || meterHoldDb != paintedHoldDb)
+    {
+        paintedDb = meterDb;
+        paintedHoldDb = meterHoldDb;
+        repaint (meterArea.expanded (0, 20));
+    }
 }
 
 void DeviceSettings::rebuildRecordInputs()

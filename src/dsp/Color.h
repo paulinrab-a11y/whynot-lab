@@ -158,7 +158,7 @@ public:
     void prepare (double sampleRate, int maxBlockSize) override;
     void reset() noexcept override;
     void setParam (int index, float value) noexcept override;
-    void setTransport (double seconds, bool playing) noexcept override   { position = seconds; }
+    void setTransport (double seconds, bool) noexcept override   { position = seconds; }
 
     // (28/12) a fórmula anda em tempos (t): no andamento de agora, pelo mapa de tempo
     void setTransportBeats (double beats, double bpmNow, bool) noexcept override

@@ -31,7 +31,7 @@ namespace playhint
         return false;
     }
 
-    inline bool hasContent (const Project& p, const Pattern& pat)   // com os canais no mudo também
+    inline bool hasContent (const Project&, const Pattern& pat)   // com os canais no mudo também
     {
         for (auto& [id, steps] : pat.steps)
             if (std::any_of (steps.begin(), steps.end(), [] (const Step& s) { return s.on; }))

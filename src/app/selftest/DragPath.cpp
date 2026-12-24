@@ -131,7 +131,9 @@ void runDragPathSelfTest (SelfTestContext& ctx)
     if (! built)
         return;
 
-    // a tela principal, fora da área de trabalho, com a playlist e o mixer à vista (o caso mais caro)
+    // SONG (os 2000 blocos tocam) e a tela principal fora da área de trabalho, com a playlist e o mixer à vista (o caso mais caro)
+    app.run ("transport.setSongMode", args ({ { "on", true } }));
+    app.flushDeferredSyncForTest();
     MainComponent screen (app);
     screen.setSize (1920, 1080);
     screen.showView (View::playlist);
@@ -187,6 +189,7 @@ void runDragPathSelfTest (SelfTestContext& ctx)
     for (auto& g : gestures)
     {
         std::vector<double> runs, screens, syncs, totals;
+        juce::String parts;   // onde o motor gastou, no último passo
 
         {
             CommandRegistry::ScopedGesture gesture (app.getCommands(), juce::String ("Arrastar ") + g.name);
@@ -206,6 +209,10 @@ void runDragPathSelfTest (SelfTestContext& ctx)
                 totals.push_back (d - a);
             }
 
+            for (auto& [name, t] : app.getProjector().lastSyncTimes)
+                if (t >= 0.05)
+                    parts << (parts.isEmpty() ? "" : ", ") << juce::String::fromUTF8 (name) << " " << ms (t);
+
             // no meio do gesto, depois da remontagem do passo: um sync completo não pode mudar o motor
             const auto during = engineState (app);
             app.getProjector().sync (model.get(), model.projectFolder(), change::all);
@@ -219,7 +226,7 @@ void runDragPathSelfTest (SelfTestContext& ctx)
         const double total = median (totals);
         rep.check (total <= 8.0, juce::String ("arrastar ") + g.name + ": " + ms (total) + " por passo (comando "_t + ms (median (runs))
                                      + ", telas " + ms (median (screens)) + ", motor " + ms (median (syncs)) + "; pior passo "_t
-                                     + ms (*std::max_element (totals.begin(), totals.end())) + ")");
+                                     + ms (*std::max_element (totals.begin(), totals.end())) + "; motor: " + parts + ")");
     }
 
     // a comparação enxerga um motor velho: um volume mudado no modelo sem avisar ninguém tem de aparecer

@@ -93,6 +93,9 @@ jobs:
         run: |
           set +e
           mkdir -p janela
+          # Sem o aviso de "fechou inesperadamente" de um processo anterior por cima da captura.
+          defaults write com.apple.CrashReporter DialogType none
+          killall -9 UserNotificationCenter "Problem Reporter" 2>/dev/null
           id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow mac.yml --branch main --status success --limit 1 --json databaseId -q '.[0].databaseId')
           gh run download "$id" -R "$GITHUB_REPOSITORY" -n WHYNOT-LAB-mac -D "$RUNNER_TEMP/main"
           ditto -x -k "$RUNNER_TEMP/main/WHYNOT-LAB-mac.zip" "$RUNNER_TEMP/main/app"
@@ -102,7 +105,7 @@ jobs:
             pid=$!
             sleep 25
             screencapture -x "janela/$2.png"
-            cpu=$(top -l 4 -s 5 -pid "$pid" -stats cpu | grep -E '^[0-9.]+$' | tail -3 | awk '{s+=$1} END {if (NR) printf "%.1f", s/NR; else print "?"}')
+            cpu=$(for i in 1 2 3; do sleep 5; ps -o %cpu= -p "$pid"; done | awk 'NF {s+=$1; n++} END {if (n) printf "%.1f", s/n; else print "? (o app fechou)"}')
             kill "$pid"; wait "$pid" 2>/dev/null
             echo "$2: CPU com a janela parada ${cpu}% (média de 3 amostras de 5 s)" | tee -a janela/resumo.txt
           }

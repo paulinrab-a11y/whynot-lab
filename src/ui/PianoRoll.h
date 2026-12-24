@@ -116,6 +116,10 @@ public:
     bool runShortcut (const juce::String& actionId, const juce::KeyPress& key);
     juce::String getTooltip() override;
 
+    /** Autoteste da fluidez: a união das partes marcadas para repintar desde clearDirtyArea (vazia = a grade inteira). */
+    juce::Rectangle<int> lastDirtyArea() const noexcept   { return dirtyArea; }
+    void clearDirtyArea() noexcept                        { dirtyArea = {}; }
+
 private:
     enum class Drag { none, keys, move, resize, erase, paint, select, velocity, pan, stretch, curve, curveErase };
 
@@ -244,6 +248,8 @@ private:
     juce::Rectangle<float> rubberBand;
     std::set<int> selectionBefore;
     juce::Point<float> hoverPos { -1.0f, -1.0f };
+    juce::Rectangle<int> dirtyArea;          // o que foi marcado para repintar (autoteste da fluidez)
+    void repaintPart (juce::Rectangle<int> r)   { dirtyArea = dirtyArea.isEmpty() ? r : dirtyArea.getUnion (r); repaint (r); }
 
     int centreKeyOnResize = -1;
     double playhead = -1.0;

@@ -218,7 +218,7 @@ void PianoRollGrid::refresh (const Project& p, const juce::String& newChannel)
 
     clampScroll();
     updateScrollBars();
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::revealNotes()
@@ -226,13 +226,13 @@ void PianoRollGrid::revealNotes()
     scrollToContent();
     clampScroll();
     updateScrollBars();
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::setTool (Tool t)
 {
     tool = t;
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::setPlayhead (double ticks)
@@ -248,9 +248,9 @@ void PianoRollGrid::setPlayhead (double ticks)
 
     const bool started = playhead < 0.0 && ticks >= 0.0;
 
-    if (playhead >= 0.0) repaint (column (playhead));
+    if (playhead >= 0.0) repaintPart (column (playhead));
     playhead = ticks;
-    if (playhead >= 0.0) repaint (column (playhead));
+    if (playhead >= 0.0) repaintPart (column (playhead));
 
     followPlayhead (started);
 }
@@ -274,7 +274,7 @@ void PianoRollGrid::followPlayhead (bool started)
     if (scrollTicks != before)
     {
         updateScrollBars();
-        repaint();
+        repaintPart (getLocalBounds());
     }
 
     follower.settled (scrollTicks, (double) pxPerTick);
@@ -302,7 +302,7 @@ void PianoRollGrid::setPatternStart (int ticks)
         return;
 
     patternStart = ticks;
-    repaint();   // a marca na régua e a linha na grade (muda só com um clique ou Alt+setas)
+    repaintPart (getLocalBounds());   // a marca na régua e a linha na grade (muda só com um clique ou Alt+setas)
 }
 
 juce::Point<float> PianoRollGrid::rulerPoint (int ticks) const
@@ -339,7 +339,7 @@ void PianoRollGrid::setSnap (int setting)
 {
     const bool special = setting == timegrid::snapAuto || setting == timegrid::snapBeat || setting == timegrid::snapBar;
     snapSetting = special ? setting : juce::jmax (1, setting);
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 int PianoRollGrid::getSnapTicks() const
@@ -372,7 +372,7 @@ void PianoRollGrid::zoomBy (float notches, float anchorX)
     clampScroll();
     updateScrollBars();
     notifyGridChange();
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 int PianoRollGrid::snapDown (double tick) const
@@ -492,7 +492,7 @@ void PianoRollGrid::scrollBarMoved (juce::ScrollBar* bar, double start)
     if (bar == &vScroll) scrollRows = start;
     else                 scrollTicks = start;
 
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::scrollToContent()
@@ -709,7 +709,7 @@ void PianoRollGrid::setBeatHints (std::vector<BeatHint> hints, bool visible, boo
     beatHintFlats = flats;
     beatHints = std::move (hints);
     showBeatHints = visible;
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 const BeatHint* PianoRollGrid::beatHintAt (double tick) const
@@ -1586,19 +1586,19 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     if (onStatus)
         onStatus (message, false);
 
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::setChordStamp (const juce::String& id)
 {
     chordStamp = id;
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::setScaleLock (bool on)
 {
     scaleLock = on;
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::importMidi (const juce::File& file, int track, bool replace, int at)
@@ -1911,7 +1911,7 @@ void PianoRollGrid::pasteNotes()
     const auto ids = addNoteList (list);
     endEdit();
     selected = std::set<int> (ids.begin(), ids.end());
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::duplicateSelection()
@@ -1941,7 +1941,7 @@ void PianoRollGrid::duplicateSelection()
     const auto ids = addNoteList (list);
     endEdit();
     selected = std::set<int> (ids.begin(), ids.end());
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::quantizeSelection()
@@ -2203,7 +2203,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
     if (tool == Tool::slice && ! e.mods.isPopupMenu())
     {
         sliceNoteAt (pos, e.mods.isAltDown());
-        repaint();
+        repaintPart (getLocalBounds());
         return;
     }
 
@@ -2233,7 +2233,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
     {
         if (selected.count (hit->id) != 0) selected.erase (hit->id);
         else                               selected.insert (hit->id);
-        repaint();
+        repaintPart (getLocalBounds());
         return;
     }
 
@@ -2243,7 +2243,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
         selectionBefore = e.mods.isShiftDown() ? selected : std::set<int>();
         selected = selectionBefore;
         rubberBand = {};
-        repaint();
+        repaintPart (getLocalBounds());
         return;
     }
 
@@ -2276,7 +2276,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
             drag = Drag::move;
         }
 
-        repaint();
+        repaintPart (getLocalBounds());
         return;
     }
 
@@ -2294,7 +2294,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
             preview (n->key, n->velocity);
         }
 
-        repaint();
+        repaintPart (getLocalBounds());
         return;
     }
 
@@ -2340,7 +2340,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
 
     drag = onEdge ? Drag::resize : Drag::move;
     preview (hit->key, hit->velocity);
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::mouseDrag (const juce::MouseEvent& e)
@@ -2371,7 +2371,7 @@ void PianoRollGrid::mouseDrag (const juce::MouseEvent& e)
         }
 
         updateNotes (stretched);
-        repaint();
+        repaintPart (getLocalBounds());
         return;
     }
 
@@ -2412,7 +2412,7 @@ void PianoRollGrid::mouseDrag (const juce::MouseEvent& e)
                 if (noteBounds (n).intersects (rubberBand))
                     selected.insert (n.id);
 
-            repaint();
+            repaintPart (getLocalBounds());
             break;
         }
 
@@ -2500,7 +2500,7 @@ void PianoRollGrid::mouseUp (const juce::MouseEvent&)
     originals.clear();
     previewKey = -1;
     endEdit();
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
@@ -2533,7 +2533,7 @@ void PianoRollGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
 
     clampScroll();
     updateScrollBars();
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 bool PianoRollGrid::keyPressed (const juce::KeyPress& key)
@@ -2552,7 +2552,7 @@ bool PianoRollGrid::keyPressed (const juce::KeyPress& key)
     if (code == juce::KeyPress::escapeKey && ! selected.empty())
     {
         selected.clear();
-        repaint();
+        repaintPart (getLocalBounds());
         return true;
     }
 
@@ -2589,7 +2589,7 @@ bool PianoRollGrid::runShortcut (const juce::String& id, const juce::KeyPress& k
         for (auto& n : notes)
             selected.insert (n.id);
 
-        repaint();
+        repaintPart (getLocalBounds());
         return true;
     }
 

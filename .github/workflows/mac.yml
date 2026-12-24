@@ -132,3 +132,25 @@ jobs:
           name: autoteste-mac
           path: relatorio-mac.txt
           if-no-files-found: ignore
+
+      # Relatórios de queda (.ips/.crash) de qualquer processo do job: o app, o filho que examina plugins,
+      # o autoteste e os testes. Vão no artefato quedas-mac; o nome do processo e a pilha da thread que caiu, no resumo.
+      - name: Relatórios de queda
+        if: always()
+        run: |
+          mkdir -p quedas
+          find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -maxdepth 2 \( -name '*.ips' -o -name '*.crash' \) \
+               -newer CMakeLists.txt -exec cp {} quedas/ \; 2>/dev/null
+          ls -la quedas
+          for f in quedas/*; do
+            [ -f "$f" ] || continue
+            echo "### $(basename "$f")" >> "$GITHUB_STEP_SUMMARY"
+            head -c 600 "$f" | head -2 >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quedas-mac
+          path: quedas
+          if-no-files-found: ignore

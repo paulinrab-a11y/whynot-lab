@@ -347,6 +347,7 @@ struct Insert
     // A/B de ajustes (23/12, leva 51): os parâmetros do outro lado; sem valor = sem A/B. Só em efeito nativo.
     // onB diz qual lado está em params. Opcional no .wnl ("ab"; não sobe o esquema).
     std::optional<std::map<juce::String, float>> other;
+    juce::String otherPreset;               // o preset do outro lado (como o preset, só informativo)
     bool onB = false;
 
     bool operator== (const Insert&) const = default;

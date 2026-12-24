@@ -380,6 +380,7 @@ static void normaliseMixing (Project& p)
             if (ins.kind != "whynot" || ! ins.other)   // A/B só em efeito nativo
             {
                 ins.other.reset();
+                ins.otherPreset = {};
                 ins.onB = false;
             }
 
@@ -1816,6 +1817,9 @@ juce::String toJsonReference (const Project& p)
                 auto ab = obj(), other = obj();
                 set (ab, "side", juce::String (ins.onB ? "B" : "A"));
 
+                if (ins.otherPreset.isNotEmpty())
+                    set (ab, "preset", ins.otherPreset);
+
                 for (auto& [id, value] : *ins.other)
                     set (other, juce::Identifier (id), roundTo (value, 4));
 
@@ -2919,6 +2923,10 @@ juce::String toJson (const Project& p, PatternJsonCache* cache)
             {
                 w.key ("ab").beginObject();
                 w.member ("side", juce::String (ins.onB ? "B" : "A"));
+
+                if (ins.otherPreset.isNotEmpty())
+                    w.member ("preset", ins.otherPreset);
+
                 w.key ("other").beginObject();
 
                 for (auto& [id, value] : *ins.other)
@@ -3342,6 +3350,7 @@ static juce::Result readProject (const juce::String& json, Project& out, LoadRep
                                     other[prop.name.toString()] = finiteFloat ((double) prop.value);
 
                         ins.other = std::move (other);
+                        ins.otherPreset = getString (io["ab"], "preset");
                         ins.onB = ab->getProperty ("side").toString() == "B";
                     }
 

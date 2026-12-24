@@ -87,6 +87,38 @@ void runInsertABSelfTest (SelfTestContext& ctx)
                    && ! wnl::toJson (model.get()).contains ("\"ab\""),
                "off: fica o lado de agora, o A/B sai e o .wnl não ganha campo"_t);
 
+    // cada lado com o seu preset: o nome no editor e a marca do menu seguem os valores (revisão da PR #228)
+    {
+        auto load = [&] (const char* preset)
+        {
+            return app.run ("mixer.loadInsertPreset", args ({ { "track", mx }, { "insert", comp }, { "preset", preset } })).ok;
+        };
+        auto here = [&] { return *model.get().findMixer (mx)->findInsert (comp); };
+        const bool loadedA = load ("sidechain-duck");
+        const auto a = here();
+        ab ("toggle");
+        const bool born = here().preset == a.preset;
+        const bool loadedB = load ("sidechain-soft");
+        const auto b = here();
+        ab ("toggle");
+        rep.check (loadedA && loadedB && born && a.params != b.params && here().preset == "sidechain-duck" && here().params == a.params,
+                   "A e B com presets diferentes: de volta ao A, o preset é o do A ("_t + here().preset + ")");
+
+        Project loaded;
+        const auto json = wnl::toJson (model.get());
+        const bool read = wnl::fromJson (json, loaded).wasOk() && json == wnl::toJsonReference (model.get());
+        const auto* kept = loaded.findMixer (mx) != nullptr ? loaded.findMixer (mx)->findInsert (comp) : nullptr;
+        rep.check (read && kept != nullptr && kept->preset == "sidechain-duck" && kept->otherPreset == "sidechain-soft",
+                   "salvar e abrir guarda o preset dos dois lados"_t);
+
+        ab ("toggle");
+        rep.check (here().preset == "sidechain-soft" && here().params == b.params, "e de novo no B, o preset é o do B ("_t + here().preset + ")");
+        ab ("copy");
+        rep.check (here().otherPreset == "sidechain-soft", "copy: o preset vai junto"_t);
+        ab ("off");
+        rep.check (here().preset == "sidechain-soft" && here().otherPreset.isEmpty(), "off: fica o preset deste lado, o outro sai"_t);
+    }
+
     if (auto* fx = app.getProjector().fxFor (mx, comp))
     {
         FxEditor editor (app, *fx);

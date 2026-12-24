@@ -904,18 +904,24 @@ void registerMixCommands (CommandRegistry& r)
                  if (action == "toggle")
                  {
                      if (! ins.other)
+                     {
                          ins.other = ins.params;
+                         ins.otherPreset = ins.preset;
+                     }
 
                      std::swap (ins.params, *ins.other);
+                     std::swap (ins.preset, ins.otherPreset);
                      ins.onB = ! ins.onB;
                  }
                  else if (action == "copy")
                  {
                      ins.other = ins.params;
+                     ins.otherPreset = ins.preset;
                  }
                  else if (action == "off")
                  {
                      ins.other.reset();
+                     ins.otherPreset = {};
                      ins.onB = false;
                  }
                  else

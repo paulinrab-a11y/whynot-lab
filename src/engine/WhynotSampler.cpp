@@ -437,13 +437,13 @@ float WhynotSamplerPlugin::takePending (PendingQueue& queue, int& count, std::in
     return value;
 }
 
-void WhynotSamplerPlugin::noteOn (int key, float velocity, const SampleRef& ref, float pan, float releaseMs) noexcept
+void WhynotSamplerPlugin::noteOn (int key, float velocity, const SampleRef& ref, float pan, float noteReleaseMs) noexcept
 {
     auto params = voiceParams();
     params.pan = pan;   // o CC 10 que chegou junto com esta nota vale só para ela
 
-    if (releaseMs > 0.0f && ! oneShot.load())
-        params.releaseMs = releaseMs;   // o CC 72 também (12/12); o one-shot segue com a saída curta do parar
+    if (noteReleaseMs > 0.0f && ! oneShot.load())
+        params.releaseMs = noteReleaseMs;   // o CC 72 também (12/12); o one-shot segue com a saída curta do parar
     const auto& data = *ref.data;
 
     // Fatiador: cada tecla toca uma fatia, no tom original do sample, até a fatia seguinte.

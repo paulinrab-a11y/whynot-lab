@@ -3140,8 +3140,8 @@ juce::PopupMenu PianoRoll::makeEditMenu()
     juce::PopupMenu toChord;
     int toChordId = 300;
 
-    for (const auto& shape : notetools::chordShapes())
-        addAction (toChord, toChordId++, juce::String::fromUTF8 (shape.label), extraTool ("chord", args ({ { "shape", shape.id } })));
+    for (const auto& chordShape : notetools::chordShapes())
+        addAction (toChord, toChordId++, juce::String::fromUTF8 (chordShape.label), extraTool ("chord", args ({ { "shape", chordShape.id } })));
 
     menu.addSubMenu ("Virar acorde: cada nota (ou a seleção) vira o baixo do acorde"_t, toChord);
     menu.addSeparator();

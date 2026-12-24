@@ -20,18 +20,46 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Compila no Intel (4 núcleos e 14 GB, contra 3 e 7 GB do arm64, e sem a fila do arm64) e o autoteste
+  # roda no arm64 (job autoteste-mac abaixo), que é o Mac da maioria. O ctest roda nos dois: aqui na fatia x86_64, lá na arm64.
+  # Prazo: o GitHub encerra os runners Intel de Mac com a imagem macOS 15 (descontinuada em 2/8/2027, retirada
+  # em 29/11/2027, datas ainda propostas: https://github.com/actions/runner-images/issues/15456 e
+  # https://github.blog/changelog/2025-09-19-github-actions-macos-13-runner-image-is-closing-down/).
+  # Para voltar a compilar no arm64, troque só a linha abaixo por macos-latest.
   app-mac:
     name: App para Mac (universal)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 120
+    # cache de compilação (ccache): os objetos ficam guardados entre runs; só o que mudou recompila
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_MAXSIZE: 3G
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           submodules: recursive
 
-      - name: Ninja
-        run: brew install ninja
+      # o Homebrew não tem mais pacote pronto para Intel (compilaria o ccache e o LLVM do zero, mais de 2 h):
+      # o binário oficial do ccache (universal), com o sha256 conferido
+      - name: Ninja e ccache
+        run: |
+          command -v ninja || brew install ninja
+          curl --location --fail --silent --show-error --retry 3 --output "$RUNNER_TEMP/ccache.tar.gz" \
+            https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-darwin.tar.gz
+          echo "de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72  $RUNNER_TEMP/ccache.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/ccache.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/ccache-4.14.4-darwin" >> "$GITHUB_PATH"
+
+      # O ccache do último build da main (os PRs só leem; quem grava é a main e o disparo manual).
+      - name: Cache do ccache (restaurar)
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: mac-ccache-v1-${{ github.sha }}
+          restore-keys: mac-ccache-v1-
 
       # o mesmo LAME 3.100 do Windows, com o sha256 conferido antes de extrair (tools/ci/terceiros.ps1, docs/licencas.md)
       - name: LAME (baixar, conferir o sha256, extrair)
@@ -51,21 +79,101 @@ jobs:
           git -C external/eigen checkout --quiet dd8c71e62852b2fe429edb6682ac91fd1c578a26
 
       - name: Configurar
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+          -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
 
       - name: Compilar
-        run: cmake --build build -- -k 0
+        run: |
+          ccache -z
+          cmake --build build -- -k 0
+
+      - name: Estatística do ccache
+        if: always()
+        run: ccache -s | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # grava antes dos testes, como no Windows (ci.yml)
+      - name: Cache do ccache (guardar)
+        if: (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       - name: ctest
         run: ctest --test-dir build --output-on-failure --timeout 600
 
-      - name: Empacotar (.app com assinatura ad hoc, em zip)
+      - name: Assinar o .app (ad hoc)
         run: |
           APP=$(find build -name "WHYNOT LAB.app" -maxdepth 4 | head -1)
           test -n "$APP"
           codesign --force --deep -s - "$APP"
           codesign --verify --deep --strict "$APP"
-          ditto -c -k --keepParent "$APP" WHYNOT-LAB-mac.zip
+
+      # o .app assinado, os plugins de teste (o autoteste os acha em <pasta do .app>/../../test_plugins) e os testes
+      # do ctest (executáveis universais e os CTestTestfile.cmake, com os mesmos caminhos absolutos no outro runner),
+      # num tar para manter permissões e links do pacote
+      - name: Juntar o app e os testes para o job arm64
+        run: |
+          APP=$(find build -name "WHYNOT LAB.app" -maxdepth 4 | head -1)
+          { echo "$APP"; echo build/test_plugins; find build -name CTestTestfile.cmake -not -path 'build/_deps/*'
+            find build -type f -perm -u+x \( -name 'whynot_*_tests' -o -name whynot_rt_bench \); } > "$RUNNER_TEMP/lista"
+          tar -czf mac-autoteste.tgz -T "$RUNNER_TEMP/lista"
+          ls -l mac-autoteste.tgz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-autoteste-entrada
+          path: mac-autoteste.tgz
+          retention-days: 1
+
+      # Relatórios de queda (.ips/.crash) de qualquer processo do job: o app, o filho que examina plugins,
+      # o autoteste e os testes. Vão no artefato quedas-mac; o nome do processo e a pilha da thread que caiu, no resumo.
+      - name: Relatórios de queda
+        if: always()
+        run: |
+          mkdir -p quedas
+          find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -maxdepth 2 \( -name '*.ips' -o -name '*.crash' \) \
+               -newer CMakeLists.txt -exec cp {} quedas/ \; 2>/dev/null || true   # pasta que falta não derruba o job
+          ls -la quedas
+          for f in quedas/*; do
+            [ -f "$f" ] || continue
+            echo "### $(basename "$f")" >> "$GITHUB_STEP_SUMMARY"
+            head -c 600 "$f" | head -2 >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quedas-mac-compilacao
+          path: quedas
+          if-no-files-found: ignore
+
+  autoteste-mac:
+    name: Autoteste do Mac (arm64)
+    needs: app-mac
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      # o código-fonte também: há teste que lê arquivos de src/
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-autoteste-entrada
+
+      - name: Extrair o app e os testes
+        run: |
+          touch "$RUNNER_TEMP/inicio"
+          tar -xzf mac-autoteste.tgz
+          rm mac-autoteste.tgz
+          echo "máquina: $(uname -m); testes: $(lipo -archs "$(find build -name whynot_audio_tests -type f | head -1)")"
+
+      - name: ctest (arm64)
+        run: ctest --test-dir build --output-on-failure --timeout 600
 
       - name: Autoteste
         run: |
@@ -81,6 +189,15 @@ jobs:
           echo "Autoteste do Mac: $n falha(s)" >> "$GITHUB_STEP_SUMMARY"
           [ "$n" -eq 0 ] || echo "::warning::autoteste do Mac com $n falha(s) (veja o artefato autoteste-mac)"
           exit 0
+
+      # o zip sai daqui: a release e a beta só o recebem se o ctest em arm64 passou e o run ficou verde
+      - name: Empacotar (zip)
+        run: ditto -c -k --keepParent "$(find build -name 'WHYNOT LAB.app' -maxdepth 4 | head -1)" WHYNOT-LAB-mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WHYNOT-LAB-mac
+          path: WHYNOT-LAB-mac.zip
 
       # Só em PR: o app deste build e o da main (zip do último run verde), cada um com uma pasta pessoal limpa,
       # abertos com janela e parados: a CPU média depois de 25 s e uma captura da tela. Sem placa de som no runner,
@@ -126,25 +243,18 @@ jobs:
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
-        with:
-          name: WHYNOT-LAB-mac
-          path: WHYNOT-LAB-mac.zip
-
-      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: autoteste-mac
           path: relatorio-mac.txt
           if-no-files-found: ignore
 
-      # Relatórios de queda (.ips/.crash) de qualquer processo do job: o app, o filho que examina plugins,
-      # o autoteste e os testes. Vão no artefato quedas-mac; o nome do processo e a pilha da thread que caiu, no resumo.
       - name: Relatórios de queda
         if: always()
         run: |
           mkdir -p quedas
           find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -maxdepth 2 \( -name '*.ips' -o -name '*.crash' \) \
-               -newer CMakeLists.txt -exec cp {} quedas/ \; 2>/dev/null || true   # pasta que falta não derruba o job
+               -newer "$RUNNER_TEMP/inicio" -exec cp {} quedas/ \; 2>/dev/null || true
           ls -la quedas
           for f in quedas/*; do
             [ -f "$f" ] || continue

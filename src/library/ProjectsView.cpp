@@ -781,11 +781,28 @@ ProjectsView::ProjectsView (library::ProjectLibrary* l) : lib (l)
         if (lib == nullptr)
             return;
 
-        auto f = lib->getFilter();
-        f.query = search.getText().trim();
-        lib->setFilter (f);
+        juce::Timer::callAfterDelay (150, [safe = juce::Component::SafePointer<ProjectsView> (this), generation = ++searchGeneration]
+        {
+            if (safe == nullptr || safe->lib == nullptr || safe->searchGeneration != generation)
+                return;
+
+            auto f = safe->lib->getFilter();
+            f.query = safe->search.getText().trim();
+            safe->lib->setFilter (f);
+        });
     };
-    search.onEscapeKey = [this] { search.clear(); search.onTextChange(); };
+    search.onEscapeKey = [this]
+    {
+        search.clear();
+
+        if (lib != nullptr)
+        {
+            ++searchGeneration;   // a busca que esperava não chega depois
+            auto f = lib->getFilter();
+            f.query = {};
+            lib->setFilter (f);
+        }
+    };
     addAndMakeVisible (search);
 
     if (lib != nullptr)

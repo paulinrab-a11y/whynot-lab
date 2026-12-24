@@ -170,6 +170,8 @@ private:
     std::unique_ptr<Lister> lister;
 
     juce::Array<juce::File> index;
+    juce::StringArray indexNames;               // o nome de cada som do índice, sem a extensão (a busca não recalcula a cada tecla)
+    int searchGeneration = 0;                   // a busca espera a digitação parar numa biblioteca grande
     std::vector<soundtags::Tags> indexTags;     // o tipo, o BPM e o tom de cada som do índice, pelo nome e pela pasta
     soundtags::Mask typeFilter = 0;             // 0 = qualquer tipo
     std::unique_ptr<juce::AlertWindow> tagDialog;

@@ -734,16 +734,34 @@ void ChannelRack::mouseMove (const juce::MouseEvent& e)
 
     if (h.kind != hover.kind || h.row != hover.row || h.step != hover.step)
     {
+        // só o que o hover acende, o de antes e o de agora (23/12): o rack inteiro, com 64 canais, custava 20 a 30 ms
+        // a cada passo que o mouse cruzava, e a agulha e o cursor travavam
+        repaint (hoverArea (hover));
         hover = h;
+        repaint (hoverArea (hover));
         setMouseCursor (h.kind == Hit::Kind::none ? juce::MouseCursor::NormalCursor : juce::MouseCursor::PointingHandCursor);
-        repaint();
     }
 }
 
 void ChannelRack::mouseExit (const juce::MouseEvent&)
 {
+    repaint (hoverArea (hover));
     hover = {};
-    repaint();
+}
+
+juce::Rectangle<int> ChannelRack::hoverArea (const Hit& h) const
+{
+    switch (h.kind)
+    {
+        case Hit::Kind::none:      return {};
+        case Hit::Kind::addButton: return addButtonBounds().expanded (2);
+        case Hit::Kind::lengthBox: return lengthBounds().expanded (2);
+        case Hit::Kind::stepRuler: return { 0, 0, getWidth(), headerHeight };
+        default:                   break;
+    }
+
+    // na linha, o hover acende o passo, o aro do armar, a saída ou a prévia das notas: a linha inteira (40 px)
+    return juce::isPositiveAndBelow (h.row, (int) rows.size()) ? rowBounds (h.row) : getLocalBounds();
 }
 
 void ChannelRack::setStepGrid (const juce::String& channel, const juce::String& grid)

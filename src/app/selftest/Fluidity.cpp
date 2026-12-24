@@ -524,6 +524,33 @@ namespace
             const double full = medianMs (5, [&] (int) { (void) rack.createComponentSnapshot (rack.getLocalBounds(), true, 1.0f); });
             rep.check (frame <= 8.0, "channel rack com "_t + juce::String ((int) model.get().channels.size()) + " canais: um quadro da agulha (andar um passo e "
                                          "pintar as duas colunas) " + ms (frame) + " (meta 8 ms); o rack inteiro " + ms (full));
+            // o mouse cruzando os passos (achado N13 da pesquisa, 23/12): cada passo cruzado repinta o hover de antes e o
+            // de agora. Antes, o rack inteiro (a medida de cima) a cada passo.
+            auto moveTo = [&] (juce::Point<int> pos)
+            {
+                const auto now = juce::Time::getCurrentTime();
+                const auto pf = pos.toFloat();
+                rack.mouseMove (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), pf, {},
+                                                  juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                                  juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX,
+                                                  juce::MouseInputSource::defaultTiltY, &rack, &rack, now, pf, now, 0, false));
+            };
+
+            int cell = 0;
+            juce::Point<int> where (rack.playheadColumn (0).getX() + 19, theme::metric::toolbar + 20);
+            moveTo (where);
+            const double hover = medianMs (48, [&] (int)
+            {
+                const auto before = rack.hoverRepaintArea (where);
+                cell = (cell + 1) % 64;
+                where = { rack.playheadColumn (cell % 16).getX() + 19, theme::metric::toolbar + 20 + 40 * (cell / 4) };
+                moveTo (where);
+                (void) rack.createComponentSnapshot (before, true, 1.0f);
+                (void) rack.createComponentSnapshot (rack.hoverRepaintArea (where), true, 1.0f);
+            });
+            rep.check (hover <= 8.0 && rack.hoverRepaintArea (where).getHeight() < rack.getHeight() / 4,
+                       "o mouse cruzando um passo do rack repinta "_t + ms (hover) + " (meta 8 ms; antes, o rack inteiro)");
+
             savePng (rack, folder.getChildFile ("rack-64-canais.png"));
             host.removeChildComponent (&rack);
             app.run ("project.new");
@@ -569,6 +596,20 @@ namespace
                                                    + " (meta 50 ms); a lista inteira aparece em " + ms (shown));
             rep.check (rebuild <= 8.0, "refazer a lista com a pasta aberta (cada letra da busca, cada estrela) "_t + ms (rebuild) + " (meta 8 ms)");
             rep.check (scroll <= 8.0, "rolar a lista e pintar a página "_t + ms (scroll) + " (meta 8 ms)");
+
+            // a busca numa biblioteca de 50 mil sons (achado N7): o resultado de uma busca, depois que a digitação para
+            {
+                juce::Array<juce::File> many;
+                many.ensureStorageAllocated (50000);
+
+                for (int i = 0; i < 50000; ++i)
+                    many.add (big.getChildFile ((i % 7 == 0 ? "kick " : "som ") + juce::String (i) + ".wav"));
+
+                browser.setIndexForTest (std::move (many));
+                const double search = medianMs (5, [&] (int i) { browser.setSearchForTest (i % 2 == 0 ? "kick 7" : "som 12"); });
+                rep.check (search <= 50.0, "buscar em 50 mil sons "_t + ms (search) + " (meta 50 ms; digitando, a lista espera 150 ms sem tecla)");
+                browser.setSearchForTest ({});
+            }
 
             browser.showOnlyFolderForTest ({});
             host.removeChildComponent (&browser);

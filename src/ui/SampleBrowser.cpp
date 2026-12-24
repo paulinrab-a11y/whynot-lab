@@ -182,7 +182,18 @@ SampleBrowser::SampleBrowser (AppController& a) : app (a)
     search.setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
     search.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
     search.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
-    search.onTextChange = [this] { rebuildRows(); };
+    search.onTextChange = [this]
+    {
+        // numa biblioteca grande (dezenas de milhares de sons), a lista espera 150 ms sem tecla: digitar não engasga
+        if (index.size() < 5000)
+            return rebuildRows();
+
+        juce::Timer::callAfterDelay (150, [safe = juce::Component::SafePointer<SampleBrowser> (this), generation = ++searchGeneration]
+        {
+            if (safe != nullptr && safe->searchGeneration == generation)
+                safe->rebuildRows();
+        });
+    };
     search.onEscapeKey = [this] { search.clear(); rebuildRows(); };
     search.onReturnKey = [this]
     {
@@ -324,7 +335,7 @@ void SampleBrowser::rebuildRows()
 
             if (! words.isEmpty())
             {
-                const auto name = f.getFileNameWithoutExtension();
+                const auto& name = indexNames.getReference (i);
 
                 for (auto& w : words)
                     if (! name.containsIgnoreCase (w)) { matches = false; break; }
@@ -403,7 +414,7 @@ void SampleBrowser::rebuildRows()
             if (onlyFavourites && favourites.count (f.getFullPathName().toLowerCase()) == 0)
                 continue;
 
-            const auto name = f.getFileNameWithoutExtension();
+            const auto& name = indexNames.getReference (i);
             bool matches = true;
 
             for (auto& w : words)
@@ -793,6 +804,11 @@ void SampleBrowser::indexReady (juce::Array<juce::File> files, std::vector<sound
 {
     index = std::move (files);
     indexTags = std::move (tags);
+    indexNames.clearQuick();
+    indexNames.ensureStorageAllocated (index.size());
+
+    for (auto& f : index)
+        indexNames.add (f.getFileNameWithoutExtension());
     indexing = false;
 
     if (isSearching() || isFiltering())   // com o filtro salvo ligado, a lista vem do índice

@@ -41,7 +41,7 @@ void runMixer128SelfTest (SelfTestContext& ctx)
 
     app.run ("project.new");
     constexpr int count = 128;
-    const auto t0 = nowMs();
+    const auto prepareStart = nowMs();
     juce::StringArray tracks;
 
     for (int i = 0; i < count; ++i)
@@ -180,10 +180,10 @@ void runMixer128SelfTest (SelfTestContext& ctx)
         {
             const auto wav = ctx.work.getNonexistentChildFile ("mixer128", ".wav", false);
             juce::Result error = juce::Result::ok();
-            const auto t0 = nowMs();
+            const auto prepareStart = nowMs();
             auto job = RenderJob::prepare (app.getEngine(), app.getSampleCache(), model.get(), model.projectFolder(), false, 1, wav,
                                            &app.getPluginCatalog(), { 48000.0, 32 }, error);
-            prepareMs = nowMs() - t0;
+            prepareMs = nowMs() - prepareStart;
 
             const auto start = nowMs();
             const auto cpu0 = processCpuMs();

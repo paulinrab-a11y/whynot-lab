@@ -215,29 +215,28 @@ void ChannelRack::setSelectedChannel (const juce::String& id)
     repaint();
 }
 
+juce::Rectangle<int> ChannelRack::playheadColumn (int s) const
+{
+    if (s < 0 || rows.empty())
+        return {};
+
+    // o quadrado do passo, com o aro da agulha, e a linha da prévia das notas (proporcional à linha)
+    const int top = headerHeight - 14, bottom = headerHeight + (int) rows.size() * rowHeight;
+    const auto b = gridBounds (0, s);
+    const auto inner = notesBounds (0).toFloat().reduced (5.0f, 4.0f);
+    const int lineX = (int) (inner.getX() + inner.getWidth() * (float) s / (float) juce::jmax (1, numSteps));
+    return juce::Rectangle<int> (b.getX() - 4, top, b.getWidth() + 8, bottom - top)
+               .getUnion ({ lineX - 2, top, 6, bottom - top });
+}
+
 void ChannelRack::setPlayheadStep (int step)
 {
     if (step != playhead)
     {
         // só as duas colunas que mudam (a de antes e a de agora), não o rack inteiro (fluidez, 21/10)
-        const int top = headerHeight - 14, bottom = headerHeight + (int) rows.size() * rowHeight;
-
-        auto column = [&] (int s) -> juce::Rectangle<int>
-        {
-            if (s < 0 || rows.empty())
-                return {};
-
-            // o quadrado do passo, com o aro da agulha, e a linha da prévia das notas (proporcional à linha)
-            const auto b = gridBounds (0, s);
-            const auto inner = notesBounds (0).toFloat().reduced (5.0f, 4.0f);
-            const int lineX = (int) (inner.getX() + inner.getWidth() * (float) s / (float) juce::jmax (1, numSteps));
-            return juce::Rectangle<int> (b.getX() - 4, top, b.getWidth() + 8, bottom - top)
-                       .getUnion ({ lineX - 2, top, 6, bottom - top });
-        };
-
-        repaint (column (playhead));
+        repaint (playheadColumn (playhead));
         playhead = step;
-        repaint (column (playhead));
+        repaint (playheadColumn (playhead));
     }
 
     // este tique vem do timer da tela: serve também para o armado ficar vermelho enquanto grava
@@ -420,10 +419,17 @@ void ChannelRack::paint (juce::Graphics& g)
     using namespace theme;
     g.fillAll (colour::panel);
 
+    // A agulha repinta só duas colunas (a cada quadro do play): o que fica fora da parte suja não é desenhado
+    // (texto e caminhos custam mesmo recortados). Com 64 canais, o cabeçalho inteiro ia junto a cada passo.
+    const auto dirty = g.getClipBounds();
+
     // cabeçalho: título do cartão, números dos tempos sobre os passos e o tamanho do padrão
-    g.setColour (colour::text);
-    g.setFont (font (type::title, Weight::semibold));
-    g.drawText ("Channel rack", metric::pad, 0, 200, headerHeight, juce::Justification::centredLeft);
+    if (dirty.intersects (juce::Rectangle<int> (metric::pad, 0, 200, headerHeight)))
+    {
+        g.setColour (colour::text);
+        g.setFont (font (type::title, Weight::semibold));
+        g.drawText ("Channel rack", metric::pad, 0, 200, headerHeight, juce::Justification::centredLeft);
+    }
 
     g.setColour (colour::textFaint);
     g.setFont (font (type::small, Weight::semibold));
@@ -431,7 +437,10 @@ void ChannelRack::paint (juce::Graphics& g)
     for (int beat = 0; beat * 4 < numSteps; ++beat)
     {
         const auto b = gridBounds (0, beat * 4);
-        g.drawText (juce::String (beat + 1), b.getX() + 2, headerHeight - 18, stepSize, 14, juce::Justification::centredLeft);
+        const juce::Rectangle<int> number (b.getX() + 2, headerHeight - 18, stepSize, 14);
+
+        if (dirty.intersects (number))
+            g.drawText (juce::String (beat + 1), number, juce::Justification::centredLeft);
     }
 
     // a faixa dos tempos marca de onde o padrão começa a tocar no PAT (29/10): com o mouse, um aro no passo; a
@@ -454,6 +463,7 @@ void ChannelRack::paint (juce::Graphics& g)
     }
 
     // o swing global: o knob (filho) e, ao lado, o nome e o valor
+    if (dirty.intersects (swingBounds()))
     {
         const auto s = swingBounds().withTrimmedLeft (34);
         g.setColour (colour::textDim);
@@ -465,6 +475,7 @@ void ChannelRack::paint (juce::Graphics& g)
                     s.withTrimmedTop (s.getHeight() / 2), juce::Justification::topLeft, false);
     }
 
+    if (dirty.intersects (lengthBounds()))
     {
         const auto r = lengthBounds().toFloat();
         g.setColour (hover.kind == Hit::Kind::lengthBox ? colour::raisedHigh : colour::raised);
@@ -476,10 +487,7 @@ void ChannelRack::paint (juce::Graphics& g)
         g.drawText (juce::String (numSteps) + " passos", r.withTrimmedLeft (31.0f).withTrimmedRight (24.0f), juce::Justification::centredLeft);
     }
 
-    // linhas. A agulha repinta só duas colunas: o que fica fora da parte suja não é desenhado (texto e
-    // caminhos custam mesmo recortados)
-    const auto dirty = g.getClipBounds();
-
+    // linhas: só as que encostam na parte suja
     for (int row = 0; row < (int) rows.size(); ++row)
     {
         const auto& r = rows[(size_t) row];
@@ -506,7 +514,7 @@ void ChannelRack::paint (juce::Graphics& g)
         // armar (notas ao vivo): bolinha cheia em laranja quando armado, vermelha enquanto grava.
         // Desarmado, o aro só aparece com o mouse na linha: raro para quem começa, não enche o rack.
         // Canal de áudio não tem: ele grava pela trilha do mixer.
-        if (! r.isAudio && (r.armed || hover.row == row))
+        if (! r.isAudio && (r.armed || hover.row == row) && dirty.intersects (armBounds (row).expanded (2)))
         {
             const auto dot = armBounds (row).toFloat().withSizeKeepingCentre (9.0f, 9.0f);
             const bool over = hover.kind == Hit::Kind::arm && hover.row == row;
@@ -726,16 +734,34 @@ void ChannelRack::mouseMove (const juce::MouseEvent& e)
 
     if (h.kind != hover.kind || h.row != hover.row || h.step != hover.step)
     {
+        // só o que o hover acende, o de antes e o de agora (23/12): o rack inteiro, com 64 canais, custava 20 a 30 ms
+        // a cada passo que o mouse cruzava, e a agulha e o cursor travavam
+        repaint (hoverArea (hover));
         hover = h;
+        repaint (hoverArea (hover));
         setMouseCursor (h.kind == Hit::Kind::none ? juce::MouseCursor::NormalCursor : juce::MouseCursor::PointingHandCursor);
-        repaint();
     }
 }
 
 void ChannelRack::mouseExit (const juce::MouseEvent&)
 {
+    repaint (hoverArea (hover));
     hover = {};
-    repaint();
+}
+
+juce::Rectangle<int> ChannelRack::hoverArea (const Hit& h) const
+{
+    switch (h.kind)
+    {
+        case Hit::Kind::none:      return {};
+        case Hit::Kind::addButton: return addButtonBounds().expanded (2);
+        case Hit::Kind::lengthBox: return lengthBounds().expanded (2);
+        case Hit::Kind::stepRuler: return { 0, 0, getWidth(), headerHeight };
+        default:                   break;
+    }
+
+    // na linha, o hover acende o passo, o aro do armar, a saída ou a prévia das notas: a linha inteira (40 px)
+    return juce::isPositiveAndBelow (h.row, (int) rows.size()) ? rowBounds (h.row) : getLocalBounds();
 }
 
 void ChannelRack::setStepGrid (const juce::String& channel, const juce::String& grid)

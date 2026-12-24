@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "Fluid.h"
 
 namespace whynot
 {
@@ -30,9 +31,13 @@ public:
 private:
     SplashWindow();
     void timerCallback() override;
+    void fadeFrame();
 
     juce::uint32 shownAt = 0;
     std::function<void()> gone;
+    double fadeStartMs = -1.0;   // < 0 = sem fade
+    // o fade anda pelo relógio a cada quadro da tela (23/12); o Timer de 60 Hz é a reserva
+    fluid::FrameClock frames { *this, [this] (double, double) { fadeFrame(); } };
 };
 
 } // namespace whynot

@@ -302,6 +302,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Core.cpp
     src/app/selftest/CrashNotice.cpp
     src/app/selftest/Design.cpp
+    src/app/selftest/DragPath.cpp
     src/app/selftest/Examples.cpp
     src/app/selftest/Favorites.cpp
     src/app/selftest/Finishing.cpp

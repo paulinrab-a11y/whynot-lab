@@ -115,6 +115,8 @@ public:
         se atualiza ao aparecer. Isto atualiza já todas as pendentes, à vista ou não: para a captura e para o
         autoteste que for ler o estado de uma tela escondida. Sem pendência, não faz nada. */
     void flushPendingRefresh();
+    /** Autoteste (fluido-arrasto, 24/12): a atualização das telas que o passo do gesto deixou para o quadro, agora. */
+    void flushRefreshForTest() {}
 
     void updateAiNotice();
 

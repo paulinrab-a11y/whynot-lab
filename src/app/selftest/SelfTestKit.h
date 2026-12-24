@@ -96,6 +96,7 @@ void runStretchSelfTest (SelfTestContext&);       // esticar o áudio no tempo: 
 void runVoiceSelfTest (SelfTestContext&);         // gravar voz para MCs: agulha, contagem, PAT e SONG (Gravação de voz)
 void runSlicingSelfTest (SelfTestContext&);       // 808 do kit, laço, fatiador e kits (Fatiar e 808)
 void runProducerSelfTest (SelfTestContext&);      // caça de bugs do produtor: exportar MP3/FLAC/OGG, fechar no meio, destinos, samples (Recomendações)
+void runDragPathSelfTest (SelfTestContext&);      // fluidez do arrasto: passo de fader, pan, bloco e nota em 64 canais e 2000 blocos, motor igual ao sync completo (fluido-arrasto)
 void runFluiditySelfTest (SelfTestContext&);     // fluidez: paint das telas, comandos, toJson, abrir e salvar num projeto grande (Fluidez)
 void runBeatKeySelfTest (SelfTestContext&);       // tom do beat e as dicas do 808 no piano roll (Tom do beat)
 void runLibrarySelfTest (SelfTestContext&);       // tela Projetos: biblioteca, prévia em FLAC e deck (Projetos)

@@ -387,6 +387,10 @@ private:
     void projectChanged (const ProjectModel&) override;
     void projectChangedMasked (const ProjectModel& m, change::Mask what) override   { pendingSync |= change::normalised (what); projectChanged (m); }
     void syncProjector();
+public:
+    /** Autoteste (fluido-arrasto, 24/12): a remontagem do motor que o gesto deixou para depois, agora; true se havia. */
+    bool flushDeferredSyncForTest()   { if (! syncPending) return false; syncProjector(); return true; }
+private:
     void installPluginLoader();
     void recoverFromPluginCrash();
     void collectCrashSuspects();

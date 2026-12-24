@@ -297,6 +297,7 @@ void runMixerVolumeShownSelfTest (SelfTestContext&);  // subir o volume aparece 
 void runMeterTunerSelfTest (SelfTestContext&);  // afinador no Medidor (leva 47, pesquisa FL/Ableton)
 void runAutomationCaptureSelfTest (SelfTestContext&);   // capturar automação sem o AUTO (leva 48, pesquisa FL/Ableton)
 void runThreadStopSelfTest (SelfTestContext&);           // parar threads sem matar: o loader lock (leva 50b)
+void runBackgroundSaveSelfTest (SelfTestContext&);  // fluido-salvar (23/12): Ctrl+S e autosave fora da tela
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

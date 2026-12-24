@@ -166,7 +166,7 @@ struct AppController::Housekeeping : juce::Timer
             owner.syncProjector();
 
         // autosave: a cada 2 minutos, fora de gesto, gravação e export (autosave::Schedule)
-        owner.serviceAutosave();
+        owner.serviceAutosave (true);   // o disco fica na fila de salvar, fora da tela (fluidez N4, 23/12)
 
         // a cada 1 s: as janelas de plugin que fecharam saem da anotação de suspeitos
         if (++windowTicks >= 10)
@@ -568,6 +568,7 @@ void AppController::forgetCapturedPluginBases()
 
 AppController::~AppController()
 {
+    waitForSaves();   // o Ctrl+S de logo antes de fechar vai inteiro para o disco, e a volta roda com tudo vivo
     registry.beforeCommand = nullptr;
     registry.beforeGestureBegins = nullptr;
     automationRecording = nullptr;   // sai do Edit antes do motor (uma volta aberta ao fechar o app se perde)
@@ -1133,6 +1134,9 @@ double AppController::secondsAt (int ticks) const
 //==============================================================================
 juce::Result AppController::newProject()
 {
+    if (! saveQueue->waitUntilIdle (switchProjectWaitMs))   // um Ctrl+S pendente termina no projeto dele, não no novo
+        return juce::Result::fail (juce::String::fromUTF8 (stillSavingError));
+
     cancelMidiLearn();
     needleTicks = 0;
     patternStartTicks = 0;
@@ -1384,6 +1388,9 @@ juce::StringArray AppController::pluginsNotOpened() const
 
 juce::Result AppController::openProject (const juce::File& file)
 {
+    if (! saveQueue->waitUntilIdle (switchProjectWaitMs))   // um Ctrl+S pendente termina no projeto dele, não no que vai abrir
+        return juce::Result::fail (juce::String::fromUTF8 (stillSavingError));
+
     stopAudition();
     cancelMidiLearn();   // o alvo era do projeto de antes
 
@@ -1448,6 +1455,36 @@ juce::Result AppController::openProject (const juce::File& file)
 
 juce::Result AppController::saveProject (const juce::File& requested)
 {
+    // o comando project.save (IA, autoteste): espera gravar e devolve o resultado, na ordem da fila
+    return queueSave (requested, false);
+}
+
+juce::Result AppController::saveProjectInBackground (const juce::File& requested)
+{
+    // o Ctrl+S da tela (fluidez N3, 23/12): volta na hora; o "Salvo" ou o erro chegam pelo notice
+    return queueSave (requested, true);
+}
+
+bool AppController::isSaving() const
+{
+    return saveQueue != nullptr && saveQueue->busy();
+}
+
+void AppController::waitForSaves()
+{
+    if (saveQueue != nullptr)
+        saveQueue->waitUntilIdle();
+}
+
+void AppController::delaySavesForTest (int ms)
+{
+    saveQueue->add ([ms] { juce::Thread::sleep (ms); return juce::Result::ok(); }, {});
+}
+
+static const char* const stillSavingError = "Ainda salvando o projeto anterior no disco. Tente de novo quando terminar.";
+
+juce::Result AppController::queueSave (const juce::File& requested, bool background)
+{
     stopAudition();
 
     const auto target = requested == juce::File() ? model.file : requested.withFileExtension ("wnl");
@@ -1459,19 +1496,53 @@ juce::Result AppController::saveProject (const juce::File& requested)
     if (auto writable = checkWritableTarget (target, true); writable.failed())
         return writable;
 
+    // a foto: o projeto e o estado dos plugins como estão agora, no Ctrl+S (os plugins só se leem na tela)
     capturePluginStates();
-    auto copy = model.get();
+    auto copy = std::make_shared<Project> (model.get());
     const auto previousFolder = model.projectFolder();
 
-    if (copy.name == "Sem título"_t)
-        copy.name = target.getFileNameWithoutExtension();
+    if (copy->name == "Sem título"_t)
+        copy->name = target.getFileNameWithoutExtension();
 
-    wnl::SaveReport report;
-    const auto result = wnl::save (copy, target, true, previousFolder, &report);
+    const auto before = std::make_shared<Project> (*copy);
+    auto report = std::make_shared<wnl::SaveReport>();
+    const auto editsAtPhoto = saveQueue->edits();
+    pluginsTouched = false;   // mexer num plugin depois da foto volta a marcar
+    auto outcome = std::make_shared<juce::Result> (juce::Result::ok());
 
-    if (result.failed())
-        return result;
+    saveQueue->add ([copy, target, previousFolder, report]
+                    {
+                        return wnl::save (*copy, target, true, previousFolder, report.get());
+                    },
+                    [this, copy, before, target, report, editsAtPhoto, background, outcome] (const juce::Result& result)
+                    {
+                        *outcome = result;
 
+                        if (result.failed())
+                        {
+                            // o projeto continua "não salvo" (o asterisco fica) e a pessoa sabe por quê
+                            if (background)
+                                notice (result.getErrorMessage(), true);
+
+                            return;
+                        }
+
+                        finishSave (target, *before, *copy, *report, saveQueue->edits() == editsAtPhoto);
+
+                        if (background)
+                            notice ("Salvo"_t);
+                    });
+
+    if (background)
+        return juce::Result::ok();
+
+    saveQueue->waitUntilIdle();
+    return *outcome;
+}
+
+void AppController::finishSave (const juce::File& target, const Project& before, const Project& saved,
+                                const wnl::SaveReport& report, bool untouched)
+{
     // (avisos-tela) salvou por cima do arquivo de uma versão mais nova: o formato guardou o original (keepOlderSchema)
     if (newerAppSaveQuestion (target).isNotEmpty())
         addProjectNotice ("Salvo nesta versão. O arquivo original, da versão mais nova, ficou guardado em "_t
@@ -1483,16 +1554,25 @@ juce::Result AppController::saveProject (const juce::File& requested)
     if (! report.notCollected.isEmpty())
         addProjectNotice (notCollectedText (report.notCollected), false);
 
-    // Os caminhos dos samples coletados mudaram para relativos: não é um passo de desfazer.
+    // Os caminhos dos samples coletados mudaram para relativos: não é um passo de desfazer. Só eles e o nome mudam
+    // no salvar; o resto do projeto aberto fica como está, com o que a pessoa fez depois do Ctrl+S.
     model.file = target;
-    model.replace (std::move (copy));
-    model.dirty = false;
-    pluginsTouched = false;
+    auto& open = model.data();
+
+    if (open.name == "Sem título"_t)
+        open.name = saved.name;
+
+    saveQueue->withoutCounting ([&]
+    {
+        if (applySavedPaths (before, saved, open) > 0)
+            model.changed (change::channels | change::playlist);
+    });
+
+    // o asterisco só sai se o que está aberto é o que foi para o disco
+    model.dirty = ! untouched;
 
     if (projectLibrary != nullptr)
         projectLibrary->projectSaved (target);   // a prévia vai para a fila (decisão do usuário: a cada Ctrl+S)
-
-    return juce::Result::ok();
 }
 
 juce::Result AppController::renderRange (const Project& p, int fromTicks, int toTicks, const juce::File& out, double* startLead)
@@ -3079,7 +3159,7 @@ juce::File AppController::autosaveNow()
     return writeAutosave (capturePluginStates (false));
 }
 
-juce::File AppController::serviceAutosave()
+juce::File AppController::serviceAutosave (bool background)
 {
     autosave::Busy busy;
     busy.gesture = registry.isInGesture();
@@ -3093,10 +3173,10 @@ juce::File AppController::serviceAutosave()
             if (isAutomationRecording())
                 dirtyPlugins.markAll();
 
-            return writeAutosave (capturePluginStates (true));   // só os plugins que podem ter mudado
+            return writeAutosave (capturePluginStates (true), background);   // só os plugins que podem ter mudado
 
         case autosave::Action::saveLight:
-            return writeAutosave (false);   // gravando, exportando ou tocando há muito tempo: o modelo vai, os plugins ficam para depois
+            return writeAutosave (false, background);   // gravando, exportando ou tocando há muito tempo: o modelo vai, os plugins ficam para depois
 
         case autosave::Action::wait:
             break;
@@ -3245,7 +3325,7 @@ juce::String AppController::recoveredTakeLeftText (const RecoveredTake& take) co
            + ". Para usar depois, arraste o arquivo para a playlist."_t;
 }
 
-juce::File AppController::writeAutosave (bool pluginsChanged)
+juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
 {
     if (! model.dirty || (editsSinceAutosave == 0 && ! pluginsChanged))
         return {};   // nada novo desde o último salvar ou autosave
@@ -3256,7 +3336,8 @@ juce::File AppController::writeAutosave (bool pluginsChanged)
     const auto target = folder.getChildFile (base + " - autosave " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H%M%S") + ".wnl");
 
     // Cópia com caminhos absolutos: o autosave abre de qualquer pasta sem copiar samples.
-    auto copy = model.get();
+    auto copyPtr = std::make_shared<Project> (model.get());
+    auto& copy = *copyPtr;
 
     for (auto& c : copy.channels)
     {
@@ -3274,52 +3355,68 @@ juce::File AppController::writeAutosave (bool pluginsChanged)
             i.file = model.resolveSample (i.file).getFullPathName().replaceCharacter ('\\', '/');
     });
 
-    auto saved = target;
-
-    // sem autosave nenhum, o usuário precisa saber (uma vez por sessão): achava que tinha cópia a cada 2 minutos
-    const auto failed = [this, &target]
-    {
-        if (! autosaveFailWarned)
-        {
-            autosaveFailWarned = true;
-            notice ("O autosave não conseguiu gravar (disco cheio ou pasta protegida?). Salve com Ctrl+S."_t, true);
-        }
-
-        whynot::log ("autosave falhou: " + target.getFullPathName());
-        return juce::File();
-    };
-
-    if (wnl::save (copy, saved, false).failed())
-    {
-        // Pasta do projeto sem permissão (pendrive protegido, projeto aberto de dentro de um zip, pasta
-        // só de leitura): o autosave vai para a pasta de dados, em vez de não acontecer (caça de bugs, 21/10).
-        const auto fallback = dataFolder.getChildFile ("Autosave");
-
-        if (folder == fallback)
-            return failed();
-
-        saved = fallback.getChildFile (target.getFileName());
-
-        if (wnl::save (copy, saved, false).failed())
-            return failed();
-    }
-
-    // guarda só os mais novos deste projeto
-    auto old = saved.getParentDirectory().findChildFiles (juce::File::findFiles, false, base + " - autosave *.wnl");
-    std::sort (old.begin(), old.end(), [] (const juce::File& a, const juce::File& b) { return a.getFileName() > b.getFileName(); });
-
-    for (int i = autosavesToKeep; i < old.size(); ++i)
-        old.getReference (i).deleteFile();
-
-    if (session != nullptr)
-        session->noteAutosave (saved, model.file);
-
+    // o disco (gravar, a pasta de reserva e apagar os antigos) vai para a fila de salvar, fora da tela (N4, 23/12)
+    const auto fallback = dataFolder.getChildFile ("Autosave");
+    auto saved = std::make_shared<juce::File> (target);
     editsSinceAutosave = 0;
-    return saved;
+
+    saveQueue->add ([copyPtr, target, folder, fallback, base, saved, keep = autosavesToKeep]
+                    {
+                        if (wnl::save (*copyPtr, *saved, false).failed())
+                        {
+                            // Pasta do projeto sem permissão (pendrive protegido, projeto aberto de dentro de um zip,
+                            // pasta só de leitura): o autosave vai para a pasta de dados, em vez de não acontecer.
+                            if (folder == fallback)
+                                return juce::Result::fail (target.getFullPathName());
+
+                            *saved = fallback.getChildFile (target.getFileName());
+
+                            if (wnl::save (*copyPtr, *saved, false).failed())
+                                return juce::Result::fail (target.getFullPathName());
+                        }
+
+                        // guarda só os mais novos deste projeto
+                        auto old = saved->getParentDirectory().findChildFiles (juce::File::findFiles, false, base + " - autosave *.wnl");
+                        std::sort (old.begin(), old.end(), [] (const juce::File& x, const juce::File& y) { return x.getFileName() > y.getFileName(); });
+
+                        for (int i = keep; i < old.size(); ++i)
+                            old.getReference (i).deleteFile();
+
+                        return juce::Result::ok();
+                    },
+                    [this, saved, target] (const juce::Result& result)
+                    {
+                        if (result.failed())
+                        {
+                            ++editsSinceAutosave;   // tenta de novo na próxima vez
+
+                            // sem autosave nenhum, o usuário precisa saber (uma vez por sessão): achava que tinha cópia a cada 2 minutos
+                            if (! autosaveFailWarned)
+                            {
+                                autosaveFailWarned = true;
+                                notice ("O autosave não conseguiu gravar (disco cheio ou pasta protegida?). Salve com Ctrl+S."_t, true);
+                            }
+
+                            whynot::log ("autosave falhou: " + target.getFullPathName());
+                            *saved = juce::File();
+                            return;
+                        }
+
+                        if (session != nullptr)
+                            session->noteAutosave (*saved, model.file);
+                    });
+
+    if (background)
+        return target;   // o nome previsto; a volta confirma ou avisa
+
+    saveQueue->waitUntilIdle();
+    return *saved;
 }
 
 juce::Result AppController::recoverProject (const Session::Recovery& r)
 {
+    if (! saveQueue->waitUntilIdle (switchProjectWaitMs))
+        return juce::Result::fail (juce::String::fromUTF8 (stillSavingError));
     cancelMidiLearn();
     Project loaded;
     const auto result = wnl::load (r.autosave, loaded);

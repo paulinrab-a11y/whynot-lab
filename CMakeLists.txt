@@ -204,6 +204,7 @@ set(WHYNOT_SOURCES
     src/app/CrashReport.cpp
     src/app/Favorites.cpp
     src/app/KeyMap.cpp
+    src/app/SaveQueue.cpp
     src/app/Session.cpp
     src/app/SelfTest.cpp
     src/app/Updater.cpp
@@ -286,6 +287,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/TransposeEdge.cpp
     src/app/selftest/Mixer128.cpp
     src/app/selftest/TempoSplit.cpp
+    src/app/selftest/BackgroundSave.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

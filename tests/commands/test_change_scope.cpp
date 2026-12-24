@@ -87,9 +87,9 @@ static void testMasks()
            "notas e passos: so os padroes");
     CHECK ((screensFor (maskFor ("pianoroll.updateNotes")) & mixer) == 0 && (screensFor (maskFor ("pianoroll.updateNotes")) & pianoRoll) != 0,
            "arrastar nota refaz o piano roll e nao refaz o mixer");
-    CHECK (maskFor ("mixer.setVolume") == change::mixer && (screensFor (maskFor ("mixer.setVolume")) & pianoRoll) == 0
-               && (screensFor (maskFor ("mixer.setVolume")) & (mixer | rack)) == (mixer | rack),
-           "fader: o mixer e o rack, sem o piano roll");
+    CHECK (maskFor ("mixer.setVolume") == change::mixerLevels && screensFor (maskFor ("mixer.setVolume")) == mixer
+               && screensFor (maskFor ("mixer.setPan")) == mixer,
+           "fader e pan: so o mixer (o rack e a playlist nao desenham o valor)");
     CHECK (maskFor ("playlist.updateItem") == change::playlist && screensFor (maskFor ("playlist.updateItem")) == playlist,
            "mover bloco: so a playlist");
     CHECK (maskFor ("automation.setPoints") == change::playlist, "ponto de automacao: a playlist");
@@ -126,7 +126,7 @@ static void testMasks()
     CHECK (maskFor ("mixer.algoNovo") == change::all && maskFor ("pianoroll.algoNovo") == change::all && maskFor ("") == change::all
                && maskFor ("qualquer.coisa") == change::all,
            "id que ninguem conferiu vale tudo, mesmo com prefixo conhecido");
-    CHECK (changescope::decisionFor ("mixer.algoNovo") == Decision::none && changescope::decisionFor ("mixer.setPan") == Decision::prefix
+    CHECK (changescope::decisionFor ("mixer.algoNovo") == Decision::none && changescope::decisionFor ("mixer.setMute") == Decision::prefix
                && changescope::decisionFor ("pattern.add") == Decision::exception
                && changescope::decisionFor ("channel.remove") == Decision::everything
                && changescope::decisionFor ("transport.play") == Decision::notModel,
@@ -136,7 +136,7 @@ static void testMasks()
     const auto gesture = maskFor ("pianoroll.updateNotes") | maskFor ("mixer.setVolume");
     auto plan = onChange (0, maskFor ("pianoroll.updateNotes"), rack);
     plan = onChange (plan.pending, maskFor ("mixer.setVolume"), rack);
-    CHECK (gesture == (change::patterns | change::mixer) && plan.pending == (screensFor (gesture) & ~rack),
+    CHECK (gesture == (change::patterns | change::mixerLevels) && plan.pending == (screensFor (gesture) & ~rack),
            "gesto com dois dominios: as pendentes sao as da uniao");
 
     int precise = 0;

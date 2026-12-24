@@ -67,6 +67,11 @@ namespace whynot::changescope
 
     /** Onde o prefixo mente, e os ids sem prefixo na tabela cuja máscara é certa. */
     inline constexpr Rule exceptions[] = {
+        // só o valor do fader e do pan (fluido-arrasto, 24/12): a playlist e o rack não desenham isso, e o motor
+        // reaplica só os faders e as curvas. Lidos: CoreCommands.cpp, sem normalise que mexa em outra coisa.
+        { "mixer.setVolume", change::mixerLevels },
+        { "mixer.setPan",    change::mixerLevels },
+
         // o padrão atual é do transporte (o seletor de padrão, o rack e o piano roll passam a mostrar outro padrão)
         { "pattern.add",    change::patterns | change::transport },
         { "pattern.clone",  change::patterns | change::transport },
@@ -118,7 +123,7 @@ namespace whynot::changescope
         "playlist.clear", "playlist.renameTrack", "playlist.setTrack", "playlist.moveTrack", "playlist.addTrack",
         "playlist.removeTrack", "playlist.addMarker", "playlist.updateMarker", "playlist.removeMarker",
         "playlist.cutAt", "playlist.removeSpace", "playlist.insertSpace", "playlist.chopItem", "automation.addLane", "automation.shape",
-        "automation.setPoints", "automation.removeLane", "automation.setTension", "automation.repeat", "automation.unlinkClips", "mixer.setVolume", "mixer.setPan",
+        "automation.setPoints", "automation.removeLane", "automation.setTension", "automation.repeat", "automation.unlinkClips",
         "mixer.setMute", "mixer.setSolo", "mixer.setOutput", "mixer.rename", "mixer.addInsert", "mixer.moveInsert",
         "mixer.setInsertParam", "mixer.setInsertBypass", "mixer.loadInsertPreset", "mixer.setInsertSidechain", "mixer.duck",
         "mixer.setSend", "mixer.removeSend", "mixer.setRole", "mixer.addTrack", "mixer.setMacro", "mixer.mapMacro",
@@ -236,7 +241,7 @@ namespace whynot::changescope
         return change::all;
     }
 
-    static_assert (maskFor ("mixer.setVolume") == change::mixer);
+    static_assert (maskFor ("mixer.setVolume") == change::mixerLevels);
     static_assert (maskFor ("pianoroll.updateNotes") == change::patterns);
     static_assert (maskFor ("pattern.select") == (change::patterns | change::transport));
     static_assert (maskFor ("channel.addSampler") == change::all);

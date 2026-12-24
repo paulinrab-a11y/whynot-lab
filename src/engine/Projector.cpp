@@ -516,7 +516,7 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
 }
 
 //==============================================================================
-void Projector::sync (const Project& p, const juce::File& projectFolder, change::Mask what)
+void Projector::sync (const Project& p, const juce::File& projectFolder, change::Mask what, const std::set<juce::String>* onlyChannels)
 {
     const juce::ScopedValueSetter<bool> applying (applyingParameters, true);   // gravar automação: não é a pessoa
     songMode = mode == Mode::song || (mode == Mode::followProject && p.songMode);
@@ -530,13 +530,43 @@ void Projector::sync (const Project& p, const juce::File& projectFolder, change:
         mark = now;
     };
 
+    const auto mask = change::normalised (what);
+
+    // Só o fader e o pan de trilhas que já existem (arrastar o fader ou o knob, 24/12): nada além do syncMixer e das curvas
+    // de automação lê esses dois valores (a curva do volume usa o pan do modelo; o congelado zera os dois). O resto do
+    // motor fica como está; no fim do gesto o AppController faz o sync completo.
+    const auto mixerBuilt = [&]
+    {
+        return std::all_of (p.mixer.begin(), p.mixer.end(), [this] (const MixerTrack& m) { return m.isMaster() || mixer.count (m.id) > 0; });
+    };
+
+    if ((mask & ~change::mixerLevels) == 0 && channels.size() == p.channels.size() && mixerBuilt())
+    {
+        syncMixer (p);                  timed ("mixer");
+        syncAutomation (p);             timed ("automação");
+        syncLength (p);
+        return;
+    }
+
+    // Num passo de gesto, a nota, o passo ou o bloco de padrão mexeu só em alguns canais, e o AppController sabe quais
+    // (24/12): só eles são refeitos. A máscara garante que o transporte, o mixer e os canais em si não mudaram; o
+    // congelar confere se o canal tocado sai por uma trilha congelada. No fim do gesto o AppController faz o sync completo.
+    if (onlyChannels != nullptr && (mask & ~(change::patterns | change::playlist)) == 0 && channels.size() == p.channels.size())
+    {
+        tempoChanged = false;   // sem change::transport o andamento é o do último sync
+        syncChannels (p, projectFolder, onlyChannels);
+        timed ("canais");
+        syncFreeze (p);
+        timed ("congelar");
+        syncLength (p);
+        return;
+    }
+
     syncTempo (p);                      timed ("tempo");
     planSolo (p);       // antes da saída e dos envios: a fonte de sidechain calada pelo solo vai para a trilha escondida
     syncMixer (p);                      timed ("mixer");
     // os canais leem os canais, os padrões, a playlist (SONG) e o transporte (BPM, padrão atual, SONG/PAT); o mixer
     // eles não leem (as rotas, os envios e os inserts vêm depois). Canal que o motor ainda não tem: reconcilia sempre.
-    const auto mask = change::normalised (what);
-
     if ((mask & (change::channels | change::patterns | change::playlist | change::transport)) != 0 || channels.size() != p.channels.size())
     {
         syncChannels (p, projectFolder);
@@ -551,7 +581,11 @@ void Projector::sync (const Project& p, const juce::File& projectFolder, change:
     timed ("automação");
     syncFreeze (p);       // por último: renderiza o que já está montado
     timed ("congelar");
+    syncLength (p);
+}
 
+void Projector::syncLength (const Project& p)
+{
     edit.clickTrackEnabled = p.metronome;
 
     const auto* current = p.currentPatternPtr();
@@ -810,11 +844,31 @@ void Projector::flushPendingLoads()
         cache.flushPendingLoads();   // os lotes fecham aqui dentro, pelos callbacks
 }
 
-void Projector::syncChannels (const Project& p, const juce::File& projectFolder)
+void Projector::syncChannels (const Project& p, const juce::File& projectFolder, const std::set<juce::String>* only)
 {
-    problems.clear();
+    // Só alguns canais (passo de gesto, 24/12): mais os do mesmo grupo de corte, cujas notas cortam as deles. Os outros
+    // ficam como estão, com os problemas deles; nenhum canal entra nem sai (a máscara não tem change::channels).
+    std::set<juce::String> touched;
 
-    for (auto it = channels.begin(); it != channels.end();)
+    if (only != nullptr)
+    {
+        touched = *only;
+
+        for (auto& c : p.channels)
+            if (c.chokeGroup > 0 && touched.count (c.id) == 0)
+                for (auto& d : p.channels)
+                    if (d.chokeGroup == c.chokeGroup && only->count (d.id) > 0)
+                        touched.insert (c.id);
+
+        for (auto& id : touched)
+            problems.remove (id);
+    }
+    else
+    {
+        problems.clear();
+    }
+
+    for (auto it = channels.begin(); only == nullptr && it != channels.end();)
     {
         const auto* c = p.findChannel (it->first);
 
@@ -866,6 +920,9 @@ void Projector::syncChannels (const Project& p, const juce::File& projectFolder)
 
     for (auto& c : p.channels)
     {
+        if (only != nullptr && touched.count (c.id) == 0)
+            continue;
+
         auto& b = channels[c.id];
 
         if (b.track == nullptr)

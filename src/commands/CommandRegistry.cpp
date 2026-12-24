@@ -630,7 +630,12 @@ void CommandRegistry::endGesture()
 {
     gestureDepth = juce::jmax (0, gestureDepth - 1);
 
-    if (gestureDepth > 0 || ! gestureStart.has_value())
+    if (gestureDepth > 0)
+        return;
+
+    const juce::ScopeGuard notifyEnd { [this] { if (afterGestureEnds) afterGestureEnds(); } };   // depois das fotos
+
+    if (! gestureStart.has_value())
         return;
 
     // as fotos do gesto inteiro, num passo só (a transação abriu no beginGesture)

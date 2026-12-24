@@ -116,7 +116,7 @@ public:
         autoteste que for ler o estado de uma tela escondida. Sem pendência, não faz nada. */
     void flushPendingRefresh();
     /** Autoteste (fluido-arrasto, 24/12): a atualização das telas que o passo do gesto deixou para o quadro, agora. */
-    void flushRefreshForTest() {}
+    void flushRefreshForTest()   { flushFrameRefresh(); }
 
     void updateAiNotice();
 
@@ -136,6 +136,15 @@ private:
     void animateFrame (double dt);
 
     void refreshAll (change::Mask what = change::all);
+
+    // (24/12, fluido-arrasto) Num gesto, cada passo do mouse é um comando: as telas se atualizam no máximo uma vez por
+    // quadro, com a soma das máscaras dos passos. Fora do gesto, e ao soltar (afterGestureEnds), na hora.
+    change::Mask frameMask = 0;
+    double lastFrameRefresh = 0.0;
+    bool refreshingFrame = false;
+    juce::TimedCallback frameRefresh { [this] { flushFrameRefresh(); } };
+    std::function<void()> previousAfterGesture;
+    void flushFrameRefresh();
     refreshplan::Screens shownScreens() const noexcept;   // as telas à vista agora (pelo estado, não pela janela)
     void refreshScreens (refreshplan::Screens allowed);   // atualiza as pendentes que estão em `allowed`
     void watchAudioDevice();                              // guarda a saída aberta agora como a vigiada

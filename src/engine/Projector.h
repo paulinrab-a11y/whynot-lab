@@ -55,7 +55,8 @@ public:
     /** `what` diz o que mudou desde o último sync (change::Mask; 0 = tudo). Sem canal, padrão, playlist nem transporte
         mudados (um fader, um efeito), os canais não são reconciliados: no projeto de 100 canais era a etapa que
         pesava (carga, 12/12). */
-    void sync (const Project&, const juce::File& projectFolder, change::Mask what = change::all);
+    void sync (const Project&, const juce::File& projectFolder, change::Mask what = change::all,
+               const std::set<juce::String>* onlyChannels = nullptr);
 
     /** O tempo de cada etapa do último sync, em ms, na ordem (o teste de carga mostra onde pesa, 12/12). */
     std::vector<std::pair<const char*, double>> lastSyncTimes;
@@ -285,7 +286,8 @@ private:
     te::TimePosition toTime (int ticks) const;
     void syncTempo (const Project&);
     void syncMixer (const Project&);
-    void syncChannels (const Project&, const juce::File& projectFolder);
+    void syncChannels (const Project&, const juce::File& projectFolder, const std::set<juce::String>* only = nullptr);
+    void syncLength (const Project&);
     void syncRouting (const Project&);
     void planSolo (const Project&);
     void syncMuteSolo (const Project&);

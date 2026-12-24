@@ -31,6 +31,8 @@ static void testScreensFor()
     CHECK (screensFor (change::channels) == allScreens, "canais: as quatro");
     CHECK (screensFor (change::transport) == (rack | pianoRoll | playlist), "transporte e projeto: tudo menos o mixer");
     CHECK (screensFor (change::patterns | change::mixer) == allScreens, "duas mudanças juntas: a soma das telas");
+    CHECK (screensFor (change::mixerLevels) == mixer, "fader e pan: só o mixer (arrastar o fader não refaz a playlist nem o rack)");
+    CHECK (screensFor (change::mixerLevels | change::playlist) == (playlist | mixer), "fader junto com bloco: a soma (playlist e mixer)");
     CHECK (screensFor (1u << 20) == playlist, "bit que ninguém conhece: pelo menos a playlist (depende de tudo)");
 
     // toda mudança conhecida chega em alguma tela, e nenhuma devolve tela que não existe

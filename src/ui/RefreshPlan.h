@@ -41,11 +41,12 @@ namespace refreshplan
             s |= pianoRoll;
 
         // playlist: os blocos, as prévias dos padrões, os canais de áudio, o compasso e o andamento, e as curvas
-        // de automação (que leem os nomes e os efeitos do mixer): depende de tudo
-        s |= playlist;
+        // de automação (que leem os nomes e os efeitos do mixer): depende de tudo, menos do valor do fader e do pan
+        if ((m & ~change::mixerLevels) != 0)
+            s |= playlist;
 
         // mixer: as trilhas e os efeitos; os canais entram porque um canal novo ganha a trilha dele
-        if ((m & (change::mixer | change::channels)) != 0)
+        if ((m & (change::mixer | change::mixerLevels | change::channels)) != 0)
             s |= mixer;
 
         return s;

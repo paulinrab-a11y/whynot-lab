@@ -165,35 +165,34 @@ void runMixer128SelfTest (SelfTestContext& ctx)
 
     // o áudio: o render do padrão com os 128 canais, pelo grafo que toca ao vivo
     // (21/12, leva 44) com as outras sessões compilando, deu 2531 ms (148%) numa rodada e passou na seguinte. A CPU do
-    // processo não salva: as threads do render giram esperando a vez e ela incha junto com a parede. Então: se passou
-    // do limite E os outros processos ocupavam mais de 60% da máquina, mede uma vez de novo. Render lento de verdade
-    // falha nas duas, e com a máquina calma não há segunda chance.
-    // (24/12) O limite vale para tocar (RenderJob::run); montar o Edit das 128 trilhas (prepare) é medido à parte. São
-    // só 1,7 s de áudio e a montagem entrava na conta: no runner do Mac do CI, sem relógio de CPU (cai na parede), a
-    // soma ia de 81% a 181% entre runs, com o mesmo Mac tocando as 40 trilhas com efeitos e o SONG mais rápido que o Windows.
+    // processo não salva sozinha: as threads do render giram esperando a vez e ela incha junto com a parede.
+    // (24/12) O limite vale para tocar (RenderJob::run); montar o Edit das 128 trilhas (prepare) é medido à parte. No
+    // runner do Mac do CI a soma ia de 81% a 181% entre runs, sem relógio de CPU no Mac. Agora o Mac tem a CPU do
+    // processo (getrusage) e o render roda 5 vezes: cada uma vai para o relatório com a parede e a CPU lado a lado
+    // (CPU bem acima da parede = threads girando à espera; as duas juntas e altas = trabalho de verdade). A carga de
+    // cada uma é a menor das duas sobre o áudio, como antes; o limite vale para a mediana das 5.
     {
-        double renderMs = 0.0, prepareMs = 0.0, audioMs = 0.0, load = 1.0, others = 0.0;
-        bool rendered = false;
-        int rounds = 0;
+        std::vector<double> loads;
+        bool allRendered = true;
+        double audioMs = 0.0;
 
-        do
+        for (int take = 1; take <= 5; ++take)
         {
             const auto wav = ctx.work.getNonexistentChildFile ("mixer128", ".wav", false);
             juce::Result error = juce::Result::ok();
             const auto prepareStart = nowMs();
             auto job = RenderJob::prepare (app.getEngine(), app.getSampleCache(), model.get(), model.projectFolder(), false, 1, wav,
                                            &app.getPluginCatalog(), { 48000.0, 32 }, error);
-            prepareMs = nowMs() - prepareStart;
+            const double prepareMs = nowMs() - prepareStart;
 
             const auto start = nowMs();
             const auto cpu0 = processCpuMs();
             const auto m0 = machineBusyMs();
-            rendered = job != nullptr && job->run().wasOk();
+            const bool rendered = job != nullptr && job->run().wasOk();
             const double wall = nowMs() - start, cpu = processCpuMs() - cpu0;
+            const double others = std::max (0.0, (machineBusyMs() - m0 - cpu) / std::max (1.0, wall * juce::SystemStats::getNumCpus()));
             job = nullptr;   // o grafo sai e o arquivo fecha antes de reler
 
-            others = std::max (0.0, (machineBusyMs() - m0 - cpu) / std::max (1.0, wall * juce::SystemStats::getNumCpus()));
-            renderMs = std::min (wall, cpu);
             audioMs = 0.0;
 
             if (rendered)
@@ -206,15 +205,17 @@ void runMixer128SelfTest (SelfTestContext& ctx)
             }
 
             wav.deleteFile();
-            load = audioMs > 0.0 ? renderMs / audioMs : 1.0;
+            allRendered = allRendered && audioMs > 0.0;
+            const auto share = [&] (double v) { return juce::String (audioMs > 0.0 ? 100.0 * v / audioMs : 0.0, 1) + "%"; };
+            loads.push_back (audioMs > 0.0 ? std::min (wall, cpu) / audioMs : 1.0);
+            rep.lines.add ("  render "_t + juce::String (take) + " de 5: parede " + ms (wall) + " (" + share (wall) + "), CPU do processo "
+                           + ms (cpu) + " (" + share (cpu) + "); montar o Edit " + ms (prepareMs) + "; outros processos "
+                           + juce::String (juce::roundToInt (100.0 * others)) + "% da máquina");
         }
-        while (++rounds < 2 && rendered && load >= 1.0 && others > 0.6);
 
-        rep.check (rendered && load < 1.0, "render do padrão com 128 canais: "_t + juce::String (audioMs / 1000.0, 2) + " s de áudio em "
-                                               + ms (renderMs) + ", " + juce::String (100.0 * load, 1) + "% de um núcleo (montar o Edit: "
-                                               + ms (prepareMs) + "; outros processos: "
-                                               + juce::String (juce::roundToInt (100.0 * others)) + "% da máquina; " + juce::String (rounds) + " medida"
-                                               + (rounds > 1 ? "s)" : ")"));
+        const double load = median (loads);
+        rep.check (allRendered && load < 1.0, "render do padrão com 128 canais: "_t + juce::String (audioMs / 1000.0, 2) + " s de áudio, "
+                                                  + juce::String (100.0 * load, 1) + "% de um núcleo na mediana das 5 (a menor entre a parede e a CPU)");
     }
 
     app.run ("project.new");

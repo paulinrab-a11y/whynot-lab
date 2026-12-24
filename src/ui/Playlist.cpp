@@ -2140,14 +2140,16 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                 // Leva 53: as notas eram quase todo o quadro (32 mil retângulos com 340 blocos à vista). O miolo vira uma
                 // imagem, a mesma para os blocos iguais; no meio do zoom ela estica, e fica nítida de novo ao parar.
                 const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
-                const int w = (int) std::ceil (body.getWidth() * scale), h = (int) std::ceil (body.getHeight() * scale);
+                // a imagem começa num pixel inteiro da tela: começando no meio de um, as notas borravam para os lados
+                const juce::Point<float> origin (std::floor (body.getX() * scale) / scale, std::floor (body.getY() * scale) / scale);
+                const int w = (int) std::ceil (body.getWidth() * scale) + 1, h = (int) std::ceil (body.getHeight() * scale) + 1;
 
                 if (w > 4096)   // shortcut: bloco mais largo que duas telas desenha nota por nota; dividir em pedaços se pesar
                 {
                     clipToBody();
                     drawNotes (g, g.getClipBounds().toFloat());
                 }
-                else if (w > 0 && h > 0)
+                else if (! body.isEmpty())
                 {
                     auto& pic = pv.pictures[{ offset, b.item.length }];
                     const float stretch = pic.image.isValid() ? body.getWidth() / pic.size.x : 0.0f;
@@ -2161,13 +2163,14 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                                 colour::textDim, colour::shade };
                         pictureBytes += pic.bytes();
                         juce::Graphics to (pic.image);
-                        to.addTransform (juce::AffineTransform::translation (-body.getX(), -body.getY()).scaled (scale));
+                        to.addTransform (juce::AffineTransform::translation (-origin.x, -origin.y).scaled (scale));
+                        to.reduceClipRegion (body.toNearestInt());
                         drawNotes (to, body);
                     }
 
                     g.setOpacity (1.0f);
                     g.drawImageTransformed (pic.image, juce::AffineTransform::scale (body.getWidth() / pic.size.x / scale, 1.0f / scale)
-                                                           .translated (body.getX(), body.getY()));
+                                                           .translated (origin.x, origin.y));
                 }
             }
         }

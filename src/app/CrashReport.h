@@ -84,7 +84,7 @@ struct CrashReport
     static void prune (const std::filesystem::path& folder, std::size_t keep);
 
     /** Reserva pilha para o filtro rodar depois de um estouro de pilha NESTA thread. install() já faz
-        isso para a thread principal; as outras só precisam se tiverem recursão funda. */
+        isso para a thread principal, e toda thread que nasce depois dele ganha a reserva sozinha. */
     static void guardThisThreadStack() noexcept;
 
     /** `%APPDATA%\WHYNOT LAB\quedas` (vazio se não houver %APPDATA%). */

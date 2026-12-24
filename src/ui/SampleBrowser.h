@@ -76,6 +76,11 @@ public:
     /** Para o autoteste: a linha desse arquivo ou pasta (-1 = não está na lista) e a lista. */
     int rowOf (const juce::File&) const;
 
+    /** Para o autoteste: a pré-escuta deste som, como um clique na linha (a decodificação corre fora da tela). */
+    void previewFileForTest (const juce::File&);
+    /** Para o autoteste: chamado quando a prévia terminou de decodificar (antes de ir para a placa). */
+    std::function<void (const juce::File&, int samples, double sampleRate)> onPreviewDecodedForTest;
+
     /** Para o autoteste: a árvore mostra só esta pasta, aberta, como se a pessoa clicasse para abrir (nada vai para as
         configurações do usuário). Pasta vazia volta às pastas de verdade. */
     void showOnlyFolderForTest (const juce::File&);
@@ -102,6 +107,7 @@ private:
 
     class Indexer;
     class Lister;
+    class PreviewLoader;
 
     /** O que tem numa pasta aberta (23/12), lido fora da tela: refazer a lista não toca no disco. */
     struct Listing
@@ -131,6 +137,8 @@ private:
     void requestListing (const juce::File& folder, Listing&);
     void listingReady (const juce::File& folder, juce::Array<juce::File> folders, juce::Array<juce::File> files);
     void previewFrame();
+    void startPreview (const juce::File&);
+    void previewDecoded (int generation, const juce::File&, juce::AudioBuffer<float>, double sampleRate);
     void toggle (int row);
     void preview (int row);
     void addToRack (const juce::File&);
@@ -180,6 +188,9 @@ private:
 
     juce::String previewPath;
     bool previewing = false;
+    bool previewLoading = false;   // decodificando fora da tela: a linha já acende
+    int previewGeneration = 0;     // o clique mais novo: o que chega de um anterior é jogado fora
+    std::unique_ptr<PreviewLoader> previewLoader;
     juce::uint32 lastSelectionChange = 0;
 
     IconButton favouritesButton { "Favoritos", Icon::star };

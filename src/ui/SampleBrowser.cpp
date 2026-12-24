@@ -161,17 +161,17 @@ public:
                      reader != nullptr && reader->sampleRate > 0.0 && reader->lengthInSamples > 0)
             {
                 rate = reader->sampleRate;
-                const auto frames = (int) juce::jmin (reader->lengthInSamples, (juce::int64) (maxSeconds * rate));
+                const auto numFrames = (int) juce::jmin (reader->lengthInSamples, (juce::int64) (maxSeconds * rate));
                 const int channels = (int) juce::jlimit (1u, 2u, reader->numChannels);
-                audio.setSize (channels, frames);
+                audio.setSize (channels, numFrames);
                 const int chunk = (int) rate;   // um segundo por vez: entre um e outro, vê se veio um clique mais novo
 
-                for (int pos = 0; pos < frames; pos += chunk)
+                for (int pos = 0; pos < numFrames; pos += chunk)
                 {
                     if (threadShouldExit() || superseded (generation))
                         break;
 
-                    reader->read (&audio, pos, juce::jmin (chunk, frames - pos), pos, true, channels > 1);
+                    reader->read (&audio, pos, juce::jmin (chunk, numFrames - pos), pos, true, channels > 1);
                 }
             }
 

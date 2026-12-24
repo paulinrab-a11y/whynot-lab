@@ -508,7 +508,13 @@ namespace
     {
         volatile LONG threadId;   // a thread a registrar (escrita pelo app antes do pedido)
         char stem[64];            // o nome do registro gravado (escrito pelo vigia antes do "feito"); vazio = não gravou
+        volatile LONG crashCode;  // (24/12) o código da queda, escrito pelo app quando ela começa; 0 = sem queda
     };
+
+    /** (24/12) O prazo do vigia para o app morrer depois que a queda começou. O registro de dentro tem 20 s
+        (writerTimeoutMs); se a thread que caiu morrer antes do TerminateProcess, ninguém encerra o processo e ele
+        fica de pé para sempre. 2 min ainda deixam um .dmp grande terminar num disco lento. */
+    constexpr DWORD watcherDeadlineMs = 120000;
 
     // Tudo pré-alocado em install(): dentro do filtro não se aloca nada.
     struct Global
@@ -944,6 +950,11 @@ namespace
         g.busyThread = thread;
         g.pointers = pointers;
 
+        // o vigia passa a contar o prazo: se este processo não morrer nele, o vigia encerra (runWatcher)
+        if (g.hangView != nullptr)
+            InterlockedExchange (&g.hangView->crashCode, pointers != nullptr && pointers->ExceptionRecord != nullptr
+                                                           ? (LONG) pointers->ExceptionRecord->ExceptionCode : 1);
+
         if (g.writerThread != nullptr && g.requestEvent != nullptr && g.doneEvent != nullptr)
         {
             SetEvent (g.requestEvent);
@@ -1023,9 +1034,9 @@ namespace
             // (31/12) o vigia também grava o registro de uma travada, de fora: lê a pilha e o minidump deste processo
             // sem precisar de nada daqui (a thread parada pode estar com o loader lock ou o heap)
             if (! DuplicateHandle (GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(), &self,
-                                   SYNCHRONIZE | PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE, TRUE, 0)
+                                   SYNCHRONIZE | PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE | PROCESS_TERMINATE, TRUE, 0)
                 && ! DuplicateHandle (GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(), &self,
-                                      SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, TRUE, 0))
+                                      SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, TRUE, 0))
                 return;
 
             SECURITY_ATTRIBUTES inherit { sizeof (SECURITY_ATTRIBUTES), nullptr, TRUE };
@@ -1365,15 +1376,38 @@ int CrashReport::runWatcher (const std::string& handleText, const std::string& p
         const auto process = handles[0];
         const auto pid = (std::uint32_t) std::stoul (pidText);
         DWORD code = 0;
+        DWORD ended = 0;   // (24/12) o prazo, em ms, se foi o vigia que encerrou o app no meio da queda
 
         if (handles.size() == 4)
         {
             auto* shared = static_cast<HangShared*> (MapViewOfFile (handles[3], FILE_MAP_ALL_ACCESS, 0, 0, sizeof (HangShared)));
             copyText (g.version, sizeof (g.version), version.c_str());   // o addFunctionNames confere a versão do .txt
 
+            // shortcut: só para teste o prazo vem da variável WHYNOT_VIGIA_PRAZO_MS (o app não a define)
+            DWORD deadline = watcherDeadlineMs;
+            char deadlineText[16] {};
+
+            if (const auto n = GetEnvironmentVariableA ("WHYNOT_VIGIA_PRAZO_MS", deadlineText, sizeof (deadlineText)); n > 0 && n < sizeof (deadlineText))
+                deadline = (DWORD) std::strtoul (deadlineText, nullptr, 10);
+
             for (const HANDLE waits[2] = { process, handles[1] }; shared != nullptr;)
             {
-                if (WaitForMultipleObjects (2, waits, FALSE, INFINITE) != WAIT_OBJECT_0 + 1)
+                const auto woke = WaitForMultipleObjects (2, waits, FALSE, 1000);
+
+                if (woke == WAIT_TIMEOUT)
+                {
+                    // a queda começou: o app tem o prazo para morrer sozinho, depois o vigia encerra
+                    if (shared->crashCode != 0 && WaitForSingleObject (process, deadline) == WAIT_TIMEOUT
+                        && TerminateProcess (process, (UINT) shared->crashCode))
+                        ended = deadline;
+
+                    if (shared->crashCode != 0)
+                        break;
+
+                    continue;
+                }
+
+                if (woke != WAIT_OBJECT_0 + 1)
                     break;   // o app saiu (ou a espera falhou): segue para o código de saída
 
                 ResetEvent (handles[1]);
@@ -1397,6 +1431,7 @@ int CrashReport::runWatcher (const std::string& handleText, const std::string& p
 
         // o filtro já escreveu o dele (o nome termina com o pid)?
         const auto suffix = "-" + std::to_string (pid) + ".txt";
+        const auto endedNote = "  (o app travou registrando a queda; o vigia o encerrou depois de " + std::to_string (ended / 1000) + " s)\n";
         std::error_code error;
 
         for (std::filesystem::directory_iterator it (folder, error), end; ! error && it != end; it.increment (error))
@@ -1404,7 +1439,12 @@ int CrashReport::runWatcher (const std::string& handleText, const std::string& p
             const auto name = it->path().filename().string();
 
             if (name.size() > suffix.size() && name.compare (name.size() - suffix.size(), suffix.size(), suffix) == 0)
+            {
+                if (ended != 0)
+                    std::ofstream (it->path(), std::ios::binary | std::ios::app) << endedNote;
+
                 return 0;
+            }
         }
 
         SYSTEMTIME t {};
@@ -1423,7 +1463,8 @@ int CrashReport::runWatcher (const std::string& handleText, const std::string& p
         std::filesystem::create_directories (folder, error);
         std::ofstream out (folder / (std::string (stemText) + ".txt"), std::ios::binary);
         out.write (text.data(), (std::streamsize) length);
-        out << "  (o Windows encerrou o processo sem passar pelo registro; o vigia anotou o código: sem pilha e sem dump)\n";
+        out << (ended != 0 ? endedNote
+                           : std::string ("  (o Windows encerrou o processo sem passar pelo registro; o vigia anotou o código: sem pilha e sem dump)\n"));
     }
     catch (...)
     {}
@@ -1673,9 +1714,32 @@ void CrashReport::prune (const std::filesystem::path& folder, std::size_t keep)
 
 void CrashReport::guardThisThreadStack() noexcept
 {
-    ULONG bytes = 64 * 1024;
+    // 64 KB, ou 1/8 da pilha numa thread de pilha pequena (de plugin, por exemplo): a reserva sai do que ela pode usar
+    ULONG_PTR low = 0, high = 0;
+    GetCurrentThreadStackLimits (&low, &high);
+    ULONG bytes = (ULONG) std::min<ULONG_PTR> (64 * 1024, (high - low) / 8);
     SetThreadStackGuarantee (&bytes);
 }
+
+namespace
+{
+    /** (24/12) Toda thread que nasce depois do install() ganha a reserva de pilha. Sem ela, um estouro de pilha
+        fora da thread principal deixava o filtro sem pilha: às vezes o processo morria com 0xC0000005 sem
+        registro nenhum, às vezes travava com o .dmp em 0 KB (visto no CI e aqui, no "stack-thread"). */
+    void NTAPI guardNewThread (PVOID, DWORD reason, PVOID) noexcept
+    {
+        if (reason == DLL_THREAD_ATTACH && g.installed)
+            CrashReport::guardThisThreadStack();
+    }
+}
+
+// a chamada de TLS do executável: o Windows chama a cada thread que nasce, antes do código dela
+#pragma comment (linker, "/INCLUDE:_tls_used")
+#pragma comment (linker, "/INCLUDE:whynotGuardNewThread")
+#pragma const_seg (".CRT$XLW")
+extern "C" extern const PIMAGE_TLS_CALLBACK whynotGuardNewThread;
+extern "C" const PIMAGE_TLS_CALLBACK whynotGuardNewThread = guardNewThread;
+#pragma const_seg ()
 
 std::filesystem::path CrashReport::defaultFolder()
 {

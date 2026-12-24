@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "../model/Project.h"
+#include "../common/SettingsFolder.h"
 
 #include <vector>
 
@@ -185,7 +186,7 @@ inline juce::PropertiesFile::Options viewSettingsOptions()
     juce::PropertiesFile::Options options;
     options.applicationName = "Editores";
     options.filenameSuffix = ".settings";
-    options.folderName = "WHYNOT LAB";
+    options.folderName = settingsFolderName();
     options.osxLibrarySubFolder = "Application Support";
     return options;
 }

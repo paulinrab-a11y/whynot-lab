@@ -10,6 +10,7 @@
 #include "TimingKit.h"
 #include "CpuClock.h"
 #include "../../engine/PreviewPlayer.h"
+#include "../../engine/Mp3Encoder.h"
 #include "../../model/WnlFormat.h"
 #include "../../synth/SynthParams.h"
 #include "../../dsp/FxCatalog.h"
@@ -1064,8 +1065,50 @@ namespace
             PreviewPlayer player;
             auto& formats = app.getEngine().getAudioFileFormatManager().readFormatManager;
             const double t = medianMs (3, [&] (int) { player.play (longFile, formats); player.stop(); });
-            rep.check (true, "prévia de um som de 30 s: decodificar antes de tocar leva "_t + ms (t)
-                                 + (t > 50.0 ? juce::String (" na thread da tela (passa da meta: o AppController::previewFile é do núcleo)"_t) : juce::String()));
+
+            // achado N1 (23/12): um MP3 e um FLAC de 5 min, como os que vêm da internet (a prévia lê os 30 s do começo)
+            const auto fiveMin = folder.getChildFile ("5min.wav"), mp3 = folder.getChildFile ("5min.mp3"), flac = folder.getChildFile ("5min.flac");
+            writeTone (fiveMin, 330.0, 300.0, 44100.0);
+            const bool mp3Ok = mp3EncoderAvailable() && encodeMp3 (fiveMin, mp3, {}).wasOk();
+            bool flacOk = false;
+
+            if (juce::AudioFormatReader* r = formats.createReaderFor (fiveMin))
+            {
+                std::unique_ptr<juce::AudioFormatReader> reader (r);
+                flac.deleteFile();
+                std::unique_ptr<juce::OutputStream> stream (flac.createOutputStream().release());
+                juce::FlacAudioFormat flacFormat;
+                auto w = flacFormat.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (44100.0).withNumChannels (2).withBitsPerSample (16));
+                flacOk = w != nullptr && w->writeFromAudioReader (*reader, 0, -1);
+            }
+
+            const double tMp3 = mp3Ok ? medianMs (3, [&] (int) { player.play (mp3, formats); player.stop(); }) : -1.0;
+            const double tFlac = flacOk ? medianMs (3, [&] (int) { player.play (flac, formats); player.stop(); }) : -1.0;
+            rep.check (true, "prévia (decodificar os 30 s do começo, o que o previewFile faz na thread da tela): WAV de 30 s "_t + ms (t)
+                                 + ", MP3 de 5 min " + (mp3Ok ? ms (tMp3) : juce::String ("sem LAME"))
+                                 + ", FLAC de 5 min " + (flacOk ? ms (tFlac) : juce::String ("não gravou")));
+
+            // agora a tela só pede: o clique volta logo, a leitura chega depois, e o clique de antes é cancelado
+            if (mp3Ok && flacOk)
+            {
+                SampleBrowser browser (app);
+                host.addAndMakeVisible (browser);
+                std::vector<std::pair<juce::File, int>> got;
+                browser.onPreviewDecodedForTest = [&] (const juce::File& f, int samples, double) { got.push_back ({ f, samples }); };
+
+                const auto t0 = nowMs();
+                browser.previewFileForTest (flac);   // a seta passou pelo FLAC e parou no MP3
+                browser.previewFileForTest (mp3);
+                const double click = nowMs() - t0;
+                const bool arrived = pumpUntil ([&] { return ! got.empty(); }, 10000);
+                const double ready = nowMs() - t0;
+                pump (300);   // o FLAC, se não fosse cancelado, chegaria aqui
+
+                rep.check (click <= 50.0 && arrived && got.size() == 1 && got[0].first == mp3 && got[0].second >= (int) (29.0 * 44100.0),
+                           "clicar num MP3 de 5 min segura a tela "_t + ms (click) + " (meta 50 ms; antes " + ms (tMp3)
+                               + "); os 30 s chegam, lidos fora da tela, em " + ms (ready) + ", e o FLAC clicado antes foi cancelado");
+                host.removeChildComponent (&browser);
+            }
         }
 
         // --- Projetos com 200 projetos

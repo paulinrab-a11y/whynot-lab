@@ -342,6 +342,13 @@ float PianoRollGrid::tickToX (double tick) const   { return (float) (keyboardWid
 double PianoRollGrid::xToTick (float x) const      { return scrollTicks + (x - (float) keyboardWidth) / pxPerTick; }
 float PianoRollGrid::keyToY (int key) const        { return (float) (rulerHeight + ((127 - key) - scrollRows) * rowHeight); }
 
+juce::Rectangle<int> PianoRollGrid::keyRowsArea() const
+{
+    const auto area = gridArea();
+    const int top = juce::roundToInt (keyToY (127)), bottom = juce::roundToInt (keyToY (-1));
+    return area.getIntersection ({ area.getX(), top, area.getWidth(), bottom - top });
+}
+
 int PianoRollGrid::yToKey (float y) const
 {
     return juce::jlimit (0, 127, 127 - (int) std::floor ((y - (float) rulerHeight) / rowHeight + scrollRows));
@@ -537,7 +544,17 @@ void PianoRollGrid::scrollToContent()
 void PianoRollGrid::paint (juce::Graphics& g)
 {
     using namespace theme;
-    g.fillAll (colour::background);
+    // o fundo, menos a faixa das teclas na grade: as linhas das teclas cobrem ela inteira, em pixels inteiros (24/12)
+    if (channelOk)
+    {
+        juce::Graphics::ScopedSaveState state (g);
+        g.excludeClipRegion (keyRowsArea());
+        g.fillAll (colour::background);
+    }
+    else
+    {
+        g.fillAll (colour::background);
+    }
 
     if (! channelOk)
     {
@@ -632,21 +649,24 @@ void PianoRollGrid::paintGrid (juce::Graphics& g, juce::Rectangle<int> area)
     // linhas das teclas como no teclado, em qualquer escala (vídeo do produtor, 22/10): a da tecla preta escura e a da
     // branca clara, para quem não lê nota se achar pelo teclado. A escala do projeto fica num fio na beira da grade:
     // as notas dela marcadas e a tônica em laranja, sem trocar o claro e o escuro das linhas.
-    for (int key = bottom; key <= top; ++key)
+    // (24/12) em pixels inteiros: uma linha emenda na outra sem meio pixel misturado, e a faixa das teclas fica coberta
+    // inteira (o paint não pinta o fundo debaixo dela); o retângulo inteiro também é o caminho rápido do JUCE
+    // uma tecla a mais de cada lado: arredondada, a primeira ou a última linha de pixels da área pode ser da vizinha
+    for (int key = juce::jmax (0, bottom - 1); key <= juce::jmin (127, top + 1); ++key)
     {
-        const float y = keyToY (key);
+        const int y0 = juce::roundToInt (keyToY (key)), y1 = juce::roundToInt (keyToY (key - 1));
         g.setColour (isBlackKey (key) ? colour::grid::rowOut : colour::grid::row);
-        g.fillRect (juce::Rectangle<float> ((float) area.getX(), y, (float) area.getWidth(), rowHeight));
+        g.fillRect (area.getX(), y0, area.getWidth(), y1 - y0);
 
         g.setColour (key % 12 == 0 ? colour::line : colour::shade.withAlpha (0.55f));
-        g.fillRect (juce::Rectangle<float> ((float) area.getX(), y + rowHeight - 1.0f, (float) area.getWidth(), 1.0f));
+        g.fillRect (area.getX(), y1 - 1, area.getWidth(), 1);
 
         const bool root = ((key - keyRoot) % 12 + 12) % 12 == 0;
 
         if (root || (! chromatic && inScale (key)))
         {
             g.setColour (root ? colour::signal : colour::textFaint.withAlpha (0.5f));
-            g.fillRect (juce::Rectangle<float> ((float) area.getX(), y + 1.0f, 3.0f, juce::jmax (1.0f, rowHeight - 3.0f)));
+            g.fillRect (area.getX(), y0 + 1, 3, juce::jmax (1, y1 - y0 - 3));
         }
     }
 
@@ -672,7 +692,7 @@ void PianoRollGrid::paintGrid (juce::Graphics& g, juce::Rectangle<int> area)
             case timegrid::Level::fine:  g.setColour (colour::shade.withAlpha (0.3f)); break;
         }
 
-        g.fillRect (tickToX ((double) tick), (float) area.getY(), 1.0f, (float) area.getHeight());
+        g.fillRect (juce::roundToInt (tickToX ((double) tick)), area.getY(), 1, area.getHeight());   // pixel inteiro (24/12)
     }
 
     // depois do fim do padrão: escurecido
@@ -814,6 +834,22 @@ namespace
         g.fillRect (r.getX(), r.getY() + 1, 1, r.getHeight() - 2);
         g.fillRect (r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2);
     }
+
+    /** O contorno de 1 px em quatro retângulos inteiros. O Graphics::drawRect junta os quatro numa lista e pinta por
+        uma tabela de bordas, como um caminho: com 2048 notas selecionadas eram ~1,9 ms por quadro (24/12). */
+    void outlineRect (juce::Graphics& g, juce::Rectangle<int> r)
+    {
+        if (r.getWidth() < 3 || r.getHeight() < 3)
+        {
+            g.fillRect (r);
+            return;
+        }
+
+        g.fillRect (r.getX(), r.getY(), r.getWidth(), 1);
+        g.fillRect (r.getX(), r.getBottom() - 1, r.getWidth(), 1);
+        g.fillRect (r.getX(), r.getY() + 1, 1, r.getHeight() - 2);
+        g.fillRect (r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2);
+    }
 }
 
 void PianoRollGrid::paintNotes (juce::Graphics& g, juce::Rectangle<int> area)
@@ -855,7 +891,8 @@ void PianoRollGrid::paintNotes (juce::Graphics& g, juce::Rectangle<int> area)
         {
             g.setColour (colour::signal.withAlpha (0.5f + 0.5f * ((float) n.velocity / 127.0f)));
 
-            if (crowded) fillChamfered (g, r);
+            if (crowded && isSelected) g.fillRect (r.getSmallestIntegerContainer().reduced (1));   // o contorno por cima cobre a borda
+            else if (crowded) fillChamfered (g, r);
             else         g.fillRoundedRectangle (r, 3.0f);
         }
 
@@ -863,7 +900,7 @@ void PianoRollGrid::paintNotes (juce::Graphics& g, juce::Rectangle<int> area)
         {
             g.setColour (colour::text);
 
-            if (crowded) g.drawRect (r.getSmallestIntegerContainer(), 1);
+            if (crowded) outlineRect (g, r.getSmallestIntegerContainer());
             else         g.drawRoundedRectangle (r.reduced (0.75f), 3.0f, 1.5f);
         }
 

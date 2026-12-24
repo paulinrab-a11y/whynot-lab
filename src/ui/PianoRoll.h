@@ -139,6 +139,7 @@ private:
     float tickToX (double tick) const;
     double xToTick (float x) const;
     float keyToY (int key) const;            // topo da linha da tecla
+    juce::Rectangle<int> keyRowsArea() const;   // a faixa da grade que as linhas das teclas cobrem, em pixels inteiros
     int yToKey (float y) const;
     juce::Rectangle<float> noteBounds (const Note&) const;
     timegrid::Meter meter() const noexcept   { return { stepsPerBeat, stepsPerBar }; }

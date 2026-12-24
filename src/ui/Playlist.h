@@ -232,6 +232,7 @@ private:
     std::map<juce::String, Label> blockLabels, barLabels;
     const Label& labelFor (std::map<juce::String, Label>&, const juce::String&, const juce::Font&);
     std::vector<juce::String> laneSilences;   // o laneSilence de cada raia, uma vez por paint
+    juce::RectangleList<float> noteMarks, silentMarks;   // as notas dos blocos, juntas até o flushNoteMarks
 
     juce::Rectangle<int> gridArea() const;
     juce::Rectangle<int> headerArea() const;
@@ -286,6 +287,7 @@ private:
     Preview buildPreview (const Project&, const Pattern&, const juce::String& onlyChannel = {}) const;
 
     void paintBlock (juce::Graphics&, const Block&, juce::Rectangle<float> clip);
+    void flushNoteMarks (juce::Graphics&);
     void paintTakePiece (juce::Graphics&, const Block&, juce::Rectangle<float> clip);
 
     // takes e comping: as sub-raias dos grupos abertos empurram as raias de baixo

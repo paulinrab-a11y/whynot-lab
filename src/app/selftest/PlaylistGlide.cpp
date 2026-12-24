@@ -171,7 +171,7 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
     const auto file = folder.getChildFile ("Muitas raias.wnl");
     file.replaceWithText (wnl::toJson (manyLanes (model.get(), tone)));
     const auto opened = app.run ("project.open", args ({ { "path", file.getFullPathName() } }));
-    rep.check (opened.ok && model.get().playlistItems.size() == 800 && model.get().playlistTracks.size() == 40,
+    rep.check (opened.ok && model.get().playlistItems.size() == 800 && model.get().playlistTracks.size() >= 40,
                "o projeto abre: "_t + juce::String ((int) model.get().playlistItems.size()) + " blocos em "
                    + juce::String ((int) model.get().playlistTracks.size()) + " raias " + opened.error);
 

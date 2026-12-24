@@ -3,6 +3,7 @@
 #include "AutomationRecording.h"
 #include "../automation/Macros.h"
 #include "../common/FileWrite.h"
+#include "../common/SettingsFolder.h"
 #include "../common/Log.h"
 #include "../dsp/FxCatalog.h"
 #include "../dsp/Master.h"
@@ -92,6 +93,21 @@ namespace
 
 namespace
 {
+    /** O Settings.xml do Tracktion (placa de som, plugins) na pasta de dados: no app é a mesma de sempre
+        (%APPDATA%\\WHYNOT LAB); no autoteste é a pasta dele, e as preferências reais ficam intactas. */
+    struct WhynotPropertyStorage : te::PropertyStorage
+    {
+        explicit WhynotPropertyStorage (const juce::File& folder) : te::PropertyStorage ("WHYNOT LAB"), prefs (folder) {}
+
+        juce::File getAppPrefsFolder() override
+        {
+            prefs.createDirectory();
+            return prefs;
+        }
+
+        const juce::File prefs;
+    };
+
     juce::File chooseDataFolder (const juce::File& requested)
     {
         return requested != juce::File() ? requested
@@ -368,7 +384,7 @@ private:
 AppController::AppController (bool isHeadless, const juce::File& requestedDataFolder)
     : dataFolder (chooseDataFolder (requestedDataFolder)),
       catalog (openCatalog (dataFolder)),
-      engine (std::make_unique<te::PropertyStorage> ("WHYNOT LAB"),
+      engine (std::make_unique<WhynotPropertyStorage> (dataFolder),
               std::make_unique<WhynotUIBehaviour>(),
               std::make_unique<WhynotEngineBehaviour> (isHeadless, *catalog)),
       cache (engine.getAudioFileFormatManager().readFormatManager),
@@ -376,6 +392,9 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
       headless (isHeadless),
       keys (dataFolder.getChildFile ("atalhos.json"))
 {
+    if (requestedDataFolder != juce::File())
+        settingsFolderOverride() = dataFolder.getFullPathName();
+
     keys.load();
 
     engine.getPluginManager().createBuiltInType<WhynotSamplerPlugin>();
@@ -610,7 +629,7 @@ juce::Array<juce::File> AppController::soundFolders() const
     juce::PropertiesFile::Options options;
     options.applicationName = "Navegador";
     options.filenameSuffix = ".settings";
-    options.folderName = "WHYNOT LAB";
+    options.folderName = settingsFolderName();
     options.osxLibrarySubFolder = "Application Support";
 
     if (const auto file = options.getDefaultFile(); file.existsAsFile())

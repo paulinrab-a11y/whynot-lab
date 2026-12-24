@@ -1,0 +1,191 @@
+// Fluidez (23/12): soltar um beat, consolidar num WAV e abrir áudio novo sem parar a tela. Mede quanto tempo a
+// thread da tela fica presa em cada ação, com um beat de 3 minutos (WAV e MP3), e confere que o resultado continua
+// o mesmo: o andamento do beat, o WAV consolidado e um Ctrl+Z só. A meta é menos de 50 ms de tela parada.
+// Dono: frente Fluidez do áudio (fluido-analise-fora-da-tela).
+
+#include "SelfTestKit.h"
+
+#include "../../engine/Mp3Encoder.h"
+
+namespace whynot::selftest
+{
+
+namespace
+{
+    constexpr double screenBudgetMs = 50.0;
+    constexpr double beatBpm = 92.0;   // longe dos 140 do projeto novo: o acerto do andamento aparece
+    constexpr double beatSeconds = 180.0;
+
+    void pump (int ms)   { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
+    double nowMs()       { return juce::Time::getMillisecondCounterHiRes(); }
+
+    /** Um beat de 3 minutos sem o BPM no nome: bumbo em cada tempo, caixa no 2 e no 4, chimbal nos contratempos. */
+    bool writeBeat (const juce::File& file)
+    {
+        constexpr double rate = 48000.0;
+        const int n = (int) (rate * beatSeconds);
+        const double beat = 60.0 / beatBpm;
+        juce::AudioBuffer<float> b (2, n);
+        juce::Random rng (23);
+
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = i / rate;
+            const int k = (int) (t / beat);
+            const double in = t - k * beat;
+            const double kick = std::sin (juce::MathConstants<double>::twoPi * (50.0 + 60.0 * std::exp (-in * 30.0)) * in) * std::exp (-in * 9.0);
+            const double snare = k % 2 == 1 ? (rng.nextFloat() * 2.0f - 1.0f) * std::exp (-in * 25.0) * 0.5 : 0.0;
+            const double offIn = in - beat * 0.5;
+            const double hat = offIn >= 0.0 ? (rng.nextFloat() * 2.0f - 1.0f) * std::exp (-offIn * 80.0) * 0.2 : 0.0;
+            const float v = (float) (0.6 * kick + snare + hat);
+            b.setSample (0, i, v);
+            b.setSample (1, i, v);
+        }
+
+        file.deleteFile();
+        std::unique_ptr<juce::OutputStream> out (file.createOutputStream().release());
+        juce::WavAudioFormat wav;
+        auto w = wav.createWriterFor (out, juce::AudioFormatWriterOptions{}.withSampleRate (rate).withNumChannels (2).withBitsPerSample (24));
+        return w != nullptr && w->writeFromAudioSampleBuffer (b, 0, n);
+    }
+
+    /** Espera (girando a fila de mensagens) até a condição valer ou o prazo acabar. */
+    bool waitFor (const std::function<bool()>& done, int timeoutMs)
+    {
+        const auto until = nowMs() + timeoutMs;
+
+        while (! done() && nowMs() < until)
+            pump (20);
+
+        return done();
+    }
+
+    juce::String ms (double v)   { return juce::String (v, 1) + " ms"; }
+
+    /** O gesto de soltar um arquivo na playlist, como o Playlist::filesDropped faz: o bloco, o SONG e o andamento
+        (audio.matchBpm e audio.warpToProject com auto), tudo num passo de desfazer. Devolve o tempo de tela parada. */
+    double dropBeat (AppController& app, const juce::File& file, double& addMs)
+    {
+        const auto t0 = nowMs();
+        CommandRegistry::ScopedGesture gesture (app.getCommands(), "Colocar áudio na playlist"_t);
+        const auto added = app.run ("playlist.addItem", args ({ { "path", file.getFullPathName() }, { "track", 1 }, { "start", 0 } }));
+        addMs = nowMs() - t0;
+        const auto item = added.value["item"].toString();
+
+        if (! app.getModel().get().songMode)
+            app.run ("transport.setSongMode", args ({ { "on", true } }));
+
+        const auto matched = app.run ("audio.matchBpm", args ({ { "item", item }, { "auto", true } }));
+
+        if (matched.ok && ! (bool) matched.value["applied"])
+            app.run ("audio.warpToProject", args ({ { "item", item }, { "auto", true } }));
+
+        return nowMs() - t0;
+    }
+
+    bool tempoFound (double bpm)   { return std::abs (bpm - 140.0) > 0.5 && bpm >= 40.0 && bpm <= 200.0; }
+}
+
+void runAudioOffUiSelfTest (SelfTestContext& ctx)
+{
+    auto& rep = ctx.rep;
+    auto& app = ctx.app;
+    auto& model = ctx.model;
+    rep.section ("Fluidez: soltar beat, consolidar e abrir áudio sem parar a tela (23/12)"_t);
+
+    const auto folder = ctx.work.getChildFile ("fluidez-audio");
+    folder.deleteRecursively();
+    folder.createDirectory();
+    const auto wav = folder.getChildFile ("beat sem andamento.wav");
+    const auto mp3 = folder.getChildFile ("beat sem andamento mp3.mp3");
+    Mp3Settings mp3Settings;
+    mp3Settings.title = "beat";
+    const bool made = writeBeat (wav) && encodeMp3 (wav, mp3, mp3Settings).wasOk();
+    rep.check (made, "beat de 3 min a "_t + juce::String (beatBpm, 0) + " BPM em WAV e em MP3, sem o andamento no nome");
+
+    if (! made)
+        return;
+
+    // como no app com janela: o sample novo carrega numa thread (sem janela o autoteste decodifica na hora)
+    app.getProjector().setAsyncSampleLoads (true);
+
+    // 1) soltar o beat num projeto vazio: o andamento vem da análise (o nome não diz)
+    for (const auto& file : { wav, mp3 })
+    {
+        const auto kind = file.hasFileExtension ("mp3") ? juce::String ("MP3") : juce::String ("WAV");
+        app.run ("project.new");
+        double addMs = 0.0;
+        const double frozen = dropBeat (app, file, addMs);
+        rep.lines.add ("  tela parada ao soltar o beat ("_t + kind + " de 3 min): " + ms (frozen) + "; só o playlist.addItem: " + ms (addMs));
+        rep.check (frozen < screenBudgetMs, "soltar o beat em "_t + kind + " para a tela menos de 50 ms (" + ms (frozen) + ")");
+
+        const bool found = waitFor ([&] { return tempoFound (model.get().bpm); }, 30000);
+        rep.check (found && model.get().playlistItems.size() == 1,
+                   kind + ": o projeto vai para o andamento do beat ("_t + juce::String (model.get().bpm, 2) + " BPM)");
+
+        app.run ("edit.undo");
+        rep.check (model.get().playlistItems.empty() && std::abs (model.get().bpm - 140.0) < 0.01,
+                   kind + ": um Ctrl+Z tira o beat e volta os 140 BPM"_t);
+    }
+
+    // 2) consolidar num WAV: três pedaços do beat numa raia viram um arquivo só
+    {
+        app.run ("project.new");
+        juce::Array<juce::var> pieces;
+
+        for (int k = 0; k < 3; ++k)
+        {
+            const auto added = app.run ("playlist.addItem", args ({ { "path", wav.getFullPathName() }, { "track", 1 },
+                                                                    { "start", k * 16 * ticksPerBeat }, { "length", 16 * ticksPerBeat },
+                                                                    { "offsetSeconds", k * 10.0 } }));
+            pieces.add (added.value["item"]);
+        }
+
+        const int stepsBefore = (int) model.get().playlistItems.size();
+        const auto t0 = nowMs();
+        const auto started = app.run ("audio.consolidate", args ({ { "items", pieces }, { "background", true } }));
+        const double frozen = nowMs() - t0;
+        rep.lines.add ("  tela parada ao consolidar 3 blocos (48 tempos do beat): "_t + ms (frozen));
+        rep.check (started.ok && frozen < screenBudgetMs, "consolidar para a tela menos de 50 ms ("_t + ms (frozen) + ")");
+
+        auto consolidated = [&]
+        {
+            const auto& items = model.get().playlistItems;
+            return items.size() == 1 && items.front().file.contains ("_consolidado");
+        };
+
+        rep.check (stepsBefore == 3 && waitFor (consolidated, 60000) && juce::File (model.get().playlistItems.front().file).existsAsFile(),
+                   "os 3 blocos viram um bloco só, com o WAV consolidado ao lado do beat"_t);
+
+        app.run ("edit.undo");
+        rep.check ((int) model.get().playlistItems.size() == 3, "um Ctrl+Z volta os 3 blocos"_t);
+    }
+
+    // 3) abrir áudio novo: cada arquivo, ainda não visto, num bloco
+    {
+        app.run ("project.new");
+        const auto copyWav = folder.getChildFile ("outro beat.wav");
+        const auto copyMp3 = folder.getChildFile ("outro beat.mp3");
+        wav.copyFileTo (copyWav);
+        mp3.copyFileTo (copyMp3);
+
+        for (const auto& file : { copyWav, copyMp3 })
+        {
+            const auto t0 = nowMs();
+            const auto added = app.run ("playlist.addItem", args ({ { "path", file.getFullPathName() }, { "track", 1 }, { "start", 0 } }));
+            const double frozen = nowMs() - t0;
+            const auto* item = model.get().findItem (added.value["item"].toString());
+            const double seconds = item != nullptr ? item->length / (double) ticksPerBeat * 60.0 / model.get().bpm : 0.0;
+            rep.lines.add ("  tela parada ao abrir "_t + file.getFileName() + ": " + ms (frozen));
+            rep.check (added.ok && frozen < screenBudgetMs, "abrir "_t + file.getFileName() + " para a tela menos de 50 ms (" + ms (frozen) + ")");
+            rep.check (waitFor ([&] { const auto* i = model.get().findItem (added.value["item"].toString());
+                                      return i != nullptr && std::abs (i->length / (double) ticksPerBeat * 60.0 / model.get().bpm - beatSeconds) < 0.1; }, 30000),
+                       file.getFileName() + ": o bloco cobre os 3 minutos do arquivo ("_t + juce::String (seconds, 1) + " s logo ao abrir)");
+        }
+    }
+
+    app.run ("project.new");
+    app.getProjector().setAsyncSampleLoads (false);
+}
+
+} // namespace whynot::selftest

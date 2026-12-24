@@ -266,6 +266,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runMeterTunerSelfTest (ctx);
     runAutomationCaptureSelfTest (ctx);
     runThreadStopSelfTest (ctx);
+    runAudioOffUiSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

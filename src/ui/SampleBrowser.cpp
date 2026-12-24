@@ -25,6 +25,79 @@ namespace
 }
 
 //==============================================================================
+/** Lê o que tem numa pasta (as subpastas e os sons), fora da tela (23/12). Antes, abrir uma pasta e refazer a lista
+    (cada letra da busca, cada estrela, cada BPM lido) liam o disco na thread da tela: com milhares de sons, trancos. */
+class SampleBrowser::Lister : public juce::Thread
+{
+public:
+    explicit Lister (juce::Component::SafePointer<SampleBrowser> ownerToNotify)
+        : juce::Thread ("WHYNOT pastas de sons"), owner (ownerToNotify)
+    {
+    }
+
+    void request (const juce::File& folder)
+    {
+        {
+            const juce::ScopedLock sl (lock);
+            queue.addIfNotAlreadyThere (folder);
+        }
+
+        notify();
+    }
+
+    void run() override
+    {
+        while (! threadShouldExit())
+        {
+            juce::File folder;
+
+            {
+                const juce::ScopedLock sl (lock);
+
+                if (! queue.isEmpty())
+                    folder = queue.removeAndReturn (0);
+            }
+
+            if (folder == juce::File())
+            {
+                wait (-1);
+                continue;
+            }
+
+            juce::Array<juce::File> folders, files;
+
+            // o "escondido" vem junto da leitura da pasta: nada de perguntar ao disco arquivo por arquivo
+            for (const auto& entry : juce::RangedDirectoryIterator (folder, false, "*", juce::File::findDirectories))
+                if (! entry.isHidden())
+                    folders.add (entry.getFile());
+
+            for (const auto& entry : juce::RangedDirectoryIterator (folder, false, treeWildcard, juce::File::findFiles))
+            {
+                if (threadShouldExit())
+                    return;
+
+                if (! entry.isHidden())
+                    files.add (entry.getFile());
+            }
+
+            std::sort (folders.begin(), folders.end(), byName);
+            std::sort (files.begin(), files.end(), byName);
+
+            juce::MessageManager::callAsync ([target = owner, folder, folders = std::move (folders), files = std::move (files)]() mutable
+            {
+                if (target != nullptr)
+                    target->listingReady (folder, std::move (folders), std::move (files));
+            });
+        }
+    }
+
+private:
+    juce::Component::SafePointer<SampleBrowser> owner;
+    juce::CriticalSection lock;
+    juce::Array<juce::File> queue;
+};
+
+//==============================================================================
 /** Lê todas as pastas em segundo plano e devolve a lista de sons para a busca. */
 class SampleBrowser::Indexer : public juce::Thread
 {
@@ -146,6 +219,9 @@ SampleBrowser::~SampleBrowser()
 
     if (indexer != nullptr)
         whynot::stopThreadWithoutKilling (*indexer, 3000);
+
+    if (lister != nullptr)
+        whynot::stopThreadWithoutKilling (*lister, 3000);
 
     list.setModel (nullptr);
 }
@@ -383,10 +459,21 @@ void SampleBrowser::rebuildRows()
 
 void SampleBrowser::appendChildren (const juce::File& folder, int depth)
 {
-    auto folders = folder.findChildFiles (juce::File::findDirectories, false);
-    auto files = folder.findChildFiles (juce::File::findFiles, false, treeWildcard);
-    std::sort (folders.begin(), folders.end(), byName);
-    std::sort (files.begin(), files.end(), byName);
+    // o conteúdo vem da leitura fora da tela; na primeira vez a linha avisa, e a lista se refaz quando ele chega.
+    // Uma pasta lida de novo (aberta outra vez, o painel reaberto) mostra a leitura de antes enquanto isso.
+    auto& listing = listings[folder.getFullPathName()];   // as referências do std::map sobrevivem às pastas de dentro
+
+    if (! listing.ready || listing.stale)
+        requestListing (folder, listing);
+
+    if (! listing.ready)
+    {
+        rows.push_back ({ Kind::hint, {}, "Lendo a pasta..."_t, {}, depth });
+        return;
+    }
+
+    const auto& folders = listing.folders;
+    const auto& files = listing.files;
 
     if (folders.isEmpty() && files.isEmpty())
     {
@@ -398,9 +485,6 @@ void SampleBrowser::appendChildren (const juce::File& folder, int depth)
 
     for (auto& f : folders)
     {
-        if (f.isHidden())
-            continue;
-
         rows.push_back ({ Kind::folder, f, f.getFileName(), {}, depth });
 
         if (depth < 12 && expanded.count (f.getFullPathName()) > 0)
@@ -408,8 +492,36 @@ void SampleBrowser::appendChildren (const juce::File& folder, int depth)
     }
 
     for (auto& f : files)
-        if (! f.isHidden())
-            rows.push_back ({ Kind::file, f, f.getFileNameWithoutExtension(), f.getFileExtension().substring (1).toUpperCase(), depth });
+        rows.push_back ({ Kind::file, f, f.getFileNameWithoutExtension(), f.getFileExtension().substring (1).toUpperCase(), depth });
+}
+
+void SampleBrowser::requestListing (const juce::File& folder, Listing& listing)
+{
+    if (listing.requested)
+        return;
+
+    listing.requested = true;
+
+    if (lister == nullptr)
+    {
+        lister = std::make_unique<Lister> (juce::Component::SafePointer<SampleBrowser> (this));
+        lister->startThread (juce::Thread::Priority::normal);
+    }
+
+    lister->request (folder);
+}
+
+void SampleBrowser::listingReady (const juce::File& folder, juce::Array<juce::File> folders, juce::Array<juce::File> files)
+{
+    auto& listing = listings[folder.getFullPathName()];
+    const bool same = listing.ready && listing.folders == folders && listing.files == files;
+    listing.folders = std::move (folders);
+    listing.files = std::move (files);
+    listing.ready = true;
+    listing.stale = listing.requested = false;
+
+    if (! same)
+        rebuildRows();
 }
 
 void SampleBrowser::appendFavourites()
@@ -540,9 +652,16 @@ void SampleBrowser::toggle (int row)
     const auto key = rows[(size_t) row].file.getFullPathName();
 
     if (expanded.count (key) > 0)
+    {
         expanded.erase (key);
+    }
     else
+    {
         expanded.insert (key);
+
+        if (auto it = listings.find (key); it != listings.end())
+            it->second.stale = true;   // abriu de novo: lê outra vez (mostrando a de antes enquanto isso)
+    }
 
     saveSettings();
     rebuildRows();
@@ -897,7 +1016,9 @@ void SampleBrowser::preview (int row)
     {
         previewPath = file.getFullPathName();
         previewing = true;
-        startTimerHz (15);
+
+        if (! frames.isActive())
+            startTimerHz (15);   // sem quadros da tela (fora da janela, autoteste)
     }
     else if (onStatus)
     {
@@ -905,6 +1026,12 @@ void SampleBrowser::preview (int row)
     }
 
     list.repaint();
+}
+
+void SampleBrowser::previewFrame()
+{
+    if (previewing)
+        timerCallback();
 }
 
 void SampleBrowser::timerCallback()
@@ -1423,7 +1550,10 @@ void SampleBrowser::visibilityChanged()
 {
     if (isVisible())
     {
-        // a pasta pode ter mudado enquanto o painel estava fechado
+        // a pasta pode ter mudado enquanto o painel estava fechado: tudo é lido de novo, fora da tela
+        for (auto& [path, listing] : listings)
+            listing.stale = true;
+
         rebuildRoots();
         rebuildRows();
         startIndexing();

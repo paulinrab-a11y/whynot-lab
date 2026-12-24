@@ -1400,7 +1400,7 @@ void ProjectsView::playRow (int row, bool otherDeck)
 
     deck->refresh();
     list.repaint();
-    startTimerHz (30);
+    startDeckFrames();
 }
 
 void ProjectsView::switchDeck()
@@ -1441,12 +1441,28 @@ void ProjectsView::changeListenerCallback (juce::ChangeBroadcaster*)
     repaint();
 
     if (lib != nullptr && lib->isDeckPlaying())
+        startDeckFrames();
+}
+
+void ProjectsView::startDeckFrames()
+{
+    deckRunning = true;
+
+    if (! frames.isActive())
         startTimerHz (30);
 }
 
 void ProjectsView::timerCallback()
 {
-    // a agulha anda enquanto o deck toca; parado, o timer descansa
+    if (frames.isActive())
+        stopTimer();   // os quadros da tela chegaram: eles andam a agulha
+    else
+        deckFrame();
+}
+
+void ProjectsView::deckFrame()
+{
+    // a agulha anda enquanto o deck toca; parado, o quadro descansa
     deck->repaint();
 
     if (lib != nullptr)
@@ -1458,6 +1474,7 @@ void ProjectsView::timerCallback()
     if (lib == nullptr || ! lib->isDeckPlaying())
     {
         deck->refresh();
+        deckRunning = false;
         stopTimer();
     }
 }

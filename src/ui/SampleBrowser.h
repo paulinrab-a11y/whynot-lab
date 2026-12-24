@@ -7,6 +7,8 @@
 #include "FavoriteStar.h"
 #include "../engine/SoundInfo.h"
 
+#include "Fluid.h"
+#include <map>
 #include <set>
 
 namespace whynot
@@ -99,6 +101,14 @@ private:
     };
 
     class Indexer;
+    class Lister;
+
+    /** O que tem numa pasta aberta (23/12), lido fora da tela: refazer a lista não toca no disco. */
+    struct Listing
+    {
+        juce::Array<juce::File> folders, files;   // já em ordem e sem os escondidos
+        bool ready = false, stale = false, requested = false;
+    };
 
     // juce::ListBoxModel
     int getNumRows() override;
@@ -118,6 +128,9 @@ private:
     void rebuildRoots();
     void rebuildRows();
     void appendChildren (const juce::File& folder, int depth);
+    void requestListing (const juce::File& folder, Listing&);
+    void listingReady (const juce::File& folder, juce::Array<juce::File> folders, juce::Array<juce::File> files);
+    void previewFrame();
     void toggle (int row);
     void preview (int row);
     void addToRack (const juce::File&);
@@ -153,6 +166,8 @@ private:
     juce::StringArray extraFolders;
     std::set<juce::String> expanded;
     std::vector<Node> rows;
+    std::map<juce::String, Listing> listings;   // pelo caminho da pasta
+    std::unique_ptr<Lister> lister;
 
     juce::Array<juce::File> index;
     std::vector<soundtags::Tags> indexTags;     // o tipo, o BPM e o tom de cada som do índice, pelo nome e pela pasta
@@ -180,6 +195,9 @@ private:
     juce::ListBox list { "sons", this };
     favui::RowHover hover { list };
     std::unique_ptr<juce::FileChooser> chooser;
+
+    // o fim da prévia apaga o laranja do som no próximo quadro da tela (o Timer de 15 Hz fica de reserva, sem janela)
+    fluid::FrameClock frames { *this, [this] (double, double) { previewFrame(); } };
 
     static constexpr int headerHeight = theme::metric::toolbar, footerHeight = 66, rowHeight = 28, indent = 14;
     static constexpr int maxResults = 500, maxIndexed = 50000;

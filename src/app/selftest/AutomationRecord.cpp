@@ -481,14 +481,14 @@ void runAutomationRecordSelfTest (SelfTestContext& ctx)
         gain.track = rack;
         gain.insert = eq;
         gain.param = "highGain";
-        const auto* m = model.get().findMixer (rack);
-        const float macro = m != nullptr && ! m->macros.empty() ? m->macros[0].value : -1.0f;
+        const auto* rackMixer = model.get().findMixer (rack);
+        const float macro = rackMixer != nullptr && ! rackMixer->macros.empty() ? rackMixer->macros[0].value : -1.0f;
         float db = -99.0f;
 
-        if (m != nullptr)
-            for (auto& ins : m->inserts)
-                if (ins.id == eq && ins.params.count ("highGain") > 0)
-                    db = ins.params.at ("highGain");
+        if (rackMixer != nullptr)
+            for (auto& slot : rackMixer->inserts)
+                if (slot.id == eq && slot.params.count ("highGain") > 0)
+                    db = slot.params.at ("highGain");
 
         rep.check (mapped && recorder->lapsWritten() == lapsBefore + 1 && model.get().laneFor (gain) != nullptr && std::abs (db) < 0.01f
                        && std::abs (macro) < 1.0e-4f,

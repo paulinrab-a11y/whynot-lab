@@ -5,6 +5,7 @@
 #include "ProjectLibrary.h"
 #include "../commands/CommandRegistry.h"
 #include "../ui/Controls.h"
+#include "../ui/Fluid.h"
 
 namespace whynot
 {
@@ -73,6 +74,8 @@ private:
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
+    void startDeckFrames();
+    void deckFrame();
 
     const library::ProjectLibrary::Item* itemAt (int row) const;
     const library::ProjectLibrary::Row* rowAt (int row) const;
@@ -101,6 +104,12 @@ private:
     std::unique_ptr<Sidebar> sidebar;
     juce::Viewport sidebarViewport;   // a barra lateral rola quando há muitas tags, pastas ou combos
     juce::TextEditor search;
+
+    // a agulha do deck anda a cada quadro da tela (VBlank, 23/12); o Timer de 30 Hz, que no Windows chega em 31 ou
+    // 47 ms, fica de reserva para quando não há tela. Parado, o quadro não faz nada.
+    bool deckRunning = false;
+    int searchGeneration = 0;   // a busca espera 150 ms sem tecla (dentro de um combo, refazer a lista lê os .wnl)
+    fluid::FrameClock frames { *this, [this] (double, double) { if (deckRunning) deckFrame(); } };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ProjectsView)
 };

@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "Controls.h"
+#include "Fluid.h"
 #include "../common/Text.h"
 
 namespace whynot
@@ -41,7 +42,8 @@ private:
     void refreshRecordNote();
     void updateSize();
     void refreshGuide();                 // o assistente: a placa, o microfone e os passos
-    void timerCallback() override;       // o medidor com alvo (30 vezes por segundo)
+    void timerCallback() override;       // reserva do medidor sem quadros da tela (30 vezes por segundo)
+    void meterFrame (double dt);         // o medidor com alvo, a cada quadro da tela
     int recordSectionHeight() const;
     int midiSectionHeight() const;
 
@@ -65,13 +67,15 @@ private:
     IconButton applyGuide { "Aplicar", Icon::check, "Aplicar: entrada 1 mono" };
     int guideHeight = 112;   // a área dos passos: acompanha o texto (refreshGuide)
     float meterDb = -100.0f, meterHoldDb = -100.0f;
-    int meterHoldTicks = 0;
+    double meterHoldSeconds = 0.0;
+    float paintedDb = -100.0f, paintedHoldDb = -100.0f;
     juce::Rectangle<int> meterArea;
 
     std::vector<std::unique_ptr<juce::ToggleButton>> midiToggles;
     juce::StringArray midiIds;
     IconButton rescanButton { "Procurar", Icon::search, "Procurar de novo" };
     juce::ToggleButton typing { "Teclado do computador toca o canal escolhido (Ctrl+T)" };
+    fluid::FrameClock frames { *this, [this] (double, double dt) { meterFrame (dt); } };   // por último: sai primeiro
 
     static constexpr int rowHeight = 30;
     static constexpr int recordRow = 40, labelWidth = 150;

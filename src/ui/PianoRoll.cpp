@@ -274,8 +274,11 @@ void PianoRollGrid::setPlayhead (double ticks)
 
 void PianoRollGrid::followPlayhead (bool started)
 {
-    // roda a cada quadro (animateFrame): só contas, nada de alocação. O mouse apertado na grade é um gesto de edição.
-    const auto r = follower.step (playhead, started, isMouseButtonDown(), scrollTicks, (double) pxPerTick,
+    takeScrollBars();
+
+    // roda a cada quadro (animateFrame): só contas, nada de alocação. O mouse apertado na grade é um gesto de edição;
+    // apertado numa barra de rolagem (true: conta os filhos), a tela também não foge da mão.
+    const auto r = follower.step (playhead, started, isMouseButtonDown (true), scrollTicks, (double) pxPerTick,
                                   gridArea().getWidth() / (double) pxPerTick);
 
     if (r.stateChanged && onFollowChanged)
@@ -498,8 +501,17 @@ void PianoRollGrid::clampScroll()
     scrollTicks = juce::jlimit (0.0, juce::jmax (0.0, contentTicks() - visibleTicks), scrollTicks);
 }
 
+void PianoRollGrid::takeScrollBars()
+{
+    // A barra avisa por mensagem, depois. Sem buscar antes, o quadro que mexe na vista escrevia a posição velha por
+    // cima e aquele passo do arrasto sumia (o mesmo da playlist, 79d8c22).
+    hScroll.handleUpdateNowIfNeeded();
+    vScroll.handleUpdateNowIfNeeded();
+}
+
 void PianoRollGrid::updateScrollBars()
 {
+    takeScrollBars();
     const juce::ScopedValueSetter<bool> guard (updatingScrollBars, true);
     const auto g = gridArea();
     vScroll.setRangeLimits (0.0, 128.0, juce::dontSendNotification);

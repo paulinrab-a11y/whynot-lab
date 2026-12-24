@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "../common/SettingsFolder.h"
 #include "DeviceSettings.h"
 #include "DeviceWatch.h"
 #include "NoteNames.h"
@@ -96,7 +97,7 @@ MainComponent::MainComponent (AppController& a)
     juce::PropertiesFile::Options options;
     options.applicationName = "WHYNOT LAB";
     options.filenameSuffix = ".settings";
-    options.folderName = "WHYNOT LAB";
+    options.folderName = settingsFolderName();
     options.osxLibrarySubFolder = "Application Support";
     settings = std::make_unique<juce::PropertiesFile> (options);
 

@@ -4,6 +4,7 @@
 #include "ControlPolicy.h"
 #include "../app/AppController.h"
 #include "../common/Text.h"
+#include "../common/SettingsFolder.h"
 #include "../model/WnlFormat.h"
 
 namespace whynot::control
@@ -71,7 +72,7 @@ namespace
         juce::PropertiesFile::Options options;
         options.applicationName = "Navegador";
         options.filenameSuffix = ".settings";
-        options.folderName = "WHYNOT LAB";
+        options.folderName = settingsFolderName();
         options.osxLibrarySubFolder = "Application Support";
 
         const auto file = options.getDefaultFile();

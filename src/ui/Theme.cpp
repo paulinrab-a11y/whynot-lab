@@ -1,5 +1,6 @@
 #include "Theme.h"
 #include "WhynotAssets.h"
+#include "../common/SettingsFolder.h"
 
 namespace whynot::theme
 {
@@ -841,7 +842,7 @@ ColourScheme savedScheme()
     juce::PropertiesFile::Options options;
     options.applicationName = "WHYNOT LAB";
     options.filenameSuffix = ".settings";
-    options.folderName = "WHYNOT LAB";
+    options.folderName = settingsFolderName();
     options.osxLibrarySubFolder = "Application Support";
     juce::PropertiesFile settings (options);
     return schemeFromKey (settings.getValue ("theme")).value_or (ColourScheme::whynot);

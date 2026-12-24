@@ -65,8 +65,14 @@ void runPluginsSelfTest (SelfTestContext& ctx)
                 if (entry["file"].toString().contains ("WHYNOT Teste Trava")) hangReason = entry["reason"];
             }
 
-            // o plugin escreve no endereço 0: acesso inválido no Windows (0xC0000005) e no Mac (SIGSEGV pelo _exit do filho)
-            rep.check (crashReason.contains ("acesso inválido"_t), "plugin que quebra ao ser lido fica bloqueado: "_t + crashReason);
+            // o plugin escreve no endereço 0. No Windows o __try do findTypesGuarded apanha o acesso inválido e o filho
+            // sai com 3; no Mac o filho sai pelo _exit (128 + SIGSEGV) do runPluginScanChild.
+           #if JUCE_WINDOWS
+            const auto expectedReason = "exceção dentro do plugin"_t;
+           #else
+            const auto expectedReason = "acesso inválido à memória"_t;
+           #endif
+            rep.check (crashReason.contains (expectedReason), "plugin que quebra ao ser lido fica bloqueado: "_t + crashReason);
             rep.check (hangReason.contains ("não respondeu"_t), "plugin que trava fica bloqueado por tempo: "_t + hangReason);
 
             const auto t1 = juce::Time::getMillisecondCounterHiRes();

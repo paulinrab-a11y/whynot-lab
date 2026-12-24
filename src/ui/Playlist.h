@@ -58,6 +58,7 @@ public:
     /** Leva 53: a memória das imagens dos blocos iguais. */
     size_t getPictureBytes() const noexcept   { return pictureBytes; }
     size_t pictureLimit = 64 * 1024 * 1024;   // passou disto, o quadro seguinte recomeça só com os blocos à vista
+    int widestPicture = 4096;   // px da tela: mais largo que isto desenha nota por nota (0 = sempre, para o autoteste comparar)
 
     /** Seguir a reprodução: tocando, quando a agulha sai da vista a tela pula uma página (TimelineFollow.h).
         Rolar ou dar zoom desliga sozinho até tocar de novo ou ligar aqui; a escolha do usuário fica gravada. */

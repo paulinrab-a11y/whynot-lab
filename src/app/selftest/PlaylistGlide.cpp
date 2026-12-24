@@ -5,6 +5,7 @@
 // - um quadro inteiro (andar e pintar 1920x1080) custa bem menos do que desenhar as notas à vista uma a uma. A meta é
 //   8 ms, só no relatório: com o PC cheio o mesmo código deu de 5,9 a 14,4 ms (24/12), mesmo contando ciclos da thread.
 
+#include "CpuClock.h"
 #include "SelfTestKit.h"
 #include "TimingKit.h"
 #include "../../model/WnlFormat.h"
@@ -218,7 +219,39 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         rep.check (empty == 39, "as notas dos blocos saem nítidas: "_t + juce::String (empty) + " de 78 colunas vazias (certo: 39)");
     }
 
+    // e iguais às desenhadas uma a uma, também com a escala do monitor em 125, 150 e 200 % (o miolo da raia 1, compassos 1 a 7)
+    for (const float scale : { 1.0f, 1.25f, 1.5f, 2.0f })
+    {
+        auto shot = [&] (int widest)
+        {
+            const juce::Image image (juce::Image::ARGB, 1920, 1080, true, juce::NativeImageType());
+            const juce::ScopedValueSetter<int> limit (grid.widestPicture, widest);
+            {
+                juce::Graphics g (image);
+                g.addTransform (juce::AffineTransform::scale (scale));
+                grid.paintEntireComponent (g, true);
+            }
+            return image;
+        };
+        const auto asPicture = shot (grid.widestPicture), oneByOne = shot (0);
+        const juce::Image::BitmapData a (asPicture, juce::Image::BitmapData::readOnly), b (oneByOne, juce::Image::BitmapData::readOnly);
+        const auto area = (juce::Rectangle<float> (150.0f, 48.0f, 7.0f * 96.0f, 30.0f) * scale).toNearestInt();
+        double sum = 0.0;
+
+        for (int y = area.getY(); y < area.getBottom(); ++y)
+            for (int x = area.getX(); x < area.getRight(); ++x)
+                sum += std::abs ((int) a.getPixelColour (x, y).getGreen() - (int) b.getPixelColour (x, y).getGreen());
+
+        const double mean = sum / (area.getWidth() * area.getHeight());
+        rep.check (mean < 1.0, "monitor a "_t + juce::String (juce::roundToInt (scale * 100.0f)) + " %: a imagem difere das notas uma a uma em "_t
+                                   + juce::String (mean, 2) + " de 255, na média"_t);
+    }
+
+    for (int i = 0; i < 3; ++i)
+        paint (all);
+
     // ---- o custo de um quadro
+    const auto busy0 = machineBusyMs(), wall0 = juce::Time::getMillisecondCounterHiRes();
     const auto still = costOf (30, cyclesPerMs, [&] (int) { paint (all); });
     const auto scroll = costOf (60, cyclesPerMs, [&] (int i) { if (i % 6 == 0) wheel (grid, i < 30 ? -1.0f : 1.0f, none); grid.animate (frame60); paint (all); });
     const auto zoom = costOf (60, cyclesPerMs, [&] (int i) { if (i % 6 == 0) wheel (grid, i < 30 ? 1.0f : -1.0f, ctrl); grid.animate (frame60); paint (all); });
@@ -236,9 +269,11 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         for (int i = 0; i < 340 * 96; ++i)
             g.fillRect (150.0f + (float) (i % 290) * 6.0f, 48.0f + (float) (i / 290) * 8.7f, 3.0f, 1.5f);
     });
+    const double load = 100.0 * (machineBusyMs() - busy0)
+                        / juce::jmax (1.0, (juce::Time::getMillisecondCounterHiRes() - wall0) * juce::SystemStats::getNumCpus());
     const double worst = juce::jmax (still.best, scroll.best, zoom.best);
     rep.check (worst < oneByOne.best * 0.6, "rolar, dar zoom e pintar a tela inteira: "_t + ms (worst) + " por quadro (meta "_t + ms (frameBudgetMs)
-                                                + "), contra "_t + ms (oneByOne.best) + " só das notas uma a uma"_t);
+                                                + ", com a máquina a "_t + juce::String (juce::roundToInt (load)) + " %), contra "_t + ms (oneByOne.best) + " só das notas uma a uma"_t);
 
     // ---- a imagem dos blocos iguais: refaz com o tema e a escala do monitor, e não cresce sem fim
     {

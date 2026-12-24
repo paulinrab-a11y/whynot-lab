@@ -2144,7 +2144,7 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                 const juce::Point<float> origin (std::floor (body.getX() * scale) / scale, std::floor (body.getY() * scale) / scale);
                 const int w = (int) std::ceil (body.getWidth() * scale) + 1, h = (int) std::ceil (body.getHeight() * scale) + 1;
 
-                if (w > 4096)   // shortcut: bloco mais largo que duas telas desenha nota por nota; dividir em pedaços se pesar
+                if (w > widestPicture)   // shortcut: bloco mais largo que duas telas desenha nota por nota; dividir em pedaços se pesar
                 {
                     clipToBody();
                     drawNotes (g, g.getClipBounds().toFloat());

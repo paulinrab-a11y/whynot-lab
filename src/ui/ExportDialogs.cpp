@@ -717,9 +717,13 @@ void ExportDialog::showProgress (bool on)
 void ExportDialog::timerCallback()
 {
     const auto status = app.run ("export.status").value;
-    progressValue = (double) status["progress"];
-    stage = status["stage"].toString();
-    repaint();
+    progressValue = (double) status["progress"];   // a barra lê e se repinta sozinha, com a animação dela
+
+    if (const auto now = status["stage"].toString(); now != stage)
+    {
+        stage = now;
+        repaint();   // o resumo mostra a etapa
+    }
 
     if (! (bool) status["finished"])
         return;

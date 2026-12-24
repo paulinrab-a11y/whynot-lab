@@ -604,6 +604,13 @@ if(APPLE)
     target_compile_definitions(whynot_lab PRIVATE JUCE_PLUGINHOST_AU=1)
 endif()
 
+# Fluidez no Mac: o CoreGraphics padrão junta tudo o que sujou num quadro num retângulo só. A agulha no meio,
+# o transporte no topo e os medidores do mixer viram a janela inteira, repintada a cada VBlank (60 ou 120 Hz).
+# Com esta opção o JUCE pinta cada área separada (camada Metal), como no Windows. Números no autoteste, seção Fluidez.
+if(APPLE)
+    target_compile_definitions(whynot_lab PRIVATE JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS=1)
+endif()
+
 # Esticar o áudio no tempo sem mudar o tom (pedidos de 21/10): o signalsmith-stretch (MIT) já vem no Tracktion.
 target_compile_definitions(whynot_lab PRIVATE TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH=1)
 

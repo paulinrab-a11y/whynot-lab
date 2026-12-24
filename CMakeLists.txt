@@ -618,7 +618,9 @@ execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOU
 if(NOT WHYNOT_COMMIT)
     set(WHYNOT_COMMIT "sem-commit")
 endif()
-target_compile_definitions(whynot_lab PRIVATE WHYNOT_COMMIT="${WHYNOT_COMMIT}")
+# Só no Main.cpp, o único que usa: no alvo inteiro, cada commit mudava a linha de todos os fontes e o build
+# (e o cache do CI) recompilava o app do zero.
+set_source_files_properties(src/app/Main.cpp PROPERTIES COMPILE_DEFINITIONS "WHYNOT_COMMIT=\"${WHYNOT_COMMIT}\"")
 
 target_link_libraries(whynot_lab PRIVATE
     whynot_assets

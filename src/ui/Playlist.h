@@ -176,7 +176,13 @@ private:
 
     /** Miniatura de um padrão: posição em ticks e faixa vertical (0..1) de cada nota ou passo. */
     struct Mark { int start, length; float y, h; };
-    struct Preview { int lengthTicks = ticksPerBar4; std::vector<Mark> marks; };
+    struct Picture { juce::Image image; juce::Point<float> size; float scale = 0.0f; };   // o miolo de um bloco, já desenhado
+    struct Preview
+    {
+        int lengthTicks = ticksPerBar4;
+        std::vector<Mark> marks;
+        std::map<std::pair<int, int>, Picture> pictures;   // por corte e duração do bloco
+    };
 
     struct Block
     {
@@ -233,7 +239,6 @@ private:
     std::map<juce::String, Label> blockLabels, barLabels;
     const Label& labelFor (std::map<juce::String, Label>&, const juce::String&, const juce::Font&);
     std::vector<juce::String> laneSilences;   // o laneSilence de cada raia, uma vez por paint
-    juce::RectangleList<float> noteMarks, silentMarks;   // as notas dos blocos, juntas até o flushNoteMarks
 
     juce::Rectangle<int> gridArea() const;
     juce::Rectangle<int> headerArea() const;
@@ -288,7 +293,6 @@ private:
     Preview buildPreview (const Project&, const Pattern&, const juce::String& onlyChannel = {}) const;
 
     void paintBlock (juce::Graphics&, const Block&, juce::Rectangle<float> clip);
-    void flushNoteMarks (juce::Graphics&);
     void paintTakePiece (juce::Graphics&, const Block&, juce::Rectangle<float> clip);
 
     // takes e comping: as sub-raias dos grupos abertos empurram as raias de baixo

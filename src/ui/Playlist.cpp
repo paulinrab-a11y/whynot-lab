@@ -1602,39 +1602,9 @@ void PlaylistGrid::paint (juce::Graphics& g)
 
         const auto dirtyBlocks = dirtyArea.toFloat().expanded (1.0f);
 
-        // As notas dos blocos juntam numa lista só e vão ao driver de uma vez (leva 53: um recorte e uma lista por bloco
-        // era a maior parte do quadro). Um bloco por cima de outro, ou fora do lugar dele, fecha a lista antes, para
-        // as notas do de baixo não aparecerem no de cima.
-        std::vector<juce::Range<float>> covered (tracks.size());
-
         for (auto& b : blocks)
-        {
-            const auto bounds = blockBounds (b);
-
-            if (! bounds.intersects (clip) || ! bounds.intersects (dirtyBlocks))   // só o que a parte suja toca (Fluidez)
-                continue;
-
-            const bool alone = b.takeRow || b.slideX != 0.0f || b.slideY != 0.0f || b.slideW != 0.0f
-                               || ! juce::isPositiveAndBelow (b.trackIndex, (int) covered.size());
-            const juce::Range<float> across (bounds.getX() + 0.5f, juce::jmax (bounds.getX() + 0.5f, bounds.getRight() - 0.5f));
-
-            if (alone || (! covered[(size_t) b.trackIndex].isEmpty() && covered[(size_t) b.trackIndex].intersects (across)))
-            {
-                flushNoteMarks (g);
-                std::fill (covered.begin(), covered.end(), juce::Range<float>());
-            }
-
-            b.takeRow ? paintTakePiece (g, b, clip) : paintBlock (g, b, clip);
-
-            if (alone)
-                flushNoteMarks (g);
-            else if (auto& row = covered[(size_t) b.trackIndex]; row.isEmpty())
-                row = across;
-            else
-                row = row.getUnionWith (across);
-        }
-
-        flushNoteMarks (g);
+            if (blockBounds (b).intersects (clip) && blockBounds (b).intersects (dirtyBlocks))   // só o que a parte suja toca (Fluidez)
+                b.takeRow ? paintTakePiece (g, b, clip) : paintBlock (g, b, clip);
 
         // os cortes de um grupo aberto: um fio que atravessa o comp e todas as sub-raias
         for (auto& group : openGroups)
@@ -1990,24 +1960,6 @@ void PlaylistGrid::paint (juce::Graphics& g)
     }
 }
 
-void PlaylistGrid::flushNoteMarks (juce::Graphics& g)
-{
-    using namespace theme;
-
-    // as do bloco mudo já saem na cor de quem ficou embaixo do véu dele (background a 55%)
-    for (const bool silent : { false, true })
-    {
-        auto& marks = silent ? silentMarks : noteMarks;
-
-        if (marks.isEmpty())
-            continue;
-
-        g.setColour ((silent ? colour::textDim.interpolatedWith (colour::background, 0.55f) : colour::textDim).withAlpha (0.85f));
-        g.fillRectList (marks);
-        marks.clear();
-    }
-}
-
 void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangle<float> clip)
 {
     using namespace theme;
@@ -2119,59 +2071,90 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
     }
 
     const auto body = r.withTrimmedTop (headH).reduced (3.0f, 3.0f);
-    const auto bodyShown = body.getIntersection (clip).toNearestInt();
-    auto silence = b.item.muted ? juce::String ("mudo") : juce::isPositiveAndBelow (b.trackIndex, (int) laneSilences.size()) ? laneSilences[(size_t) b.trackIndex] : juce::String();
 
     {
         std::optional<juce::Graphics::ScopedSaveState> state;
+        auto clipToBody = [&] { state.emplace (g); g.reduceClipRegion (body.getIntersection (clip).toNearestInt()); };
 
         if (b.audio)
-        {
-            state.emplace (g);
-            g.reduceClipRegion (bodyShown);
-        }
+            clipToBody();
 
         if (! b.audio)
         {
             if (auto it = previews.find (previewKeyOf (b.item)); it != previews.end() && it->second.lengthTicks > 0)
             {
-                const auto& pv = it->second;
+                auto& pv = it->second;
 
                 // o bloco cortado ou deslizado começa no meio do padrão (patternOffset)
                 const int offset = b.item.patternOffset;
-                const auto dirty = bodyShown.getIntersection (g.getClipBounds()).toFloat();
-                auto& marks = silence.isNotEmpty() ? silentMarks : noteMarks;
 
-                for (int rep = offset / pv.lengthTicks; rep * pv.lengthTicks < offset + b.item.length; ++rep)
+                auto drawNotes = [&] (juce::Graphics& to, juce::Rectangle<float> dirty)
                 {
-                    const int base = b.item.start - offset + rep * pv.lengthTicks;
+                    to.setColour (colour::textDim.withAlpha (0.85f));
+                    juce::RectangleList<float> marks;
 
-                    if (tickToX (base) + b.slideX > dirty.getRight())
-                        break;
-
-                    if (tickToX (base + pv.lengthTicks) + b.slideX < dirty.getX())
-                        continue;
-
-                    if (base > b.item.start)
+                    for (int rep = offset / pv.lengthTicks; rep * pv.lengthTicks < offset + b.item.length; ++rep)
                     {
-                        g.setColour (colour::shade.withAlpha (0.6f));
-                        g.fillRect (juce::Rectangle<float> (tickToX (base) + b.slideX, body.getY(), 1.0f, body.getHeight()).getIntersection (dirty));
-                    }
+                        const int base = b.item.start - offset + rep * pv.lengthTicks;
 
-                    for (auto& m : pv.marks)
-                    {
-                        const int t = base + m.start;
+                        if (tickToX (base) + b.slideX > dirty.getRight())
+                            break;
 
-                        if (t < b.item.start || t >= b.item.end())
+                        if (tickToX (base + pv.lengthTicks) + b.slideX < dirty.getX())
                             continue;
 
-                        const float x = tickToX (t) + b.slideX;
-                        const float w = juce::jmax (1.5f, (float) m.length * pxPerTick);
+                        if (base > b.item.start)
+                        {
+                            to.setColour (colour::shade.withAlpha (0.6f));
+                            to.fillRect (tickToX (base) + b.slideX, body.getY(), 1.0f, body.getHeight());
+                            to.setColour (colour::textDim.withAlpha (0.85f));
+                        }
 
-                        if (x <= dirty.getRight() && x + w >= dirty.getX())
-                            marks.addWithoutMerging (juce::Rectangle<float> (x, body.getY() + m.y * body.getHeight(), w, juce::jmax (1.5f, m.h * body.getHeight() - 0.5f))
-                                                         .getIntersection (dirty));   // addWithoutMerging já deixa de fora os vazios
+                        for (auto& m : pv.marks)
+                        {
+                            const int t = base + m.start;
+
+                            if (t < b.item.start || t >= b.item.end())
+                                continue;
+
+                            const float x = tickToX (t) + b.slideX;
+                            const float w = juce::jmax (1.5f, (float) m.length * pxPerTick);
+
+                            if (x <= dirty.getRight() && x + w >= dirty.getX())
+                                marks.addWithoutMerging ({ x, body.getY() + m.y * body.getHeight(), w, juce::jmax (1.5f, m.h * body.getHeight() - 0.5f) });
+                        }
                     }
+
+                    to.fillRectList (marks);   // de uma vez: um retângulo por nota era uma chamada ao driver por nota
+                };
+
+                // Leva 53: as notas eram quase todo o quadro (32 mil retângulos com 340 blocos à vista). O miolo vira uma
+                // imagem, a mesma para os blocos iguais; no meio do zoom ela estica, e fica nítida de novo ao parar.
+                const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+                const int w = (int) std::ceil (body.getWidth() * scale), h = (int) std::ceil (body.getHeight() * scale);
+
+                if (w > 4096)   // shortcut: bloco mais largo que duas telas desenha nota por nota; dividir em pedaços se pesar
+                {
+                    clipToBody();
+                    drawNotes (g, g.getClipBounds().toFloat());
+                }
+                else if (w > 0 && h > 0)
+                {
+                    auto& pic = pv.pictures[{ offset, b.item.length }];
+                    const float stretch = pic.image.isValid() ? body.getWidth() / pic.size.x : 0.0f;
+                    const bool fits = std::abs (body.getWidth() - pic.size.x) < 0.05f || (gliding && stretch > 0.5f && stretch < 2.0f);
+
+                    if (! pic.image.isValid() || ! fits || ! juce::approximatelyEqual (pic.scale, scale) || std::abs (body.getHeight() - pic.size.y) > 0.05f)
+                    {
+                        pic = { juce::Image (juce::Image::ARGB, w, h, true, juce::NativeImageType()), { body.getWidth(), body.getHeight() }, scale };
+                        juce::Graphics to (pic.image);
+                        to.addTransform (juce::AffineTransform::translation (-body.getX(), -body.getY()).scaled (scale));
+                        drawNotes (to, body);
+                    }
+
+                    g.setOpacity (1.0f);
+                    g.drawImageTransformed (pic.image, juce::AffineTransform::scale (body.getWidth() / pic.size.x / scale, 1.0f / scale)
+                                                           .translated (body.getX(), body.getY()));
                 }
             }
         }
@@ -2314,7 +2297,7 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
         }
     }
 
-    if (silence.isNotEmpty())
+    if (auto silence = b.item.muted ? juce::String ("mudo") : juce::isPositiveAndBelow (b.trackIndex, (int) laneSilences.size()) ? laneSilences[(size_t) b.trackIndex] : juce::String(); silence.isNotEmpty())
     {
         if (silence.length() > 4 && nameArea.getWidth() < 170.0f)
             silence = "mudo";   // bloco estreito: o aviso curto, para não cobrir o nome

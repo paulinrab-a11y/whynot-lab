@@ -214,6 +214,10 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
                 app.serviceAutosave (true);
                 autoPhoto.push_back (nowMs() - t0);
                 app.waitForSaves();
+                // hora de cada rodada: cruza com a carga da máquina medida por fora
+                rep.lines.add ("    rodada " + juce::String (i + 1) + " " + juce::Time::getCurrentTime().toString (false, true, true, true)
+                               + ": Ctrl+S " + ms (waitAll.back()) + " -> " + ms (photo.back())
+                               + ", autosave " + ms (autoWait.back()) + " -> " + ms (autoPhoto.back()));
             }
 
             const double a = median (waitAll), b = median (photo), c = median (autoWait), d = median (autoPhoto);

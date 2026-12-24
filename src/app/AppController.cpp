@@ -35,6 +35,8 @@ namespace whynot
 
 namespace
 {
+    const char* const stillSavingError = "Ainda salvando o projeto anterior no disco. Tente de novo quando terminar.";   // novo/abrir/recuperar com o Ctrl+S preso no disco
+
     struct WhynotEngineBehaviour : te::EngineBehaviour
     {
         WhynotEngineBehaviour (bool h, const PluginCatalog& c) : headless (h), catalog (c) {}
@@ -1499,8 +1501,6 @@ void AppController::delaySavesForTest (int ms)
 {
     saveQueue->add ([ms] { juce::Thread::sleep (ms); return juce::Result::ok(); }, {});
 }
-
-static const char* const stillSavingError = "Ainda salvando o projeto anterior no disco. Tente de novo quando terminar.";
 
 juce::Result AppController::queueSave (const juce::File& requested, bool background)
 {

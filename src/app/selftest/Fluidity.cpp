@@ -869,7 +869,7 @@ void runFluiditySelfTest (SelfTestContext& ctx)
     blank.setSize (1920, 1080);
     const double tBlank = medianMs (5, [&] (int) { (void) blank.createComponentSnapshot (blank.getLocalBounds(), true, 1.0f); });
 
-    struct ViewTimes { double refresh = 0, full = 0, column = 0, row = 0; };
+    struct ViewTimes { double refresh = 0, full = 0, column = 0, row = 0, full2x = 0, column2x = 0; };
 
     auto timeView = [&] (juce::Component& view, std::function<void()> refresh, const char* png)
     {
@@ -883,6 +883,11 @@ void runFluiditySelfTest (SelfTestContext& ctx)
         t.refresh = medianMs (7, [&] (int) { refresh(); });
         t.full = medianMs (5, [&] (int) { (void) view.createComponentSnapshot (view.getLocalBounds(), true, 1.0f); });
         t.column = medianMs (15, [&] (int i) { (void) view.createComponentSnapshot ({ 700 + 9 * i, 0, 5, view.getHeight() }, true, 1.0f); });
+
+        // Retina (2x): no Mac, com o CoreGraphics padrão, a agulha, o transporte e os medidores sujos no mesmo quadro
+        // viram um retângulo só, e a tela pinta inteira a cada VBlank. Inteira = o quadro de antes; coluna = o de agora.
+        t.full2x = medianMs (3, [&] (int) { (void) view.createComponentSnapshot (view.getLocalBounds(), true, 2.0f); });
+        t.column2x = medianMs (9, [&] (int i) { (void) view.createComponentSnapshot ({ 700 + 9 * i, 0, 5, view.getHeight() }, true, 2.0f); });
 
         // uma linha de 40 px na largura toda: o que um clique num passo repinta no rack (antes, o rack inteiro)
         t.row = medianMs (9, [&] (int) { (void) view.createComponentSnapshot ({ 0, theme::metric::toolbar, view.getWidth(), 40 }, true, 1.0f); });
@@ -915,6 +920,8 @@ void runFluiditySelfTest (SelfTestContext& ctx)
     rep.check (true, line ("piano roll", tRoll));
     rep.check (true, line ("channel rack", tRack) + "; uma linha (o clique num passo) " + ms (tRack.row));
     rep.check (true, line ("mixer", tMixer));
+    rep.check (true, "Retina (2x), por quadro da agulha: playlist inteira "_t + ms (tList.full2x) + ", só a coluna " + ms (tList.column2x)
+                       + "; mixer inteiro " + ms (tMixer.full2x) + " (o quadro tem 16,7 ms a 60 Hz e 8,3 ms a 120 Hz)");
 
     host.setLookAndFeel (nullptr);
 

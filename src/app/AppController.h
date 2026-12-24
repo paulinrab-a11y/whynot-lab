@@ -284,6 +284,14 @@ public:
 
     /** Prévia de um arquivo de áudio do navegador (até 30 s, por cima da música). */
     bool previewFile (const juce::File&);
+    /** A prévia com o áudio já decodificado (o navegador decodifica fora da tela, 24/12). false sem placa ou sem janela. */
+    bool previewBuffer (juce::AudioBuffer<float>&& audio, double sampleRate)
+    {
+        if (headless || engine.getDeviceManager().deviceManager.getCurrentAudioDevice() == nullptr)
+            return false;
+
+        return preview.play (std::move (audio), sampleRate);
+    }
     void stopPreview()                          { preview.stop(); }
     bool isPreviewing() const noexcept          { return ! headless && preview.isPlaying(); }
 

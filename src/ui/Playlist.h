@@ -32,6 +32,9 @@ public:
     explicit PlaylistGrid (AppController&);
     ~PlaylistGrid() override;
 
+    /** A thread das miniaturas, para o autoteste parar a grade com ela ocupada (leva 52). */
+    juce::TimeSliceThread& thumbThreadForTest() noexcept   { return thumbCache.getTimeSliceThread(); }
+
     void refresh (const Project&);
     /** Ticks fixos (1 = sem grade) ou timegrid::snapAuto, snapBeat e snapBar. */
     void setSnap (int setting);

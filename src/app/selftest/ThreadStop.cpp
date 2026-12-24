@@ -5,6 +5,7 @@
 
 #include "SelfTestKit.h"
 #include "../../common/StopThread.h"
+#include "../../ui/Playlist.h"
 #include "../../ui/SampleBrowser.h"
 
 #include <thread>
@@ -86,7 +87,7 @@ void runThreadStopSelfTest (SelfTestContext& ctx)
     auto& rep = ctx.rep;
     auto& app = ctx.app;
 
-    rep.section ("Parar threads sem matar (loader lock, 23/12, levas 50b e 50c)"_t);
+    rep.section ("Parar threads sem matar (loader lock, 23/12, levas 50b, 50c e 52)"_t);
 
     CaptureLog log;
 
@@ -119,6 +120,42 @@ void runThreadStopSelfTest (SelfTestContext& ctx)
 
     rep.check (log.count ("killing thread by force") == 0 && newThreadRuns(),
                "abrir e fechar o navegador de sons 8 vezes: nenhuma thread morta à força, e threads novas seguem nascendo"_t);
+
+    // A grade da playlist fechada com a thread das miniaturas ocupada (leva 52). Na rodada 3 da 50c, o JUCE matou
+    // threads 6 vezes, todas ao fechar seções da playlist: a thread do AudioThumbnailCache tem prioridade baixa e,
+    // com a máquina cheia, passa dos 2 s do ~TimeSliceThread. Aqui ela é simulada por uma miniatura que leva 2,5 s.
+    {
+        struct SlowThumb final : juce::TimeSliceClient
+        {
+            int useTimeSlice() override
+            {
+                started = true;
+                juce::Thread::sleep (2500);   // não confere o pedido de saída, como uma leitura de arquivo
+                finished = true;
+                return -1;
+            }
+
+            std::atomic<bool> started { false }, finished { false };
+        };
+
+        SlowThumb slowThumb;
+        const auto killsBefore = log.count ("killing thread by force");
+        const auto t0 = juce::Time::getMillisecondCounter();
+
+        {
+            PlaylistGrid grid (app);
+            grid.thumbThreadForTest().addTimeSliceClient (&slowThumb);
+
+            for (const auto until = juce::Time::getMillisecondCounter() + 5000; ! slowThumb.started && juce::Time::getMillisecondCounter() < until;)
+                juce::Thread::sleep (2);
+        }
+
+        rep.check (slowThumb.started && slowThumb.finished && log.count ("killing thread by force") == killsBefore,
+                   "fechar a playlist com uma miniatura de 2,5 s na thread: ela termina, sem TerminateThread (fechou em "_t
+                       + juce::String (juce::Time::getMillisecondCounter() - t0) + " ms)");
+    }
+
+    rep.check (newThreadRuns(), "e threads novas seguem nascendo"_t);
 
     // O ~juce::ThreadPool espera 5 s pelos trabalhos e mata a thread 500 ms depois (leva 50c). Um trabalho que leva
     // 7 s sem conferir o pedido de parar (uma decodificação num HD dormindo, por exemplo) passa desse prazo.

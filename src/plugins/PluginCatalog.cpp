@@ -3,6 +3,9 @@
 #if JUCE_WINDOWS
 // Só o necessário da API do Windows, sem puxar o windows.h inteiro.
 extern "C" __declspec (dllimport) unsigned int __stdcall SetErrorMode (unsigned int mode);
+#else
+ #include <csignal>
+ #include <unistd.h>
 #endif
 
 namespace whynot
@@ -21,6 +24,15 @@ namespace
             case 0xC0000005u:  return "derrubou o processo de scan (acesso inválido à memória)"_t;
             case 0xC00000FDu:  return "derrubou o processo de scan (estouro de pilha)"_t;
             case 0xC0000409u:  return "derrubou o processo de scan (proteção de pilha)"_t;
+           #if ! JUCE_WINDOWS
+            // 128 + o sinal: o filho sai assim pelo tratador do runPluginScanChild
+            case 128 + SIGSEGV:
+            case 128 + SIGBUS:  return "derrubou o processo de scan (acesso inválido à memória)"_t;
+            case 128 + SIGABRT: return "derrubou o processo de scan (abortou)"_t;
+            case 128 + SIGILL:
+            case 128 + SIGTRAP: return "derrubou o processo de scan (instrução inválida)"_t;
+            case 128 + SIGFPE:  return "derrubou o processo de scan (erro de conta, como divisão por zero)"_t;
+           #endif
             default:           break;
         }
 
@@ -71,6 +83,23 @@ int runPluginScanChild (const juce::String& pluginFile, const juce::File& output
    #if JUCE_WINDOWS
     // Sem janelas de "o programa parou de funcionar": quem decide o que fazer é o processo pai.
     SetErrorMode (0x0001 | 0x0002 | 0x8000);   // FAILCRITICALERRORS | NOGPFAULTERRORBOX | NOOPENFILEERRORBOX
+   #else
+    // O mesmo no Mac: sem isto, um plugin que quebra faz o sistema mostrar "WHYNOT LAB fechou inesperadamente",
+    // com o app aberto e bem. Saindo pelo _exit não há relatório de queda; o pai lê o sinal no código de saída.
+    // A pilha alternativa deixa o tratador rodar também num estouro de pilha.
+    static char altStack[64 * 1024];
+    stack_t ss {};
+    ss.ss_sp = altStack;
+    ss.ss_size = sizeof (altStack);
+    sigaltstack (&ss, nullptr);
+
+    struct sigaction sa {};
+    sa.sa_handler = [] (int sig) { _exit (128 + sig); };
+    sa.sa_flags = SA_ONSTACK;
+    sigemptyset (&sa.sa_mask);
+
+    for (int sig : { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP })
+        sigaction (sig, &sa, nullptr);
    #endif
 
     juce::OwnedArray<juce::PluginDescription> found;

@@ -502,12 +502,15 @@ namespace
         };
         const int count = (int) notesNow().size();
         // desfaz o gesto só se ele mudou alguma nota (senão o desfazer levaria as notas do começo)
+        auto sameNotes = [] (const std::vector<Note>& a, const std::vector<Note>& b)
+        {
+            return a.size() == b.size() && std::equal (a.begin(), a.end(), b.begin(), [] (const Note& x, const Note& y)
+                                                       { return x.id == y.id && x.start == y.start && x.length == y.length && x.key == y.key && x.velocity == y.velocity; });
+        };
         auto undoIfChanged = [&] (const std::vector<Note>& before)
         {
-            const auto now = notesNow();
-            const bool changed = now.size() != before.size()
-                              || ! std::equal (now.begin(), now.end(), before.begin(), [] (const Note& x, const Note& y)
-                                               { return x.id == y.id && x.start == y.start && x.length == y.length && x.key == y.key && x.velocity == y.velocity; });
+            const bool changed = ! sameNotes (notesNow(), before);
+
             if (changed)
                 app.run ("edit.undo");
 
@@ -680,6 +683,72 @@ namespace
         pump (10);
         const bool velocitySaved = undoIfChanged (beforeVelocity);
 
+        // o arrasto pendente é um passo só de desfazer (24/12): arrastar, soltar e desfazer na hora (antes dos 150 ms);
+        // e arrastar, parar (o pendente vai sozinho), arrastar de novo, soltar e desfazer uma vez. Nos dois o projeto volta
+        // ao de antes, e o passo de antes no desfazer continua o mesmo (nada sobrou fora do gesto)
+        bool oneStep = true;
+
+        for (const int way : { 0, 1 })
+        {
+            const bool pause = way == 1;
+            const auto beforeDrag = notesNow();
+            const auto stepBefore = app.getCommands().undoDescription();
+            auto grabbed = first;
+            for (auto& n : beforeDrag) if (n.id == first.id) grabbed = n;
+            const auto at = grid.pointAt (grabbed.start + grabbed.length * 0.4, grabbed.key);
+
+            grid.mouseDown (mouseAt (at));
+            grid.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -rowPx), juce::ModifierKeys::altModifier));
+
+            if (pause)
+                pump (400);   // o mouse parou: o pendente vai para o projeto, ainda dentro do gesto
+
+            grid.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -2.0f * rowPx), juce::ModifierKeys::altModifier));
+
+            grid.mouseUp (mouseAt (at + juce::Point<float> (0.0f, -2.0f * rowPx)));
+            const bool moved = ! sameNotes (notesNow(), beforeDrag);
+            app.run ("edit.undo");
+            pump (400);   // se sobrasse algo pendente, o timer mandaria agora, fora do gesto
+
+            const bool back = sameNotes (notesNow(), beforeDrag) && app.getCommands().undoDescription() == stepBefore;
+            oneStep = oneStep && moved && back;
+        }
+
+        // fechar o piano roll no meio do arrasto (o destrutor fecha o gesto com endEdit, sem soltar o mouse): o arrasto
+        // pendente fica no projeto, dentro do gesto, e um desfazer volta ao de antes
+        bool closeKeeps = false;
+        {
+            const auto beforeDrag = notesNow();
+            const auto stepBefore = app.getCommands().undoDescription();
+            auto grabbed = first;
+            for (auto& n : beforeDrag) if (n.id == first.id) grabbed = n;
+
+            {
+                PianoRollGrid other (app);
+                other.setBounds (grid.getBounds());
+                other.refresh (model.get(), ch);
+                other.zoomBy (-9.0f, 200.0f);
+                const auto event = [&other] (juce::Point<float> p, int mods)
+                {
+                    const auto now = juce::Time::getCurrentTime();
+                    return juce::MouseEvent { juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | mods),
+                                              juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                              juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY,
+                                              &other, &other, now, p, now, 1, false };
+                };
+                const auto at = other.pointAt (grabbed.start + grabbed.length * 0.4, grabbed.key);
+                const float row = other.pointAt (0, 60).y - other.pointAt (0, 61).y;
+                other.mouseDown (event (at, 0));
+                other.mouseDrag (event (at + juce::Point<float> (0.0f, -2.0f * row), juce::ModifierKeys::altModifier));
+            }   // fechou com o mouse apertado
+
+            bool kept = false;
+            for (auto& n : notesNow()) if (n.id == grabbed.id) kept = n.key != grabbed.key;
+            app.run ("edit.undo");
+            pump (400);
+            closeKeeps = kept && sameNotes (notesNow(), beforeDrag) && app.getCommands().undoDescription() == stepBefore;
+        }
+
         // a agulha andando: um quadro de 60 Hz a 140 BPM anda ~37 ticks
         const auto playhead = frames (15, [&] (int i) { grid.setPlayhead (4 * ticksPerBeat + 37.0 * (i + 1)); });
         grid.setPlayhead (-1.0);
@@ -697,6 +766,8 @@ namespace
         rep.check (moveSaved && resizeSaved && velocitySaved,
                    "ao soltar, o arrasto, o esticar e a força ficam no projeto (e o desfazer volta): "_t
                        + (moveSaved ? "sim" : "não") + "/" + (resizeSaved ? "sim" : "não") + "/" + (velocitySaved ? "sim" : "não"));
+        rep.check (oneStep, "arrastar e desfazer na hora (também com uma parada no meio): o projeto volta ao de antes, num passo só"_t);
+        rep.check (closeKeeps, "fechar o piano roll no meio do arrasto: o arrasto fica no projeto, e um desfazer volta ao de antes"_t);
         rep.check (resize.total() <= budget, line ("esticar as 2048:", resize));
         rep.check (velocity.total() <= budget, line ("força na raia:", velocity));
         rep.check (playhead.total() <= budget, line ("agulha andando:", playhead));

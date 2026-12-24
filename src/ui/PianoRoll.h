@@ -244,6 +244,8 @@ private:
     int anchorId = -1;
     std::vector<Note> originals;             // notas arrastadas, como estavam no começo
     std::map<int, Note> pending;             // o que o arrasto mudou e ainda não foi para o projeto (previewNotes)
+    juce::String pendingChannel, pendingPattern;   // de onde são as notas pendentes (vão para lá mesmo se a tela trocar)
+    juce::String shownPattern;               // o padrão na tela (refresh)
     juce::TimedCallback pendingPause { [this] { pendingPause.stopTimer(); flushPending(); } };   // o mouse parou: manda já, para ouvir
     int stretchFrom = 0, stretchEnd = 0;     // a seleção que a alça estica: do começo da primeira ao fim da última
     static inline std::vector<Note> clipboard;   // Ctrl+C/Ctrl+V (inícios relativos à primeira nota)

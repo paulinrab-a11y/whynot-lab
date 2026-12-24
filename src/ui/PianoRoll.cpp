@@ -145,7 +145,18 @@ PianoRollGrid::~PianoRollGrid()
 void PianoRollGrid::refresh (const Project& p, const juce::String& newChannel)
 {
     const bool channelChanged = newChannel != channel;
+    const bool patternChanged = p.currentPattern != shownPattern;
     channel = newChannel;
+    shownPattern = p.currentPattern;
+
+    if ((channelChanged || patternChanged) && drag != Drag::none)
+    {
+        // trocou o canal ou o padrão no meio do arrasto: o arrasto para aqui (as notas de agora são outras); o que ele
+        // já mudou vai para o canal e o padrão de onde saiu, no fim do gesto
+        drag = Drag::none;
+        originals.clear();
+        rubberBand = {};
+    }
 
     const auto* ch = p.findChannel (channel);
     const auto* pat = p.currentPatternPtr();
@@ -174,12 +185,10 @@ void PianoRollGrid::refresh (const Project& p, const juce::String& newChannel)
         if (auto* list = pat->notesFor (channel))
             notes = *list;
 
-        if (channelChanged)
-            pending.clear();
-
-        for (auto& n : notes)   // o arrasto que ainda não foi para o projeto continua na tela
-            if (auto it = pending.find (n.id); it != pending.end())
-                n = it->second;
+        if (channel == pendingChannel && p.currentPattern == pendingPattern)
+            for (auto& n : notes)   // o arrasto que ainda não foi para o projeto continua na tela
+                if (auto it = pending.find (n.id); it != pending.end())
+                    n = it->second;
 
         // Passos do channel rack aparecem como notas; viram notas de verdade na primeira edição.
         if (auto it = pat->steps.find (channel); it != pat->steps.end())
@@ -1506,6 +1515,9 @@ void PianoRollGrid::endEdit()
 {
     if (editing)
     {
+        // o arrasto pendente entra no mesmo gesto, seja quem for que fecha (soltar o mouse, atalho, fechar a janela);
+        // flushPending esvazia antes de rodar o comando, então o refresh que ele causa não volta aqui
+        flushPending();
         editing = false;
         app.getCommands().endGesture();
     }
@@ -1726,6 +1738,14 @@ void PianoRollGrid::previewNotes (const std::vector<Note>& changed)
         dirty = dirty.getUnion ({ x - 6.0f, (float) velocityArea().getY(), juce::jmax (12.0f, tickToX (n.end()) - x + 12.0f), (float) velocityHeight });
     };
 
+    if (pending.empty())
+    {
+        pendingChannel = channel;
+        pendingPattern = shownPattern;
+    }
+
+    beginEdit ("Editar notas");   // um atalho no meio do arrasto fecha o gesto; o resto do arrasto abre outro (um passo)
+
     std::map<int, const Note*> byId;
     for (auto& c : changed)
         byId[c.id] = &c;
@@ -1763,7 +1783,17 @@ void PianoRollGrid::flushPending()
         list.push_back (n);
 
     pending.clear();
-    updateNotes (list);
+
+    juce::Array<juce::var> vars;
+
+    for (auto& n : list)
+        vars.add (noteVar (n, true));
+
+    // para o canal e o padrão de onde o arrasto saiu, mesmo que a tela já mostre outro
+    const auto result = app.run ("pianoroll.updateNotes", args ({ { "channel", pendingChannel }, { "pattern", pendingPattern }, { "notes", juce::var (vars) } }));
+
+    if (! result.ok && onStatus)
+        onStatus (result.error, true);
 }
 
 void PianoRollGrid::removeNotes (const std::vector<int>& ids)

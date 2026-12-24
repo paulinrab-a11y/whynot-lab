@@ -460,19 +460,64 @@ namespace
         auto& model = ctx.model;
         constexpr double budget = 8.0;
 
+        // a pintura de uma área numa imagem de software do tamanho dela: o trabalho de CPU do paint. O
+        // createComponentSnapshot no Windows pinta numa imagem da GPU e traz de volta, ~160 ms fixos que escondiam tudo
+        auto paintArea = [] (juce::Component& c, juce::Rectangle<int> area)
+        {
+            area = area.getIntersection (c.getLocalBounds());
+
+            if (area.isEmpty())
+                return;
+
+            juce::Image image (juce::Image::ARGB, area.getWidth(), area.getHeight(), true, juce::SoftwareImageType());
+            juce::Graphics g (image);
+            g.setOrigin (-area.getPosition());
+            g.reduceClipRegion (area);
+            c.paintEntireComponent (g, true);
+        };
+
         rep.section ("Fluidez: piano roll com 2048 notas (rolar, zoom, arrastar, esticar, força, seleção, agulha)"_t);
 
         app.run ("project.new");
-        const auto ch = model.get().channels.front().id;
-        app.run ("pattern.setLength", args ({ { "steps", 256 } }));
+        juce::String ch;
+
+        for (auto& c : model.get().channels)   // o primeiro canal de notas (não o de áudio)
+            if (ch.isEmpty() && ! c.isAudio())
+                ch = c.id;
+
+        const auto grown = app.run ("pattern.setLength", args ({ { "steps", 256 } }));
         juce::Array<juce::var> many;
 
         for (int s = 0; s < 256; ++s)
             for (int k = 0; k < 8; ++k)
                 many.add (args ({ { "t", s }, { "len", 1 }, { "key", 36 + (s * 7 + k * 5) % 48 }, { "vel", 40 + (s * 3 + k * 11) % 80 } }));
 
-        app.run ("pianoroll.addNotes", args ({ { "channel", ch }, { "notes", many }, { "unit", "steps" } }));
-        const int count = (int) model.get().currentPatternPtr()->notes.at (ch).size();
+        const auto added = app.run ("pianoroll.addNotes", args ({ { "channel", ch }, { "notes", many }, { "unit", "steps" } }));
+        // as notas do canal agora (a cópia: o desfazer troca o projeto inteiro)
+        auto notesNow = [&]() -> std::vector<Note>
+        {
+            const auto* pat = model.get().currentPatternPtr();
+            const auto* list = pat != nullptr ? pat->notesFor (ch) : nullptr;
+            return list != nullptr ? *list : std::vector<Note> {};
+        };
+        const int count = (int) notesNow().size();
+        // desfaz o gesto só se ele mudou alguma nota (senão o desfazer levaria as notas do começo)
+        auto undoIfChanged = [&] (const std::vector<Note>& before)
+        {
+            const auto now = notesNow();
+            const bool changed = now.size() != before.size()
+                              || ! std::equal (now.begin(), now.end(), before.begin(), [] (const Note& x, const Note& y)
+                                               { return x.id == y.id && x.start == y.start && x.length == y.length && x.key == y.key && x.velocity == y.velocity; });
+            if (changed)
+                app.run ("edit.undo");
+
+            return changed;
+        };
+
+        rep.check (count == 2048, "2048 notas no canal "_t + ch + " (padrão: " + (grown.ok ? "ok" : grown.error) + "; notas: " + (added.ok ? "ok" : added.error) + ")");
+
+        if (count != 2048)
+            return;
 
         theme::LookAndFeel laf;
         juce::Component host;
@@ -506,15 +551,22 @@ namespace
         };
 
         // a pintura de um quadro: o que o gesto marcou como sujo (ou a grade inteira, quando não sabe)
-        auto paintDirty = [&grid]
+        auto paintDirty = [&grid, &paintArea]
         {
             const auto dirty = grid.lastDirtyArea().isEmpty() ? grid.getLocalBounds() : grid.lastDirtyArea();
-            (void) grid.createComponentSnapshot (dirty, true, 1.0f);
+            paintArea (grid, dirty);
             grid.clearDirtyArea();
         };
 
-        (void) grid.createComponentSnapshot (grid.getLocalBounds(), true, 1.0f);   // aquece as fontes
-        const double tPaint = medianMs (7, [&] (int) { (void) grid.createComponentSnapshot (grid.getLocalBounds(), true, 1.0f); });
+        paintArea (grid, grid.getLocalBounds());   // aquece as fontes
+        const double tPaint = medianMs (7, [&] (int) { paintArea (grid, grid.getLocalBounds()); });
+        {
+            // onde vai o tempo da pintura inteira (no log): as notas, a raia de força, o teclado e a régua
+            const int w = grid.getWidth(), h = grid.getHeight(), lane = h - 96 - 12;
+            const auto part = [&] (juce::Rectangle<int> r) { return ms (medianMs (5, [&] (int) { paintArea (grid, r); })); };
+            juce::Logger::writeToLog ("fluidez piano: pintura por parte: notas " + part ({ 72, 28, w - 72, lane - 28 }) + ", força " + part ({ 72, lane, w - 72, 96 })
+                                      + ", teclado " + part ({ 0, 28, 72, lane - 28 }) + ", régua " + part ({ 72, 0, w - 72, 28 }));
+        }
 
         struct Frame { double work = 0, paint = 0; double total() const { return work + paint; } };
 
@@ -555,35 +607,70 @@ namespace
 
         // arrastar e esticar todas: o app roda o comando a cada passo e atualiza a tela pelo modelo
         grid.runShortcut ("pianoroll.selectAll", juce::KeyPress ('a', juce::ModifierKeys::ctrlModifier, 'a'));
-        const auto& first = model.get().currentPatternPtr()->notes.at (ch).front();
+        // pega uma nota do começo que está à vista (não atrás da régua nem da raia de força)
+        Note first = notesNow().front();
+
+        for (auto& n : notesNow())
+        {
+            const float y = grid.pointAt (n.start, n.key).y;
+
+            if (n.start < 4 * ticksPerStep && y > 28.0f + 20.0f && y < (float) grid.getHeight() - 96.0f - 12.0f - 20.0f)
+            {
+                first = n;
+                break;
+            }
+        }
+
         const auto grab = grid.pointAt (first.start + first.length * 0.4, first.key);
         const int grabStart = first.start;
         const float stepPx = grid.getPxPerTick() * (float) ticksPerStep;
+        const float rowPx = grid.pointAt (0.0, 60).y - grid.pointAt (0.0, 61).y;   // a altura de um semitom
 
         grid.mouseDown (mouseAt (grab));
         const auto move = frames (12, [&] (int i)
         {
-            grid.mouseDrag (mouseAt (grab + juce::Point<float> (stepPx * (float) (i % 4 + 1), 0.0f)));
+            // com Alt, sem o encaixe: de longe a grade automática encaixa no compasso e o passo pequeno não andaria
+            // para cima, de 1 a 4 semitons (para a direita as notas do fim sairiam do padrão e o comando recusa tudo)
+            grid.mouseDrag (mouseAt (grab + juce::Point<float> (0.0f, -rowPx * (float) (i % 4 + 1)), juce::ModifierKeys::altModifier));
         });
         grid.mouseUp (mouseAt (grab));
         pump (10);
-        const bool moveSaved = model.get().currentPatternPtr()->notes.at (ch).front().start != grabStart;
-        app.run ("edit.undo");
+        const auto afterMove = notesNow();
+        const bool moveSaved = afterMove.size() == 2048 && std::any_of (afterMove.begin(), afterMove.end(), [&] (const Note& n) { return n.id == first.id && n.key != first.key; });
+        if (moveSaved)
+            app.run ("edit.undo");
 
-        const auto& again = model.get().currentPatternPtr()->notes.at (ch).front();
+        const auto afterUndo = notesNow();
+        juce::Logger::writeToLog ("fluidez piano: depois do arrasto " + juce::String ((int) afterMove.size()) + " notas, a 1a em "
+                                  + juce::String (afterMove.empty() ? -1 : afterMove.front().start) + " (antes " + juce::String (grabStart)
+                                  + "); depois do desfazer " + juce::String ((int) afterUndo.size()));
+
+        if (afterUndo.size() != 2048)
+        {
+            rep.check (false, "o arrasto e o desfazer deixam as 2048 notas (ficaram "_t + juce::String ((int) afterUndo.size()) + ")");
+            model.removeListener (&follow);
+            host.removeChildComponent (&roll);
+            host.setLookAndFeel (nullptr);
+            return;
+        }
+
+        auto again = first;
+        for (auto& n : afterUndo) if (n.id == first.id) again = n;
         const auto edge = grid.pointAt (again.start + again.length - 1, again.key);
+        const auto beforeResize = notesNow();
         grid.mouseDown (mouseAt (edge));
         const auto resize = frames (12, [&] (int i)
         {
-            grid.mouseDrag (mouseAt (edge + juce::Point<float> (stepPx * 0.5f * (float) (i % 4 + 1), 0.0f)));
+            grid.mouseDrag (mouseAt (edge + juce::Point<float> (stepPx * 0.5f * (float) (i % 4 + 1), 0.0f), juce::ModifierKeys::altModifier));
         });
         grid.mouseUp (mouseAt (edge));
         pump (10);
-        app.run ("edit.undo");
+        const bool resizeSaved = undoIfChanged (beforeResize);
 
         // a força: arrastar na raia de baixo passando pelas notas (todas selecionadas)
         const float laneY = (float) grid.getHeight() - 12.0f - 40.0f;
         const auto laneStart = juce::Point<float> (grid.pointAt (0.0, 60).x + 1.0f, laneY);
+        const auto beforeVelocity = notesNow();
         grid.mouseDown (mouseAt (laneStart));
         const auto velocity = frames (12, [&] (int i)
         {
@@ -591,7 +678,7 @@ namespace
         });
         grid.mouseUp (mouseAt (laneStart));
         pump (10);
-        app.run ("edit.undo");
+        const bool velocitySaved = undoIfChanged (beforeVelocity);
 
         // a agulha andando: um quadro de 60 Hz a 140 BPM anda ~37 ticks
         const auto playhead = frames (15, [&] (int i) { grid.setPlayhead (4 * ticksPerBeat + 37.0 * (i + 1)); });
@@ -602,12 +689,14 @@ namespace
             return juce::String::fromUTF8 (what) + " " + ms (f.total()) + " (gesto " + ms (f.work) + ", pintura " + ms (f.paint) + ")";
         };
 
-        rep.check (count == 2048, "2048 notas no canal, 16 compassos na tela; pintar a grade inteira: "_t + ms (tPaint));
+        rep.check (true, "16 compassos na tela; pintar a grade inteira: "_t + ms (tPaint));
         rep.check (scroll.total() <= budget, line ("rolar:", scroll));
         rep.check (zoom.total() <= budget, line ("zoom:", zoom));
         rep.check (select.total() <= budget, line ("seleção grande (o laço):", select));
         rep.check (move.total() <= budget, line ("arrastar as 2048:", move));
-        rep.check (moveSaved, "ao soltar, o arrasto fica no projeto (e o desfazer volta)"_t);
+        rep.check (moveSaved && resizeSaved && velocitySaved,
+                   "ao soltar, o arrasto, o esticar e a força ficam no projeto (e o desfazer volta): "_t
+                       + (moveSaved ? "sim" : "não") + "/" + (resizeSaved ? "sim" : "não") + "/" + (velocitySaved ? "sim" : "não"));
         rep.check (resize.total() <= budget, line ("esticar as 2048:", resize));
         rep.check (velocity.total() <= budget, line ("força na raia:", velocity));
         rep.check (playhead.total() <= budget, line ("agulha andando:", playhead));
@@ -640,7 +729,7 @@ namespace
         lanes.refresh (model.get());
         lanes.setBounds (0, 0, 1920, lanes.getIdealHeight());
         lanes.setView (0.0, 1800.0f / (float) (64 * ticksPerBar4));   // os 64 compassos na tela
-        (void) lanes.createComponentSnapshot (lanes.getLocalBounds(), true, 1.0f);
+        paintArea (lanes, lanes.getLocalBounds());
 
         int laneCount = 0;
         for (auto& l : model.get().automation) laneCount += l.points.size() == 512 ? 1 : 0;
@@ -655,8 +744,8 @@ namespace
             lanes.setPlayhead (to);
             const int x0 = AutomationLanes::nameWidth + juce::roundToInt (1800.0 * from / (64.0 * ticksPerBar4));
             const int x1 = AutomationLanes::nameWidth + juce::roundToInt (1800.0 * to / (64.0 * ticksPerBar4));
-            (void) lanes.createComponentSnapshot ({ x0 - 2, 0, x1 - x0 + 5, lanes.getHeight() }, true, 1.0f);   // as duas colunas
-            (void) lanes.createComponentSnapshot ({ 0, 0, AutomationLanes::nameWidth, lanes.getHeight() }, true, 1.0f);   // o valor
+            paintArea (lanes, { x0 - 2, 0, x1 - x0 + 5, lanes.getHeight() });   // as duas colunas
+            paintArea (lanes, { 0, 0, AutomationLanes::nameWidth, lanes.getHeight() });   // o valor
             laneFrames.push_back (nowMs() - t0);
         }
 

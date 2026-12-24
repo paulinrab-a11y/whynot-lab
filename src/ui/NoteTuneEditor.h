@@ -10,6 +10,7 @@
 #include "../app/AppController.h"
 #include "../record/NoteTuneFiles.h"
 #include "Controls.h"
+#include "Fluid.h"
 
 #include <set>
 
@@ -87,6 +88,7 @@ public:
 private:
     void projectChanged (const ProjectModel&) override;
     void timerCallback() override;
+    void tick();                             // a agulha e o botão de tocar, a cada quadro da tela
 
     void startAnalysis();
     void analysisReady (std::shared_ptr<const dsp::NoteAnalysis>, std::vector<float> peaks, juce::String error);
@@ -136,6 +138,7 @@ private:
     std::vector<TunedNote> dragStart;
     juce::Point<float> dragFrom;
     bool dragChanged = false;
+    float lastDragDelta = 0.0f;              // o passo do arrasto já aplicado (mouseDrag sai cedo se não mudou)
     int hoverNote = -1;
     double playheadSeconds = -1.0;
     juce::String status;
@@ -151,6 +154,10 @@ private:
     NoteTuneSlider flatten { "Achatar vibrato"_t, 0.0, 100.0, 0.0, "%", 0 };
     NoteTuneSlider transition { "Transição"_t, 0.0, 300.0, 40.0, "ms", 0 };
     NoteTuneSlider formant { "Formante"_t, -12.0, 12.0, 0.0, "st", 1 };
+    int playShown = -1;                      // o botão mostra parar (1) ou tocar (0); -1 = ainda não pintou
+
+    // por último: sai primeiro. A agulha segue a taxa do monitor; o Timer de 30 Hz fica de reserva sem janela.
+    fluid::FrameClock frames { *this, [this] (double, double) { tick(); } };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NoteTuneEditor)
 };

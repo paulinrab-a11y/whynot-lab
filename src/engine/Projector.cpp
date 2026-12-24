@@ -861,7 +861,7 @@ void Projector::syncChannels (const Project& p, const juce::File& projectFolder,
                         touched.insert (c.id);
 
         for (auto& id : touched)
-            problems.remove (id);
+            problems.remove (juce::StringRef (id));
     }
     else
     {

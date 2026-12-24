@@ -1088,7 +1088,6 @@ static void testSmoothChanges()
 static void testTransientSplit()
 {
     std::printf ("Separador de ataque e corpo\n");
-    constexpr double rate = 48000.0, pi = 3.14159265358979;
 
     const auto makeHits = []
     {
@@ -3587,7 +3586,8 @@ static void testFastTanh()
 
     CHECK (worst < 2.0e-7 && odd && monotone && bounded, "erro máximo %.2g, ímpar %d, monótona %d, até 1 %d", worst, (int) odd,
            (int) monotone, (int) bounded);
-    CHECK (whynot::dsp::fastTanh (0.0f) == 0.0f && whynot::dsp::fastTanh (1.0e9f) == 1.0f && whynot::dsp::fastTanh (-1.0e9f) == -1.0f, "0, +inf e -inf");
+    // ±100 e não ±1e9: com a constante, o MSVC 14.44 dobra o ramo |x| < 0,625 (x·u⁴ passa do float) e dá C4756
+    CHECK (whynot::dsp::fastTanh (0.0f) == 0.0f && whynot::dsp::fastTanh (100.0f) == 1.0f && whynot::dsp::fastTanh (-100.0f) == -1.0f, "0, +100 e -100");
 }
 
 static void testRobustness()

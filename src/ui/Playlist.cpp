@@ -5,6 +5,7 @@
 #include "StemsUi.h"
 #include "Theme.h"
 #include "../app/AppController.h"
+#include "../common/StopThread.h"
 
 #include <limits>
 
@@ -128,6 +129,10 @@ PlaylistGrid::~PlaylistGrid()
     for (auto& [id, t] : thumbs)
         if (t.thumbnail != nullptr)
             t.thumbnail->removeChangeListener (this);
+
+    // O ~AudioThumbnailCache para a thread dele com stopThread (2000), que mata a thread quando o prazo acaba. Com a
+    // máquina cheia, a thread de prioridade baixa passa do prazo, e uma thread morta no loader trava o app (leva 52).
+    whynot::stopThreadWithoutKilling (thumbCache.getTimeSliceThread(), 5000);
 }
 
 void PlaylistGrid::refresh (const Project& p)

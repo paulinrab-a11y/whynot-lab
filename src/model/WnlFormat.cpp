@@ -1366,8 +1366,8 @@ juce::String toJsonReference (const Project& p)
         {
             auto names = obj();
 
-            for (auto& [key, name] : c.noteNames)
-                set (names, juce::String (key).toRawUTF8(), name);
+            for (auto& [note, name] : c.noteNames)
+                set (names, juce::String (note).toRawUTF8(), name);
 
             set (ch, "noteNames", names);
         }
@@ -2867,19 +2867,19 @@ juce::String toJson (const Project& p, PatternJsonCache* cache)
 
             // Parâmetros na ordem do efeito (diff estável); desconhecidos, em ordem alfabética.
             w.key ("params").beginObject();
-            std::vector<const juce::String*> written;
+            std::vector<const juce::String*> paramsDone;
 
             if (auto* info = dsp::findEffect (ins.type.toStdString()))
                 for (auto& param : info->params)
                     if (auto it = ins.params.find (param.id); it != ins.params.end())
-                        if (std::find (written.begin(), written.end(), &it->first) == written.end())
+                        if (std::find (paramsDone.begin(), paramsDone.end(), &it->first) == paramsDone.end())
                         {
                             w.member (param.id, rounded (it->second, 4));
-                            written.push_back (&it->first);
+                            paramsDone.push_back (&it->first);
                         }
 
             for (auto& [id, value] : ins.params)
-                if (std::find (written.begin(), written.end(), &id) == written.end())
+                if (std::find (paramsDone.begin(), paramsDone.end(), &id) == paramsDone.end())
                     w.key (id).value (rounded (value, 4));
 
             w.endObject();

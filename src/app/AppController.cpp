@@ -34,6 +34,14 @@ namespace whynot
 
 namespace
 {
+// Um nome por chamada e por processo: dois apps exportando juntos não disputam o mesmo WAV
+// (getNonexistentChildFile só olha o disco agora, e o arquivo nasce depois, no render).
+juce::File uniqueTempWav (const juce::String& prefix)
+{
+    return juce::File::getSpecialLocation (juce::File::tempDirectory)
+               .getChildFile (prefix + "-" + juce::Uuid().toDashedString() + ".wav");
+}
+
     struct WhynotEngineBehaviour : te::EngineBehaviour
     {
         WhynotEngineBehaviour (bool h, const PluginCatalog& c) : headless (h), catalog (c) {}
@@ -2136,7 +2144,7 @@ void AppController::stopAudition()
 bool AppController::renderMix (const Project& p, bool song, juce::AudioBuffer<float>& out, double& sampleRate)
 {
     capturePluginStates();
-    const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-check", ".wav", false);
+    const auto wav = uniqueTempWav ("whynot-check");
     bool ok = false;
 
     if (renderToWav (engine, cache, p, model.projectFolder(), song, 1, wav, catalog.get(), 48000.0, 32, RenderAudition {}).wasOk())
@@ -2160,7 +2168,7 @@ bool AppController::renderMix (const Project& p, bool song, juce::AudioBuffer<fl
 float AppController::renderLoudness (const Project& p, bool song, bool bypassInserts, float trimDb)
 {
     capturePluginStates();
-    const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-ab", ".wav", false);
+    const auto wav = uniqueTempWav ("whynot-ab");
     const RenderAudition audition { bypassInserts, trimDb };
     float lufs = dsp::LoudnessMeter::silence;
 
@@ -2388,7 +2396,7 @@ juce::Result AppController::exportFlac (const juce::File& file, int loops, bool 
 
     capturePluginStates();
     exportWarning = {};
-    const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-flac", ".wav", false);
+    const auto wav = uniqueTempWav ("whynot-flac");
     auto result = renderToWav (engine, cache, model.get(), model.projectFolder(), song, loops, wav, catalog.get(),
                                directExport (song, sampleRate, bitDepth), exportWarning);
 
@@ -2408,7 +2416,7 @@ juce::Result AppController::exportOgg (const juce::File& file, int loops, bool s
 
     capturePluginStates();
     // 32 float no WAV do meio: o Vorbis codifica em float, sem dither nem corte no caminho
-    const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-ogg", ".wav", false);
+    const auto wav = uniqueTempWav ("whynot-ogg");
     auto settings = directExport (song, sampleRate, 32);
     settings.warnClip = true;   // o player corta o OGG acima de 0 dB
     exportWarning = {};
@@ -2434,8 +2442,7 @@ juce::Result AppController::exportMp3 (const juce::File& file, int loops, bool s
 
     // O MP3 sai a 44,1 kHz, a taxa que todo player aceita: render nessa taxa e codificação com o LAME.
     capturePluginStates();
-    const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                         .getNonexistentChildFile ("whynot-mp3", ".wav", false);
+    const auto wav = uniqueTempWav ("whynot-mp3");
     ProjectTag tag;
 
     if (auto tagged = projectTagFor (model.get(), model.projectFolder(), tag); tagged.failed())
@@ -2758,7 +2765,7 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
         if (auto writable = checkWritableTarget (out, true); writable.failed())
             return writable;
 
-        const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-flac", ".wav", false);
+        const auto wav = uniqueTempWav ("whynot-flac");
         auto* readers = &engine.getAudioFileFormatManager().readFormatManager;
         RenderJob::Settings rs = range;
         rs.sampleRate = request.sampleRate;
@@ -2783,7 +2790,7 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
         if (auto writable = checkWritableTarget (out, true); writable.failed())
             return writable;
 
-        const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-ogg", ".wav", false);
+        const auto wav = uniqueTempWav ("whynot-ogg");
         auto* readers = &engine.getAudioFileFormatManager().readFormatManager;
         const int quality = request.oggQuality;
         RenderJob::Settings rs = range;
@@ -2813,7 +2820,7 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
         if (auto writable = checkWritableTarget (out, true); writable.failed())
             return writable;
 
-        const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-mp3", ".wav", false);
+        const auto wav = uniqueTempWav ("whynot-mp3");
         Mp3Settings settings;
         settings.bitrateKbps = request.bitrateKbps;
         settings.vbr = request.vbr;
@@ -2939,7 +2946,7 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
             if (auto writable = checkWritableTarget (out, true); writable.failed())
                 return writable;
 
-            const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-pacote", ".wav", false);
+            const auto wav = uniqueTempWav ("whynot-pacote");
             Mp3Settings settings;
             settings.bitrateKbps = 320;
             settings.title = projectTitle();

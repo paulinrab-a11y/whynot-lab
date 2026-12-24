@@ -7,6 +7,7 @@
 #include "SelfTestKit.h"
 #include "CpuClock.h"
 #include "TimingKit.h"
+#include "../../engine/Exporter.h"
 #include "../../model/ProjectChange.h"
 #include "../../model/WnlFormat.h"
 #include "../../ui/MixerView.h"
@@ -167,29 +168,51 @@ void runMixer128SelfTest (SelfTestContext& ctx)
     // processo não salva: as threads do render giram esperando a vez e ela incha junto com a parede. Então: se passou
     // do limite E os outros processos ocupavam mais de 60% da máquina, mede uma vez de novo. Render lento de verdade
     // falha nas duas, e com a máquina calma não há segunda chance.
+    // (24/12) O limite vale para tocar (RenderJob::run); montar o Edit das 128 trilhas (prepare) é medido à parte. São
+    // só 1,7 s de áudio e a montagem entrava na conta: no runner do Mac do CI, sem relógio de CPU (cai na parede), a
+    // soma ia de 81% a 181% entre runs, com o mesmo Mac tocando as 40 trilhas com efeitos e o SONG mais rápido que o Windows.
     {
-        double renderMs = 0.0, audioMs = 0.0, load = 1.0, others = 0.0;
+        double renderMs = 0.0, prepareMs = 0.0, audioMs = 0.0, load = 1.0, others = 0.0;
         bool rendered = false;
         int rounds = 0;
 
         do
         {
-            juce::AudioBuffer<float> mix;
-            double rate = 0.0;
+            const auto wav = ctx.work.getNonexistentChildFile ("mixer128", ".wav", false);
+            juce::Result error = juce::Result::ok();
+            const auto t0 = nowMs();
+            auto job = RenderJob::prepare (app.getEngine(), app.getSampleCache(), model.get(), model.projectFolder(), false, 1, wav,
+                                           &app.getPluginCatalog(), { 48000.0, 32 }, error);
+            prepareMs = nowMs() - t0;
+
             const auto start = nowMs();
             const auto cpu0 = processCpuMs();
             const auto m0 = machineBusyMs();
-            rendered = app.renderMix (model.get(), false, mix, rate);
+            rendered = job != nullptr && job->run().wasOk();
             const double wall = nowMs() - start, cpu = processCpuMs() - cpu0;
+            job = nullptr;   // o grafo sai e o arquivo fecha antes de reler
+
             others = std::max (0.0, (machineBusyMs() - m0 - cpu) / std::max (1.0, wall * juce::SystemStats::getNumCpus()));
             renderMs = std::min (wall, cpu);
-            audioMs = rendered && rate > 0.0 ? 1000.0 * mix.getNumSamples() / rate : 0.0;
+            audioMs = 0.0;
+
+            if (rendered)
+            {
+                juce::WavAudioFormat format;
+
+                if (std::unique_ptr<juce::AudioFormatReader> reader (format.createReaderFor (wav.createInputStream().release(), true));
+                    reader != nullptr && reader->sampleRate > 0.0)
+                    audioMs = 1000.0 * (double) reader->lengthInSamples / reader->sampleRate;
+            }
+
+            wav.deleteFile();
             load = audioMs > 0.0 ? renderMs / audioMs : 1.0;
         }
         while (++rounds < 2 && rendered && load >= 1.0 && others > 0.6);
 
         rep.check (rendered && load < 1.0, "render do padrão com 128 canais: "_t + juce::String (audioMs / 1000.0, 2) + " s de áudio em "
-                                               + ms (renderMs) + ", " + juce::String (100.0 * load, 1) + "% de um núcleo (outros processos: "
+                                               + ms (renderMs) + ", " + juce::String (100.0 * load, 1) + "% de um núcleo (montar o Edit: "
+                                               + ms (prepareMs) + "; outros processos: "
                                                + juce::String (juce::roundToInt (100.0 * others)) + "% da máquina; " + juce::String (rounds) + " medida"
                                                + (rounds > 1 ? "s)" : ")"));
     }

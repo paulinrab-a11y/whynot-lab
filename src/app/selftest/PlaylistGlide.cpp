@@ -861,13 +861,13 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
             const int atRest = changes.count - count;
             const bool heard = state() == expected;
             paint (all);
-            const int moved = differentPixels (held, screen);   // o comando arredonda ao microssegundo: um pixel ou outro pode mudar
+            const int settled = differentPixels (held, screen);   // o comando arredonda ao microssegundo: um pixel ou outro pode mudar
             finish (grid);
             const bool same = state() == expected;
             app.run ("edit.undo");
-            rep.check (restored && ! (expected == original) && perStep > 1 && moving == 0 && atRest == 1 && heard && same && stale == 0 && moved < 30 && state() == original,
+            rep.check (restored && ! (expected == original) && perStep > 1 && moving == 0 && atRest == 1 && heard && same && stale == 0 && settled < 30 && state() == original,
                        gesture.name + ": "_t + juce::String (moving) + " comandos no gesto (eram "_t + juce::String (perStep) + "), "_t + juce::String (atRest)
-                           + " ao parar, "_t + juce::String (stale) + " pixels velhos, a tela já mostrava o resultado ("_t + juce::String (moved) + " pixels mudam ao parar), "_t
+                           + " ao parar, "_t + juce::String (stale) + " pixels velhos, a tela já mostrava o resultado ("_t + juce::String (settled) + " pixels mudam ao parar), "_t
                            + (heard && same ? "igual ao de sempre"_t : "DIFERENTE do de sempre"_t) + ", e um Ctrl+Z desfaz"_t
                            + (restored && state() == original ? juce::String() : " (NÃO desfez)"_t));
         }

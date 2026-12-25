@@ -9,6 +9,7 @@
 
 #include <cstdlib>
 #include <optional>
+#include <thread>
 
 namespace whynot::selftest
 {
@@ -329,6 +330,25 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         app.run ("mixer.setMute", args ({ { "track", bellTrack }, { "on", false } }));
         rep.check (mutedExport.ok && mutedWav.valid,
                    "o mesmo plugin isolado numa trilha muda não cancela o export"_t + (mutedExport.ok ? juce::String() : ": " + mutedExport.error));
+
+        // 6d. (25/12, leitura final) Mas a trilha muda que dispara um sidechain o Tracktion processa: o plugin dela muda o
+        //     ducking do arquivo, então o export é cancelado como numa trilha que soa
+        {
+            const auto other = app.run ("channel.addSynth").value["mixerTrack"].toString();   // trilha nova: fora do caminho do Bell
+            const auto duck = app.run ("mixer.addInsert", args ({ { "track", other }, { "type", "envfilter" }, { "preset", "kick-fecha-808" } }));
+            const auto linked = app.run ("mixer.setInsertSidechain", args ({ { "track", other }, { "insert", duck.value["insert"].toString() },
+                                                                             { "source", bellTrack } }));
+            app.run ("mixer.setMute", args ({ { "track", bellTrack }, { "on", true } }));
+            setTestEnv ("WNL_TESTE_FALHAR_ABRIR", "1");
+            const auto [triggerExport, triggerWav] = exportPattern ("plugin_nao_abre_mudo_gatilho");
+            setTestEnv ("WNL_TESTE_FALHAR_ABRIR", nullptr);
+            app.run ("mixer.setMute", args ({ { "track", bellTrack }, { "on", false } }));
+            juce::ignoreUnused (triggerWav);
+            rep.check (duck.ok && linked.ok && ! triggerExport.ok && triggerExport.error.contains ("WHYNOT Teste Ganho"),
+                       "numa trilha muda que dispara sidechain, o plugin isolado que não abre cancela o export: "_t
+                           + (triggerExport.ok ? juce::String ("exportou") : triggerExport.error)
+                           + (duck.ok && linked.ok ? juce::String() : " [sidechain não ligou]"));
+        }
 
         // 11. (25/12, revisão) Congelar com um plugin isolado parado (não abriu): o render gravava o silêncio dele e a
         //     assinatura prendia esse silêncio depois do Recarregar. Agora a trilha segue ao vivo, diz por quê, e
@@ -690,6 +710,59 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
             rep.check (fellDry && fallJump < 0.05f,
                        "o processo do efeito isolado cai com o som tocando: o som do plugin desce em rampa e o seco sobe (maior salto "_t
                            + juce::String (fallJump, 4) + ")" + (fellDry ? juce::String() : " [não chegou ao som seco]"));
+
+            // 13c. (25/12, leitura final) Cai sem bloco atrasado (a queda vista entre dois blocos), recarrega, e o primeiro
+            //      bloco do processo novo atrasa: a rampa partia da última amostra do processo que caiu e estalava
+            float staleMax = -1.0f;
+            float before = 0.0f;
+
+            if (slowFx != nullptr)
+            {
+                juce::AudioBuffer<float> b (2, 512);
+                juce::MidiBuffer midi;
+                auto feed = [&] (float level)
+                {
+                    for (int ch = 0; ch < 2; ++ch)
+                        juce::FloatVectorOperations::fill (b.getWritePointer (ch), level, 512);
+
+                    slowFx->processBlock (b, midi);
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+                };
+
+                slowFx->reloadInBackground();
+                pumpUntil ([&] { return slowFx->health() == IsolatedPluginInstance::Health::running; }, 30000);
+
+                for (int k = 0; k < 6; ++k)   // nível constante: a última amostra que o plugin devolve fica longe de zero
+                    feed (0.5f);
+
+                before = b.getMagnitude (0, 0, 512);
+                slowFx->killChildForTest();
+                pumpUntil ([&] { return slowFx->health() != IsolatedPluginInstance::Health::running; }, 10000);   // sem bloco no meio
+                feed (0.0f);
+                slowFx->setNonRealtime (false);   // ao vivo: o bloco que não vem a tempo vira a rampa
+                slowFx->reloadInBackground();
+                pumpUntil ([&] { return slowFx->health() == IsolatedPluginInstance::Health::running; }, 30000);
+
+                if (slowFx->health() == IsolatedPluginInstance::Health::running)
+                {
+                    // o filho parado enquanto os blocos passam (o stall espera o tempo todo, então vai noutra thread)
+                    std::thread stall ([&] { slowFx->stallChildForTest (300); });
+                    juce::Thread::sleep (30);
+                    staleMax = 0.0f;
+
+                    for (int k = 0; k < 8; ++k)
+                    {
+                        feed (0.0f);
+                        staleMax = juce::jmax (staleMax, b.getMagnitude (0, 0, 512));
+                    }
+
+                    stall.join();
+                }
+            }
+
+            rep.check (staleMax >= 0.0f && staleMax < 0.01f && before > 0.1f,
+                       "recarregado depois da queda, com o primeiro bloco atrasado e a entrada em silêncio: sai silêncio (pico "_t
+                           + juce::String (staleMax, 4) + ", antes da queda " + juce::String (before, 3) + ")");
         }
 
         // 14. (25/12, revisão) Tirar do projeto (ou desfazer) um plugin isolado que ainda abre: o processo dele morre

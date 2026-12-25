@@ -1792,7 +1792,8 @@ void PianoRollGrid::previewNotes (const std::vector<Note>& changed)
         const float x = tickToX (n.start);
 
         if (lane)
-            join ({ x - 6.0f, (float) velocityArea().getY(), juce::jmax (12.0f, tickToX (n.end()) - x + 12.0f), (float) velocityHeight });
+            join (juce::Rectangle<float> (x - 6.0f, (float) velocityArea().getY(), juce::jmax (12.0f, tickToX (n.end()) - x + 12.0f), (float) velocityHeight)
+                      .getIntersection (velocityArea().expanded (1).toFloat()));   // as abas da raia, à esquerda, não mudam
     };
 
     if (pending.empty())

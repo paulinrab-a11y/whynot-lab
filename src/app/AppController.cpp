@@ -1,4 +1,5 @@
 #include "AppController.h"
+#include <stdexcept>
 #include "../ideas/Analysis.h"
 #include "AutomationRecording.h"
 #include "../automation/Macros.h"
@@ -591,6 +592,7 @@ void AppController::forgetCapturedPluginBases()
 
 AppController::~AppController()
 {
+    ++openRequest;    // um abrir pela tela ainda na fila não troca o projeto no meio do fechar
     waitForSaves();   // o Ctrl+S de logo antes de fechar vai inteiro para o disco, e a volta roda com tudo vivo
     registry.beforeCommand = nullptr;
     registry.beforeGestureBegins = nullptr;
@@ -1157,6 +1159,7 @@ double AppController::secondsAt (int ticks) const
 //==============================================================================
 juce::Result AppController::newProject()
 {
+    ++openRequest;   // um abrir pela tela ainda na fila perde a vez para o novo
     if (! saveQueue->waitUntilIdle (switchProjectWaitMs))   // um Ctrl+S pendente termina no projeto dele, não no novo
         return juce::Result::fail (juce::String::fromUTF8 (stillSavingError));
 
@@ -1304,6 +1307,17 @@ namespace
 
         return found;
     }
+
+    /** O pesado do abrir (N5): ler o .wnl e procurar os samples sumidos. Só disco e o Project local, sem tocar no
+        app: roda na fila do disco (abrir pela tela) ou direto (project.open). */
+    void readProjectFile (const juce::File& file, const juce::File& kitFolder, Project& loaded, wnl::LoadReport& report,
+                          juce::Result& result)
+    {
+        result = wnl::load (file, loaded, &report);
+
+        if (result.wasOk())
+            relinkMissingSamples (loaded, file.getParentDirectory(), kitFolder);
+    }
 }
 
 //==============================================================================
@@ -1411,23 +1425,109 @@ juce::StringArray AppController::pluginsNotOpened() const
 
 juce::Result AppController::openProject (const juce::File& file)
 {
+    ++openRequest;   // um abrir pela tela ainda na fila perde a vez para este
+
     if (! saveQueue->waitUntilIdle (switchProjectWaitMs))   // um Ctrl+S pendente termina no projeto dele, não no que vai abrir
         return juce::Result::fail (juce::String::fromUTF8 (stillSavingError));
 
+    OpenedFile opened;
+    readProjectFile (file, getKitFolder(), opened.loaded, opened.report, opened.result);
+    return applyOpenedProject (file, opened);
+}
+
+void AppController::openProjectInBackground (const juce::File& file, std::function<void (const juce::Result&)> done)
+{
+    // o que o run ("project.open") faz antes do comando: a captura de automação e o gesto do MIDI fecham agora
+    if (registry.beforeCommand)
+        registry.beforeCommand ("project.open");
+
+    if (registry.beforeAnything)
+        registry.beforeAnything();
+
+    const auto request = ++openRequest;
+    openCancelReason.clear();
+
+    // o knob girado antes do pedido (com o seletor aberto) entra agora, antes de contar; um segundo olhar acha os
+    // plugins que mudam sozinhos (LFO, hora), que a volta não conta como "mexeu"
+    capturePluginStates();
+    findRestlessPlugins();
+
+    const auto editsAtRequest = saveQueue->edits();
+    auto opened = std::make_shared<OpenedFile>();
+    const bool throwNow = std::exchange (throwInNextRead, false);
+    const auto addsAtRequest = saveQueue->added() + 1;   // contando esta leitura: o que entrar depois volta depois da troca
+
+    // a leitura e a caça de samples (o pesado, N5) na fila do disco; a troca volta para a tela, na ordem da fila
+    ++readsOutstanding;
+    saveQueue->add ([file, kit = getKitFolder(), opened, throwNow]
+                    {
+                        if (throwNow)
+                            throw std::runtime_error ("leitura que lança (autoteste)");
+
+                        readProjectFile (file, kit, opened->loaded, opened->report, opened->result);
+                        return juce::Result::ok();
+                    },
+                    [this, file, opened, request, editsAtRequest, addsAtRequest, done] (const juce::Result& read)
+                    {
+                        --readsOutstanding;
+
+                        // Regra (revisão da #250): o modelo nunca troca com volta de salvar, autosave ou gravação
+                        // pendente. Um salvar do projeto de antes que voltasse depois da troca faria model.file = A
+                        // com o projeto B na tela, e o Ctrl+S seguinte gravaria B por cima de A.
+                        if (request == openRequest)
+                        {
+                            skipRestlessPlugins = true;   // knob girado na janela durante a leitura conta como edição
+                            capturePluginStates();
+                            skipRestlessPlugins = false;
+                        }
+
+                        const auto fail = [] (const char* text) { return juce::Result::fail (juce::String::fromUTF8 (text)); };
+                        const auto result = request != openRequest
+                                              ? (openCancelReason.isNotEmpty() ? juce::Result::fail (openCancelReason)
+                                                                               : fail ("Outro projeto foi pedido antes deste terminar de abrir."))
+                                          : saveQueue->added() != addsAtRequest
+                                              ? fail ("Um salvar entrou enquanto o outro projeto abria: nada foi trocado, e o projeto "
+                                                      "de antes ficou no arquivo dele. Abra de novo.")
+                                          : recording != nullptr && recording->isRecording()
+                                              ? fail ("Gravando: o outro projeto não abriu, para não jogar a gravação fora. "
+                                                      "Pare e abra de novo.")
+                                          : saveQueue->edits() != editsAtRequest
+                                              ? fail ("Você mexeu no projeto enquanto o outro abria: nada foi trocado. "
+                                                      "Salve se quiser e abra de novo.")
+                                          : read.failed()   // a leitura lançou: o projeto aberto fica
+                                              ? juce::Result::fail (juce::String::fromUTF8 ("Não consegui ler ") + file.getFileName()
+                                                                    + juce::String::fromUTF8 (": o projeto aberto ficou como estava."))
+                                              : applyOpenedProject (file, *opened);
+                        if (done)
+                            done (result);
+                    });
+}
+
+bool AppController::isOnlyOpening() const
+{
+    return readsOutstanding > 0 && saveQueue->added() - saveQueue->delivered() == (std::uint64_t) readsOutstanding;
+}
+
+void AppController::cancelOpening (const juce::String& reason)
+{
+    openCancelReason = reason;
+    ++openRequest;
+}
+
+juce::Result AppController::applyOpenedProject (const juce::File& file, OpenedFile& opened)
+{
     stopAudition();
     cancelMidiLearn();   // o alvo era do projeto de antes
 
-    Project loaded;
-    wnl::LoadReport report;
-    const auto result = wnl::load (file, loaded, &report);
+    if (opened.result.failed())
+        return opened.result;
 
-    if (result.failed())
-        return result;
+    auto& loaded = opened.loaded;
+    const auto& report = opened.report;
 
     needleTicks = 0;
     patternStartTicks = 0;
     timeSelection = {};
-    relinkMissingSamples (loaded, file.getParentDirectory(), getKitFolder());
 
     stop();
     model.file = file;
@@ -1771,6 +1871,18 @@ namespace
     }
 }
 
+void AppController::findRestlessPlugins()
+{
+    // logo depois de um capturePluginStates(): o que já difere do modelo mudou sozinho
+    restlessPlugins.clear();
+
+    forEachLiveVst3 (model.data(), *projector, [this] (const std::string& key, te::Plugin& plugin, PluginRef& ref)
+    {
+        if (const auto state = plugin_host::readState (plugin); state.isNotEmpty() && state != ref.state)
+            restlessPlugins.insert (key);
+    });
+}
+
 bool AppController::capturePluginStates (bool onlyDirty)
 {
     // onlyDirty (o autosave periódico): lê só os plugins que podem ter mudado desde a última leitura, pelo mesmo
@@ -1791,6 +1903,9 @@ bool AppController::capturePluginStates (bool onlyDirty)
 
         if (onlyDirty && ! dirtyPlugins.shouldCapture (key, showing, ref.state.isEmpty()))
             return;
+
+        if (skipRestlessPlugins && restlessPlugins.count (key) > 0)
+            return;   // muda sozinho: a diferença não é ajuste de ninguém
 
         const auto state = plugin_host::readState (plugin);
 
@@ -3194,6 +3309,11 @@ juce::File AppController::autosaveNow()
 
 juce::File AppController::serviceAutosave (bool background)
 {
+    // (revisão da #250) com um abrir lendo, o autosave de rotina espera: entrar na fila recusaria a troca com um aviso
+    // que não é verdade. Sem o tick o prazo não anda; a primeira chamada depois da volta grava.
+    if (readsOutstanding > 0)
+        return {};
+
     autosave::Busy busy;
     busy.gesture = registry.isInGesture();
     busy.recording = recording != nullptr && recording->isRecording();
@@ -3421,7 +3541,7 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
 
                         return juce::Result::ok();
                     },
-                    [this, saved, target] (const juce::Result& result)
+                    [this, saved, target, original = model.file] (const juce::Result& result)
                     {
                         autosaveQueued = false;
                         if (result.failed())
@@ -3441,7 +3561,7 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
                         }
 
                         if (session != nullptr)
-                            session->noteAutosave (*saved, model.file);
+                            session->noteAutosave (*saved, original);   // o par de quando entrou na fila
                     });
 
     if (background)
@@ -3453,6 +3573,7 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
 
 juce::Result AppController::recoverProject (const Session::Recovery& r)
 {
+    ++openRequest;
     if (! saveQueue->waitUntilIdle (switchProjectWaitMs))
         return juce::Result::fail (juce::String::fromUTF8 (stillSavingError));
     cancelMidiLearn();

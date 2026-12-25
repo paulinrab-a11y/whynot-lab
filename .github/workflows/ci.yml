@@ -66,9 +66,10 @@ jobs:
           Write-Host "ok: com a 24b (sem ordem) como anterior, o manifesto novo sai com ordem $($m.ordem)"
 
   #----------------------------------------------------------------------------
-  # O app inteiro: build Release, ctest, autoteste e os testes do MCP contra o app sem janela.
+  # O app inteiro: build Release, ctest e os testes do MCP contra o app sem janela. O autoteste roda nos jobs
+  # "autoteste" (3 máquinas ao mesmo tempo, com o exe deste job) e o job "resultado" soma as partes.
   app:
-    name: App, autoteste e MCP com o app
+    name: App, ctest e MCP com o app
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
@@ -145,23 +146,17 @@ jobs:
       - name: ctest
         run: ctest --test-dir build --output-on-failure --timeout 600
 
-      # O autoteste roda sem janela e sem placa de som: o app abre em modo headless (não inicia o aparelho de
-      # áudio; a prévia é testada chamando o callback à mão) e as telas são desenhadas fora da área de trabalho.
-      # Precisa dos plugins de build\test_plugins (compilados acima). Sem o Salamander, a parte do piano que
-      # depende da biblioteca se pula sozinha.
-      # ATENÇÃO, não verificado num runner: as áreas Fluidity, Performance e HeavyProject medem tempo de desenho
-      # e de render; numa máquina virtual sem GPU elas podem passar do limite. Se for esse o caso, o relatório
-      # (artifact abaixo) diz qual linha falhou.
-      - name: Autoteste (--self-test)
-        run: ./tools/ci/autoteste.ps1 -Relatorio build\selftest\relatorio.txt
-
-      - name: Publicar o relatório do autoteste
-        if: always()
+      # O exe e os plugins de teste (build/test_plugins) para os jobs do autoteste; o caminho relativo entre os
+      # dois é o mesmo da pasta build, que o PluginDuplicateState e o catálogo de teste usam.
+      - name: Guardar o app para o autoteste
         uses: actions/upload-artifact@v4
         with:
-          name: autoteste-relatorio
-          path: build/selftest/relatorio.txt
-          if-no-files-found: warn
+          name: autoteste-entrada
+          path: |
+            build/whynot_lab_artefacts/Release
+            build/test_plugins
+          if-no-files-found: error
+          retention-days: 3
 
       # a troca num disco sem hard link (pendrive exFAT): um VHD exFAT de verdade, criado e apagado aqui (25/12)
       - name: Atualização num disco exFAT
@@ -182,6 +177,86 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           npm ci
           npm test
+
+  #----------------------------------------------------------------------------
+  # O autoteste em 3 partes ao mesmo tempo, com o app compilado no job "app" (--parte k/n, ver src/app/SelfTest.cpp).
+  # A parte 3 leva só as áreas que julgam tempo medido (TIMED), numa máquina só delas; as partes 1 e 2 dividem o resto
+  # pelo tempo medido (o `cut` do SelfTest.cpp).
+  # O autoteste roda sem janela e sem placa de som: o app abre em modo headless (não inicia o aparelho de
+  # áudio; a prévia é testada chamando o callback à mão) e as telas são desenhadas fora da área de trabalho.
+  # Sem o Salamander, a parte do piano que depende da biblioteca se pula sozinha.
+  autoteste:
+    name: Autoteste, parte ${{ matrix.parte }} de 3
+    needs: app
+    runs-on: windows-2022
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: autoteste-entrada
+          path: build
+
+      - name: Autoteste (--self-test --parte ${{ matrix.parte }}/3)
+        run: ./tools/ci/autoteste.ps1 -Parte ${{ matrix.parte }}/3 -Relatorio build\selftest\relatorio-${{ matrix.parte }}.txt
+
+      - name: Publicar o relatório da parte
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autoteste-parte-${{ matrix.parte }}
+          path: build/selftest/relatorio-${{ matrix.parte }}.txt
+          if-no-files-found: warn
+
+  #----------------------------------------------------------------------------
+  # O resultado único com o nome de antes: verde só se o app compilou, o ctest e o MCP passaram e as 3 partes,
+  # somadas, rodaram todas as áreas (cada uma uma vez, nenhuma com zero checagens) sem falha.
+  resultado:
+    name: App, autoteste e MCP com o app
+    needs: [app, autoteste]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # toda área na tabela do SelfTest.cpp e nenhuma chamada solta: senão uma parte roda tudo ou uma área some
+      - name: Conferir as áreas do autoteste
+        if: always()
+        run: ./tools/ci/conferir-areas.ps1
+
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          pattern: autoteste-parte-*
+          merge-multiple: true
+          path: partes
+
+      - name: Somar as partes
+        if: always()
+        run: ./tools/ci/somar-partes.ps1 -Pasta partes -Partes 3 -Saida relatorio.txt -PodemTerZero Robustness
+
+      - name: Publicar o relatório do autoteste (as 3 partes juntas)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autoteste-relatorio
+          path: relatorio.txt
+          if-no-files-found: warn
+
+      - name: O job do app passou
+        if: always()
+        run: |
+          if ('${{ needs.app.result }}' -ne 'success') { Write-Host "O job do app terminou em ${{ needs.app.result }}."; exit 1 }
 
   #----------------------------------------------------------------------------
   # O servidor MCP sozinho: rápido, sem o app. Os testes de integração (mcp/test/integracao.test.ts) se pulam

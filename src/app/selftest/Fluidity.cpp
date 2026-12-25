@@ -961,17 +961,19 @@ namespace
                     const auto inc = scaled.createCopy();
                     paintAt (s, grid.getLocalBounds());
                     int off = 0;
+                    juce::String where;
 
                     for (int y = 0; y < inc.getHeight(); ++y)
                         for (int x = 0; x < inc.getWidth(); ++x)
-                            off += inc.getPixelAt (x, y) != scaled.getPixelAt (x, y) ? 1 : 0;
+                            if (inc.getPixelAt (x, y) != scaled.getPixelAt (x, y) && off++ < 3)
+                                where << " (" << juce::String ((float) x / s, 1) << ", " << juce::String ((float) y / s, 1) << ")";
 
                     grid.mouseUp (mouseAt (at + juce::Point<float> (stepPx, -3.0f * rowPx)));
                     pump (10);
                     undoIfChanged (before);
                     for (int i = 0; i < 3; ++i) grid.mouseWheelMove (mouseAt (middle), wheel (0.14f));
                     rep.check (off == 0, "piano roll a "_t + juce::String (juce::roundToInt (s * 100.0f)) + "%: pintando só o sujo (rolar, altura das linhas, arrastar na "
-                                         "altura e para o lado) fica igual à grade inteira: " + juce::String (off) + " pixels diferentes");
+                                         "altura e para o lado) fica igual à grade inteira: " + juce::String (off) + " pixels diferentes" + where);
                 }
                 rows.add (juce::String (juce::roundToInt (s * 100.0f)) + "%: grade inteira " + mark (whole, 50.0) + ", rolar " + mark (sc, 8.0) + ", zoom " + mark (zm, 8.0)
                           + ", arrastar as 2048 " + mark (mv, 8.0) + ", soltar o arrasto " + mark (up, 50.0));

@@ -371,6 +371,21 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
 
         stages ("projeto da sessão"_t, project, 300, false);
 
+        // (7ª) quanto o desfazer do Edit do Tracktion (nunca limpo pelo app) ocupa: a memória antes e depois de limpar
+        {
+            app.run ("project.open", args ({ { "path", project.getFullPathName() } }));
+            pump (200);
+            auto& um = app.getEdit().getUndoManager();
+            const auto units = um.getNumberOfUnitsTakenUpByStoredCommands();
+            const double before = processCounters().privateMB;
+            um.clearUndoHistory();
+            pump (500);
+            const double after = processCounters().privateMB;
+            rep.lines.add ("  desfazer do Edit: "_t + juce::String (units) + " unidades; memória privada "_t + juce::String (before, 1) + " -> "
+                           + juce::String (after, 1) + " MB ao limpar ("_t + juce::String (before - after, 1) + " MB)");
+            rep.flush();
+        }
+
         juce::ignoreUnused (onlyEmpty, onlyVst, onlyAudio, block);   // os blocos por atividade da 1ª rodada ficam para a próxima caçada
 
         rep.check (growing.isEmpty(), "nenhum bloco faz o abrir subir mais de 1 ms por 100 voltas"_t

@@ -287,4 +287,12 @@ test('queda: o app morto em quatro momentos e o que ele oferece ao reabrir', { s
   writeFileSync(report, lines.join('\n') + '\n');
   console.log(`\nPROVA DE QUEDA (${report}, ${statSync(report).size} bytes)\n` + lines.join('\n'));
   }   // a tabela sai mesmo se um cenário falhar: o que já se mediu não se perde
+
+  // (25/12) a mensagem diz o que a queda cortou, e só quando cortou
+  const said = (moment: string) => rows.find((r) => r.moment.startsWith(moment))?.message ?? '';
+  for (const where of ['no meio do Ctrl+S (metade', 'no meio do Ctrl+S (temporário'])
+    assert.match(said(where), /O último salvar de "Beat" não terminou; o arquivo está como em \d\d\/\d\d \d\d:\d\d\./, where);
+  // a exportação cortada fica para outra PR (a frase precisa do nome que a pessoa pediu, não do temporário)
+  for (const where of ['tocando', 'no meio do autosave', 'no meio de uma exportação'])
+    assert.doesNotMatch(said(where), /não terminou/, where);
 });

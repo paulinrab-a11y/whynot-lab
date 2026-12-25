@@ -659,6 +659,7 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
             project = original;
             grid.setGroupOpen ("tg_liso", false);
         }
+    }
 
     // ---- com a página virando, a rodinha na vertical não desliga o seguir; na horizontal, desliga
     for (const bool sideways : { false, true })

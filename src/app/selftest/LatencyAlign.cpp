@@ -70,20 +70,31 @@ namespace
         return w != nullptr && w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
     }
 
-    // FNV-1a de 64 bits do arquivo inteiro: o mesmo número = o mesmo arquivo, byte a byte
-    juce::String fileHash (const juce::File& f)
+    // FNV-1a de 64 bits sobre os bytes de um bloco
+    std::uint64_t fnv (const void* data, size_t size, std::uint64_t h = 1469598103934665603ull)
+    {
+        for (size_t i = 0; i < size; ++i)
+            h = (h ^ static_cast<const std::uint8_t*> (data)[i]) * 1099511628211ull;
+
+        return h;
+    }
+
+    // o hash do arquivo inteiro e o só das amostras (o cabeçalho pode trazer data ou outro dado que muda)
+    juce::String hashes (const juce::File& f)
     {
         juce::MemoryBlock data;
+        const auto audio = readWav (f);
 
-        if (! f.loadFileAsData (data))
+        if (! f.loadFileAsData (data) || ! audio.valid)
             return "?";
 
         std::uint64_t h = 1469598103934665603ull;
 
-        for (size_t i = 0; i < data.getSize(); ++i)
-            h = (h ^ (std::uint8_t) data[i]) * 1099511628211ull;
+        for (int c = 0; c < audio.buffer.getNumChannels(); ++c)
+            h = fnv (audio.buffer.getReadPointer (c), sizeof (float) * (size_t) audio.buffer.getNumSamples(), h);
 
-        return juce::String::toHexString ((juce::int64) h);
+        return "arquivo " + juce::String::toHexString ((juce::int64) fnv (data.getData(), data.getSize())) + ", amostras "
+               + juce::String::toHexString ((juce::int64) h);
     }
 }
 
@@ -285,8 +296,13 @@ void runLatencyAlignSelfTest (SelfTestContext& ctx)
 
         // sem latência, o arquivo de hoje e o de antes da correção têm de ser o mesmo, byte a byte
         if (mode == 1)
-            rep.lines.add ("  medida, sem meta: sem latência, o hash do arquivo exportado é "_t + fileHash (withKickFile)
-                           + " (o mesmo antes e depois da correção)");
+        {
+            setGrid (app, kick, "x...............");
+            const auto again = exportTo ("latencia-1-de-novo.wav");
+            rep.lines.add ("  medida, sem meta: sem latência, o exportado: "_t + hashes (withKickFile) + "; exportado de novo: "
+                           + hashes (again) + " (compare com o run sem a correção)");
+            setGrid (app, kick, "................");
+        }
     }
 
     // Congelar: a trilha do kick com latência vira um WAV; o kick no zero tem de estar no zero do arquivo
@@ -309,6 +325,7 @@ void runLatencyAlignSelfTest (SelfTestContext& ctx)
             // o arquivo congelado é do formato próprio do Tracktion (.freeze), não WAV
             const auto file = app.getProjector().freezeFileFor (mx);
             int at = -1;
+            juce::String why = file == juce::File() ? "não congelou" : (file.existsAsFile() ? "" : "sem arquivo");
 
             if (std::unique_ptr<juce::AudioFormatReader> reader (app.getEngine().getAudioFileFormatManager().getFrozenFileFormat()
                                                                      ->createReaderFor (file.createInputStream().release(), true));
@@ -317,9 +334,13 @@ void runLatencyAlignSelfTest (SelfTestContext& ctx)
                 juce::AudioBuffer<float> frozen ((int) reader->numChannels, (int) juce::jmin<juce::int64> (24000, reader->lengthInSamples));
                 reader->read (&frozen, 0, frozen.getNumSamples(), 0, true, true);
                 at = onset (frozen, 0, frozen.getNumSamples());
+                why = juce::String (reader->sampleRate) + " Hz, " + juce::String (reader->lengthInSamples) + " amostras, pico "
+                      + juce::String (frozen.getMagnitude (0, frozen.getNumSamples()), 4);
             }
+            else if (why.isEmpty())
+                why = "não li (" + juce::String (file.getSize()) + " bytes)";
             ok = ok && at >= 0 && at - kickRaw == 0;
-            text << (text.isEmpty() ? "" : ", ") << "com " << type << " " << juce::String (at - kickRaw);
+            text << (text.isEmpty() ? "" : ", ") << "com " << type << " " << (at >= 0 ? juce::String (at - kickRaw) : "?") << " [" << why << "]";
         }
 
         app.run ("channel.setFrozen", args ({ { "channel", kick }, { "on", false } }));

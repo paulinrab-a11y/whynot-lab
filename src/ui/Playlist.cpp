@@ -808,9 +808,11 @@ PlaylistGrid::Goal PlaylistGrid::clamped (Goal v) const
 
 void PlaylistGrid::glideTo (Goal to)
 {
-    goal = clamped (to);
+    to = clamped (to);
+    // rolar na vertical com a página virando não desliga o seguir: a linha do tempo continua indo para o mesmo lugar
+    followGlide = gliding && followGlide && juce::exactlyEqual (to.scroll, goal.scroll) && juce::exactlyEqual (to.px, goal.px);
+    goal = to;
     gliding = animated();
-    followGlide = false;
 
     if (gliding)
         return;
@@ -2140,8 +2142,11 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                 // Leva 53: as notas eram quase todo o quadro (32 mil retângulos com 340 blocos à vista). O miolo vira uma
                 // imagem, a mesma para os blocos iguais; no meio do zoom ela estica, e fica nítida de novo ao parar.
                 const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
-                // a imagem começa num pixel inteiro da tela: começando no meio de um, as notas borravam para os lados
-                const juce::Point<float> origin (std::floor (body.getX() * scale) / scale, std::floor (body.getY() * scale) / scale);
+                // A imagem começa num pixel inteiro da tela: começando no meio de um, as notas borravam para os lados. Conta
+                // a partir da janela: a 125 %, a grade em y = 41 já começa no meio de um pixel.
+                const auto window = getTopLevelComponent()->getLocalPoint (this, juce::Point<float>());
+                auto wholePixel = [scale] (float at, float offset) { return std::floor ((at + offset) * scale) / scale - offset; };
+                const juce::Point<float> origin (wholePixel (body.getX(), window.x), wholePixel (body.getY(), window.y));
                 const int w = (int) std::ceil (body.getWidth() * scale) + 1, h = (int) std::ceil (body.getHeight() * scale) + 1;
 
                 if (w > widestPicture)   // shortcut: bloco mais largo que duas telas desenha nota por nota; dividir em pedaços se pesar

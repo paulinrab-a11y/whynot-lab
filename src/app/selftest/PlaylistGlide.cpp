@@ -220,9 +220,12 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         rep.check (empty == 39, "as notas dos blocos saem nítidas: "_t + juce::String (empty) + " de 78 colunas vazias (certo: 39)");
     }
 
-    // e iguais às desenhadas uma a uma, também com a escala do monitor em 125, 150 e 200 % (o miolo da raia 1, compassos 1 a 7)
+    // e iguais às desenhadas uma a uma, também com a escala do monitor em 125, 150 e 200 % (o miolo da raia 1, compassos 1 a 7),
+    // com a grade no canto da janela e deslocada nela (1 x 1,25 cai no meio de um pixel, como no app)
+    for (const int offset : { 0, 1 })
     for (const float scale : { 1.0f, 1.25f, 1.5f, 2.0f })
     {
+        grid.setTopLeftPosition (offset, offset);
         auto shot = [&] (int widest)
         {
             const juce::Image image (juce::Image::ARGB, 1920, 1080, true, juce::NativeImageType());
@@ -230,13 +233,13 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
             {
                 juce::Graphics g (image);
                 g.addTransform (juce::AffineTransform::scale (scale));
-                grid.paintEntireComponent (g, true);
+                host.paintEntireComponent (g, true);
             }
             return image;
         };
         const auto asPicture = shot (grid.widestPicture), oneByOne = shot (0);
         const juce::Image::BitmapData a (asPicture, juce::Image::BitmapData::readOnly), b (oneByOne, juce::Image::BitmapData::readOnly);
-        const auto area = (juce::Rectangle<float> (150.0f, 48.0f, 7.0f * 96.0f, 30.0f) * scale).toNearestInt();
+        const auto area = ((juce::Rectangle<float> (150.0f, 48.0f, 7.0f * 96.0f, 30.0f) + juce::Point<float> ((float) offset, (float) offset)) * scale).toNearestInt();
         double sum = 0.0;
 
         for (int y = area.getY(); y < area.getBottom(); ++y)
@@ -244,9 +247,11 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
                 sum += std::abs ((int) a.getPixelColour (x, y).getGreen() - (int) b.getPixelColour (x, y).getGreen());
 
         const double mean = sum / (area.getWidth() * area.getHeight());
-        rep.check (mean < 1.0, "monitor a "_t + juce::String (juce::roundToInt (scale * 100.0f)) + " %: a imagem difere das notas uma a uma em "_t
+        rep.check (mean < 1.0, "monitor a "_t + juce::String (juce::roundToInt (scale * 100.0f)) + " %, grade em "_t + juce::String (offset) + ": a imagem difere das notas uma a uma em "_t
                                    + juce::String (mean, 2) + " de 255, na média"_t);
     }
+
+    grid.setTopLeftPosition (0, 0);
 
     for (int i = 0; i < 3; ++i)
         paint (all);
@@ -434,6 +439,34 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
                        + " (pedido 17,0), e o seguir desliga"_t);
         view->setPlayhead (-1.0);
         view->setFollowing (wasFollowing);
+    }
+
+    // ---- com a página virando, a rodinha na vertical não desliga o seguir; na horizontal, desliga
+    for (const bool sideways : { false, true })
+    {
+        const bool wasFollowing = grid.isFollowing();
+        grid.zoomToRange (0, 8 * ticksPerBar4);
+        settle();
+        grid.setFollowing (true);
+        grid.setPlayhead (4 * ticksPerBar4);
+        grid.setPlayhead (10 * ticksPerBar4);   // fora da vista: a página começa a virar
+        grid.animate (frame60);
+        const double midway = grid.getScrollTicks();
+        wheel (grid, sideways ? -1.0f : -3.0f, sideways ? juce::ModifierKeys (juce::ModifierKeys::shiftModifier) : none);
+
+        for (int i = 1; i <= 120; ++i)
+        {
+            grid.animate (frame60);
+            grid.setPlayhead (10 * ticksPerBar4 + i);
+        }
+
+        rep.check (midway > 0.0 && midway < 8 * ticksPerBar4 && grid.getScrollTicks() > 8 * ticksPerBar4 && grid.isFollowing() == ! sideways,
+                   "rodinha na "_t + (sideways ? "horizontal"_t : "vertical"_t) + " com a página virando: o seguir "_t
+                       + (grid.isFollowing() ? "continua"_t : "desliga"_t) + (sideways ? " (certo: desliga)"_t : " (certo: continua)"_t));
+        grid.setPlayhead (-1.0);
+        grid.setFollowing (wasFollowing);
+        wheel (grid, 100.0f, none);   // de volta à primeira raia
+        settle();
     }
 
     // ---- arrastar um bloco: a tela segue o mouse, o motor só é refeito no fim

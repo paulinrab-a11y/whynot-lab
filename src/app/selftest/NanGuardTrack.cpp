@@ -87,9 +87,10 @@ void runNanGuardTrackSelfTest (SelfTestContext& ctx)
 
     setTestEnv ("WNL_TESTE_NAN", "1");
     const auto added = app.run ("mixer.addPluginInsert", args ({ { "track", bell }, { "plugin", gainId } }));
-    setTestEnv ("WNL_TESTE_NAN", nullptr);
 
+    // o export monta outra instância do plugin: o ambiente fica até ele terminar (25/12: antes saía o plugin normal)
     const auto bad = render ("nan");
+    setTestEnv ("WNL_TESTE_NAN", nullptr);
     const float refDb = without.valid ? peakDb (without) : -200.0f, badDb = bad.valid ? peakDb (bad) : -200.0f;
     // a trilha com o plugin ruim fica muda e o resto sai intacto: igual ao export com o Bell no mudo
     const float offDb = bad.valid && without.valid ? diffDb (bad, without) : 0.0f;

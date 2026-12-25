@@ -9,6 +9,7 @@
 #include "TimingKit.h"
 #include "../../engine/Exporter.h"
 #include "../../engine/SynthState.h"
+#include "../../library/SystemMemory.h"
 #include "../../model/ProjectChange.h"
 #include "../../model/WnlFormat.h"
 #include "../../synth/Synth.h"
@@ -206,7 +207,7 @@ void runMixer128SelfTest (SelfTestContext& ctx)
     // (CPU bem acima da parede = threads girando à espera; as duas juntas e altas = trabalho de verdade). A carga de
     // cada uma é a menor das duas sobre o áudio, como antes; o limite vale para a mediana das 5.
     {
-        struct Take { bool ok = false; double wall = 0.0, cpu = 0.0, prepareMs = 0.0, others = 0.0, audioMs = 0.0; bool realtime = false; };
+        struct Take { bool ok = false; double wall = 0.0, cpu = 0.0, prepareMs = 0.0, others = 0.0, audioMs = 0.0; bool realtime = false; int memoryMb = 0; };
 
         // um render do padrão; tweak roda entre montar e tocar (a thread que toca, a estratégia das threads)
         auto renderTake = [&] (const juce::File& wav, const std::function<void()>& tweak)
@@ -214,9 +215,11 @@ void runMixer128SelfTest (SelfTestContext& ctx)
             Take t;
             juce::Result error = juce::Result::ok();
             const auto prepareStart = nowMs();
+            const int memory0 = library::processMemoryMB();
             auto job = RenderJob::prepare (app.getEngine(), app.getSampleCache(), model.get(), model.projectFolder(), false, 1, wav,
                                            &app.getPluginCatalog(), { 48000.0, 32 }, error);
             t.prepareMs = nowMs() - prepareStart;
+            t.memoryMb = library::processMemoryMB() - memory0;   // o que o Edit montado ocupa (Windows: bytes privados)
 
             if (tweak)
                 tweak();
@@ -248,7 +251,7 @@ void runMixer128SelfTest (SelfTestContext& ctx)
         auto describe = [&] (const Take& t)
         {
             return "parede "_t + ms (t.wall) + " (" + share (t.wall, t.audioMs) + "), CPU do processo " + ms (t.cpu) + " ("
-                   + share (t.cpu, t.audioMs) + "); montar o Edit " + ms (t.prepareMs) + "; outros processos "
+                   + share (t.cpu, t.audioMs) + "); montar o Edit " + ms (t.prepareMs) + " (+" + juce::String (t.memoryMb) + " MB); outros processos "
                    + juce::String (juce::roundToInt (100.0 * t.others)) + "% da máquina" + (t.realtime ? "; a thread que toca em tempo real" : "");
         };
 
@@ -296,7 +299,9 @@ void runMixer128SelfTest (SelfTestContext& ctx)
                 {
                     synths.push_back (std::make_unique<synth::Synth>());
                     synths.back()->prepare (48000.0, 512);
-                    synths.back()->setAll (synthstate::valuesFor (c, p.bpm));
+                    const auto values = synthstate::valuesFor (c, p.bpm);
+                    synths.back()->prepareEffectsFor (values);
+                    synths.back()->setAll (values);
                 }
 
             // a mesma nota de cada canal (montados acima: o canal i toca no passo i % 16, a tecla 48 + i % 24)
@@ -386,6 +391,12 @@ void runMixer128SelfTest (SelfTestContext& ctx)
                      [] { te::EditPlaybackContext::setThreadPoolStrategy ((int) tracktion::graph::ThreadPoolStrategy::conditionVariable); },
                      [strategy] { te::EditPlaybackContext::setThreadPoolStrategy (strategy); });
             te::EditPlaybackContext::setThreadPoolStrategy (strategy);
+
+            // (25/12) Como antes: delay e reverb de cada synth com memória desde a montagem, ligados ou não. O som
+            // tem de sair igual; a montagem e a memória a mais são o que a economia tirou.
+            variant ("como antes de 25/12 (delay e reverb com memória mesmo desligados)",
+                     [] { synth::Synth::setAlwaysPrepareEffects (true); },
+                     [] { synth::Synth::setAlwaysPrepareEffects (false); });
             reference.deleteFile();
 
             rep.check (same && worst == 0.0f, "o render das 128 trilhas sai igual amostra por amostra em todos os jeitos de tocar (diferença máxima "_t

@@ -1335,6 +1335,9 @@ juce::Result AppController::newProject()
 
     templates::finishNewProject (registry, model);
     registry.clearHistory();
+    // (25/12, maratona) O desfazer do Edit do Tracktion guarda cada trilha e plugin que o Projector monta e desmonta, e o
+    // app não usa esse histórico (o Ctrl+Z é o do registry, acima). Sem limpar, ficavam ~45 MB presos depois de 300 projetos.
+    edit->getUndoManager().clearUndoHistory();
     model.dirty = false;
     pluginsTouched = false;
     cache.prune();   // os samples do projeto anterior que ninguém mais usa saem da memória
@@ -1666,6 +1669,7 @@ juce::Result AppController::applyOpenedProject (const juce::File& file, OpenedFi
     pluginBaselinePending = true;   // os plugins que vieram com o projeto não contam como "adicionados nesta sessão"
     model.replace (std::move (loaded));
     registry.clearHistory();
+    edit->getUndoManager().clearUndoHistory();   // (25/12, maratona) ver o comentário em newProject
     model.dirty = false;
     pluginsTouched = false;
     dirtyPlugins.clear();   // os plugins nasceram agora, com o estado do arquivo
@@ -3915,6 +3919,7 @@ juce::Result AppController::recoverProject (const Session::Recovery& r)
     cancelBackgroundWork();    // (revisão 24/12) o kit, o beat ou o consolidado do projeto de antes não entram no recuperado
     model.replace (std::move (loaded));
     registry.clearHistory();
+    edit->getUndoManager().clearUndoHistory();   // (25/12, maratona) ver o comentário em newProject
     model.dirty = true;        // o que foi recuperado ainda não está salvo no projeto
     pluginsTouched = false;
     dirtyPlugins.clear();

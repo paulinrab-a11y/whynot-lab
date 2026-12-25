@@ -30,6 +30,8 @@
 #include "../../ui/SamplerPanel.h"
 #include "../../ui/synth/SynthEditor.h"
 #include "../../ui/fx/InsertPanel.h"
+#include "../../ui/TimeGrid.h"
+#include "../../engine/BeatKey.h"
 
 #include <algorithm>
 #include <functional>
@@ -888,6 +890,78 @@ namespace
 
             rep.check (takes, "tocando, arrastar a barra de rolagem pega na primeira: da página em "_t + juce::String (juce::roundToInt (pageAt)) + " para "
                                   + juce::String (juce::roundToInt (after)) + " ticks (pedido " + juce::String (juce::roundToInt (held)) + "), e o seguir desliga");
+        }
+
+        // R11 (achados de 23/12): canal mono com glide, a agulha andando. Cada quadro copiava e ordenava as 2048 notas
+        {
+            app.run ("channel.setMono", args ({ { "channel", ch }, { "on", true } }));
+            juce::Array<juce::var> slides;
+
+            for (auto& n : notesNow())
+                if (n.id % 4 == 0)
+                    slides.add (args ({ { "id", n.id }, { "slide", true } }));
+
+            app.run ("pianoroll.updateNotes", args ({ { "channel", ch }, { "notes", slides } }));
+            pump (5);
+            const auto glide = frames (15, [&] (int i) { grid.setPlayhead (4 * ticksPerBeat + 37.0 * (i + 1)); });
+            grid.setPlayhead (-1.0);
+            rep.check (glide.total() <= budget, line ("agulha andando, canal mono com glide em 512 notas:", glide));
+            app.run ("edit.undo");
+            app.run ("edit.undo");
+        }
+
+        // R13: o botão Seguir lê e grava o arquivo de ajustes no clique
+        {
+            const bool was = timegrid::loadViewFlag ("fluidezMedida", false);
+            const double click = medianMs (9, [&] (int i) { timegrid::saveViewFlag ("fluidezMedida", (i % 2 == 0) != was); (void) timegrid::loadViewFlag ("fluidezMedida", false); });
+            timegrid::saveViewFlag ("fluidezMedida", was);
+            rep.check (click <= 50.0, "clicar em Seguir (ler e gravar o arquivo de ajustes): "_t + ms (click) + " (meta 50 ms)");
+        }
+
+        // R8: a primeira vez que o tom do beat olha os samples do projeto abre um leitor por arquivo, na thread da tela
+        // (BeatKeyAnalyzer::fileSeconds). 24 samples curtos e um beat de 5 min em MP3 (WAV sem o LAME), analisador novo
+        {
+            const auto folder = ctx.work.getChildFile ("fluidez-r8");
+            folder.createDirectory();
+            const double rate = 44100.0;
+            auto writeWav = [rate] (const juce::File& f, int samples)
+            {
+                f.deleteFile();
+                std::unique_ptr<juce::OutputStream> stream (f.createOutputStream().release());
+                juce::WavAudioFormat wav;
+                auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (rate).withNumChannels (2).withBitsPerSample (16));
+                juce::AudioBuffer<float> b (2, 4096);
+
+                for (int done = 0; w != nullptr && done < samples; done += b.getNumSamples())
+                {
+                    for (int k = 0; k < b.getNumSamples(); ++k)
+                        b.setSample (0, k, 0.3f * std::sin ((float) (done + k) * 0.05f)), b.setSample (1, k, b.getSample (0, k));
+
+                    w->writeFromAudioSampleBuffer (b, 0, juce::jmin (b.getNumSamples(), samples - done));
+                }
+            };
+
+            app.run ("project.new");
+            const auto beatWav = folder.getChildFile ("beat-5min.wav"), beatMp3 = folder.getChildFile ("beat-5min.mp3");
+            writeWav (beatWav, (int) (300.0 * rate));
+            const bool mp3 = mp3EncoderAvailable() && encodeMp3 (beatWav, beatMp3, {}).wasOk();
+            app.run ("channel.addSampler", args ({ { "path", (mp3 ? beatMp3 : beatWav).getFullPathName() }, { "name", "Beat" } }));
+
+            for (int i = 0; i < 24; ++i)
+            {
+                const auto one = folder.getChildFile ("som-" + juce::String (i) + ".wav");
+                writeWav (one, (int) rate / 2);
+                app.run ("channel.addSampler", args ({ { "path", one.getFullPathName() } }));
+            }
+
+            BeatKeyAnalyzer fresh;
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            const auto beats = fresh.beatsOf (model);
+            const double cold = juce::Time::getMillisecondCounterHiRes() - t0;
+            const double warm = medianMs (5, [&] (int) { (void) fresh.beatsOf (model); });
+            rep.check (cold <= 50.0 && beats.size() == 1, "o tom do beat olhando 25 samples pela primeira vez: "_t + ms (cold) + " (meta 50 ms; depois "
+                                                              + ms (warm) + "; beat em " + (mp3 ? "MP3" : "WAV, sem o LAME") + ", "
+                                                              + juce::String ((int) beats.size()) + " beat)");
         }
 
         model.removeListener (&follow);

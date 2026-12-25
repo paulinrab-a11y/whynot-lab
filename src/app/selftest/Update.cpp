@@ -58,7 +58,7 @@ struct Spawned
         juce::StringArray quoted;
 
         for (auto& a : args)
-            quoted.add (a.quoted());
+            quoted.add (a.containsChar (' ') ? a.quoted() : a);   // o app compara "--vigiar-queda" sem aspas (fromTokens as guarda)
 
         std::wstring line (quoted.joinIntoString (" ").toWideCharPointer());   // o CreateProcessW pode mexer no texto
         STARTUPINFOEXW si {};

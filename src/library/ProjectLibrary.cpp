@@ -104,6 +104,21 @@ struct ProjectLibrary::ScanJob
 };
 
 //==============================================================================
+/** Uma cópia do índice, para gerar o JSON e gravar fora da thread da tela (fluidez N12). */
+struct ProjectLibrary::IndexJob
+{
+    juce::File file;
+    juce::StringArray recent;
+    std::map<juce::String, ProjectEntry> known;
+    std::map<juce::String, Meta> meta;
+    juce::Array<juce::File> folders;
+    std::thread thread;
+    std::atomic<bool> done { false };
+
+    void run();
+};
+
+//==============================================================================
 /** O LUFS integrado de uma referência externa (WAV, MP3...), numa thread: decodificar 3 min leva ~1 s. */
 struct ProjectLibrary::Measure
 {
@@ -230,6 +245,7 @@ ProjectLibrary::~ProjectLibrary()
     if (measuring != nullptr && measuring->thread.joinable())
         measuring->thread.join();
 
+    flushIndex();
     decks.pause();
 
     if (host.devices != nullptr)
@@ -565,7 +581,7 @@ juce::Result ProjectLibrary::loadDeck (int deck, const juce::File& file, double 
         startMeasure (deck, file);
 
     applyGains();
-    rebuildRows();
+    rebuildRows (Disk::keep);
     sendChangeMessage();
     return juce::Result::ok();
 }
@@ -578,7 +594,7 @@ void ProjectLibrary::unloadDeck (int deck)
     decks.unload (deck);
     info[(size_t) deck] = {};
     applyGains();
-    rebuildRows();
+    rebuildRows (Disk::keep);
     sendChangeMessage();
 }
 
@@ -712,6 +728,7 @@ void ProjectLibrary::seekDeck (int deck, double seconds)
 void ProjectLibrary::timerCallback()
 {
     decks.service();
+    serviceIndex();
 
     // a música do projeto aberto começou: o deck para (um som por vez)
     if (decks.isPlaying() && host.isPlaying != nullptr && host.isPlaying())
@@ -838,7 +855,7 @@ void ProjectLibrary::metaChanged()
         it = it->second.empty() ? meta.erase (it) : std::next (it);
 
     saveIndex();
-    rebuildRows();
+    rebuildRows (Disk::keep);
     sendChangeMessage();
 }
 
@@ -1080,8 +1097,10 @@ bool ProjectLibrary::matches (const Item& item, const Filter& f) const
 
 void ProjectLibrary::setFilter (const Filter& f)
 {
+    // digitar na busca de um combo não relê os arquivos dele; pedir a mesma vista de novo relê
+    const bool searching = f.view == Filter::View::combo && filter.view == f.view && f.combo == filter.combo && f.query != filter.query;
     filter = f;
-    rebuildRows();
+    rebuildRows (searching ? Disk::keep : Disk::read);
     sendChangeMessage();
 }
 
@@ -1093,7 +1112,7 @@ const ProjectLibrary::Item& ProjectLibrary::itemFor (const Row& row) const
     return list[(size_t) juce::jlimit (0, juce::jmax (0, (int) list.size() - 1), row.index)];
 }
 
-void ProjectLibrary::rebuildRows()
+void ProjectLibrary::rebuildRows (Disk disk)
 {
     visible.clear();
 
@@ -1101,14 +1120,36 @@ void ProjectLibrary::rebuildRows()
     // outra pasta) entra como item à parte
     if (filter.view == Filter::View::combo)
     {
-        extras.clear();
+        auto queryOnly = filter;
+        queryOnly.view = Filter::View::all;
+
+        auto search = [this, &queryOnly]
+        {
+            for (auto& row : comboRows)
+                if (matches (itemFor (row), queryOnly))
+                    visible.push_back (row);
+        };
+
+        if (disk == Disk::keep)
+            return search();
+
+        comboRows.clear();
+        const auto before = std::exchange (extras, {});
         const auto* combo = findCombo (filter.combo);
 
         if (combo == nullptr)
             return;
 
-        auto queryOnly = filter;
-        queryOnly.view = Filter::View::all;
+        // o .wnl de fora da lista que não mudou não é lido de novo (como na varredura)
+        auto entryOf = [&before] (const juce::File& f)
+        {
+            for (auto& x : before)
+                if (x.entry.file == f && x.entry.error.isEmpty() && x.entry.hash.isNotEmpty()
+                    && x.entry.size == f.getSize() && x.entry.modified == f.getLastModificationTime())
+                    return x.entry;
+
+            return readEntry (f);
+        };
 
         for (int i = 0; i < (int) combo->items.size(); ++i)
         {
@@ -1126,7 +1167,7 @@ void ProjectLibrary::rebuildRows()
 
                 if (file.hasFileExtension ("wnl") && file.existsAsFile())
                 {
-                    x.entry = readEntry (file);
+                    x.entry = entryOf (file);
                     x.preview = readPreviewInfo (file);
                     x.state = diskState (x.entry, x.preview);
                 }
@@ -1145,10 +1186,10 @@ void ProjectLibrary::rebuildRows()
                 row.extra = (int) extras.size() - 1;
             }
 
-            if (matches (itemFor (row), queryOnly))
-                visible.push_back (row);
+            comboRows.push_back (row);
         }
 
+        search();
         return;
     }
 
@@ -1772,7 +1813,55 @@ void ProjectLibrary::loadIndex()
                 extraFolders.addIfNotAlreadyThere (juce::File (f.toString()));
 }
 
-void ProjectLibrary::saveIndex() const
+void ProjectLibrary::saveIndex()
+{
+    if (indexDue == 0)   // o prazo conta da primeira mudança: marcar sem parar não adia a gravação
+        indexDue = juce::Time::currentTimeMillis() + 300;
+}
+
+std::unique_ptr<ProjectLibrary::IndexJob> ProjectLibrary::indexSnapshot() const
+{
+    auto job = std::make_unique<IndexJob>();
+    job->file = indexFile();
+    job->recent = recent;
+    job->known = known;
+    job->meta = meta;
+    job->folders = extraFolders;
+    return job;
+}
+
+void ProjectLibrary::serviceIndex()
+{
+    if (writing != nullptr)
+    {
+        if (! writing->done.load())
+            return;
+
+        writing->thread.join();
+        writing = nullptr;
+    }
+
+    if (indexDue == 0 || juce::Time::currentTimeMillis() < indexDue)
+        return;
+
+    indexDue = 0;
+    writing = indexSnapshot();
+    writing->thread = std::thread ([raw = writing.get()] { raw->run(); });
+}
+
+void ProjectLibrary::flushIndex()
+{
+    if (writing != nullptr)
+    {
+        writing->thread.join();
+        writing = nullptr;
+    }
+
+    if (std::exchange (indexDue, (juce::int64) 0) != 0)
+        indexSnapshot()->run();
+}
+
+void ProjectLibrary::IndexJob::run()
 {
     auto o = new juce::DynamicObject();
     juce::var root (o);
@@ -1817,15 +1906,17 @@ void ProjectLibrary::saveIndex() const
 
     o->setProperty ("meta", marks);
 
-    juce::Array<juce::var> folders;
+    juce::Array<juce::var> extra;
 
-    for (auto& f : extraFolders)
-        folders.add (f.getFullPathName());
+    for (auto& f : folders)
+        extra.add (f.getFullPathName());
 
-    o->setProperty ("folders", folders);
+    o->setProperty ("folders", extra);
 
-    if (host.dataFolder.createDirectory())
-        writeTextFile (indexFile(), juce::JSON::toString (root));   // (31/12) troca calada com o arquivo aberto
+    if (file.getParentDirectory().createDirectory())
+        writeTextFile (file, juce::JSON::toString (root));   // (31/12) troca calada com o arquivo aberto
+
+    done.store (true);
 }
 
 } // namespace whynot::library

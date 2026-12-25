@@ -268,6 +268,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runThreadStopSelfTest (ctx);
     runFluidMixerSelfTest (ctx);
     runInsertABSelfTest (ctx);
+    runSettingsProjectsDiskSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

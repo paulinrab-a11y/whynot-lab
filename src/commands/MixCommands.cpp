@@ -884,6 +884,54 @@ void registerMixCommands (CommandRegistry& r)
                  return CommandResult::success();
              } });
 
+    r.add ({ "mixer.insertAB", "A/B do efeito"_t,   // A/B de ajustes (23/12, leva 51; pesquisa DAWs 2026-12)
+             schema ({ { "track", "string", true, "Id da trilha" }, { "insert", "string", true, "Id do efeito nativo"_t },
+                       { "action", "string", false, "toggle (padrão: troca para o outro lado; o primeiro B nasce igual ao A), "
+                                                    "copy (o outro lado fica igual a este) ou off (fica este lado, o A/B sai)"_t } }), true,
+             [] (CommandContext& c, const juce::var& a)
+             {
+                 auto t = findTarget (c.model.data(), a);
+
+                 if (t.insert == nullptr)
+                     return CommandResult::fail (t.error);
+
+                 if (t.insert->kind != "whynot")
+                     return CommandResult::fail ("O A/B é só para efeitos nativos."_t);
+
+                 auto& ins = *t.insert;
+                 const auto action = params::string (a, "action", "toggle");
+
+                 if (action == "toggle")
+                 {
+                     if (! ins.other)
+                     {
+                         ins.other = ins.params;
+                         ins.otherPreset = ins.preset;
+                     }
+
+                     std::swap (ins.params, *ins.other);
+                     std::swap (ins.preset, ins.otherPreset);
+                     ins.onB = ! ins.onB;
+                 }
+                 else if (action == "copy")
+                 {
+                     ins.other = ins.params;
+                     ins.otherPreset = ins.preset;
+                 }
+                 else if (action == "off")
+                 {
+                     ins.other.reset();
+                     ins.otherPreset = {};
+                     ins.onB = false;
+                 }
+                 else
+                 {
+                     return CommandResult::fail ("action deve ser toggle, copy ou off."_t);
+                 }
+
+                 return CommandResult::success (object ({ { "side", juce::String (! ins.other ? "" : ins.onB ? "B" : "A") } }));
+             } });
+
     r.add ({ "mixer.soloInsert", "Solo de um efeito"_t,
              schema ({ { "track", "string", true, "Id da trilha" }, { "insert", "string", true, "Id do efeito" },
                        { "on", "boolean", false, "true = ouvir só este efeito da trilha; ausente = alterna"_t } }), false,

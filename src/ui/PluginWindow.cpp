@@ -1,5 +1,6 @@
 #include "PluginWindow.h"
 #include "Theme.h"
+#include "../common/SettingsFolder.h"
 
 namespace whynot
 {
@@ -14,7 +15,7 @@ namespace
         juce::PropertiesFile::Options options;
         options.applicationName = "WHYNOT LAB";
         options.filenameSuffix = ".settings";
-        options.folderName = "WHYNOT LAB";
+        options.folderName = settingsFolderName();
         options.osxLibrarySubFolder = "Application Support";
         return std::make_unique<juce::PropertiesFile> (options);
     }

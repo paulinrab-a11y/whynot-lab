@@ -116,6 +116,10 @@ public:
     bool runShortcut (const juce::String& actionId, const juce::KeyPress& key);
     juce::String getTooltip() override;
 
+    /** Autoteste da fluidez: a união das partes marcadas para repintar desde clearDirtyArea (vazia = a grade inteira). */
+    juce::Rectangle<int> lastDirtyArea() const noexcept   { return dirtyArea; }
+    void clearDirtyArea() noexcept                        { dirtyArea = {}; }
+
 private:
     enum class Drag { none, keys, move, resize, erase, paint, select, velocity, pan, stretch, curve, curveErase };
 
@@ -135,6 +139,7 @@ private:
     float tickToX (double tick) const;
     double xToTick (float x) const;
     float keyToY (int key) const;            // topo da linha da tecla
+    juce::Rectangle<int> keyRowsArea() const;   // a faixa da grade que as linhas das teclas cobrem, em pixels inteiros
     int yToKey (float y) const;
     juce::Rectangle<float> noteBounds (const Note&) const;
     timegrid::Meter meter() const noexcept   { return { stepsPerBeat, stepsPerBar }; }
@@ -152,6 +157,10 @@ private:
     int addNote (int start, int key);
     std::vector<int> addChord (int start, int key);   // o carimbo: as notas do acorde, a do baixo primeiro
     void updateNotes (const std::vector<Note>&);
+    /** No arrasto (mover, esticar, força, pan): muda só a cópia da tela e repinta o pedaço que mudou; o comando sai
+        uma vez ao soltar (ou quando o mouse para), não a cada passo do mouse. */
+    void previewNotes (const std::vector<Note>&);
+    void flushPending();                     // manda o que o arrasto mudou (pianoroll.updateNotes), se mudou algo
     void removeNotes (const std::vector<int>& ids);
     void eraseAt (juce::Point<float>);
     void paintAt (juce::Point<float>);
@@ -235,6 +244,10 @@ private:
     juce::Point<float> dragStart, lastDragPos;
     int anchorId = -1;
     std::vector<Note> originals;             // notas arrastadas, como estavam no começo
+    std::map<int, Note> pending;             // o que o arrasto mudou e ainda não foi para o projeto (previewNotes)
+    juce::String pendingChannel, pendingPattern;   // de onde são as notas pendentes (vão para lá mesmo se a tela trocar)
+    juce::String shownPattern;               // o padrão na tela (refresh)
+    juce::TimedCallback pendingPause { [this] { pendingPause.stopTimer(); flushPending(); } };   // o mouse parou: manda já, para ouvir
     int stretchFrom = 0, stretchEnd = 0;     // a seleção que a alça estica: do começo da primeira ao fim da última
     static inline std::vector<Note> clipboard;   // Ctrl+C/Ctrl+V (inícios relativos à primeira nota)
     int lastDeltaTicks = 0, lastDeltaKeys = 0, lastLengthDelta = 0;
@@ -244,6 +257,8 @@ private:
     juce::Rectangle<float> rubberBand;
     std::set<int> selectionBefore;
     juce::Point<float> hoverPos { -1.0f, -1.0f };
+    juce::Rectangle<int> dirtyArea;          // o que foi marcado para repintar (autoteste da fluidez)
+    void repaintPart (juce::Rectangle<int> r)   { dirtyArea = dirtyArea.isEmpty() ? r : dirtyArea.getUnion (r); repaint (r); }
 
     int centreKeyOnResize = -1;
     double playhead = -1.0;

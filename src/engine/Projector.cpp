@@ -2511,31 +2511,42 @@ void Projector::syncFreeze (const Project& p)
 
         // (25/12) plugin isolado parado (não abriu, caiu, travou) no que esta trilha toca: o render gravaria o silêncio
         // dele e a assinatura prenderia esse silêncio depois do Recarregar. Ela segue ao vivo até ele voltar.
-        juce::String stopped;
-        auto findStopped = [&stopped] (te::AudioTrack* t)
+        // (25/12) de novo depois do render: o plugin pode cair durante ele, ou já ter caído sem o temporizador ver
+        auto stoppedOnPath = [&]
         {
-            if (t != nullptr && stopped.isEmpty())
-                for (auto* plugin : t->pluginList)
-                    if (auto* iso = dynamic_cast<IsolatedPluginInstance*> (plugin_host::instanceOf (plugin)); iso != nullptr && plugin->isEnabled()
-                        && iso->health() != IsolatedPluginInstance::Health::running && iso->health() != IsolatedPluginInstance::Health::loading)
-                        stopped = iso->getName();
+            juce::String name;
+            auto findStopped = [&name] (te::AudioTrack* t)
+            {
+                if (t != nullptr && name.isEmpty())
+                    for (auto* plugin : t->pluginList)
+                        if (auto* iso = dynamic_cast<IsolatedPluginInstance*> (plugin_host::instanceOf (plugin)); iso != nullptr && plugin->isEnabled()
+                            && iso->stopped())
+                            name = iso->getName();
+            };
+            findStopped (&track);
+
+            for (auto& x : p.mixer)
+                if (x.id != m.id && outputsInto (x.id))
+                    if (auto f = mixer.find (x.id); f != mixer.end())
+                        findStopped (f->second.track.get());
+
+            for (auto& c : p.channels)
+                if (outputsInto (p.resolveOutput (c.output)))
+                    if (auto f = channels.find (c.id); f != channels.end())
+                        findStopped (f->second.track.get());
+
+            return name;
         };
-        findStopped (&track);
-
-        for (auto& x : p.mixer)
-            if (x.id != m.id && outputsInto (x.id))
-                if (auto f = mixer.find (x.id); f != mixer.end())
-                    findStopped (f->second.track.get());
-
-        for (auto& c : p.channels)
-            if (outputsInto (p.resolveOutput (c.output)))
-                if (auto f = channels.find (c.id); f != channels.end())
-                    findStopped (f->second.track.get());
+        auto stoppedText = [] (const juce::String& name)
+        {
+            return "O plugin "_t + name + " está parado no processo isolado: congelada, a trilha gravaria o silêncio dele. "
+                       "Ela segue tocando ao vivo; recarregue o plugin para congelar."_t;
+        };
+        const auto stopped = stoppedOnPath();
 
         if (stopped.isNotEmpty())
         {
-            freezeIssues.set (m.id, "O plugin "_t + stopped + " está parado no processo isolado: congelada, a trilha gravaria o silêncio dele. "
-                                        "Ela segue tocando ao vivo; recarregue o plugin para congelar."_t);
+            freezeIssues.set (m.id, stoppedText (stopped));
             switchOnInputs (m.id);
 
             if (frozenNow)
@@ -2593,6 +2604,15 @@ void Projector::syncFreeze (const Project& p)
                                     : error.contains ("can't be frozen") ? "Um efeito desta trilha manda som para outra trilha: congelada, ela cortaria essa ligação. Ela segue tocando ao vivo."_t
                                                                          : error);
             frozenSignatures.erase (m.id);
+        }
+        else if (const auto fell = stoppedOnPath(); fell.isNotEmpty())
+        {
+            // (25/12) caiu ou travou durante o render: o arquivo tem o silêncio dele. A trilha segue ao vivo, sem a
+            // assinatura, e congela de novo quando o plugin voltar (Recarregar).
+            (void) track.setFrozen (false, te::Track::individualFreeze);
+            freezeIssues.set (m.id, stoppedText (fell));
+            frozenSignatures.erase (m.id);
+            pendingFreezes.erase (m.id);
         }
         else
         {

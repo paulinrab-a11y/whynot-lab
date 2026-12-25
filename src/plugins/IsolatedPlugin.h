@@ -55,6 +55,9 @@ public:
 
     /** (25/12) Não abriu (createLoading/reloadInBackground que falhou): o Projector tenta de novo depois de um scan. */
     bool failedToOpen() const noexcept   { return openFailed; }
+    /** (25/12) Não toca o som do plugin agora: não abriu, caiu, travou, ou o processo já morreu e o temporizador de
+        100 ms ainda não viu. Abrindo não conta. Na thread de mensagem. */
+    bool stopped() const;
 
     /** (25/12) Só o Edit que toca abre isolado sem esperar (o Projector do app liga isto enquanto monta). O render
         e o congelamento montam com o plugin já aberto: sem isso o som dele saía em silêncio. */
@@ -174,7 +177,7 @@ private:
     bool start (juce::String& error);   // processo novo + plugin + último estado
     bool launch (std::unique_ptr<Link>&, juce::String& error);            // memória e processo, sem o plugin
     juce::var loadMessage (const Link&) const;
-    bool adopt (std::unique_ptr<Link>, const juce::var& reply, juce::String& error);   // o plugin abriu: passa a tocar
+    bool adopt (std::unique_ptr<Link>, const juce::var& reply, juce::String& error, bool play = true);   // o plugin abriu: passa a tocar
     void finishLoading();               // createLoading(): o temporizador vê se o plugin já abriu
     struct LoadJob;
     bool beginLoading (juce::String& error, std::unique_ptr<Link> retire = {});   // o plugin abre numa thread (que fecha o `retire`); o temporizador termina (finishLoading)
@@ -217,6 +220,10 @@ private:
     // (25/12) efeito parado deixa passar o som seco; na troca, rampa em vez de estalo (thread de áudio)
     juce::AudioBuffer<float> dryScratch;
     bool dryLast = false;
+    // (25/12) a última amostra do plugin que entrou na fila e a última que saiu, por canal: na queda o som desce delas
+    // em rampa em vez de pular para zero (a fila, quando o bloco atrasa; a saída, quando o seco assume)
+    std::vector<float> lastPushed, lastOut;
+    int fadeOutPos = 0;
     int wetFadePos = 1 << 30;   // amostras desde a volta do som do plugin (a rampa acaba em fadeSamples)
 
     std::atomic<int> statBlocks { 0 }, statLate { 0 };

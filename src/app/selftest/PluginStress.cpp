@@ -151,6 +151,25 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
     if (added.ok)
         app.run ("mixer.removeInsert", args ({ { "track", bell }, { "insert", added.value["insert"].toString() } }));
 
+    //--------------------------------------------------------------------------
+    // 1m. (25/12, segunda revisão) Plugin marcado "Rodar isolado" exporta, também fora do Windows: lá o isolado não
+    //     existe e o plugin abre no próprio app; a conferência do export cancelava dizendo que ele não abriu isolado.
+    {
+        app.run ("plugins.setIsolated", args ({ { "plugin", gainId }, { "isolated", true } }));
+        const auto marked = app.run ("mixer.addPluginInsert", args ({ { "track", bell }, { "plugin", gainId } }));
+        const auto markedFile = ctx.work.getChildFile ("estresse_marcado_isolado.wav");
+        const auto markedOut = app.run ("project.exportWav", args ({ { "path", markedFile.getFullPathName() }, { "loops", 1 }, { "what", "pattern" } }));
+        const auto markedWav = readWav (markedFile);
+        rep.check (marked.ok && markedOut.ok && markedWav.valid && peakDb (markedWav) > -60.0f,
+                   "um plugin marcado \"Rodar isolado\" exporta com som (no Mac ele abre no próprio app)"_t
+                       + (markedOut.ok ? juce::String() : ": " + markedOut.error));
+
+        if (marked.ok)
+            app.run ("mixer.removeInsert", args ({ { "track", bell }, { "insert", marked.value["insert"].toString() } }));
+
+        app.run ("plugins.setIsolated", args ({ { "plugin", gainId }, { "isolated", false } }));
+    }
+
    #if JUCE_WINDOWS
     //--------------------------------------------------------------------------
     // 2. NaN no plugin isolado: a procuradora não repassa o NaN do processo filho.
@@ -301,6 +320,16 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         rep.check (bypassed.ok && bypassedWav.valid,
                    "o mesmo plugin isolado em bypass não cancela o export"_t + (bypassed.ok ? juce::String() : ": " + bypassed.error));
 
+        // 6c. (25/12, segunda revisão) Nem numa trilha muda: ela não entra no arquivo
+        app.run ("mixer.setInsertBypass", args ({ { "track", bellTrack }, { "insert", addedSlow.value["insert"].toString() }, { "on", false } }));
+        app.run ("mixer.setMute", args ({ { "track", bellTrack }, { "on", true } }));
+        setTestEnv ("WNL_TESTE_FALHAR_ABRIR", "1");
+        const auto [mutedExport, mutedWav] = exportPattern ("plugin_nao_abre_mudo");
+        setTestEnv ("WNL_TESTE_FALHAR_ABRIR", nullptr);
+        app.run ("mixer.setMute", args ({ { "track", bellTrack }, { "on", false } }));
+        rep.check (mutedExport.ok && mutedWav.valid,
+                   "o mesmo plugin isolado numa trilha muda não cancela o export"_t + (mutedExport.ok ? juce::String() : ": " + mutedExport.error));
+
         // 11. (25/12, revisão) Congelar com um plugin isolado parado (não abriu): o render gravava o silêncio dele e a
         //     assinatura prendia esse silêncio depois do Recarregar. Agora a trilha segue ao vivo, diz por quê, e
         //     congela quando o plugin volta.
@@ -348,6 +377,32 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         rep.check (! midway.ok && midway.error.contains ("WHYNOT Teste Ganho") && target.loadFileAsString() == "o arquivo de antes" && leftovers == 0,
                    "um plugin isolado que cai no meio do export: o export falha com o nome dele e o arquivo de antes fica ("_t
                        + (midway.ok ? juce::String ("exportou") : midway.error) + "; " + juce::String (leftovers) + " arquivo(s) a mais)");
+
+        // 17. (25/12, segunda revisão) O plugin cai durante o render do congelamento: o arquivo tinha o silêncio (ou o
+        //     som seco) dele, a assinatura ficava e a trilha seguia assim depois do Recarregar. Agora ela segue ao vivo.
+        setTestEnv ("WNL_TESTE_CAIR_BLOCOS", "40");   // o processo novo do Recarregar cai no bloco 40: dentro do render
+
+        if (stoppedIso() != nullptr)
+            stoppedIso()->reloadInBackground();
+
+        pumpUntil ([&] { return stoppedIso() != nullptr && stoppedIso()->health() == IsolatedPluginInstance::Health::running; }, 30000);
+        setTestEnv ("WNL_TESTE_CAIR_BLOCOS", nullptr);
+        const bool armed = stoppedIso() != nullptr && stoppedIso()->health() == IsolatedPluginInstance::Health::running;
+        app.run ("mixer.setFrozen", args ({ { "track", bellTrack }, { "on", true } }));
+        const auto fellIssue = app.getProjector().freezeProblems()[bellTrack];
+        const bool liveAfterFall = ! app.getProjector().isFrozen (bellTrack);
+
+        if (stoppedIso() != nullptr)
+            stoppedIso()->reloadInBackground();
+
+        pumpUntil ([&] { return app.getProjector().isFrozen (bellTrack) && app.getProjector().freezeFileFor (bellTrack).existsAsFile(); }, 30000);
+        const auto backFrozen = readFrozen (app, bellTrack);
+        const float backDb = backFrozen.valid ? peakDb (backFrozen) : -200.0f;
+        rep.check (armed && liveAfterFall && fellIssue.contains ("WHYNOT Teste Ganho") && app.getProjector().isFrozen (bellTrack) && backDb > -60.0f,
+                   "o plugin isolado cai durante o congelamento: a trilha segue ao vivo e diz por quê; depois do Recarregar congela com som (pico "_t
+                       + juce::String (backDb, 1) + " dB)" + (armed ? juce::String() : " [o plugin não abriu]")
+                       + (liveAfterFall ? juce::String() : " [congelou com ele caído]"));
+        app.run ("mixer.setFrozen", args ({ { "track", bellTrack }, { "on", false } }));
     }
 
     //--------------------------------------------------------------------------
@@ -594,6 +649,46 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
             rep.check (slowFx != nullptr && afterRunning >= 20 && sawDry && jump < 0.05f,
                        "efeito isolado abrindo com o som tocando: passa o som seco, e a troca para o do plugin não estala (maior salto "_t
                            + juce::String (jump, 4) + ")");
+
+            // 13b. (25/12, segunda revisão) E o processo cai com o som tocando: a saída pulava da última amostra para zero
+            //      antes da rampa do seco; agora desce em rampa
+            std::vector<float> fall;
+            bool fellDry = false;
+
+            if (slowFx != nullptr && slowFx->health() == IsolatedPluginInstance::Health::running)
+            {
+                juce::AudioBuffer<float> b (2, 512);
+                juce::MidiBuffer midi;
+                double phase = 0;
+                auto block = [&]
+                {
+                    for (int i = 0; i < 512; ++i, phase += juce::MathConstants<double>::twoPi * 220.0 / 48000.0)
+                        b.setSample (0, i, (float) (0.5 * std::sin (phase))), b.setSample (1, i, b.getSample (0, i));
+
+                    slowFx->processBlock (b, midi);
+                    fall.insert (fall.end(), b.getReadPointer (0), b.getReadPointer (0) + 512);
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+                };
+
+                for (int k = 0; k < 4; ++k)
+                    block();
+
+                slowFx->killChildForTest();
+
+                for (int k = 0; k < 8; ++k)
+                    block();
+
+                fellDry = slowFx->health() != IsolatedPluginInstance::Health::running && b.getMagnitude (0, 0, 512) > 0.4f;
+            }
+
+            float fallJump = 0.0f;
+
+            for (size_t i = 1; i < fall.size(); ++i)
+                fallJump = juce::jmax (fallJump, std::abs (fall[i] - fall[i - 1]));
+
+            rep.check (fellDry && fallJump < 0.05f,
+                       "o processo do efeito isolado cai com o som tocando: o som do plugin desce em rampa e o seco sobe (maior salto "_t
+                           + juce::String (fallJump, 4) + ")" + (fellDry ? juce::String() : " [não chegou ao som seco]"));
         }
 
         // 14. (25/12, revisão) Tirar do projeto (ou desfazer) um plugin isolado que ainda abre: o processo dele morre

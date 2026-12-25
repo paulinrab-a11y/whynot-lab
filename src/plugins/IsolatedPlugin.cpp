@@ -544,10 +544,10 @@ void IsolatedPluginInstance::finishLoading()
     juce::String error = job->error;
     const bool resized = loadRate != rate || loadBlock != blockSize;   // o motor preparou outro tamanho enquanto abria
 
-    if (error.isEmpty() && adopt (std::move (job->link), job->reply, error))
+    if (error.isEmpty() && adopt (std::move (job->link), job->reply, error, ! resized))
     {
         if (resized)
-            prepareToPlay (rate, blockSize);
+            prepareToPlay (rate, blockSize);   // o filho recebe o bloco novo antes do primeiro bloco de áudio
 
         if (std::exchange (stateChangedWhileLoading, false))
             setStateInformation (lastState.getData(), (int) lastState.getSize());   // o projeto restaurou o estado enquanto abria
@@ -578,6 +578,8 @@ IsolatedPluginInstance::IsolatedPluginInstance (const juce::PluginDescription& d
     : juce::AudioPluginInstance (buses), desc (d), numChannels (channels), serial ([] { static juce::uint64 n = 0; return ++n; }())
 {
     dryScratch.setSize (numChannels, maxBlock);
+    lastPushed.assign ((size_t) numChannels, 0.0f);
+    lastOut.assign ((size_t) numChannels, 0.0f);
     liveInstances().insert (this);
 }
 
@@ -635,7 +637,7 @@ juce::var IsolatedPluginInstance::loadMessage (const Link& next) const
                      { "state", lastState.isEmpty() ? juce::String() : lastState.toBase64Encoding() } });
 }
 
-bool IsolatedPluginInstance::adopt (std::unique_ptr<Link> next, const juce::var& reply, juce::String& error)
+bool IsolatedPluginInstance::adopt (std::unique_ptr<Link> next, const juce::var& reply, juce::String& error, bool play)
 {
     if (! (bool) reply["ok"])
     {
@@ -653,7 +655,7 @@ bool IsolatedPluginInstance::adopt (std::unique_ptr<Link> next, const juce::var&
         pluginLatency = (int) reply["latency"];
         fifoLatency = blockSize;
         resetFifo();
-        running = true;
+        running = play;   // (25/12) false: o motor mudou o bloco enquanto abria; liga depois do prepare com o bloco novo
         health_ = Health::running;
         failureText.clear();
     }
@@ -700,6 +702,13 @@ void IsolatedPluginInstance::resetFifo()
     lateMs = 0;   // sentSeq só sobe: o filho ignora um seq igual ao último que fez
 }
 
+bool IsolatedPluginInstance::stopped() const
+{
+    const auto h = health_.load();
+    return h == Health::crashed || h == Health::hung
+        || (h == Health::running && (link == nullptr || link->lost.load() || ! link->processAlive()));
+}
+
 void IsolatedPluginInstance::updateLatency()
 {
     setLatencySamples (running.load() || desc.isInstrument ? fifoLatency + pluginLatency : 0);
@@ -707,7 +716,8 @@ void IsolatedPluginInstance::updateLatency()
 
 void IsolatedPluginInstance::prepareToPlay (double sampleRate, int block)
 {
-    const bool wasRunning = link != nullptr && running.load();
+    // (25/12) abriu com outro bloco (adopt sem tocar): também prepara, e só então toca
+    const bool wasRunning = link != nullptr && (running.load() || (health_.load() == Health::running && loading == nullptr));
 
     {
         const juce::SpinLock::ScopedLockType sl (audioLock);
@@ -756,11 +766,27 @@ void IsolatedPluginInstance::processBlock (juce::AudioBuffer<float>& buffer, juc
     if (! tl.isLocked() || ! running.load() || link == nullptr || n > fifoLatency || n <= 0)
     {
         // (25/12) efeito parado (abrindo, não abriu, caiu, travou): o som seco passa, com rampa na entrada; instrumento: mudo
+        // a última amostra do plugin desce em rampa enquanto o seco sobe (antes pulava dela para zero)
+        const bool firstStill = ! std::exchange (dryLast, true) && n > 0;
+
         if (desc.isInstrument)
             buffer.clear();
-        else if (! std::exchange (dryLast, true) && n > 0)
+        else if (firstStill)
             for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
                 buffer.applyGainRamp (ch, 0, n, 0.0f, 1.0f);
+
+        if (firstStill)
+        {
+            for (int ch = 0; ch < juce::jmin (buffer.getNumChannels(), numChannels); ++ch)
+            {
+                auto* w = buffer.getWritePointer (ch);
+
+                for (int i = 0; i < n; ++i)
+                    w[i] += lastOut[(size_t) ch] * (1.0f - (float) (i + 1) / (float) n);
+            }
+
+            std::fill (lastOut.begin(), lastOut.end(), 0.0f);
+        }
 
         midi.clear();
         return;
@@ -790,10 +816,23 @@ void IsolatedPluginInstance::processBlock (juce::AudioBuffer<float>& buffer, juc
                     for (int k = 0; k < chunk; ++k)
                         if (! std::isfinite (w[k]))
                             w[k] = 0.0f;
+
+                    lastPushed[(size_t) ch] = w[chunk - 1];
                 }
                 else
-                    fifo.clear (ch, write, chunk);
+                {
+                    // (25/12) no lugar do bloco que não veio, o som desce em rampa da última amostra (antes pulava para zero)
+                    auto* w = fifo.getWritePointer (ch, write);
+
+                    for (int k = 0; k < chunk; ++k)
+                        w[k] = lastPushed[(size_t) ch] * juce::jmax (0.0f, 1.0f - (float) (fadeOutPos + k + 1) / (float) fadeSamples);
+                }
             }
+
+            if (from != nullptr)
+                fadeOutPos = 0;
+            else if ((fadeOutPos += chunk) >= fadeSamples)
+                std::fill (lastPushed.begin(), lastPushed.end(), 0.0f);
 
             i += chunk;
             write = (write + chunk) % size;
@@ -949,6 +988,9 @@ void IsolatedPluginInstance::processBlock (juce::AudioBuffer<float>& buffer, juc
     if (fromDry && ! desc.isInstrument)
         for (int ch = 0; ch < juce::jmin (buffer.getNumChannels(), dryScratch.getNumChannels()); ++ch)
             buffer.addFromWithRamp (ch, 0, dryScratch.getReadPointer (ch), n, 1.0f, 0.0f);
+
+    for (int ch = 0; ch < juce::jmin (buffer.getNumChannels(), numChannels); ++ch)
+        lastOut[(size_t) ch] = buffer.getSample (ch, n - 1);
 
     midi.clear();
 }
@@ -1476,6 +1518,7 @@ std::unique_ptr<IsolatedPluginInstance> IsolatedPluginInstance::createLoading (c
 
 IsolatedPluginInstance::~IsolatedPluginInstance() = default;
 juce::String IsolatedPluginInstance::problem() const                                  { return failureText; }
+bool IsolatedPluginInstance::stopped() const                                          { return false; }
 bool IsolatedPluginInstance::reload (juce::String& error)                             { error = "Rodar isolado só existe no Windows por enquanto."_t; return false; }
 IsolatedPluginInstance::Stats IsolatedPluginInstance::stats() const                   { return {}; }
 void IsolatedPluginInstance::killChildForTest()                                       {}

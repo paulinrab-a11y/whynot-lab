@@ -67,6 +67,21 @@ namespace
         for (auto* plugin : edit.getMasterPluginList())
             fn (plugin);
     }
+
+    /** (25/12) Só o que soa neste Edit: a trilha muda, ou fora do solo (o stem), não entra no arquivo. */
+    template <typename Fn>
+    void forEachAudiblePlugin (te::Edit& edit, Fn&& fn)
+    {
+        const bool anySolo = edit.areAnyTracksSolo();
+
+        for (auto* track : te::getAudioTracks (edit))
+            if (track->isTrackAudible (anySolo))
+                for (auto* plugin : track->pluginList)
+                    fn (plugin);
+
+        for (auto* plugin : edit.getMasterPluginList())
+            fn (plugin);
+    }
 }
 
 bool anyOpening (te::Edit& edit)
@@ -82,8 +97,13 @@ bool anyOpening (te::Edit& edit)
 
 juce::String isolatedNotOpen (te::Edit& edit, const PluginCatalog* catalog)
 {
+   #if ! JUCE_WINDOWS
+    // (25/12) fora do Windows a marca "Rodar isolado" fica guardada e o plugin abre no próprio app (IsolatedPlugin.h)
+    juce::ignoreUnused (edit, catalog);
+    return {};
+   #else
     juce::String message;
-    forEachPlugin (edit, [&] (te::Plugin* p)
+    forEachAudiblePlugin (edit, [&] (te::Plugin* p)
     {
         auto* ext = dynamic_cast<te::ExternalPlugin*> (p);
 
@@ -106,15 +126,16 @@ juce::String isolatedNotOpen (te::Edit& edit, const PluginCatalog* catalog)
             message = "O plugin "_t + ext->desc.name + " não abriu no processo isolado: o export foi cancelado."_t;
     });
     return message;
+   #endif
 }
 
 juce::String stoppedIsolated (te::Edit& edit)
 {
     juce::String name;
-    forEachPlugin (edit, [&] (te::Plugin* p)
+    forEachAudiblePlugin (edit, [&] (te::Plugin* p)
     {
         if (auto* iso = dynamic_cast<IsolatedPluginInstance*> (instanceOf (p)); iso != nullptr && name.isEmpty() && p->isEnabled()
-            && iso->health() != IsolatedPluginInstance::Health::running)
+            && (iso->health() != IsolatedPluginInstance::Health::running || iso->stopped()))
             name = iso->getName();
     });
     return name;

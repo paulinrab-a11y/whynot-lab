@@ -554,7 +554,9 @@ void InsertPanel::refresh (const Project& p)
     for (auto* row : sends)
         existing.add (row->getTarget());
 
-    if (wanted != existing)
+    const bool rowsRemade = wanted != existing;   // linhas novas nascem sem tamanho: pedem layout
+
+    if (rowsRemade)
     {
         sends.clear();
 
@@ -570,7 +572,7 @@ void InsertPanel::refresh (const Project& p)
 
     addSendButton.setVisible (! isMaster);
 
-    if (std::make_tuple (isMaster, trackName, macrosOpen, macrosHadLinks, sends.size()) != shownBefore || ! laidOut)
+    if (std::make_tuple (isMaster, trackName, macrosOpen, macrosHadLinks, sends.size()) != shownBefore || rowsRemade || ! laidOut)
     {
         laidOut = true;
         resized();

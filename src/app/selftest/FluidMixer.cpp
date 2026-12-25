@@ -252,6 +252,7 @@ void runFluidMixerSelfTest (SelfTestContext& ctx)
     juce::OwnedArray<FxVisual> visuals;
     juce::StringArray visualTypes;              // o efeito de cada visual, para dizer qual pinta mais caro
     std::vector<double> worstPaint;
+    std::vector<juce::Image> surfaces;          // uma superfície por visual, como a da janela (criada uma vez)
 
     auto open = [&] (const juce::String& track, const juce::String& insert)
     {
@@ -279,6 +280,7 @@ void runFluidMixerSelfTest (SelfTestContext& ctx)
             visuals.add (v.release());
             visualTypes.add (fx->getFxType());
             worstPaint.push_back (0.0);
+            surfaces.emplace_back (juce::Image::ARGB, visuals.getLast()->getWidth(), visuals.getLast()->getHeight(), true, juce::NativeImageType());
         }
     };
 
@@ -306,7 +308,14 @@ void runFluidMixerSelfTest (SelfTestContext& ctx)
             if (v->getRedraws() != before)
             {
                 const auto p0 = nowMs();
-                (void) v->createComponentSnapshot (v->getRedrawArea(), true, 1.0f);   // a área que a tela repintaria
+                // (25/12) numa superfície reaproveitada, como a janela: uma imagem nativa (Direct2D) nova a cada pintura
+                // custa ~340 ms fixos neste PC (até de 8x8 px) e ~10 ms no CI, e media isso, não o desenho
+                {
+                    juce::Graphics g (surfaces[(size_t) visuals.indexOf (v)]);   // o fim do Graphics descarrega o desenho: conta
+                    g.reduceClipRegion (v->getRedrawArea());
+                    v->paintEntireComponent (g, true);
+                }
+
                 auto& worst = worstPaint[(size_t) visuals.indexOf (v)];
                 worst = juce::jmax (worst, nowMs() - p0);
                 ++painted;

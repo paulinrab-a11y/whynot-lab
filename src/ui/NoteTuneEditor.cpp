@@ -1143,17 +1143,31 @@ void NoteTuneEditor::mouseDrag (const juce::MouseEvent& e)
         if (! (notes[i].targetMidi() == movedBefore[i].targetMidi()))
             grow (noteBounds ((int) i).getX(), noteBounds ((int) i).getRight());
 
+    // a curva que mudou: a 125/150% o traço dela muda pixels na mesma linha bem à esquerda do que andou (achado de 25/12:
+    // a cinza, cantada, mexeu 16 px antes do primeiro quadro mudado). Então as linhas por onde ela passa, de ponta a ponta
+    float y0 = (float) grid.getBottom(), y1 = (float) grid.getY();
+    const auto growY = [&] (float v) { if (v > 0.0f) { y0 = juce::jmin (y0, yFor (v)); y1 = juce::jmax (y1, yFor (v)); } };
+
     if (analysis == nullptr || corrected.size() != curveBefore.size() || notes.size() != movedBefore.size())
         x0 = (float) grid.getX(), x1 = (float) grid.getRight();
     else
         for (size_t k = 0; k < corrected.size(); ++k)
             if (corrected[k] != curveBefore[k])   // o ponto e o traço até os vizinhos
+            {
                 grow (xFor ((double) k * analysis->curve.hopSeconds - analysis->curve.hopSeconds),
                       xFor ((double) k * analysis->curve.hopSeconds + analysis->curve.hopSeconds));
+                growY (corrected[k]);
+                growY (curveBefore[k]);
+                growY (k < analysis->curve.midi.size() ? analysis->curve.midi[k] : 0.0f);   // a cinza aparece ou some ali
+            }
 
     if (x1 > x0)
         repaintPart (grid.getIntersection (juce::Rectangle<int>::leftTopRightBottom ((int) std::floor (x0) - 4, grid.getY(),
                                                                                      (int) std::ceil (x1) + 4, grid.getBottom())));
+
+    if (y1 >= y0)
+        repaintPart (grid.getIntersection (juce::Rectangle<int>::leftTopRightBottom (grid.getX(), (int) std::floor (y0) - 3,
+                                                                                     grid.getRight(), (int) std::ceil (y1) + 3)));
 }
 
 void NoteTuneEditor::mouseUp (const juce::MouseEvent&)

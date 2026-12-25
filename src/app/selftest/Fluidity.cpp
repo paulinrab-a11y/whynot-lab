@@ -593,10 +593,15 @@ namespace
         };
 
         // a pintura de um quadro: o que o gesto marcou como sujo (ou a grade inteira, quando não sabe)
+        // (25/12) as partes separadas, como a janela: a alça da régua e a nota arrastada não viram um retângulo da altura da tela
         auto paintDirty = [&grid, &paintArea]
         {
-            const auto dirty = grid.lastDirtyArea().isEmpty() ? grid.getLocalBounds() : grid.lastDirtyArea();
-            paintArea (grid, dirty);
+            if (grid.lastDirtyParts().isEmpty())
+                paintArea (grid, grid.getLocalBounds());
+
+            for (auto& part : grid.lastDirtyParts())
+                paintArea (grid, part);
+
             grid.clearDirtyArea();
         };
 
@@ -1000,14 +1005,20 @@ namespace
                     g.addTransform (juce::AffineTransform::scale (s));
                     grid.paintEntireComponent (g, true);
                 };
-                const auto step = [&] (const std::function<void()>& f) { grid.clearDirtyArea(); f(); paintParts(); };
                 // em movimento, o pixel na borda do recorte que corta um retângulo fracionado pode sair 1 nível diferente (o JUCE
-                // arredonda a cobertura do pedaço recortado): conta à parte. Rastro velho é mais que 1 nível. Parado, igual
+                // arredonda a cobertura do pedaço recortado): conta à parte. Rastro velho é mais que 1 nível. Parado, igual.
+                // A referência de cada passo é a grade inteira pintada por cima do quadro de antes do passo (o que a main pinta):
+                // a 125/150% a emenda das linhas das teclas mistura o que já estava na tela (o fundo não é pintado debaixo delas)
                 int off = 0, level = 0, rest = 0;
                 juce::String where;
-                const auto compare = [&] (bool moving)
+                const auto step = [&] (const std::function<void()>& f, bool moving = true)
                 {
+                    grid.clearDirtyArea();
+                    f();
+                    const auto before = scaled.createCopy();
+                    paintParts();
                     const auto inc = scaled.createCopy();
+                    scaled = before;
                     paintAt (s, grid.getLocalBounds());
 
                     for (int y = 0; y < inc.getHeight(); ++y)
@@ -1027,8 +1038,10 @@ namespace
 
                             ++count;
                         }
+
+                    scaled = inc;   // segue pelo quadro que a janela teria: o rastro velho acumula
                 };
-                const auto dragKey = [&] (int key, std::initializer_list<int> rowsUp)
+                const auto dragKey = [&] (int key, std::initializer_list<int> rowsUp, float stepsRight = 0.0f)
                 {
                     const auto before = fewNow();
                     const auto at = centreOf (key);
@@ -1042,12 +1055,13 @@ namespace
                         need (! touches (lane), "arrastar só na altura não suja a raia");   // a régua sim: a alça de esticar anda junto
                     }
 
-                    compare (true);
-                    grid.clearDirtyArea();
-                    grid.mouseUp (mouseAt (to));
-                    pump (10);
-                    paintParts();
-                    compare (false);   // solto: o modelo relê e a grade inteira repinta
+                    if (stepsRight != 0.0f)   // para o lado (com Alt, sem o encaixe): a raia da força anda junto
+                    {
+                        to = to + juce::Point<float> (stepPx * stepsRight, 0.0f);
+                        step ([&] { grid.mouseDrag (mouseAt (to, juce::ModifierKeys::altModifier)); });
+                    }
+
+                    step ([&] { grid.mouseUp (mouseAt (to)); pump (10); }, false);   // solto: o modelo relê e a grade inteira repinta
 
                     if (! sameNotes (fewNow(), before))
                         app.run ("edit.undo");
@@ -1056,9 +1070,18 @@ namespace
                 };
 
                 paintAt (s, grid.getLocalBounds());
+                // a altura das linhas (Alt + roda), ida e volta: a grade e o teclado mudam inteiros, a régua e a raia não
+                for (const float d : { 0.14f, -0.14f })
+                {
+                    step ([&] { grid.mouseWheelMove (mouseAt (notesArea.getCentre().toFloat(), juce::ModifierKeys::altModifier), wheel (d)); });
+                    need (! grid.lastDirtyParts().isEmpty() && ! touches (lane) && ! touches (ruler), "a altura das linhas não suja a raia nem a régua");
+                }
+
                 dragKey (72, { 1, -5, 2 });   // a do slide: a curva muda de fim
                 dragKey (48, { 3, -2 });       // a anterior: a curva muda de começo
                 dragKey (60, { 1, 4 });        // a solta
+                dragKey (72, { 1 }, 1.5f);     // a do slide para a direita: a curva e a raia andam
+                dragKey (60, { -1 }, -2.0f);   // a solta para a esquerda
                 // a parte suja é a da nota: bem menos que a grade (sem o conserto de 25/12, a grade inteira)
                 grid.clearDirtyArea();
                 grid.mouseDown (mouseAt (centreOf (60)));
@@ -1074,10 +1097,9 @@ namespace
                 // rolar na vertical: teclas e grade, sem a régua nem a raia
                 step ([&] { grid.mouseWheelMove (mouseAt (notesArea.getCentre().toFloat()), wheel (-0.14f)); });
                 need (! grid.lastDirtyParts().isEmpty() && ! touches (lane) && ! touches (ruler), "rolar na vertical não suja a raia nem a régua");
-                compare (true);
                 grid.mouseWheelMove (mouseAt (notesArea.getCentre().toFloat()), wheel (0.14f));
                 rep.check (seen && off == 0 && rest == 0, "piano roll a "_t + juce::String (juce::roundToInt (s * 100.0f)) + "%, canal mono com slide: pintando só as partes sujas "
-                                             "(arrastar cada nota na altura, rolar) fica igual à grade inteira: " + juce::String (off) + " pixels diferentes em movimento ("
+                                             "(altura das linhas, arrastar cada nota na altura e para o lado, rolar) fica igual à grade inteira: " + juce::String (off) + " pixels diferentes em movimento ("
                                              + juce::String (level) + " com 1 nível, na borda do recorte), " + juce::String (rest) + " parado" + where
                                              + (seen ? "" : " (as notas não estão à vista)"));
             }
@@ -1147,6 +1169,30 @@ namespace
             const auto glide = frames (15, [&] (int i) { grid.setPlayhead (4 * ticksPerBeat + 37.0 * (i + 1)); });
             grid.setPlayhead (-1.0);
             rep.check (glide.total() <= budget, line ("agulha andando, canal mono com glide em 512 notas:", glide));
+            // (25/12, revisão da #297) arrastar uma nota na altura: a curva de glide antiga e a nova entram no sujo, e cada
+            // passo monta a lista das curvas (copia e ordena as 2048) duas vezes
+            {
+                grid.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));   // só a nota pega
+                // uma nota à vista agora (os testes de antes rolaram a tela), longe da régua, da raia e das bordas
+                juce::Point<float> at;
+                const juce::Rectangle<float> inside (72.0f + 40.0f, 28.0f + 40.0f, (float) grid.getWidth() - 72.0f - 120.0f, (float) grid.getHeight() - 96.0f - 12.0f - 28.0f - 100.0f);
+
+                for (auto& n : notesNow())
+                    if (const auto p = grid.pointAt (n.start + n.length * 0.4, n.key); at.isOrigin() && n.slide && inside.contains (p))
+                        at = p;
+
+                const auto before = notesNow();
+                grid.mouseDown (mouseAt (at));
+                juce::Rectangle<int> lastDirty;
+                const auto slideDrag = frames (12, [&] (int i) { grid.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -rowPx * (float) (i % 3 + 1)))); lastDirty = grid.lastDirtyArea(); });
+                grid.mouseUp (mouseAt (at));
+                pump (10);
+                int picked = 0;   // as notas que andaram
+                for (auto& n : notesNow()) for (auto& b : before) if (n.id == b.id && n.key != b.key) ++picked;
+                const bool moved = undoIfChanged (before);
+                rep.check (moved && picked == 1 && slideDrag.total() <= budget, line ("arrastar uma nota na altura, canal mono com glide em 512 das 2048:", slideDrag)
+                                                                    + " (andaram " + juce::String (picked) + ", sujo " + lastDirty.toString() + ")");
+            }
             app.run ("edit.undo");
             app.run ("edit.undo");
         }
@@ -1934,14 +1980,18 @@ namespace
             // para fora (ComponentPeer) e só depois na escala, por cima do quadro de antes
             auto paintDirtyAt = [&] (float s)
             {
-                const auto dirty = editor.lastDirtyArea();
+                juce::RectangleList<int> device;
+
+                for (auto& p : editor.lastDirtyParts())
+                    device.add ((p.toFloat() * s).getSmallestIntegerContainer());
+
                 editor.clearDirtyArea();
 
-                if (dirty.isEmpty() || scaled.isNull())
+                if (device.isEmpty() || scaled.isNull())
                     return paintAt (s);
 
                 juce::Graphics g (scaled);
-                g.reduceClipRegion ((dirty.toFloat() * s).getSmallestIntegerContainer());
+                g.reduceClipRegion (device);
                 g.addTransform (juce::AffineTransform::scale (s));
                 editor.paintEntireComponent (g, true);
             };
@@ -1966,7 +2016,9 @@ namespace
                     editor.clearDirtyArea();
                     const auto at = editor.noteBounds (3).getCentre();
                     stepDirty ([&] { editor.mouseDown (mouseAt (at)); });
-                    stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -row))); });
+                    int part = 0;   // o que o primeiro passo sujou: as três notas e as linhas da curva, não o editor
+                    stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -row)));
+                                     for (auto& p : editor.lastDirtyParts()) part += p.getWidth() * p.getHeight(); });
                     stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -3.0f * row))); });
                     stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -1.3f * row), juce::ModifierKeys::altModifier)); });
                     stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, 2.0f * row))); });
@@ -1982,6 +2034,9 @@ namespace
 
                     editor.mouseUp (mouseAt (at + juce::Point<float> (0.0f, 2.0f * row)));
                     app.run ("edit.undo");
+                    const int whole = editor.getWidth() * editor.getHeight();
+                    rep.check (part > 0 && part * 3 < whole, "afinação a "_t + juce::String (juce::roundToInt (s * 100.0f)) + "%: arrastar três notas suja "
+                                                             + juce::String (juce::roundToInt (100.0 * part / whole)) + "% do editor (meta: menos de um terço)");
                     rep.check (off == 0, "afinação a "_t + juce::String (juce::roundToInt (s * 100.0f)) + "%: pintando só o sujo do arrasto (na altura, "
                                          "fino com Alt e de volta para baixo) fica igual ao editor inteiro: " + juce::String (off) + " pixels diferentes" + where);
                 }

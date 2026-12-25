@@ -1778,13 +1778,21 @@ void PianoRollGrid::previewNotes (const std::vector<Note>& changed)
         return;
 
     // a nota antes e depois, na grade e na raia de baixo (a força, o pan e as curvas ficam na coluna da nota)
+    // (25/12) a nota só na grade (as notas são recortadas nela; as de fora da vista não sujam a raia nem a régua), e a
+    // coluna da raia só quando ela muda: na raia Força, trocar só a altura da nota não mexe na haste
     juce::Rectangle<float> dirty;
-    const auto add = [&] (const Note& n)
+    const auto join = [&] (juce::Rectangle<float> r)
     {
-        const auto r = noteBounds (n).expanded (6.0f, 3.0f);
-        dirty = dirty.isEmpty() ? r : dirty.getUnion (r);
+        if (! r.isEmpty())
+            dirty = dirty.isEmpty() ? r : dirty.getUnion (r);
+    };
+    const auto add = [&] (const Note& n, bool lane)
+    {
+        join (noteBounds (n).expanded (6.0f, 3.0f).getIntersection (gridArea().toFloat()));
         const float x = tickToX (n.start);
-        dirty = dirty.getUnion ({ x - 6.0f, (float) velocityArea().getY(), juce::jmax (12.0f, tickToX (n.end()) - x + 12.0f), (float) velocityHeight });
+
+        if (lane)
+            join ({ x - 6.0f, (float) velocityArea().getY(), juce::jmax (12.0f, tickToX (n.end()) - x + 12.0f), (float) velocityHeight });
     };
 
     if (pending.empty())
@@ -1803,9 +1811,12 @@ void PianoRollGrid::previewNotes (const std::vector<Note>& changed)
     {
         if (auto it = byId.find (n.id); it != byId.end())
         {
-            add (n);
+            auto keyOnly = n;
+            keyOnly.key = it->second->key;
+            const bool lane = laneMode != LaneMode::velocity || ! (keyOnly == *it->second);
+            add (n, lane);
             n = *it->second;
-            add (n);
+            add (n, lane);
             pending[n.id] = n;
         }
     }
@@ -2720,6 +2731,8 @@ void PianoRollGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
         return;
     }
 
+    const auto ticksBefore = scrollTicks;
+
     if (e.mods.isAltDown())
     {
         const double anchorRow = (e.position.y - (float) rulerHeight) / rowHeight + scrollRows;
@@ -2737,7 +2750,8 @@ void PianoRollGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
 
     clampScroll();
     updateScrollBars();
-    repaintPart (getLocalBounds());
+    // (25/12) na vertical (rolar ou a altura das linhas) a régua e a raia de baixo não mudam: só as teclas e a grade
+    repaintPart (scrollTicks == ticksBefore ? gridArea().getUnion (keyboardArea()) : getLocalBounds());
 }
 
 bool PianoRollGrid::keyPressed (const juce::KeyPress& key)

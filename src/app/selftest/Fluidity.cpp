@@ -940,6 +940,39 @@ namespace
                     pump (10);
                     undoIfChanged (before);
                 });
+                // só o sujo de cada passo, pintado por cima do quadro de antes, fica igual à grade pintada inteira (25/12:
+                // rolar e a altura das linhas não sujam a régua nem a raia; o arrasto só na altura não suja a raia)
+                {
+                    paintAt (s, grid.getLocalBounds());
+                    grid.clearDirtyArea();
+                    const auto stepDirty = [&] (const std::function<void()>& f) { f(); paintDirtyAt (s); };
+
+                    for (int i = 0; i < 3; ++i)
+                        stepDirty ([&] { grid.mouseWheelMove (mouseAt (middle), wheel (-0.14f)); });
+
+                    stepDirty ([&] { grid.mouseWheelMove (mouseAt (middle, juce::ModifierKeys::altModifier), wheel (0.14f)); });
+                    stepDirty ([&] { grid.mouseWheelMove (mouseAt (middle, juce::ModifierKeys::altModifier), wheel (-0.14f)); });
+                    at = grabNow();
+                    before = notesNow();
+                    stepDirty ([&] { grid.mouseDown (mouseAt (at)); });
+                    stepDirty ([&] { grid.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -rowPx), juce::ModifierKeys::altModifier)); });
+                    stepDirty ([&] { grid.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -3.0f * rowPx), juce::ModifierKeys::altModifier)); });
+                    stepDirty ([&] { grid.mouseDrag (mouseAt (at + juce::Point<float> (stepPx, -3.0f * rowPx), juce::ModifierKeys::altModifier)); });
+                    const auto inc = scaled.createCopy();
+                    paintAt (s, grid.getLocalBounds());
+                    int off = 0;
+
+                    for (int y = 0; y < inc.getHeight(); ++y)
+                        for (int x = 0; x < inc.getWidth(); ++x)
+                            off += inc.getPixelAt (x, y) != scaled.getPixelAt (x, y) ? 1 : 0;
+
+                    grid.mouseUp (mouseAt (at + juce::Point<float> (stepPx, -3.0f * rowPx)));
+                    pump (10);
+                    undoIfChanged (before);
+                    for (int i = 0; i < 3; ++i) grid.mouseWheelMove (mouseAt (middle), wheel (0.14f));
+                    rep.check (off == 0, "piano roll a "_t + juce::String (juce::roundToInt (s * 100.0f)) + "%: pintando só o sujo (rolar, altura das linhas, arrastar na "
+                                         "altura e para o lado) fica igual à grade inteira: " + juce::String (off) + " pixels diferentes");
+                }
                 rows.add (juce::String (juce::roundToInt (s * 100.0f)) + "%: grade inteira " + mark (whole, 50.0) + ", rolar " + mark (sc, 8.0) + ", zoom " + mark (zm, 8.0)
                           + ", arrastar as 2048 " + mark (mv, 8.0) + ", soltar o arrasto " + mark (up, 50.0));
             }

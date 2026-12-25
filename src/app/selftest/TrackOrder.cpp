@@ -100,22 +100,31 @@ namespace
 
         for (auto* t : te::getAudioTracks (edit))
         {
-            juce::String s;
-            s << t->getName() << ":";
+            // clipes seguidos entram ordenados: o Tracktion ordena só pelo começo, e entre dois de mesmo começo (as
+            // metades de um bloco cortado) a ordem na árvore não muda o som
+            juce::StringArray nodes, clips;
 
-            for (int i = 0; i < t->state.getNumChildren(); ++i)
+            for (int i = 0; i <= t->state.getNumChildren(); ++i)
             {
                 const auto c = t->state.getChild (i);
 
-                if (te::Clip::isClipState (c))
-                    s << " clip@" << juce::String ((double) c[te::IDs::start], 6) << "+" << juce::String ((double) c[te::IDs::length], 6);
-                else if (c.hasType (te::IDs::PLUGIN))
-                    s << " fx:" << c[te::IDs::type].toString();
-                else
-                    s << " " << c.getType().toString();
+                if (i < t->state.getNumChildren() && te::Clip::isClipState (c))
+                {
+                    clips.add ("clip@" + juce::String ((double) c[te::IDs::start], 6) + "+" + juce::String ((double) c[te::IDs::length], 6));
+                    continue;
+                }
+
+                clips.sort (false);
+                nodes.addArray (clips);
+                clips.clear();
+
+                if (i == t->state.getNumChildren())
+                    break;
+
+                nodes.add (c.hasType (te::IDs::PLUGIN) ? "fx:" + c[te::IDs::type].toString() : c.getType().toString());
             }
 
-            tracks.add (s);
+            tracks.add (t->getName() + ": " + nodes.joinIntoString (" "));
         }
 
         tracks.sort (false);
@@ -353,6 +362,9 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
         for (int k = 0; k < 6; ++k)
         {
             const bool keep = k % 2 == 1;   // alternados: a carga do PC pesa igual nos dois
+
+            if (! keep && ! before.empty() && ! now.empty() && before.front() > 10.0 * now.front())
+                continue;   // o antigo já perdeu por 10 vezes (2000 blocos: mais de 2 min cada): uma medida basta
             Projector::keepTrackOrder = keep;
             const auto t0 = nowMs();
             app.run ("playlist.addItem", args ({ { "kind", "pattern" }, { "track", 1 + k }, { "start", (bars + k) * ticksPerBar4 } }));
@@ -363,10 +375,11 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
 
         std::sort (now.begin(), now.end());
         std::sort (before.begin(), before.end());
-        const double newMs = now[1], oldMs = before[1];
+        const double newMs = now[now.size() / 2], oldMs = before[before.size() / 2];
         rep.check (newMs <= oldMs * 1.25 + 2.0,
                    "pintar mais um bloco com "_t + juce::String ((int) model.get().playlistItems.size() - 6) + " já montados: "
-                       + ms (newMs) + " com a arrumação, " + ms (oldMs) + " sem (mediana de 3, alternados; no máximo 25% + 2 ms acima)");
+                       + ms (newMs) + " com a arrumação, " + ms (oldMs) + " sem (mediana de "
+                       + juce::String ((int) now.size()) + " e de " + juce::String ((int) before.size()) + ", alternados; no máximo 25% + 2 ms acima)");
     }
 
     // pintar com o transporte tocando: no fim, o som é o de um projeto montado do zero

@@ -166,6 +166,11 @@ void runSynthFxOnDemandSelfTest (SelfTestContext& ctx)
 
         const bool grid = setGrid (app, kick, "x...............");
         const auto both = exportTo ("alinhar-kick-e-synth.wav");
+
+        // os stems da mesma mixagem: a exportação faz um render por faixa (as outras mudas)
+        const auto stemsFolder = ctx.work.getChildFile ("alinhar-stems");
+        stemsFolder.deleteRecursively();
+        const auto stems = app.run ("project.exportStems", args ({ { "folder", stemsFolder.getFullPathName() }, { "what", "pattern" } }));
         setGrid (app, kick, "................");
         const auto synthOnly = exportTo ("alinhar-synth.wav");
 
@@ -221,6 +226,41 @@ void runSynthFxOnDemandSelfTest (SelfTestContext& ctx)
                                 pos == 0 ? &on : nullptr, pos == 0 ? 1 : 0);
 
             synthDirect = onset (out, 0, out.getNumSamples());
+        }
+
+        // Os stems contra a mixagem (só informa; se não alinharem, o conserto vai em PR própria): o stem que soa no
+        // começo é o do kick, o que soa na nota é o do synth; o deslocamento é onde ele começa menos onde a mixagem começa.
+        {
+            juce::String text = "  stems contra a mixagem: "_t;
+            int found = 0;
+
+            if (auto* list = stems.value["files"].getArray())
+                for (auto& f : *list)
+                {
+                    const auto stem = readWav (juce::File (f["path"].toString()));
+
+                    if (! stem.valid)
+                        continue;
+
+                    const int k = onset (stem.buffer, 0, 24000);
+                    const int y = onset (stem.buffer, notePos - 4800, notePos + 24000);
+                    float early = 0.0f, late = 0.0f;   // o que o stem tem no começo e na nota, para saber de quem ele é
+
+                    for (int i = 0; i < juce::jmin (24000, stem.buffer.getNumSamples()); ++i)
+                        early = juce::jmax (early, std::abs (stem.buffer.getSample (0, i)));
+
+                    for (int i = juce::jmax (0, notePos); i < juce::jmin (notePos + 24000, stem.buffer.getNumSamples()); ++i)
+                        late = juce::jmax (late, std::abs (stem.buffer.getSample (0, i)));
+
+                    const bool isKick = early > late;
+                    const int shift = isKick ? k - kickRendered : (y - notePos) - synthRendered;
+                    text << f["name"].toString() << (isKick ? " (kick) " : " (synth) ") << (shift >= 0 ? "+" : "")
+                         << juce::String (shift) << " amostras; ";
+                    ++found;
+                }
+
+            rep.lines.add (text + juce::String (found) + " stems, " + (stems.ok ? "exportados"_t : "a exportação falhou: "_t + stems.error));
+            rep.flush();
         }
 
         // onde o synth caiu, contado a partir de onde o kick caiu (o render pode começar antes ou depois do zero)

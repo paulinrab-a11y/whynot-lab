@@ -806,7 +806,11 @@ juce::Result install (const Plan& plan, const juce::File& appFolder)
     // o diário vai para o disco antes de qualquer arquivo mudar: com ele, um desligamento no meio tem volta
     lines.add ((manifest.existsAsFile() ? "1|" : "0|") + juce::String ("-|-|manifesto.json"));
 
-    if (! backup.createDirectory() || ! writeDurably (journal, backupName + "\n" + lines.joinIntoString ("\n") + "\nfim\n"))
+    Manifest before;
+    readLocal (appFolder, before);
+    const auto versions = "versoes|" + before.version + "|" + plan.remote.version;   // a partida só desfaz com uma destas na pasta
+
+    if (! backup.createDirectory() || ! writeDurably (journal, backupName + "\n" + versions + "\n" + lines.joinIntoString ("\n") + "\nfim\n"))
     {
         journal.deleteFile();
         return juce::Result::fail ("não deu para gravar em "_t + workFolder (appFolder).getFullPathName() + ". Nada mudou: a versão de antes continua aí.");
@@ -990,14 +994,38 @@ Recovery recoverInterrupted (const juce::File& appFolder)
     lines.removeRange (lines.size() - 1, 1);
     lines.remove (0);
 
+    // o diário diz entre quais versões a troca (ou a volta) estava; um zip de outra versão extraído por cima depois
+    // disso: o diário não é mais desta pasta, e sai sem mexer em nada (o diário de antes não tinha a linha)
+    juce::String fromVersion, toVersion;
+
+    for (auto& line : lines)
+        if (line.startsWith ("versoes|"))
+        {
+            fromVersion = line.fromFirstOccurrenceOf ("|", false, false).upToFirstOccurrenceOf ("|", false, false);
+            toVersion = line.fromLastOccurrenceOf ("|", false, false);
+        }
+
+    if (Manifest local; (fromVersion.isNotEmpty() || toVersion.isNotEmpty()) && readLocal (appFolder, local).wasOk() && local.version.isNotEmpty()
+                        && local.version != fromVersion && local.version != toVersion)
+    {
+        journal.deleteFile();
+        startupLog().add ("Atualização: o diário da troca era de " + fromVersion + " para " + toVersion + ", mas a pasta tem a "
+                          + local.version + " (um zip extraído por cima?); o diário saiu sem mexer em nada");
+        return result;
+    }
+
+    const bool rollingBack = fromVersion.isNotEmpty() && refusedVersion (appFolder) == fromVersion;   // a volta grava a recusada antes do diário
+
     if (! undoSwap (appFolder, backup, lines, result.exeChanged))
     {
-        result.message = "Uma atualização foi interrompida no meio e nem tudo voltou ainda; feche e abra o app de novo."_t;
+        result.message = rollingBack ? "A volta para a versão de antes parou no meio e nem tudo voltou ainda; feche e abra o app de novo."_t
+                                     : "Uma atualização foi interrompida no meio e nem tudo voltou ainda; feche e abra o app de novo."_t;
         return result;
     }
 
     journal.deleteFile();
-    result.message = "Uma atualização foi interrompida no meio (o PC desligou?). A versão de antes voltou inteira; dá para atualizar de novo."_t;
+    result.message = rollingBack ? "A volta para a versão de antes tinha parado no meio (o PC desligou?) e foi terminada agora."_t
+                                 : "Uma atualização foi interrompida no meio (o PC desligou?). A versão de antes voltou inteira; dá para atualizar de novo."_t;
     return result;
 }
 
@@ -1081,7 +1109,7 @@ TrialStart beginTrialStart (const juce::File& appFolder)
 
     // a partida de antes ainda de pé (dois cliques no ícone, a outra janela): esta não conta nem pergunta
     for (auto pid : t.pids)
-        if (pid != Session::currentPid() && Session::processAlive (pid))
+        if (pid != Session::currentPid() && Session::isWhynotProcess (pid))   // um PID reaproveitado por outro programa não conta
             return TrialStart::none;
 
     if (t.starts >= 2)
@@ -1123,7 +1151,7 @@ void confirmTrial (const juce::File& appFolder)
         workFolder (appFolder).getChildFile (t.backupName).deleteRecursively();
 }
 
-juce::Result rollbackTrial (const juce::File& appFolder, bool& exeChanged)
+juce::Result rollbackTrial (const juce::File& appFolder, bool& exeChanged, int waitForOthersMs)
 {
     Trial t;
 
@@ -1136,7 +1164,8 @@ juce::Result rollbackTrial (const juce::File& appFolder, bool& exeChanged)
         return juce::Result::fail (otherWindowMessage());
 
     // como na troca: com outra janela aberta na pasta, o exe de antes pode não voltar de uma vez
-    if (otherWindowStays (appFolder))
+    // depois de uma queda, um plugin isolado (o mesmo exe, processo filho) leva até uns 20 s para perceber e sair
+    if (otherWindowStays (appFolder, waitForOthersMs))
         return juce::Result::fail (otherWindowOpenMessage ("voltar"));
 
     // todas as cópias da versão de antes inteiras (sha) antes de mexer em qualquer arquivo: senão nada começa
@@ -1163,9 +1192,13 @@ juce::Result rollbackTrial (const juce::File& appFolder, bool& exeChanged)
     // a volta é uma troca como a outra: recusada anotada e diário no disco antes de mexer; um desligamento ou um
     // arquivo preso no meio, e a próxima partida termina a volta (recoverInterrupted)
     const auto journal = journalFile (appFolder);
+    Manifest previous;   // a versão que volta (a cópia do manifesto de antes)
+
+    if (parseManifest (backup.getChildFile ("manifesto.json").loadFileAsString(), previous).failed())
+        previous = {};
 
     if (! writeDurably (refusedFile (appFolder), t.version)
-        || ! writeDurably (journal, t.backupName + "\n" + t.lines.joinIntoString ("\n") + "\nfim\n"))
+        || ! writeDurably (journal, t.backupName + "\n" + "versoes|" + t.version + "|" + previous.version + "\n" + t.lines.joinIntoString ("\n") + "\nfim\n"))
     {
         journal.deleteFile();
         return juce::Result::fail ("não deu para gravar o diário da volta. Nada mudou."_t);
@@ -1181,6 +1214,13 @@ juce::Result rollbackTrial (const juce::File& appFolder, bool& exeChanged)
 
     journal.deleteFile();
     return juce::Result::ok();
+}
+
+juce::String rollbackFailedText (const juce::Result& r)
+{
+    return "Não deu para voltar à versão de antes: "_t + r.getErrorMessage()
+           + "\n\nPara ter uma versão que abre, baixe o zip em " + juce::String (repoReleases)
+           + " e extraia por cima desta pasta (os seus projetos não mudam).";
 }
 
 juce::String refusedVersion (const juce::File& appFolder)

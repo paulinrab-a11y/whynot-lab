@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 
+#include <cstdio>
 #include <cstdlib>
 
 #include "AppController.h"
@@ -213,7 +214,20 @@ public:
                     const auto r = update::rollbackTrial (folder, exeChanged);
 
                     if (testingRollback)
+                    {
+                        if (r.failed())
+                        {
+                            std::fputs (update::rollbackFailedText (r).toRawUTF8(), stdout);   // o autoteste lê o que a caixa mostraria
+                            std::fflush (stdout);
+                        }
+
                         std::_Exit (r.wasOk() && exeChanged ? 0 : 2);
+                    }
+
+                    // a pessoa disse "Sim" e a volta não deu: ela precisa saber, antes de o app abrir (ou cair de novo)
+                    if (r.failed())
+                        juce::NativeMessageBox::showMessageBox (juce::MessageBoxIconType::WarningIcon, "A versão de antes não voltou"_t,
+                                                                update::rollbackFailedText (r));
 
                     if (r.wasOk() && exeChanged
                         && folder.getChildFile ("WHYNOT LAB.exe").startAsProcess (args.joinIntoString (" ") + " --esperar-pid=" + juce::String (Session::currentPid())))

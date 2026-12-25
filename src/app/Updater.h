@@ -150,7 +150,10 @@ void confirmTrial (const juce::File& appFolder);
 void keepTrial (const juce::File& appFolder);
 /** A pessoa disse que quer voltar: a versão de antes volta inteira e a nova fica anotada como recusada (a
     conferência não a oferece de novo; uma mais nova, sim). exeChanged como no recoverInterrupted. */
-juce::Result rollbackTrial (const juce::File& appFolder, bool& exeChanged);
+juce::Result rollbackTrial (const juce::File& appFolder, bool& exeChanged, int waitForOthersMs = 25000);
+
+/** O que a pessoa lê quando a volta não deu: o motivo e onde baixar uma versão que abre. */
+juce::String rollbackFailedText (const juce::Result& r);
 /** A versão que caiu e foi desfeita (vazio = nenhuma). */
 juce::String refusedVersion (const juce::File& appFolder);
 

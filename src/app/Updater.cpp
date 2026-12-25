@@ -407,7 +407,15 @@ bool flushToDisk (const juce::File& f)
 bool otherWindowRunning (const juce::File& appFolder)
 {
    #if JUCE_WINDOWS
-    const auto exe = appFolder.getChildFile (exeName);
+    // o nome longo dos dois lados: a pasta pode vir com nome curto (C:\Users\RUNNER~1), o processo vem sempre longo
+    auto longName = [] (const juce::String& path)
+    {
+        wchar_t buffer[4096];
+        const auto n = GetLongPathNameW (path.toWideCharPointer(), buffer, (DWORD) (sizeof (buffer) / sizeof (buffer[0])));
+        return n > 0 && n < sizeof (buffer) / sizeof (buffer[0]) ? juce::String (buffer, (size_t) n) : path;
+    };
+
+    const auto exe = longName (appFolder.getChildFile (exeName).getFullPathName());
     const auto snap = CreateToolhelp32Snapshot (TH32CS_SNAPPROCESS, 0);
 
     if (snap == INVALID_HANDLE_VALUE)
@@ -428,7 +436,7 @@ bool otherWindowRunning (const juce::File& appFolder)
             DWORD n = (DWORD) (sizeof (path) / sizeof (path[0]));
 
             if (QueryFullProcessImageNameW (h, 0, path, &n))
-                found = juce::File (juce::String (path, (size_t) n)) == exe;
+                found = longName (juce::String (path, (size_t) n)).equalsIgnoreCase (exe);
 
             CloseHandle (h);
         }

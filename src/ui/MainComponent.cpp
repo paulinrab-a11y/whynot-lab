@@ -2223,6 +2223,8 @@ bool MainComponent::saveProject (bool asNew)
     const auto folder = app.getDefaultProjectsFolder();
     folder.createDirectory();
 
+    // um abrir em andamento trocaria o projeto com o seletor aberto, e o nome escolhido para este receberia o outro
+    app.cancelOpening ("O \"Salvar como\" cancelou o projeto que estava abrindo: abra de novo depois."_t);
     chooser = std::make_unique<juce::FileChooser> ("Salvar projeto", folder.getChildFile ("Meu beat.wnl"), "*.wnl");
     chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
                               | juce::FileBrowserComponent::warnAboutOverwriting,

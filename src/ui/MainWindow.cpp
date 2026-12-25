@@ -41,6 +41,8 @@ void MainWindow::closeButtonPressed()
     continua esperando; "Não fechar" devolve false. Nunca segue sem a gravação ter terminado. */
 static bool waitForSavesOrAsk (AppController& app, MainComponent& content, juce::Component* parent)
 {
+    app.cancelOpening ("O app fechou antes de o projeto terminar de abrir."_t);   // a espera abaixo não troca o projeto
+
     if (app.isSaving())   // a pausa tem motivo na tela; sem nada na fila, fechar segue na hora
     {
         app.notice ("Salvando..."_t);   // o onNotice da tela mostra no pé

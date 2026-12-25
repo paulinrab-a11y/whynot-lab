@@ -30,6 +30,8 @@ SaveQueue::~SaveQueue()
 
 void SaveQueue::add (Work work, Done done)
 {
+    ++addCount;
+
     {
         const juce::ScopedLock sl (lock);
         pending.push_back ({ std::move (work), std::move (done) });

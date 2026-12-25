@@ -5,6 +5,7 @@
 
 #include "SelfTestKit.h"
 #include "../../model/WnlFormat.h"
+#include "../../record/RecordEngine.h"
 
 #include <algorithm>
 #include <vector>
@@ -439,6 +440,149 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         app.openProjectInBackground (a, [&] (const juce::Result& r) { overtaken = r; });
         app.run ("project.new");
         rep.check (overtaken.failed() && model.file != a, "novo projeto pedido depois: o abrir que estava na fila não troca"_t);
+
+        //----------------------------------------------------------------------
+        // Revisão da #250: o modelo nunca troca com volta de salvar, autosave ou gravação pendente
+        const auto openA = [&]
+        {
+            app.run ("project.open", args ({ { "path", a.getFullPathName() } }));
+            return model.file == a && stepInModel (model.get(), chA, 1);
+        };
+        const auto bBefore = b.loadFileAsString();
+
+        // 1. abrir B e Ctrl+S no A antes de B terminar: o A fica no arquivo dele, B intacto, e o Ctrl+S seguinte não troca nada
+        if (openA())
+        {
+            setStep (chA, 5, true);
+            app.delaySavesForTest (200);
+            auto r = juce::Result::ok();
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+            app.saveProjectInBackground();
+            app.waitForSaves();
+            rep.check (r.failed() && r.getErrorMessage().contains ("salvar"_t) && model.file == a && stepInModel (model.get(), chA, 5)
+                           && stepInFile (a, chA, 5) && b.loadFileAsString() == bBefore && ! model.dirty,
+                       "abrir B e Ctrl+S no A no meio: não troca, avisa, A gravado no arquivo dele e B intacto"_t);
+            setStep (chA, 7, true);
+            app.run ("project.save");
+            rep.check (stepInFile (a, chA, 7) && b.loadFileAsString() == bBefore,
+                       "o Ctrl+S seguinte grava o A no A, e o B continua intacto"_t);
+
+            // o mesmo com o project.save da IA (síncrono)
+            setStep (chA, 5, false);
+            app.delaySavesForTest (200);
+            auto rs = juce::Result::ok();
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { rs = x; });
+            const bool savedSync = app.run ("project.save").ok;
+            rep.check (savedSync && rs.failed() && model.file == a && ! stepInFile (a, chA, 5) && stepInModel (model.get(), chA, 7)
+                           && b.loadFileAsString() == bBefore,
+                       "abrir B e project.save da IA no meio: não troca, o A gravado no A, B intacto"_t);
+        }
+        else
+            rep.check (false, "abre o A para os testes da revisão"_t);
+
+        // 2. autosave do A disparado durante a leitura: não troca, e o autosave é do A
+        if (openA())
+        {
+            setStep (chA, 12, true);
+            app.delaySavesForTest (200);
+            auto r = juce::Result::ok();
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+            app.makeAutosaveDue();
+            const auto autosave = app.serviceAutosave (true);
+            app.waitForSaves();
+            rep.check (r.failed() && model.file == a && autosave.existsAsFile() && autosave.getFileName().startsWith ("AbrirA")
+                           && stepInFile (autosave, chA, 12),
+                       "autosave do A durante a leitura do B: não troca, e o autosave é do A com a edição"_t);
+            app.run ("project.save");
+        }
+
+        // 3. gravação começada durante a leitura: não troca (a troca jogaria o take fora)
+        if (auto* rec = app.recorder(); rec != nullptr && openA())
+        {
+            const auto voz = app.run ("mixer.addTrack", args ({ { "name", "Voz abrir" } })).value["track"].toString();
+            app.run ("record.setCountIn", args ({ { "bars", 0 } }));
+            app.run ("record.arm", args ({ { "track", voz } }));
+            rec->simulateDevice (48000.0, 128, 352);
+            app.run ("project.save");
+            app.run ("transport.record", args ({ { "on", true } }));
+            app.delaySavesForTest (200);
+            auto r = juce::Result::ok();
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+            app.run ("transport.play");
+            const bool recordingNow = rec->isRecording();
+            app.waitForSaves();
+            rep.check (recordingNow && r.failed() && r.getErrorMessage().contains ("Gravando"_t) && model.file == a && rec->isRecording(),
+                       "gravar durante a leitura do B: não troca, avisa, e a gravação continua"_t);
+            app.run ("transport.stop");
+            app.run ("transport.record", args ({ { "on", false } }));
+            app.run ("record.arm", args ({ { "track", voz }, { "on", false } }));
+            app.run ("project.save");
+        }
+        else
+            rep.check (false, "o app tem gravador para o teste de gravar durante o abrir"_t);
+
+        // 4. knob do plugin girado na janela durante a leitura: conta como edição, não troca
+        {
+            juce::String synthId;
+            const auto listed = app.run ("plugins.list");
+
+            if (auto* list = listed.value["plugins"].getArray())
+                for (auto& d : *list)
+                    if (d["name"].toString() == "WHYNOT Teste Synth")
+                        synthId = d["id"];
+
+            const bool okA = openA();
+            const auto added = app.run ("channel.addPlugin", args ({ { "plugin", synthId } }));
+            const auto channel = added.value["channel"].toString();
+            auto* plugin = app.getProjector().instrumentFor (channel);
+            auto* instance = app.channelPlugin (channel);
+
+            if (okA && synthId.isNotEmpty() && plugin != nullptr && instance != nullptr)
+            {
+                app.setPluginWindowFactory ([] (te::Plugin&) { return std::unique_ptr<juce::Component>(); });
+                app.run ("project.save");
+                app.getEngine().getUIBehaviour().createPluginWindow (*plugin->windowState);   // a janela abre depois do salvar
+                app.delaySavesForTest (200);
+                auto r = juce::Result::ok();
+                app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+
+                for (auto* p : instance->getParameters())   // o knob girado na janela, sem comando nenhum
+                    p->setValueNotifyingHost (p->getValue() < 0.5f ? 0.8f : 0.2f);
+
+                app.waitForSaves();
+                rep.check (r.failed() && r.getErrorMessage().contains ("mexeu"_t) && model.file == a && model.dirty,
+                           "knob do plugin girado durante a leitura do B: não troca, avisa, e fica o asterisco"_t);
+                app.setPluginWindowFactory (nullptr);
+                app.run ("channel.remove", args ({ { "channel", channel } }));
+                app.run ("project.save");
+            }
+            else
+                rep.check (false, "plugin de teste para o knob durante o abrir"_t);
+        }
+
+        // 5. leitura que lança: erro, e o projeto aberto fica (antes abria um projeto vazio com o nome do B)
+        if (openA())
+        {
+            const auto shownA = model.get();
+            app.throwInNextOpenForTest();
+            auto r = juce::Result::ok();
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+            app.waitForSaves();
+            rep.check (r.failed() && model.file == a && model.get() == shownA,
+                       "leitura que lança: erro, e o projeto aberto ficou igual"_t);
+        }
+
+        // 6 e 7. fechar a janela ou "Salvar como" durante a leitura: a tela chama cancelOpening, e a espera não troca
+        if (openA())
+        {
+            app.delaySavesForTest (200);
+            auto r = juce::Result::ok();
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+            app.cancelOpening ("fechou"_t);
+            app.waitForSaves();
+            rep.check (r.failed() && r.getErrorMessage() == "fechou" && model.file == a && stepInModel (model.get(), chA, 1),
+                       "fechar ou \"Salvar como\" durante a leitura: não troca e a volta diz o motivo"_t);
+        }
     }
 
     //--------------------------------------------------------------------------

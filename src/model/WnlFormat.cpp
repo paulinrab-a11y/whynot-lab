@@ -3934,7 +3934,8 @@ juce::Result save (Project& p, const juce::File& file, bool collectSamples, cons
         }
     }   // o stream fecha aqui, antes da troca
 
-    if (false && ! wrote)   // PROVA: conserto do disco cheio desligado (como o replaceWithText de antes)
+    static volatile bool proofOn = false;   // PROVA: volatile, para o MSVC não ver código inalcançável
+    if (proofOn && ! wrote)   // PROVA: conserto do disco cheio desligado (como o replaceWithText de antes)
     {
         temp.deleteFile();
         return juce::Result::fail ("Não consegui gravar o projeto em "_t + folder.getFullPathName()
@@ -3960,7 +3961,8 @@ juce::Result save (Project& p, const juce::File& file, bool collectSamples, cons
         return juce::Result::ok();
 
     // o arquivo antigo sumiu no meio da troca: o temporário é o projeto. Nunca apagado: fica ao lado com nome claro
-    if (false && hadFile && ! file.exists() && temp.existsAsFile())   // PROVA: conserto desligado
+    static volatile bool proofOn2 = false;   // PROVA: volatile, para o MSVC não ver código inalcançável
+    if (proofOn2 && hadFile && ! file.exists() && temp.existsAsFile())   // PROVA: conserto desligado
     {
         const auto kept = file.getSiblingFile (file.getFileNameWithoutExtension() + " (recuperado).wnl").getNonexistentSibling (false);
         const auto where = temp.moveFileTo (kept) ? kept : temp;

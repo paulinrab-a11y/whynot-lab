@@ -3910,30 +3910,47 @@ juce::Result save (Project& p, const juce::File& file, bool collectSamples, cons
             return blocks;
     }
 
-    juce::TemporaryFile temp (file);
+    // (25/12) Temporário com nome próprio, não o TemporaryFile do JUCE (que o apaga ao sair): o ReplaceFile sem cópia
+    // pode falhar (erro 1176) depois de já ter tirado o arquivo antigo, e aí o temporário é o único projeto que sobra.
+    const auto temp = file.getSiblingFile (file.getFileNameWithoutExtension() + " (gravando).wnl").getNonexistentSibling (false);
 
-    if (! temp.getFile().replaceWithText (toJson (p), false, false, "\n"))
+    if (! temp.replaceWithText (toJson (p), false, false, "\n"))
+    {
+        temp.deleteFile();
         return juce::Result::fail ("Não consegui gravar o projeto em "_t + folder.getFullPathName()
                                    + " (o disco pode estar cheio ou a pasta sem permissão)." + noPermissionHint (folder, "salve"));
+    }
 
     // (25/12) o JUCE tenta a troca 5 vezes em 0,5 s. Um antivírus ou indexador que abre o .wnl recém-gravado sem
     // compartilhar a exclusão segura mais que isso às vezes: quem pede (o Ctrl+S em segundo plano) insiste até insistMs
     // O prazo conta desde a primeira tentativa: com um só salvar na fila, o erro chega antes do "Ainda salvando" (3 s) do
     // fechar; com dois ou mais empilhados, o "Ainda salvando" aparece antes (até 2,5 s por salvar).
-    const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) juce::jmax (0, insistMs);
-    bool replaced = temp.overwriteTargetFileWithTemporary();
+    const bool hadFile = file.existsAsFile();
+    const auto put = [&temp, &file] { return replaceForTest ? replaceForTest (temp, file) : temp.replaceFileIn (file); };
+    const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) juce::jmax (500, insistMs);   // o JUCE: 5 x 100 ms
+    bool replaced = put();
 
     for (; ! replaced && juce::Time::getMillisecondCounter() < deadline;)
     {
         juce::Thread::sleep (100);
-        replaced = temp.getFile().replaceFileIn (file);
+        replaced = put();
     }
 
-    if (! replaced)
-        return juce::Result::fail ("Não consegui substituir "_t + file.getFullPathName()
-                                   + ". Se ele estiver aberto em outro programa, feche e salve de novo." + noPermissionHint (folder, "salve"));
+    if (replaced)
+        return juce::Result::ok();
 
-    return juce::Result::ok();
+    // o arquivo antigo sumiu no meio da troca: o temporário é o projeto. Nunca apagado: fica ao lado com nome claro
+    if (hadFile && ! file.exists() && temp.existsAsFile())
+    {
+        const auto kept = file.getSiblingFile (file.getFileNameWithoutExtension() + " (recuperado).wnl").getNonexistentSibling (false);
+        const auto where = temp.moveFileTo (kept) ? kept : temp;
+        return juce::Result::fail ("A troca de "_t + file.getFileName() + " falhou no meio e o arquivo antigo saiu do lugar. O projeto está salvo em "_t
+                                   + where.getFullPathName() + ". Feche o programa que estava com o arquivo aberto e salve de novo."_t);
+    }
+
+    temp.deleteFile();   // o arquivo de antes continua no lugar (ou não havia): o temporário é só sobra
+    return juce::Result::fail ("Não consegui substituir "_t + file.getFullPathName()
+                               + ". Se ele estiver aberto em outro programa, feche e salve de novo." + noPermissionHint (folder, "salve"));
 }
 
 juce::Result load (const juce::File& file, Project& out, LoadReport* report)

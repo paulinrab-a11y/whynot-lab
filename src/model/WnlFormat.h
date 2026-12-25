@@ -2,6 +2,7 @@
 
 #include "Project.h"
 
+#include <functional>
 #include <string>
 
 namespace whynot::wnl
@@ -114,6 +115,9 @@ void normalise (Project&);
     referenciado onde está e sai no `report` (um .wnl de terceiros não leva documentos junto).
     A gravação é atômica: arquivo temporário e troca.
 */
+/** Só o autoteste: troca o "pôr o temporário no lugar do arquivo" (para simular o ReplaceFile que falha no meio). */
+inline std::function<bool (const juce::File& temp, const juce::File& target)> replaceForTest;
+
 juce::Result save (Project&, const juce::File& file, bool collectSamples, const juce::File& previousFolder = {},
                    SaveReport* report = nullptr, int insistMs = 0);   // insistMs: quanto insistir na troca se o arquivo estiver preso
 

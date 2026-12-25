@@ -334,6 +334,59 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
     }
 
     //--------------------------------------------------------------------------
+    rep.section ("Salvar: a troca falha no meio com o arquivo antigo já fora (ReplaceFile, erro 1176)"_t);
+    {
+        // o que o ReplaceFile sem cópia faz no erro 1176: tira o arquivo antigo e não põe o novo no lugar
+        const auto lostInSwap = [] (const juce::File&, const juce::File& target) { target.deleteFile(); return false; };
+        const auto f = folder.getChildFile ("Some.wnl");
+        app.run ("project.new");
+        app.run ("project.save", args ({ { "path", f.getFullPathName() } }));
+        const auto ch = model.get().channels.front().id;
+        const auto recovered = [&folder] { return folder.findChildFiles (juce::File::findFiles, false, "Some (recuperado)*.wnl"); };
+
+        setStep (ch, 3, true);
+        notices.clear();
+        wnl::replaceForTest = lostInSwap;
+        app.saveProjectInBackground();
+        app.waitForSaves();
+        wnl::replaceForTest = nullptr;
+
+        juce::String error;
+        for (auto& n : notices)
+            if (n.second)
+                error << n.first;
+
+        const auto kept = folder.getChildFile ("Some (recuperado).wnl");
+        rep.check (kept.existsAsFile() && stepInFile (kept, ch, 3),
+                   "Ctrl+S: o arquivo antigo saiu na troca e o projeto novo ficou ao lado, em \"Some (recuperado).wnl\""_t);
+        rep.check (error.contains (kept.getFullPathName()) && model.dirty,
+                   "o erro diz onde o projeto está e o asterisco fica ["_t + error + "]");
+        rep.check (folder.findChildFiles (juce::File::findFiles, false, "*(gravando)*").isEmpty(),
+                   "nenhum temporário \"(gravando)\" sobrou na pasta"_t);
+        rep.check (app.run ("project.save").ok && stepInFile (f, ch, 3) && ! model.dirty,
+                   "salvar de novo põe o projeto no lugar"_t);
+
+        // o salvar direto, sem insistir: o mesmo caminho do autosave e de salvar como modelo
+        Project direct = model.get();
+        wnl::replaceForTest = lostInSwap;
+        const auto r = wnl::save (direct, f, false);
+        wnl::replaceForTest = nullptr;
+        rep.check (r.failed() && recovered().size() == 2 && r.getErrorMessage().contains ("recuperado"_t),
+                   "salvar direto (autosave, modelo): o mesmo, num segundo \"recuperado\" ["_t + r.getErrorMessage() + "]");
+
+        // o arquivo antigo no lugar (falha comum de troca): o temporário sai e nada de "recuperado" novo
+        wnl::replaceForTest = [] (const juce::File&, const juce::File&) { return false; };
+        const auto r2 = wnl::save (direct, f, false);
+        wnl::replaceForTest = nullptr;
+        rep.check (r2.failed() && recovered().size() == 2 && f.existsAsFile()
+                       && folder.findChildFiles (juce::File::findFiles, false, "*(gravando)*").isEmpty(),
+                   "troca que falha com o antigo no lugar: ele fica, o temporário sai, nenhum \"recuperado\""_t);
+
+        for (auto& k : recovered())
+            k.deleteFile();
+    }
+
+    //--------------------------------------------------------------------------
     rep.section ("Salvar fora da tela: sem perda de projeto"_t);
     {
         // fechar o app no meio do Ctrl+S: o fim do AppController espera o disco, e o arquivo sai com a foto

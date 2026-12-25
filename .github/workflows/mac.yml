@@ -168,14 +168,21 @@ jobs:
           path: quedas
           if-no-files-found: ignore
 
-  autoteste-mac:
-    # o nome fica "(arm64)" para os checks obrigatórios e a release; o processador de verdade vai no log e no resumo
-    name: Autoteste do Mac (arm64)
+  # (25/12) O autoteste em 3 partes ao mesmo tempo (--parte k/3, como no Windows): o mesmo app em 3 máquinas, e o
+  # job "Autoteste do Mac (arm64)" abaixo soma as partes. A parte 3 (só as áreas que julgam tempo, a mais curta)
+  # também roda o ctest em arm64, faz o zip e a janela parada do PR. Limite do GitHub: 5 jobs de Mac ao mesmo tempo
+  # na conta; um run usa 1 (o build) e depois 3.
+  autoteste-mac-parte:
+    name: Autoteste do Mac, parte ${{ matrix.parte }} de 3
     needs: app-mac
     # com run_do_app o app-mac fica de fora (skipped) e o app vem do outro run
     if: ${{ ! cancelled() && (needs.app-mac.result == 'success' || (needs.app-mac.result == 'skipped' && inputs.run_do_app != '')) }}
     runs-on: ${{ inputs.maquina_autoteste || 'macos-latest' }}
-    timeout-minutes: 60
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3]
     steps:
       # fora da pasta do checkout (o checkout limpa a pasta): o commit do app sai do versao.txt antes do checkout
       - uses: actions/download-artifact@v4
@@ -229,37 +236,35 @@ jobs:
           echo "**Máquina do autoteste: $(uname -m) (${{ inputs.maquina_autoteste || 'macos-latest' }})**" >> "$GITHUB_STEP_SUMMARY"
 
       - name: ctest
+        if: matrix.parte == 3
         run: ctest --test-dir build --output-on-failure --timeout 600
 
-      - name: Autoteste
+      # o runner não tem placa de som nem tela de verdade: falha de ambiente não derruba esta parte; quem julga é
+      # o job que soma (falta de parte, de área ou área com zero checagens derrubam lá)
+      - name: Autoteste (parte ${{ matrix.parte }} de 3)
         run: |
           APP=$(find build -name "WHYNOT LAB.app" -maxdepth 4 | head -1)
-          # o resultado vai no resumo e no relatório; o runner não tem placa de som nem tela de verdade,
-          # então falha de ambiente não derruba o job (o zip sai igual)
+          mkdir -p partes
           set +e
-          "$APP/Contents/MacOS/WHYNOT LAB" --self-test relatorio-mac.txt
-          n=$?
-          # o check fica verde com falha: o número vai no título do aviso e do resumo, e cada seção que falhou
-          # sai inteira no log (25/12), junto das linhas com meta de tempo, sem precisar baixar o artefato
-          echo "::group::Linhas com meta de tempo"
-          grep -F '(meta ' relatorio-mac.txt
-          echo "::endgroup::"
-          tail -5 relatorio-mac.txt
-          if [ "$n" -ne 0 ]; then
-            echo "=================== AUTOTESTE DO MAC ($(uname -m)): $n FALHA(S) ==================="
-            awk '/^[^ ]/{ if (bad) printf "%s", buf; sec=$0; buf=$0 "\n"; bad=0; next }
-                 { buf=buf $0 "\n" } /FALHOU/{ bad=1 }
-                 END { if (bad) printf "%s", buf }' relatorio-mac.txt
-            echo "::warning title=Autoteste do Mac: $n falha(s)::o check fica verde; as seções que falharam estão no log deste passo"
-          fi
-          echo "## Autoteste do Mac ($(uname -m)): $n falha(s)" >> "$GITHUB_STEP_SUMMARY"
+          "$APP/Contents/MacOS/WHYNOT LAB" --self-test "$PWD/partes/relatorio-${{ matrix.parte }}.txt" --parte ${{ matrix.parte }}/3
+          echo "o app saiu com $?"
+          tail -3 "partes/relatorio-${{ matrix.parte }}.txt"
           exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: autoteste-mac-parte-${{ matrix.parte }}
+          path: partes/relatorio-${{ matrix.parte }}.txt
+          if-no-files-found: ignore
 
       # o zip sai daqui: a release e a beta só o recebem se o ctest em arm64 passou e o run ficou verde
       - name: Empacotar (zip)
+        if: matrix.parte == 3
         run: ditto -c -k --keepParent "$(find build -name 'WHYNOT LAB.app' -maxdepth 4 | head -1)" WHYNOT-LAB-mac.zip
 
       - uses: actions/upload-artifact@v4
+        if: matrix.parte == 3
         with:
           name: WHYNOT-LAB-mac
           path: WHYNOT-LAB-mac.zip
@@ -268,7 +273,7 @@ jobs:
       # abertos com janela e parados: a CPU média depois de 25 s e uma captura da tela. Sem placa de som no runner,
       # nada toca; isto confere que a janela não some nem pisca e que parado não gasta mais que a main.
       - name: Janela aberta parada (este build contra a main)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && matrix.parte == 3
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -301,17 +306,10 @@ jobs:
           exit 0
 
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && matrix.parte == 3
         with:
           name: janela-mac
           path: janela
-          if-no-files-found: ignore
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: autoteste-mac
-          path: relatorio-mac.txt
           if-no-files-found: ignore
 
       - name: Relatórios de queda
@@ -330,6 +328,67 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: quedas-mac
+          name: quedas-mac-parte-${{ matrix.parte }}
           path: quedas
           if-no-files-found: ignore
+
+  #----------------------------------------------------------------------------
+  # O resultado com o nome de antes (os checks e a release o procuram): soma as partes com o somar-partes.ps1, grava o
+  # relatorio-mac.txt inteiro no artefato autoteste-mac e põe as seções que falharam no log. Falha de teste fica como
+  # aviso (check verde, como antes); parte, área faltando ou com zero checagens, ou uma parte que caiu, derrubam.
+  autoteste-mac:
+    # o nome fica "(arm64)" para os checks obrigatórios e a release; o processador de verdade vai no log de cada parte
+    name: Autoteste do Mac (arm64)
+    needs: autoteste-mac-parte
+    if: ${{ ! cancelled() && needs.autoteste-mac-parte.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: autoteste-mac-parte-*
+          merge-multiple: true
+          path: partes
+
+      - name: Somar as partes
+        shell: pwsh
+        # zero checagens no Mac também no run inteiro (25/12, run 51784516367 contra o 51770958917): o plugin isolado,
+        # os arquivos travados (trava de arquivo do Windows) e o aviso de queda só existem no Windows
+        run: >
+          ./tools/ci/somar-partes.ps1 -Pasta partes -Partes 3 -Saida relatorio-mac.txt -FalhasSoAvisam -PodemTerZero
+          Robustness,Isolated,IsolatedWindowHide,IsolatedSlowState,IsolatedStateDeadline,IsolatedReloadIdentity,IsolatedPingLoad,IsolatedLatencyChange,ReportLocked,SoundCacheLocked,TakeLocked,SessionMarkerLocked,SettingsLocked,CrashNotice
+
+      - name: Seções que falharam e linhas com meta de tempo
+        if: always()
+        run: |
+          [ -f relatorio-mac.txt ] || exit 0
+          echo "::group::Linhas com meta de tempo"
+          grep -F '(meta ' relatorio-mac.txt
+          echo "::endgroup::"
+          n=$(grep -c '^  FALHOU: ' relatorio-mac.txt)
+          if [ "$n" -ne 0 ]; then
+            echo "=================== AUTOTESTE DO MAC: $n FALHA(S) ==================="
+            awk '/^[^ ]/{ if (bad) printf "%s", buf; sec=$0; buf=$0 "\n"; bad=0; next }
+                 { buf=buf $0 "\n" } /FALHOU/{ bad=1 }
+                 END { if (bad) printf "%s", buf }' relatorio-mac.txt
+          fi
+          echo "## Autoteste do Mac: $n falha(s)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: autoteste-mac
+          path: relatorio-mac.txt
+          if-no-files-found: ignore
+
+      - name: As 3 partes terminaram
+        if: always()
+        run: |
+          if [ "${{ needs.autoteste-mac-parte.result }}" != success ]; then
+            echo "uma parte terminou em ${{ needs.autoteste-mac-parte.result }} (o ctest em arm64 ou o zip estão na parte 3)"; exit 1
+          fi

@@ -13,7 +13,10 @@ param(
     [Parameter(Mandatory)] [string] $Pasta,      # os relatorio-<k>.txt das partes
     [Parameter(Mandatory)] [int] $Partes,
     [string] $Saida = '',
-    [string[]] $PodemTerZero = @()   # áreas que só rodam com uma variável de ambiente (Robustness: WHYNOT_SELFTEST_FUZZ)
+    [string[]] $PodemTerZero = @(),   # áreas que só rodam com uma variável de ambiente (Robustness: WHYNOT_SELFTEST_FUZZ)
+    # Mac: o runner não tem placa de som nem tela de verdade, então FALHOU vira aviso (o check fica verde, como no
+    # job inteiro de antes); parte ou área faltando, repetida ou com zero checagens continua derrubando
+    [switch] $FalhasSoAvisam
 )
 
 $ErrorActionPreference = 'Stop'
@@ -70,5 +73,9 @@ if ($Saida) {
 Write-Host "Autoteste em $Partes partes: $oks ok, $($falhas.Count) falha(s), $($areas.Count) de $total áreas."
 $falhas | ForEach-Object { Write-Host $_ -ForegroundColor Red }
 $problemas | ForEach-Object { Write-Host "Problema: $_" -ForegroundColor Red }
-if ($falhas.Count -gt 0 -or $problemas.Count -gt 0) { exit 1 }
+if ($problemas.Count -gt 0) { exit 1 }
+if ($falhas.Count -gt 0) {
+    if ($FalhasSoAvisam) { Write-Host "::warning title=Autoteste: $($falhas.Count) falha(s)::o check fica verde; as falhas estão no log deste passo"; exit 0 }
+    exit 1
+}
 exit 0

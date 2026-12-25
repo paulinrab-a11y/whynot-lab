@@ -300,6 +300,7 @@ void runThreadStopSelfTest (SelfTestContext&);           // parar threads sem ma
 void runInsertABSelfTest (SelfTestContext&);            // A/B de ajustes do efeito (leva 51, pesquisa FL/Ableton)
 void runSettingsProjectsDiskSelfTest (SelfTestContext&);   // F10 e Projetos sem disco na thread da tela (fluidez N11 e N12)
 void runPluginWindowSaveSelfTest (SelfTestContext&);  // fluido-janela (24/12): ajuste na janela aberta durante o salvar
+void runBackgroundSaveSelfTest (SelfTestContext&);  // fluido-salvar (23/12): Ctrl+S e autosave fora da tela
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

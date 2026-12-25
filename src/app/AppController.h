@@ -7,6 +7,7 @@
 
 #include "AutosavePolicy.h"
 #include "KeyMap.h"
+#include "SaveQueue.h"
 #include "Session.h"
 #include "../commands/CommandRegistry.h"
 #include "../engine/BeatKey.h"
@@ -92,7 +93,24 @@ public:
     int countInBeatsLeft() const;
     juce::Result newProject() override;
     juce::Result openProject (const juce::File&) override;
-    juce::Result saveProject (const juce::File&) override;
+    juce::Result saveProject (const juce::File&) override;   // espera gravar (o comando project.save)
+
+    /** O Ctrl+S da tela (fluidez N3, 23/12): tira a foto do projeto, entrega a gravação à fila e volta na hora.
+        O "Salvo" ou o erro chegam pelo notice; o asterisco só sai quando o arquivo foi gravado. */
+    juce::Result saveProjectInBackground (const juce::File& = {});
+
+    /** Há salvamento ou autosave indo para o disco. */
+    bool isSaving() const;
+
+    /** Espera os salvamentos pendentes e aplica as voltas deles (fechar, abrir outro, "Salvar alterações?"). */
+    void waitForSaves();
+
+    /** Trocar de projeto (novo, abrir, recuperar) espera o salvar do anterior até este prazo; passado ele, não troca
+        e devolve erro (disco travado pela ponte de IA não prende a tela para sempre). */
+    int switchProjectWaitMs = 10000;
+
+    /** Autoteste: segura a fila de salvar por `ms` (um disco lento de mentira). */
+    void delaySavesForTest (int ms);
     juce::Result exportWav (const juce::File&, int loops, bool song) override;
     juce::String takeExportWarning() override   { return std::exchange (exportWarning, {}); }
     double fileDurationSeconds (const juce::File&) const override;
@@ -310,7 +328,7 @@ public:
         Vencidos os 2 minutos, espera o gesto, a gravação e o export acabarem (autosave::Schedule) e lê só o
         estado dos plugins que podem ter mudado. Devolve o arquivo gravado, ou File() se não gravou agora.
         O project.autosave (autosaveNow) não passa por aqui: grava na hora e lê todos os plugins. */
-    juce::File serviceAutosave();
+    juce::File serviceAutosave (bool background = false);   // background: o timer; o disco vai para a fila
     void makeAutosaveDue() noexcept             { autosaveSchedule.makeDue(); }
     int autosaveDeferrals() const noexcept      { return autosaveSchedule.deferrals; }
     bool autosaveSeesPlaying = false;           // autoteste: sem placa, o transporte do Tracktion não toca de verdade
@@ -398,7 +416,9 @@ private:
     void notePluginWindowOpening (te::Plugin&);
     void noteInsertedPlugins();
     bool capturePluginStates (bool onlyDirty);
-    juce::File writeAutosave (bool pluginsChanged);
+    juce::File writeAutosave (bool pluginsChanged, bool background = false);
+    juce::Result queueSave (const juce::File& requested, bool background);
+    void finishSave (const juce::File& target, const Project& before, const Project& saved, const wnl::SaveReport&, bool untouched);
     bool autosaveFailWarned = false;
     void offerRecoveredTakes (int howMany);
     void collectOrphanTakes (const juce::File& folder);
@@ -429,6 +449,7 @@ private:
     te::Engine engine;
     SampleCache cache;
     ProjectModel model;
+    std::unique_ptr<SaveQueue> saveQueue = std::make_unique<SaveQueue> (model);   // salvar e autosave fora da tela (23/12)
     record::MasterLog masterLogger;   // antes do edit e do projector: vive mais que o plugin que escreve nele
     std::unique_ptr<te::Edit> edit;
     std::unique_ptr<Projector> projector;
@@ -448,6 +469,7 @@ private:
     PreviewPlayer preview;
     std::unique_ptr<Housekeeping> housekeeping;     // prévia, entradas MIDI e autosave
     int editsSinceAutosave = 0;
+    bool autosaveQueued = false;   // um autosave na fila do disco (o timer não empilha outro)
     autosave::Schedule autosaveSchedule { autosaveMinutes * 60 * 10, autosaveRetrySeconds * 10, autosaveMaxDeferrals };
     autosave::DirtyPlugins dirtyPlugins;            // os VST3 cujo estado pode ter mudado desde a última leitura
     autosave::SuspectLog suspects;                  // janelas de plugin abertas e últimos plugins adicionados (desta sessão)

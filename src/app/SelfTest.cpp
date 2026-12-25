@@ -269,6 +269,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runInsertABSelfTest (ctx);
     runSettingsProjectsDiskSelfTest (ctx);
     runPluginWindowSaveSelfTest (ctx);
+    runBackgroundSaveSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

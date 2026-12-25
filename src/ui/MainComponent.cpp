@@ -2200,9 +2200,10 @@ bool MainComponent::saveProject (bool asNew)
             return false;
         }
 
-        const auto result = app.run ("project.save");
-        showStatus (result.ok ? "Salvo" : result.error, ! result.ok);
-        return result.ok;
+        // (fluidez N3, 23/12) a gravação vai para a fila fora da tela; o "Salvo" ou o erro chegam pelo notice
+        const auto started = app.saveProjectInBackground();
+        showStatus (started.wasOk() ? "Salvando..."_t : started.getErrorMessage(), started.failed());
+        return started.wasOk();
     }
 
     // Cada projeto ganha uma pasta própria com o mesmo nome (samples e renders ficam juntos).

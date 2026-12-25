@@ -690,21 +690,23 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     // as linhas das notas: a escala do projeto clara, a tônica mais clara, fora da escala escura
     for (int k = (int) midiLow; (perfSkip & 1) == 0 && k <= (int) midiHigh; ++k)
     {
-        const float y0 = yFor ((float) k + 0.5f);
-        const auto row = juce::Rectangle<float> ((float) grid.getX(), y0, (float) grid.getWidth(), rh);
+        // em pixels inteiros (24/12): uma linha emenda na outra e o retângulo vai pelo caminho rápido do JUCE
+        const int y0 = juce::roundToInt (yFor ((float) k + 0.5f)), y1 = juce::roundToInt (yFor ((float) k - 0.5f));
+        const juce::Rectangle<int> row (grid.getX(), y0, grid.getWidth(), y1 - y0);
         const bool root = ((k - p.keyRoot) % 12 + 12) % 12 == 0;
         g.setColour (root ? colour::grid::rowRoot : p.inScale (k) ? colour::grid::row : colour::grid::rowOut);
         g.fillRect (row);
         g.setColour (colour::grid::laneEdge);
-        g.fillRect (row.withHeight (1.0f));
+        g.fillRect (row.withHeight (1));
 
         // o teclado
-        const auto key = juce::Rectangle<float> ((float) keys.getX(), y0, (float) keys.getWidth(), rh);
+        const juce::Rectangle<int> keyBox (keys.getX(), y0, keys.getWidth(), y1 - y0);
+        const auto key = keyBox.toFloat();
         const bool black = isBlack (k);
         g.setColour (black ? colour::keys::black : colour::keys::white);
-        g.fillRect (black ? key.withTrimmedRight (key.getWidth() * 0.35f) : key);
+        g.fillRect (black ? keyBox.withTrimmedRight (juce::roundToInt ((float) keyBox.getWidth() * 0.35f)) : keyBox);
         g.setColour (colour::keys::seam);
-        g.fillRect (key.withHeight (1.0f));
+        g.fillRect (keyBox.withHeight (1));
 
         if (! black && rh >= 11.0f)
         {
@@ -734,7 +736,28 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     g.saveState();
     g.reduceClipRegion (grid);
 
-    // as notas
+    // as notas, em retângulos inteiros com o canto cortado em 1 px (24/12): o retângulo redondo (um caminho cheio e
+    // dois contornos por nota) custava ~35 µs cada, 2,3 ms com 67 notas arrastadas
+    const auto fillNote = [&g] (juce::Rectangle<int> r)
+    {
+        if (r.getWidth() < 3 || r.getHeight() < 3)
+            return g.fillRect (r);
+
+        g.fillRect (r.reduced (1, 0));
+        g.fillRect (r.getX(), r.getY() + 1, 1, r.getHeight() - 2);
+        g.fillRect (r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2);
+    };
+    const auto outlineNote = [&g, &fillNote] (juce::Rectangle<int> r)
+    {
+        if (r.getWidth() < 3 || r.getHeight() < 3)
+            return fillNote (r);
+
+        g.fillRect (r.getX() + 1, r.getY(), r.getWidth() - 2, 1);
+        g.fillRect (r.getX() + 1, r.getBottom() - 1, r.getWidth() - 2, 1);
+        g.fillRect (r.getX(), r.getY() + 1, 1, r.getHeight() - 2);
+        g.fillRect (r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2);
+    };
+
     for (int i = 0; (perfSkip & 4) == 0 && i < (int) notes.size(); ++i)
     {
         const auto& n = notes[(size_t) i];
@@ -750,13 +773,14 @@ void NoteTuneEditor::paint (juce::Graphics& g)
         {
             const auto was = r.withY (yFor (n.sourceMidi) - r.getHeight() * 0.5f);
             g.setColour (colour::textFaint.withAlpha (0.6f));
-            g.drawRoundedRectangle (was.reduced (0.5f), metric::radiusSmall, 1.0f);
+            outlineNote (was.toNearestInt());
         }
 
+        const auto box = r.toNearestInt();
         g.setColour (isSelected ? colour::signal : n.edited() ? colour::signalTint.withAlpha (0.55f) : colour::raisedHigh);
-        g.fillRoundedRectangle (r, metric::radiusSmall);
+        fillNote (box);
         g.setColour (isSelected ? colour::signal : n.edited() ? colour::signal : (i == hoverNote ? colour::textDim : colour::floatingEdge));
-        g.drawRoundedRectangle (r.reduced (0.5f), metric::radiusSmall, 1.0f);
+        outlineNote (box);
 
     }
 
@@ -775,25 +799,48 @@ void NoteTuneEditor::paint (juce::Graphics& g)
             const size_t from = (size_t) juce::jmax (0.0, std::floor (s0 / curve.hopSeconds));
             const size_t to = juce::jmin (values.size(), (size_t) juce::jmax (0.0, std::ceil (s1 / curve.hopSeconds) + 1));
 
+            // no máximo um ponto por coluna de pixel (24/12): com a voz inteira na tela são vários quadros da análise por
+            // pixel, e o traço custa por ponto (3 ms com as duas curvas no arrasto)
+            int column = std::numeric_limits<int>::min();
+            juce::Point<float> waiting;
+            bool hasWaiting = false;
+
             for (size_t k = from; k < to; ++k)
             {
                 const bool show = values[k] > 0.0f && (! onlyChanged || (k < corrected.size() && std::abs (corrected[k] - values[k]) > 0.01f));
 
                 if (! show)
                 {
-                    open = false;
+                    if (hasWaiting)
+                        path.lineTo (waiting);
+
+                    hasWaiting = open = false;
                     continue;
                 }
 
                 const juce::Point<float> pt (xFor ((double) k * curve.hopSeconds), yFor (values[k]));
 
-                if (open)
-                    path.lineTo (pt);
-                else
+                if (! open)
+                {
                     path.startNewSubPath (pt);
-
-                open = true;
+                    column = juce::roundToInt (pt.x);
+                    open = true;
+                }
+                else if (juce::roundToInt (pt.x) == column)
+                {
+                    waiting = pt;   // a mesma coluna: fica o último, que entra se a curva parar aqui
+                    hasWaiting = true;
+                }
+                else
+                {
+                    path.lineTo (pt);
+                    column = juce::roundToInt (pt.x);
+                    hasWaiting = false;
+                }
             }
+
+            if (hasWaiting)
+                path.lineTo (waiting);
 
             g.setColour (colourToUse);
             // junta chanfrada e ponta reta (24/12): a junta curva punha um arco em cada um dos ~2000 pontos da curva fina, e

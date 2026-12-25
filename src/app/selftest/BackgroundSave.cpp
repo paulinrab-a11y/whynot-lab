@@ -4,9 +4,14 @@
 // (só a foto), no projeto grande da seção de fluidez.
 
 #include "SelfTestKit.h"
+#include "../../common/FileWrite.h"
 #include "../../model/WnlFormat.h"
+#include "../../engine/UserMix.h"
+#include "../../library/SoundTags.h"
+#include "../../record/RecordEngine.h"
 
 #include <algorithm>
+#include <thread>
 #include <vector>
 
 namespace whynot::selftest
@@ -32,6 +37,17 @@ namespace
         if (wnl::load (f, p).failed())
             return false;
 
+        for (auto& pat : p.patterns)
+            if (pat.id == p.currentPattern)
+                if (auto it = pat.steps.find (channel); it != pat.steps.end())
+                    return index < (int) it->second.size() && it->second[(size_t) index].on;
+
+        return false;
+    }
+
+    /** O passo `index` do canal no projeto aberto. */
+    bool stepInModel (const Project& p, const juce::String& channel, int index)
+    {
         for (auto& pat : p.patterns)
             if (pat.id == p.currentPattern)
                 if (auto it = pat.steps.find (channel); it != pat.steps.end())
@@ -239,6 +255,282 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
     }
 
     //--------------------------------------------------------------------------
+    rep.section ("Salvar fora da tela: arquivo preso um instante (antivírus) e a checagem no meio"_t);
+    {
+        // outro programa (antivírus, indexador) abre o .wnl sem deixar apagar; o FileOutputStream do JUCE compartilha
+        // só leitura. Começa depois da checagem do Ctrl+S, como o antivírus que abre o arquivo recém-gravado.
+        const auto held = folder.getChildFile ("Preso.wnl");
+        app.run ("project.new");
+        app.run ("project.save", args ({ { "path", held.getFullPathName() } }));
+        const auto ch = model.get().channels.front().id;
+#if JUCE_WINDOWS   // no Mac um arquivo aberto não impede a troca (rename): só o Windows tem esse preso
+        const auto hold = [&held] (int ms, juce::WaitableEvent& opened)
+        {
+            return std::thread ([&held, ms, &opened] { juce::FileOutputStream s (held); opened.signal(); juce::Thread::sleep (ms); });
+        };
+        const auto errors = [&notices] { juce::StringArray e; for (auto& n : notices) if (n.second) e.add (n.first); return e.joinIntoString (" | "); };
+        const auto salvos = [&notices] { int k = 0; for (auto& n : notices) k += n.first == "Salvo"_t ? 1 : 0; return k; };
+
+        // a. preso 1,5 s logo depois da checagem: a troca insiste e grava
+        setStep (ch, 4, true);
+        notices.clear();
+        app.delaySavesForTest (200);
+        const auto ra = app.saveProjectInBackground();
+        juce::WaitableEvent openedA;
+        auto ta = hold (1500, openedA);
+        openedA.wait (2000);
+        app.waitForSaves();
+        ta.join();
+        rep.check (ra.wasOk() && stepInFile (held, ch, 4) && ! model.dirty && errors().isEmpty(),
+                   "preso por 1,5 s depois do Ctrl+S: a troca insiste, grava e tira o asterisco ["_t + errors() + "]");
+
+        // b. dois Ctrl+S com o arquivo preso entre eles: a checagem do segundo não recusa (a fila decide e insiste)
+        setStep (ch, 8, true);
+        notices.clear();
+        app.delaySavesForTest (200);
+        const auto r1 = app.saveProjectInBackground();
+        juce::WaitableEvent openedB;
+        auto tb = hold (1500, openedB);
+        openedB.wait (2000);
+        setStep (ch, 9, true);
+        const auto r2 = app.saveProjectInBackground();   // a checagem dele roda com o arquivo preso e o 1º na fila
+        app.waitForSaves();
+        tb.join();
+        rep.check (r1.wasOk() && r2.wasOk() && salvos() == 2 && stepInFile (held, ch, 8) && stepInFile (held, ch, 9) && ! model.dirty,
+                   "dois Ctrl+S com o arquivo preso no meio: os dois gravam, sem recusa na hora ["_t + r2.getErrorMessage() + errors() + "]");
+
+        // c. preso de vez: depois de insistir, avisa o erro; o asterisco fica e o arquivo de antes continua inteiro
+        const auto before = held.loadFileAsString();
+        setStep (ch, 6, true);
+        notices.clear();
+        app.delaySavesForTest (200);
+        const auto rc = app.saveProjectInBackground();
+        juce::WaitableEvent openedC;
+        auto tc = hold (5000, openedC);
+        openedC.wait (2000);
+        app.waitForSaves();
+        const auto errorC = errors();
+        tc.join();
+        rep.check (rc.wasOk() && errorC.isNotEmpty() && model.dirty && held.loadFileAsString() == before,
+                   "preso de vez: avisa o erro, o asterisco fica e o arquivo de antes ficou inteiro ["_t + errorC + "]");
+        // a falha soltou a contagem do arquivo: sem nada na fila, a checagem na hora volta a sondar e recusa o preso
+        juce::WaitableEvent openedE;
+        auto te = hold (300, openedE);
+        openedE.wait (2000);
+        const auto re = app.saveProjectInBackground();
+        te.join();
+        app.waitForSaves();
+        rep.check (re.failed(), "depois da falha, com o arquivo preso e nada na fila, o Ctrl+S recusa na hora ["_t + re.getErrorMessage() + "]");
+        rep.check (app.run ("project.save").ok && stepInFile (held, ch, 6), "solto, salvar de novo grava"_t);
+
+#endif
+        // d. só leitura com um salvar do mesmo arquivo na fila: ainda recusa na hora
+        app.delaySavesForTest (200);
+        app.saveProjectInBackground();
+        held.setReadOnly (true, false);
+        const auto rd = app.saveProjectInBackground();
+        app.waitForSaves();
+        held.setReadOnly (false, false);
+        rep.check (rd.failed() && rd.getErrorMessage().contains ("leitura"_t),
+                   "só leitura com outro salvar do mesmo arquivo na fila: recusa na hora, com o motivo"_t);
+        app.run ("project.save");
+    }
+
+    //--------------------------------------------------------------------------
+    rep.section ("Gravação conferida (common/FileWrite.h): disco cheio e troca que falha"_t);
+    {
+        const auto f = folder.getChildFile ("conferido.json");
+        const auto leftovers = [&folder] { return folder.findChildFiles (juce::File::findFiles, false, "conferido (*").size(); };
+        const juce::String oldText ("{\"antes\": 1}"), newText (juce::String::repeatedString ("{\"depois\": 2}\n", 50));
+        f.replaceWithText (oldText, false, false, nullptr);
+        juce::MemoryBlock before, now;
+        f.loadFileAsData (before);
+
+        // disco cheio no meio: o arquivo de antes fica byte a byte, nada sobra (o caminho de todos)
+        stopWritingAtForTest = 100;
+        const auto cut = writeTextChecked (f, newText);
+        stopWritingAtForTest = -1;
+        now.reset();   // o loadFileAsData do JUCE acrescenta ao bloco
+        f.loadFileAsData (now);
+        rep.check (cut.outcome == CheckedWrite::writeFailed && now == before && leftovers() == 0,
+                   "escrita cortada: avisa, o arquivo de antes fica byte a byte e o parcial sai"_t);
+
+        // writeTextFile (favoritos, atalhos, índice, combos, cache de sons, configurações): com o disco cheio não grava
+        // no lugar, que deixaria o arquivo pela metade
+        stopWritingAtForTest = 100;
+        const bool wroteCut = writeTextFile (f, newText);
+        stopWritingAtForTest = -1;
+        now.reset();   // o loadFileAsData do JUCE acrescenta ao bloco
+        f.loadFileAsData (now);
+        rep.check (! wroteCut && now == before && leftovers() == 0,
+                   "writeTextFile com a escrita cortada: devolve falso e o arquivo de antes fica byte a byte"_t);
+
+        // troca recusada (arquivo aberto sem liberar a troca): writeTextFile grava no lugar, como antes
+        replaceForTest = [] (const juce::File&, const juce::File&) { return false; };
+        const bool wroteLocked = writeTextFile (f, newText);
+        replaceForTest = nullptr;
+        rep.check (wroteLocked && f.loadFileAsString() == newText && leftovers() == 0,
+                   "writeTextFile com a troca recusada: grava no lugar e não deixa sobra"_t);
+
+        // a troca falha no meio (1176): writeFileChecked deixa o novo em "(recuperado)"; writeTextFile põe no lugar
+        f.replaceWithText (oldText, false, false, nullptr);
+        replaceForTest = [] (const juce::File&, const juce::File& target) { target.deleteFile(); return false; };
+        const auto lost = writeTextChecked (f, newText);
+        replaceForTest = nullptr;
+        rep.check (lost.outcome == CheckedWrite::recovered && lost.recoveredAt.getFileName() == "conferido (recuperado).json"
+                       && lost.recoveredAt.loadFileAsString() == newText,
+                   "a troca falha no meio: o novo fica em \"(recuperado)\", nunca apagado"_t);
+        lost.recoveredAt.deleteFile();
+
+        f.replaceWithText (oldText, false, false, nullptr);
+        replaceForTest = [] (const juce::File&, const juce::File& target) { target.deleteFile(); return false; };
+        const bool wroteLost = writeTextFile (f, newText);
+        replaceForTest = nullptr;
+        rep.check (wroteLost && f.loadFileAsString() == newText && leftovers() == 0,
+                   "writeTextFile com a troca falhando no meio: o texto vai para o lugar e a cópia ao lado sai"_t);
+
+        // troca recusada e a gravação no lugar também falha (arquivo só leitura): o de antes fica, a cópia boa fica ao lado
+        f.replaceWithText (oldText, false, false, nullptr);
+        f.setReadOnly (true, false);
+        replaceForTest = [] (const juce::File&, const juce::File&) { return false; };
+        const bool wroteNowhere = writeTextFile (f, newText);
+        replaceForTest = nullptr;
+        f.setReadOnly (false, false);
+        const auto keptCopy = folder.getChildFile ("conferido (recuperado).json");
+        rep.check (! wroteNowhere && f.loadFileAsString() == oldText && keptCopy.loadFileAsString() == newText
+                       && folder.findChildFiles (juce::File::findFiles, false, "conferido (gravando*").isEmpty(),
+                   "troca recusada e o lugar também não aceita: devolve falso, o de antes fica e o novo fica em \"(recuperado)\""_t);
+        keptCopy.deleteFile();
+
+        // sem nada no caminho: grava, sem sobra
+        const auto fine = writeTextChecked (f, oldText);
+        rep.check (fine.wasOk() && f.loadFileAsString() == oldText && leftovers() == 0, "sem problema: grava e não deixa sobra"_t);
+        f.deleteFile();
+    }
+
+    //--------------------------------------------------------------------------
+    rep.section ("Presets, cadeias e etiquetas com a troca falhando de vez (1176) e o tempo de gravar"_t);
+    {
+        const auto lostInSwap = [] (const juce::File&, const juce::File& target) { target.deleteFile(); return false; };
+        const auto data = folder.getChildFile ("dados-conferidos");
+        data.createDirectory();
+        const auto noCopies = [&data] { return data.findChildFiles (juce::File::findFiles, true, "*(recuperado)*").isEmpty()
+                                            && data.findChildFiles (juce::File::findFiles, true, "*(gravando*").isEmpty(); };
+
+        // presets: depois de um 1176 que não passa, o preset está no arquivo que o app lê, não num "(recuperado)"
+        const auto previousMix = usermix::presetsFile().getParentDirectory();
+        usermix::setDataFolder (data);
+        juce::String id;
+        usermix::savePreset ("comp", "Antes", { { "threshold", -10.0f } }, id);
+        replaceForTest = lostInSwap;
+        const auto savedLost = usermix::savePreset ("comp", "Depois", { { "threshold", -20.0f } }, id);
+        replaceForTest = nullptr;
+        const auto names = [] { juce::StringArray n; for (auto& p : usermix::presetsFor ("comp")) n.add (p.name); return n; }();
+        rep.check (savedLost.wasOk() && names.contains ("Antes") && names.contains ("Depois") && noCopies(),
+                   "presets com o 1176 de vez: os dois ficam no meus-presets.json, sem cópia ao lado ["_t + names.joinIntoString (", ") + "]");
+
+        // o tempo de gravar com 200 presets (a tela espera): meta 50 ms
+        std::map<juce::String, float> params;
+        for (int k = 0; k < 12; ++k)
+            params["param" + juce::String (k)] = (float) k * 0.37f;
+        for (int k = 0; k < 200; ++k)
+            usermix::savePreset ("comp", "Preset " + juce::String (k), params, id);
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto timed = usermix::savePreset ("comp", "Preset 200", params, id);
+        const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        rep.check (timed.wasOk() && ms < 50.0, "gravar com 200 presets leva "_t + juce::String (ms, 1) + " ms (meta: 50 ms)");
+        usermix::setDataFolder (previousMix);
+
+        // etiquetas: o mesmo
+        auto& tags = soundtags::Store::get();
+        const auto previousTags = tags.file().getParentDirectory();
+        tags.setFolder (data);
+        const auto sound = data.getChildFile ("som.wav");
+        tags.change ({ sound }, { "antes" }, {});
+        replaceForTest = lostInSwap;
+        const bool taggedLost = tags.change ({ sound }, { "depois" }, {});
+        replaceForTest = nullptr;
+        tags.setFolder (data);   // relê do disco
+        const auto labels = tags.of (sound).labels;
+        rep.check (taggedLost && labels.contains ("antes") && labels.contains ("depois") && noCopies(),
+                   "etiquetas com o 1176 de vez: as duas ficam no tags-sons.json, sem cópia ao lado ["_t + labels.joinIntoString (", ") + "]");
+
+        if (previousTags != juce::File())
+            tags.setFolder (previousTags);
+    }
+
+    //--------------------------------------------------------------------------
+    rep.section ("Salvar: a troca falha no meio com o arquivo antigo já fora (ReplaceFile, erro 1176)"_t);
+    {
+        // o que o ReplaceFile sem cópia faz no erro 1176: tira o arquivo antigo e não põe o novo no lugar
+        const auto lostInSwap = [] (const juce::File&, const juce::File& target) { target.deleteFile(); return false; };
+        const auto f = folder.getChildFile ("Some.wnl");
+        app.run ("project.new");
+        app.run ("project.save", args ({ { "path", f.getFullPathName() } }));
+        const auto ch = model.get().channels.front().id;
+        const auto recovered = [&folder] { return folder.findChildFiles (juce::File::findFiles, false, "Some (recuperado)*.wnl"); };
+
+        setStep (ch, 3, true);
+        notices.clear();
+        replaceForTest = lostInSwap;
+        app.saveProjectInBackground();
+        app.waitForSaves();
+        replaceForTest = nullptr;
+
+        juce::String error;
+        for (auto& n : notices)
+            if (n.second)
+                error << n.first;
+
+        const auto kept = folder.getChildFile ("Some (recuperado).wnl");
+        rep.check (kept.existsAsFile() && stepInFile (kept, ch, 3),
+                   "Ctrl+S: o arquivo antigo saiu na troca e o projeto novo ficou ao lado, em \"Some (recuperado).wnl\""_t);
+        rep.check (error.contains (kept.getFullPathName()) && model.dirty,
+                   "o erro diz onde o projeto está e o asterisco fica ["_t + error + "]");
+        rep.check (folder.findChildFiles (juce::File::findFiles, false, "*(gravando*").isEmpty(),
+                   "nenhum temporário \"(gravando ...)\" sobrou na pasta"_t);
+        rep.check (app.run ("project.save").ok && stepInFile (f, ch, 3) && ! model.dirty,
+                   "salvar de novo põe o projeto no lugar"_t);
+
+        // o salvar direto, sem insistir: o mesmo caminho do autosave e de salvar como modelo
+        Project direct = model.get();
+        replaceForTest = lostInSwap;
+        const auto r = wnl::save (direct, f, false);
+        replaceForTest = nullptr;
+        rep.check (r.failed() && recovered().size() == 2 && r.getErrorMessage().contains ("recuperado"_t),
+                   "salvar direto (autosave, modelo): o mesmo, num segundo \"recuperado\" ["_t + r.getErrorMessage() + "]");
+
+        // o arquivo antigo no lugar (falha comum de troca): o temporário sai e nada de "recuperado" novo
+        rep.check (wnl::save (direct, f, false).wasOk(), "o arquivo volta com um salvar normal"_t);
+        replaceForTest = [] (const juce::File&, const juce::File&) { return false; };
+        const auto r2 = wnl::save (direct, f, false);
+        replaceForTest = nullptr;
+        rep.check (r2.failed() && recovered().size() == 2 && f.existsAsFile()
+                       && folder.findChildFiles (juce::File::findFiles, false, "*(gravando*").isEmpty(),
+                   "troca que falha com o antigo no lugar: ele fica, o temporário sai, nenhum \"recuperado\""_t);
+
+        // disco cheio no meio da gravação do temporário: nada vai para o lugar, o .wnl de antes fica byte a byte
+        juce::MemoryBlock before, after;   // o projeto aberto continua sendo o de f (o salvar direto gravou a mesma foto)
+        f.loadFileAsData (before);
+        setStep (ch, 11, true);
+        notices.clear();
+        stopWritingAtForTest = 100;
+        app.saveProjectInBackground();
+        app.waitForSaves();
+        stopWritingAtForTest = -1;
+        f.loadFileAsData (after);
+        const bool warned = std::any_of (notices.begin(), notices.end(), [] (auto& n) { return n.second; });
+        rep.check (after == before && model.dirty && warned,
+                   "disco cheio no meio: o projeto de antes fica byte a byte, o erro aparece e o asterisco fica"_t);
+        rep.check (folder.findChildFiles (juce::File::findFiles, false, "*(gravando*").isEmpty(),
+                   "disco cheio no meio: o temporário pela metade sai da pasta"_t);
+        rep.check (app.run ("project.save").ok && stepInFile (f, ch, 11) && ! model.dirty, "com espaço, salvar de novo grava"_t);
+
+        for (auto& k : recovered())
+            k.deleteFile();
+    }
+
+    //--------------------------------------------------------------------------
     rep.section ("Salvar fora da tela: sem perda de projeto"_t);
     {
         // fechar o app no meio do Ctrl+S: o fim do AppController espera o disco, e o arquivo sai com a foto
@@ -334,6 +626,301 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
     }
 
     //--------------------------------------------------------------------------
+    rep.section ("Abrir fora da tela (N5)"_t);
+    {
+        const auto a = folder.getChildFile ("AbrirA.wnl");
+        const auto b = folder.getChildFile ("AbrirB.wnl");
+        app.run ("project.new");
+        const auto chA = model.get().channels.front().id;
+        setStep (chA, 1, true);
+        app.run ("project.save", args ({ { "path", a.getFullPathName() } }));
+        app.run ("project.new");
+        setStep (model.get().channels.front().id, 2, true);
+        app.run ("project.save", args ({ { "path", b.getFullPathName() } }));
+
+        bool called = false;
+        auto got = juce::Result::fail ("nada");
+        app.openProjectInBackground (a, [&] (const juce::Result& r) { got = r; called = true; });
+        rep.check (model.file == b && ! called, "abrir pela tela volta na hora; o projeto ainda é o de antes"_t);
+        app.waitForSaves();
+        rep.check (called && got.wasOk() && model.file == a && ! model.dirty && stepInFile (a, chA, 1),
+                   "terminada a leitura, o projeto aberto é o pedido, sem asterisco"_t);
+
+        auto first = juce::Result::ok(), second = juce::Result::fail ("nada");
+        app.openProjectInBackground (b, [&] (const juce::Result& r) { first = r; });
+        app.openProjectInBackground (a, [&] (const juce::Result& r) { second = r; });
+        app.waitForSaves();
+        rep.check (first.failed() && second.wasOk() && model.file == a, "dois abrir seguidos: vale o último, o primeiro não troca"_t);
+        rep.check (stepInModel (model.get(), chA, 1) && ! stepInModel (model.get(), chA, 2),
+                   "dois abrir seguidos: o projeto é só o último, sem nada do primeiro"_t);
+
+        // abrir logo depois do Ctrl+S: o salvar grava no arquivo dele, e só depois o outro projeto entra
+        setStep (chA, 3, true);
+        app.saveProjectInBackground();
+        auto third = juce::Result::fail ("nada");
+        app.openProjectInBackground (b, [&] (const juce::Result& r) { third = r; });
+        app.waitForSaves();
+        rep.check (third.wasOk() && stepInFile (a, chA, 3) && model.file == b,
+                   "abrir logo depois do Ctrl+S: o projeto de antes foi gravado inteiro e só depois trocou"_t);
+
+        auto missing = juce::Result::ok();
+        app.openProjectInBackground (folder.getChildFile ("Nao existe.wnl"), [&] (const juce::Result& r) { missing = r; });
+        app.waitForSaves();
+        rep.check (missing.failed() && model.file == b, "abrir arquivo que não existe: erro e o projeto fica"_t);
+
+        // falha ao ler: o projeto aberto fica inteiro, com o que estava na tela
+        const auto chB = model.get().channels.front().id;
+        setStep (chB, 10, true);
+        const auto shown = model.get();
+        const auto broken = folder.getChildFile ("Quebrado.wnl");
+        broken.replaceWithText ("{ isto não é um projeto");
+        auto unreadable = juce::Result::ok();
+        app.openProjectInBackground (broken, [&] (const juce::Result& r) { unreadable = r; });
+        app.waitForSaves();
+        rep.check (unreadable.failed() && model.file == b && model.get() == shown && model.dirty,
+                   "arquivo estragado: erro, e o projeto aberto ficou igual e ainda com o asterisco"_t);
+
+        // mexeu no projeto aberto durante a leitura do outro: não troca (a edição não some sem aviso)
+        auto edited = juce::Result::ok();
+        app.delaySavesForTest (200);
+        app.openProjectInBackground (a, [&] (const juce::Result& r) { edited = r; });
+        setStep (chB, 11, true);
+        app.waitForSaves();
+        rep.check (edited.failed() && edited.getErrorMessage().contains ("mexeu"_t) && model.file == b
+                       && stepInModel (model.get(), chB, 11) && model.dirty,
+                   "mexer durante o abrir: não troca, avisa, e a edição continua na tela com o asterisco"_t);
+        app.run ("project.save");
+
+        // tocar durante o abrir: a música segue enquanto lê, e a troca para o transporte
+        app.play();
+        const bool playing = app.isPlaying();
+        auto whilePlaying = juce::Result::fail ("nada");
+        app.delaySavesForTest (200);
+        app.openProjectInBackground (a, [&] (const juce::Result& r) { whilePlaying = r; });
+        const bool stillPlaying = app.isPlaying();
+        app.waitForSaves();
+        rep.check (stillPlaying == playing && whilePlaying.wasOk() && model.file == a && ! app.isPlaying(),
+                   "tocar durante o abrir: não para enquanto lê; na troca para e abre o pedido"_t);
+
+        // fechar a janela (o app) durante o abrir: não troca no meio do fechar e nada é gravado por cima
+        const auto aBefore = a.loadFileAsString();
+        bool doneOnClose = false;
+        auto onClose = juce::Result::ok();
+        {
+            AppController closing (true, ctx.data);
+            closing.run ("project.new");
+            closing.delaySavesForTest (300);
+            closing.openProjectInBackground (a, [&] (const juce::Result& r) { onClose = r; doneOnClose = true; });
+        }
+        rep.check (doneOnClose && onClose.failed() && a.loadFileAsString() == aBefore,
+                   "fechar o app durante o abrir: o abrir desiste, avisa a volta e o arquivo fica intacto"_t);
+
+        auto overtaken = juce::Result::ok();
+        app.delaySavesForTest (300);
+        app.openProjectInBackground (a, [&] (const juce::Result& r) { overtaken = r; });
+        app.run ("project.new");
+        rep.check (overtaken.failed() && model.file != a, "novo projeto pedido depois: o abrir que estava na fila não troca"_t);
+
+        //----------------------------------------------------------------------
+        // Revisão da #250: o modelo nunca troca com volta de salvar, autosave ou gravação pendente
+        const auto bBefore = b.loadFileAsString();
+        auto aGood = a.loadFileAsString();
+        // cada caso começa do A e do B certos: um defeito num caso não esconde os seguintes
+        const auto openA = [&]
+        {
+            if (! stepInFile (a, chA, 1))
+                a.replaceWithText (aGood, false, false, nullptr);   // sem trocar \n por \r\n: a comparação é byte a byte
+
+            if (b.loadFileAsString() != bBefore)
+                b.replaceWithText (bBefore, false, false, nullptr);
+
+            app.run ("project.open", args ({ { "path", a.getFullPathName() } }));
+            const bool ok = model.file == a && stepInModel (model.get(), chA, 1);
+            aGood = ok ? a.loadFileAsString() : aGood;
+            rep.check (ok, "abre o A para o próximo caso da revisão"_t);
+            return ok;
+        };
+
+        // 1. abrir B e Ctrl+S no A antes de B terminar: o A fica no arquivo dele, B intacto, e o Ctrl+S seguinte não troca nada
+        if (openA())
+        {
+            setStep (chA, 5, true);
+            app.delaySavesForTest (200);
+            auto r = juce::Result::ok();
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+            app.saveProjectInBackground();
+            app.waitForSaves();
+            rep.check (r.failed() && r.getErrorMessage().contains ("salvar"_t) && model.file == a && stepInModel (model.get(), chA, 5)
+                           && stepInFile (a, chA, 5) && b.loadFileAsString() == bBefore && ! model.dirty,
+                       "abrir B e Ctrl+S no A no meio: não troca, avisa, A gravado no arquivo dele e B intacto"_t);
+            setStep (chA, 7, true);
+            app.run ("project.save");
+            rep.check (stepInFile (a, chA, 7) && b.loadFileAsString() == bBefore,
+                       "o Ctrl+S seguinte grava o A no A, e o B continua intacto"_t);
+
+            // o mesmo com o project.save da IA (síncrono)
+            setStep (chA, 5, false);
+            app.delaySavesForTest (200);
+            auto rs = juce::Result::ok();
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { rs = x; });
+            const bool savedSync = app.run ("project.save").ok;
+            rep.check (savedSync && rs.failed() && model.file == a && ! stepInFile (a, chA, 5) && stepInModel (model.get(), chA, 7)
+                           && b.loadFileAsString() == bBefore,
+                       "abrir B e project.save da IA no meio: não troca, o A gravado no A, B intacto"_t);
+        }
+
+        // 2 (e ajuste 3 da segunda leitura). Autosave de rotina durante a leitura: espera, a troca acontece, e o
+        // autosave volta a contar depois (antes entrava na fila e recusava a troca com um aviso falso)
+        if (openA())
+        {
+            setStep (chA, 12, true);
+            app.run ("project.save");
+            app.delaySavesForTest (200);
+            auto r = juce::Result::fail ("nada");
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+            rep.check (app.isSaving() && ! app.isOnlyOpening(), "com um salvar na fila, a espera do fechar diz \"salvando\""_t);
+            app.makeAutosaveDue();
+            const auto during = app.serviceAutosave (true);
+            app.waitForSaves();
+            rep.check (during == juce::File() && r.wasOk() && model.file == b,
+                       "autosave de rotina durante a leitura: espera, e o abrir troca sem aviso falso"_t);
+            setStep (model.get().channels.front().id, 13, true);
+            const auto after = app.serviceAutosave (true);   // sem makeAutosaveDue: o prazo ficou vencido
+            app.waitForSaves();
+            rep.check (after.existsAsFile() && after.getFileName().startsWith ("AbrirB"),
+                       "depois da troca o autosave volta a contar e grava o projeto novo"_t);
+            app.run ("project.save");   // B com o passo 13: o B de antes volta no openA do próximo caso
+        }
+
+        // ajuste 1: só a leitura na fila: a espera do fechar diz "abrindo", não "salvando"
+        if (openA())
+        {
+            app.openProjectInBackground (b, {});
+            rep.check (app.isOnlyOpening(), "só a leitura na fila: a espera não diz que está gravando"_t);
+            app.cancelOpening ("cancelado"_t);
+            app.waitForSaves();
+        }
+
+        // 3. gravação começada durante a leitura: não troca (a troca jogaria o take fora)
+        if (auto* rec = app.recorder(); rec != nullptr && openA())
+        {
+            const auto voz = app.run ("mixer.addTrack", args ({ { "name", "Voz abrir" } })).value["track"].toString();
+            app.run ("record.setCountIn", args ({ { "bars", 0 } }));
+            app.run ("record.arm", args ({ { "track", voz } }));
+            rec->simulateDevice (48000.0, 128, 352);
+            app.run ("project.save");
+            app.run ("transport.record", args ({ { "on", true } }));
+            app.delaySavesForTest (200);
+            auto r = juce::Result::ok();
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+            app.run ("transport.play");
+            const bool recordingNow = rec->isRecording();
+            app.waitForSaves();
+            rep.check (recordingNow && r.failed() && r.getErrorMessage().contains ("Gravando"_t) && model.file == a && rec->isRecording(),
+                       "gravar durante a leitura do B: não troca, avisa, e a gravação continua"_t);
+            app.run ("transport.stop");
+            app.run ("transport.record", args ({ { "on", false } }));
+            app.run ("record.arm", args ({ { "track", voz }, { "on", false } }));
+            app.run ("project.save");
+        }
+        else
+            rep.check (app.recorder() != nullptr, "o app tem gravador para o teste de gravar durante o abrir"_t);
+
+        // 4. knob do plugin girado na janela durante a leitura: conta como edição, não troca
+        {
+            juce::String synthId;
+            const auto listed = app.run ("plugins.list");
+
+            if (auto* list = listed.value["plugins"].getArray())
+                for (auto& d : *list)
+                    if (d["name"].toString() == "WHYNOT Teste Synth")
+                        synthId = d["id"];
+
+            const bool okA = openA();
+            const auto added = app.run ("channel.addPlugin", args ({ { "plugin", synthId } }));
+            const auto channel = added.value["channel"].toString();
+            auto* plugin = app.getProjector().instrumentFor (channel);
+            auto* instance = app.channelPlugin (channel);
+
+            if (okA && synthId.isNotEmpty() && plugin != nullptr && instance != nullptr)
+            {
+                app.setPluginWindowFactory ([] (te::Plugin&) { return std::unique_ptr<juce::Component>(); });
+                app.run ("project.save");
+                app.getEngine().getUIBehaviour().createPluginWindow (*plugin->windowState);   // a janela abre depois do salvar
+                app.delaySavesForTest (200);
+                auto r = juce::Result::ok();
+                app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+
+                for (auto* p : instance->getParameters())   // o knob girado na janela, sem comando nenhum
+                    p->setValueNotifyingHost (p->getValue() < 0.5f ? 0.8f : 0.2f);
+
+                app.waitForSaves();
+                rep.check (r.failed() && r.getErrorMessage().contains ("mexeu"_t) && model.file == a && model.dirty,
+                           "knob do plugin girado durante a leitura do B: não troca, avisa, e fica o asterisco"_t);
+
+                // ajuste 2: knob girado antes do pedido (com o seletor de arquivo aberto) não recusa a abertura
+                app.run ("project.save");
+                app.getEngine().getUIBehaviour().createPluginWindow (*plugin->windowState);
+                for (auto* p : instance->getParameters())
+                    p->setValueNotifyingHost (p->getValue() < 0.5f ? 0.8f : 0.2f);
+
+                auto before = juce::Result::fail ("nada");
+                app.openProjectInBackground (b, [&] (const juce::Result& x) { before = x; });
+                app.waitForSaves();
+                rep.check (before.wasOk() && model.file == b,
+                           "knob girado antes do pedido de abrir: entra na conta antes, e o abrir troca"_t);
+                openA();
+                app.setPluginWindowFactory (nullptr);
+                app.run ("channel.remove", args ({ { "channel", channel } }));
+                app.run ("project.save");
+            }
+            else
+                rep.check (false, "plugin de teste para o knob durante o abrir"_t);
+        }
+
+        // 5. leitura que lança: erro, e o projeto aberto fica (antes abria um projeto vazio com o nome do B)
+        if (openA())
+        {
+            const auto shownA = model.get();
+            app.throwInNextOpenForTest();
+            auto r = juce::Result::ok();
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+            app.waitForSaves();
+            rep.check (r.failed() && model.file == a && model.get() == shownA,
+                       "leitura que lança: erro, e o projeto aberto ficou igual"_t);
+        }
+
+        // ajuste 4: caixa aberta sobre o A (versão mais nova, template, limpar, importar MIDI) e respondida depois:
+        // a caixa chama cancelOpening, e a resposta (salvar) grava o A no A, não o B
+        if (openA())
+        {
+            setStep (chA, 14, true);
+            app.delaySavesForTest (200);
+            auto r = juce::Result::ok();
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+            app.cancelOpening ("A abertura foi cancelada: abra de novo."_t);   // o que askNewerAppSave e as outras caixas chamam
+            app.waitForSaves();
+            const auto answered = app.run ("project.save");   // a resposta "Salvar por cima"
+            rep.check (r.failed() && model.file == a, "caixa sobre o A durante a leitura do B: o abrir desiste e o A fica ("_t
+                                                          + r.getErrorMessage() + ", " + model.file.getFileName() + ")");
+            rep.check (answered.ok && stepInFile (a, chA, 14), "a resposta da caixa salva o A no A ("_t + answered.error + ")");
+            rep.check (b.loadFileAsString() == bBefore, "e o B fica intacto"_t);
+        }
+
+        // 6 e 7. fechar a janela ou "Salvar como" durante a leitura: a tela chama cancelOpening, e a espera não troca
+        if (openA())
+        {
+            app.delaySavesForTest (200);
+            auto r = juce::Result::ok();
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+            app.cancelOpening ("fechou"_t);
+            app.waitForSaves();
+            rep.check (r.failed() && r.getErrorMessage() == "fechou" && model.file == a && stepInModel (model.get(), chA, 1),
+                       "fechar ou \"Salvar como\" durante a leitura: não troca e a volta diz o motivo"_t);
+        }
+    }
+
+    //--------------------------------------------------------------------------
     rep.section ("Salvar fora da tela: tempo de tela parada no projeto grande"_t);
     {
         const auto big = ctx.work.getChildFile ("fluidez").getChildFile ("Grande.wnl");
@@ -389,6 +976,33 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
             const double a = median (waitAll), b = median (photo), c = median (autoWait), d = median (autoPhoto);
             rep.check (b < a, "Ctrl+S no projeto grande: tela parada "_t + ms (a) + " esperando o disco, " + ms (b) + " fora da tela");
             rep.check (d < c, "autosave no projeto grande: tela parada "_t + ms (c) + " esperando o disco, " + ms (d) + " fora da tela");
+
+            // abrir (N5): antes, a leitura inteira na tela; depois, a tela só para na volta da chamada e na troca
+            std::vector<double> openAll, openSwap;
+
+            for (int i = 0; i < 5; ++i)
+            {
+                auto t0 = nowMs();
+                app.openProject (big);
+                openAll.push_back (nowMs() - t0);
+
+                t0 = nowMs();
+                app.openProjectInBackground (big);
+                const double call = nowMs() - t0;
+
+                while (app.isSaving())   // a leitura na fila; a tela estaria livre aqui
+                    juce::Thread::sleep (5);
+
+                t0 = nowMs();
+                app.waitForSaves();   // entrega a troca, que roda na tela
+                openSwap.push_back (call + nowMs() - t0);
+                rep.lines.add ("    abrir " + juce::String (i + 1) + " " + juce::Time::getCurrentTime().toString (false, true, true, true)
+                               + ": " + ms (openAll.back()) + " -> " + ms (openSwap.back()));
+            }
+
+            const double e = median (openAll), f = median (openSwap);
+            rep.check (f < e && model.file == big,
+                       "abrir o projeto grande: tela parada "_t + ms (e) + " lendo na tela, " + ms (f) + " só na troca");
         }
     }
 

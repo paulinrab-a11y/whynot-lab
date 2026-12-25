@@ -211,6 +211,7 @@ set(WHYNOT_SOURCES
     src/app/WindowsPower.cpp
     src/app/selftest/Arpeggio.cpp
     src/app/selftest/AudioLogger.cpp
+    src/app/selftest/AudioOffUi.cpp
     src/app/selftest/Automation.cpp
     src/app/selftest/AutomationRecord.cpp
     src/app/selftest/AutosaveGuard.cpp
@@ -218,6 +219,8 @@ set(WHYNOT_SOURCES
     src/app/selftest/AutomationClips.cpp
     src/app/selftest/AutomationShapes.cpp
     src/app/selftest/GuidedTour.cpp
+    src/app/selftest/Maratona.cpp
+    src/app/selftest/ProcessCounters.cpp
     src/app/selftest/MeterScope.cpp
     src/app/selftest/MasterLogger.cpp
     src/app/selftest/TransientSplit.cpp
@@ -319,6 +322,8 @@ set(WHYNOT_SOURCES
     src/app/selftest/Ideas.cpp
     src/app/selftest/ItemChannel.cpp
     src/app/selftest/Isolated.cpp
+    src/app/selftest/KitOffUi.cpp
+    src/app/selftest/SoundOffUi.cpp
     src/app/selftest/Library.cpp
     src/app/selftest/Load.cpp
     src/app/selftest/MidiChannel.cpp

@@ -106,6 +106,16 @@ PlaylistGrid::PlaylistGrid (AppController& a) : app (a), stretchCursor (makeStre
 {
     follower.setOn (timegrid::loadViewFlag ("playlistFollow", true));
 
+    // (fluidez, 24/12) o consolidar em segundo plano: o bloco novo fica selecionado quando chega
+    app.addBackgroundListener ([safe = juce::Component::SafePointer<PlaylistGrid> (this)] (const juce::String& command, const juce::var& value)
+    {
+        if (safe != nullptr && command == "audio.consolidate" && value["item"].toString().isNotEmpty())
+        {
+            safe->selection = { value["item"].toString() };
+            safe->repaint();
+        }
+    });
+
     // pinta o fundo inteiro: opaco, a agulha repinta só a grade (sem a tela de trás), fluidez 21/10
     setOpaque (true);
     setWantsKeyboardFocus (true);
@@ -1030,20 +1040,7 @@ void PlaylistGrid::showBlockMenu (const juce::String& id)
         }
         else if (choice == 22)
         {
-            // consolidar: o comp do grupo de takes (o que toca), ou os blocos de áudio selecionados
-            juce::Array<juce::var> items;
-
-            for (auto& i : safe->app.getModel().get().playlistItems)
-                if (i.kind == "audio" && (now->takeGroup.isNotEmpty() ? (i.takeGroup == now->takeGroup && ! i.muted)
-                                                                      : (i.id == id || safe->selection.count (i.id) != 0)))
-                {
-                    if (i.locked)
-                        return safe->lockedNotice();   // consolidar apaga os blocos de origem (fatia 6)
-
-                    items.add (i.id);
-                }
-
-            result = safe->app.run ("audio.consolidate", args ({ { "items", items } }));
+            return safe->consolidate (id);
         }
         else if (choice >= 25 && choice <= 27)
         {
@@ -2430,6 +2427,37 @@ void PlaylistGrid::setTimeSelection (juce::Range<int> r)
     timeSelection = r.getLength() > 0 ? r : juce::Range<int>();
     app.setTimeSelection (timeSelection);   // a janela Exportar oferece o trecho
     repaint();
+}
+
+void PlaylistGrid::consolidate (const juce::String& id)
+{
+    const auto* now = app.getModel().get().findItem (id);
+
+    if (now == nullptr)
+        return;
+
+    // consolidar: o comp do grupo de takes (o que toca), ou os blocos de áudio selecionados
+    juce::Array<juce::var> items;
+
+    for (auto& i : app.getModel().get().playlistItems)
+        if (i.kind == "audio" && (now->takeGroup.isNotEmpty() ? (i.takeGroup == now->takeGroup && ! i.muted)
+                                                              : (i.id == id || selection.count (i.id) != 0)))
+        {
+            if (i.locked)
+                return lockedNotice();   // consolidar apaga os blocos de origem (fatia 6)
+
+            items.add (i.id);
+        }
+
+    // (fluidez, 24/12) o render numa thread: uns segundos por minuto de áudio paravam a tela; o fim avisa na barra
+    const auto result = app.run ("audio.consolidate", args ({ { "items", items }, { "background", true } }));
+
+    if (! result.ok && onStatus)
+        onStatus (result.error, true);
+    else if ((bool) result.value["pending"] && onStatus)
+        onStatus ("Consolidando num WAV..."_t, false);
+    else if (result.ok)   // sem thread (feito na hora): o bloco novo também fica selecionado
+        selection = { result.value["item"].toString() };
 }
 
 void PlaylistGrid::selectAll()
@@ -4366,7 +4394,7 @@ void PlaylistGrid::filesDropped (const juce::StringArray& files, int x, int y)
     if (placed == 1)
     {
         const double before = app.getModel().get().bpm;
-        const auto matched = app.run ("audio.matchBpm", args ({ { "item", selectedItem }, { "auto", true } }));
+        const auto matched = app.run ("audio.matchBpm", args ({ { "item", selectedItem }, { "auto", true }, { "background", true } }));   // (fluidez) a análise numa thread
         const double bpmFound = matched.ok ? (double) matched.value["bpm"] : 0.0;
         const auto how = matched.value["source"].toString() == "nome" ? "pelo nome do arquivo"_t : "pela análise"_t;
 
@@ -4377,7 +4405,7 @@ void PlaylistGrid::filesDropped (const juce::StringArray& files, int x, int y)
         {
             // um loop (até 32 s) fora do tempo do projeto entra no BPM dele sem mudar o tom, como o warp do Ableton
             // (bloco 3); um beat inteiro só avisa, como antes
-            const auto warped = app.run ("audio.warpToProject", args ({ { "item", selectedItem }, { "auto", true } }));
+            const auto warped = app.run ("audio.warpToProject", args ({ { "item", selectedItem }, { "auto", true }, { "background", true } }));
 
             if (warped.ok && (bool) warped.value["applied"] && onStatus)
                 onStatus ("O loop estava em "_t + juce::String ((double) warped.value["bpm"], 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".")

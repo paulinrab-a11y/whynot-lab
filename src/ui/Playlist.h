@@ -86,6 +86,10 @@ public:
     const std::set<juce::String>& getSelection() const noexcept   { return selection; }
     void selectAll();
 
+    /** "Consolidar num WAV" do menu do bloco `item` (fluidez, 24/12): o comp do grupo de takes, ou o bloco e os outros
+        selecionados, viram um WAV numa thread (a tela não para); quando ele chega, o bloco novo fica selecionado. */
+    void consolidate (const juce::String& item);
+
     /** Bloco por canal (16/11): o bloco de padrão que toca um canal só (PlaylistItem::channel). O menu do bloco de
         padrão (a setinha do cabeçalho; o botão direito na grade apaga) tem "Tocar só o canal" e "Separar por canal".
         Os dois valem para `item` e, se ele está na seleção, para os outros blocos de padrão selecionados, num passo

@@ -18,7 +18,9 @@
 #include "../../ui/Theme.h"
 #include "../../ui/ViewRail.h"
 
+#include <atomic>
 #include <thread>
+#include <vector>
 
 namespace whynot::selftest
 {
@@ -442,7 +444,40 @@ void runLibrarySelfTest (SelfTestContext& ctx)
         rep.check (std::abs (lib->matchGainDb (0) + 6.0f) < 0.1f && std::abs (lib->matchGainDb (1)) < 0.01f,
                    "igualar pelo mais baixo: A desce "_t + juce::String (lib->matchGainDb (0), 2) + " dB, B fica");
 
-        // toca 300 blocos e troca A → B no bloco 100 e B → A no 200 (o Tab); a saída tem de ser o A igualado
+        const float gA = juce::Decibels::decibelsToGain (lib->matchGainDb (0));
+
+        // A maior diferença contra a prévia de A (vezes o ganho), e onde: o instante, o bloco e o deck que soava ali
+        struct Worst { float diff = 0.0f; int at = 0; };
+
+        auto worstAgainst = [&flacA] (const juce::AudioBuffer<float>& x, float gain, int from)
+        {
+            Worst w;
+
+            for (int c = 0; c < juce::jmin (2, x.getNumChannels(), flacA.buffer.getNumChannels()); ++c)
+                for (int i = from; i < juce::jmin (x.getNumSamples(), flacA.buffer.getNumSamples()); ++i)
+                    if (const float d = std::abs (x.getSample (c, i) - flacA.buffer.getSample (c, i) * gain); d > w.diff)
+                        w = { d, i };
+
+            return w;
+        };
+
+        auto dbAt = [] (const Worst& w)
+        {
+            return juce::String (juce::Decibels::gainToDecibels (w.diff, -120.0f), 1) + " dB em " + juce::String (w.at / 48000.0, 3) + " s";
+        };
+
+        // os arquivos que os decks tocam: o A refeito com o deck tocando tem de ser a prévia de A, e o A6 ela 6 dB abaixo.
+        // Se um deles não for, a troca falha por causa do render, não do deck.
+        const auto nowA = readWav (previewAudio (fileA));
+        const auto nowA6 = readWav (previewAudio (fileA6));
+        const auto fileA0 = worstAgainst (nowA.buffer, 1.0f, 0);
+        const auto fileA6w = worstAgainst (nowA6.buffer, gA, 0);
+        rep.check (nowA.valid && nowA6.valid && fileA0.diff < 0.004f && fileA6w.diff < 0.004f,
+                   "os arquivos dos decks são a prévia de A: o A refeito "_t + dbAt (fileA0) + ", o A6 igualado " + dbAt (fileA6w)
+                       + " (" + juce::String (nowA.buffer.getNumSamples()) + ", " + juce::String (nowA6.buffer.getNumSamples()) + " e "
+                       + juce::String (flacA.buffer.getNumSamples()) + " amostras)");
+
+        // toca 300 blocos e troca A → B depois do bloco 100 e B → A depois do 200 (o Tab); a saída tem de ser o A igualado
         settle (*lib);
         lib->toggleDeck();
         const auto out = playDeck (*lib, 48000.0, 300, [&] (int b)
@@ -451,15 +486,14 @@ void runLibrarySelfTest (SelfTestContext& ctx)
             if (b == 200) app.run ("library.setActive", args ({ { "deck", "A" } }));
         }, false);
 
-        const float gA = juce::Decibels::decibelsToGain (lib->matchGainDb (0));
-        float worst = 0.0f;
-
-        for (int c = 0; c < 2; ++c)
-            for (int i = 512; i < juce::jmin (out.getNumSamples(), flacA.buffer.getNumSamples()); ++i)
-                worst = juce::jmax (worst, std::abs (out.getSample (c, i) - flacA.buffer.getSample (c, i) * gA));
-
-        rep.check (worst < 0.004f, "trocar A → B → A com o volume igualado não muda o som (diferença máxima "_t
-                                       + juce::String (juce::Decibels::gainToDecibels (worst, -120.0f), 1) + " dB)");
+        const auto worst = worstAgainst (out, gA, 512);
+        const int block = worst.at / 512;   // a rampa da troca dura 20 ms: dois blocos
+        const juce::String audible = block <= 100 ? "o A" : block <= 102 ? "a rampa do A para o B" : block <= 200 ? "o B"
+                                   : block <= 202 ? "a rampa do B para o A" : "o A";
+        rep.check (worst.diff < 0.004f, "trocar A → B → A com o volume igualado não muda o som (diferença máxima "_t + dbAt (worst)
+                                            + ", bloco " + juce::String (block) + ", soando " + audible + "; amostra "
+                                            + juce::String (out.getSample (0, worst.at), 4) + " contra "
+                                            + juce::String (flacA.buffer.getSample (0, worst.at) * gA, 4) + " no canal esquerdo)");
         rep.check (lib->getDecks().underruns() == 0, "os dois decks juntos, sem falta de áudio"_t);
 
         // sem igualar: a troca anda em 20 ms (o maior salto entre amostras não passa o do próprio A)
@@ -540,6 +574,89 @@ void runLibrarySelfTest (SelfTestContext& ctx)
         const bool referenceMeasured = pumpUntil ([lib] { return lib->deckInfo (1).lufsKnown; }, 15000);
         rep.check (referenceMeasured && lib->deckInfo (1).lufs > -40.0f,
                    "o LUFS da referência foi medido ("_t + juce::String (lib->deckInfo (1).lufs, 2) + ")");
+    }
+
+    //--------------------------------------------------------------------------
+    // (25/12) A prévia sai igual com a máquina ocupada? A falha do A → B → A no Intel (eacc12d) pode ser um render que
+    // saiu diferente, e a exportação usa o mesmo RenderJob. 10 prévias de A seguidas, com todos os núcleos ocupados,
+    // comparadas com a primeira amostra por amostra; e a primeira com a prévia feita com a máquina parada.
+    {
+        lib->stopDeck();
+        std::atomic<bool> stopBurn { false };
+        std::vector<std::thread> burners;
+        const unsigned cores = juce::jmax (2u, std::thread::hardware_concurrency());
+
+        for (unsigned t = 0; t < cores; ++t)
+            burners.emplace_back ([&stopBurn]
+            {
+                volatile double x = 1.0;
+
+                while (! stopBurn.load (std::memory_order_relaxed))
+                    x = x * 1.0000001 + 1.0e-9;
+            });
+
+        auto renderA = [&]
+        {
+            lib->renderPreview (fileA);
+            return pumpUntil ([lib] { return lib->getRenderer().isIdle(); }, 60000) ? readWav (previewAudio (fileA)) : Audio {};
+        };
+
+        // a maior diferença entre duas prévias e onde (fora do tamanho comum, conta como diferença total)
+        auto compare = [] (const Audio& a, const Audio& b, int& at)
+        {
+            float d = a.buffer.getNumSamples() == b.buffer.getNumSamples() ? 0.0f : 1.0f;
+            at = 0;
+
+            for (int c = 0; c < juce::jmin (2, a.buffer.getNumChannels(), b.buffer.getNumChannels()); ++c)
+                for (int i = 0; i < juce::jmin (a.buffer.getNumSamples(), b.buffer.getNumSamples()); ++i)
+                    if (const float e = std::abs (a.buffer.getSample (c, i) - b.buffer.getSample (c, i)); e > d)
+                    {
+                        d = e;
+                        at = i;
+                    }
+
+            return d;
+        };
+
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto first = renderA();
+        int made = first.valid ? 1 : 0, same = 0;
+        float worst = 0.0f;
+        juce::String where = "nenhuma";
+
+        for (int k = 2; k <= 10 && made == k - 1; ++k)
+        {
+            const auto now = renderA();
+
+            if (! now.valid)
+                break;
+
+            ++made;
+            int at = 0;
+            const float d = compare (first, now, at);
+
+            if (d == 0.0f)
+                ++same;
+            else if (d > worst)
+            {
+                worst = d;
+                where = "a "_t + juce::String (k) + "ª, "_t + juce::String (juce::Decibels::gainToDecibels (d, -120.0f), 1) + " dB em "
+                        + juce::String (at / 48000.0, 3) + " s";
+            }
+        }
+
+        stopBurn.store (true);
+
+        for (auto& t : burners)
+            t.join();
+
+        int atIdle = 0;
+        const float vsIdle = first.valid && flacA.valid ? compare (flacA, first, atIdle) : 1.0f;
+        rep.check (made == 10 && same == 9,
+                   "10 prévias de A seguidas com "_t + juce::String ((int) cores) + " threads ocupando a CPU saem iguais à primeira ("_t
+                       + juce::String (same) + " de 9 iguais; a pior: " + where + "; a primeira contra a da máquina parada: "_t
+                       + juce::String (juce::Decibels::gainToDecibels (vsIdle, -120.0f), 1) + " dB em " + juce::String (atIdle / 48000.0, 3)
+                       + " s; " + juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, 1) + " s)");
     }
 
     //--------------------------------------------------------------------------

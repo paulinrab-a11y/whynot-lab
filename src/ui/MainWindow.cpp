@@ -41,9 +41,12 @@ void MainWindow::closeButtonPressed()
     continua esperando; "Não fechar" devolve false. Nunca segue sem a gravação ter terminado. */
 static bool waitForSavesOrAsk (AppController& app, MainComponent& content, juce::Component* parent)
 {
+    // roda também antes de abrir, novo e template: a espera abaixo não troca o projeto
+    app.cancelOpening ("A abertura foi cancelada: abra de novo."_t);
+
     if (app.isSaving())   // a pausa tem motivo na tela; sem nada na fila, fechar segue na hora
     {
-        app.notice ("Salvando..."_t);   // o onNotice da tela mostra no pé
+        app.notice (app.isOnlyOpening() ? "Cancelando a abertura..."_t : "Salvando..."_t);   // o onNotice da tela mostra no pé
 
         if (auto* peer = content.getPeer())
             peer->performAnyPendingRepaintsNow();
@@ -62,8 +65,12 @@ static bool waitForSavesOrAsk (AppController& app, MainComponent& content, juce:
             return true;
         }
 
-        if (! juce::NativeMessageBox::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Ainda salvando"_t,
-                                                       "O projeto ainda está sendo gravado no disco (pendrive ou pasta na nuvem lenta?). OK continua esperando; Cancelar volta sem fechar."_t,
+        const bool onlyReading = app.isOnlyOpening();   // só a leitura do projeto cancelado: nada está sendo gravado
+
+        if (! juce::NativeMessageBox::showOkCancelBox (juce::MessageBoxIconType::WarningIcon,
+                                                       onlyReading ? "Ainda lendo"_t : "Ainda salvando"_t,
+                                                       onlyReading ? "O projeto cancelado ainda está sendo lido do disco (pendrive ou pasta na nuvem lenta?). OK continua esperando; Cancelar volta sem mexer em nada."_t
+                                                                   : "O projeto ainda está sendo gravado no disco (pendrive ou pasta na nuvem lenta?). OK continua esperando; Cancelar volta sem mexer em nada."_t,
                                                        parent, nullptr))
             return false;   // "Não fechar": nada é descartado
     }
@@ -76,12 +83,17 @@ bool MainWindow::confirmDiscardChanges()
 
     app.capturePluginStates();   // mexer num plugin também é alteração não salva
 
+    // (revisão da #253) trocar de projeto ou fechar descarta o consolidar de fundo: a pergunta diz isso
+    const auto consolidating = app.isRenderingRange() ? juce::String (" O consolidar em andamento será descartado."_t) : juce::String();
+
     if (! app.getModel().dirty)
-        return true;
+        return consolidating.isEmpty()
+            || juce::NativeMessageBox::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Consolidar em andamento"_t,
+                                                        consolidating.trimStart(), this, nullptr);
 
     const int choice = juce::NativeMessageBox::showYesNoCancelBox (juce::MessageBoxIconType::QuestionIcon,
                                                                    "Salvar alterações?"_t,
-                                                                   "O projeto tem alterações que ainda não foram salvas."_t,
+                                                                   "O projeto tem alterações que ainda não foram salvas."_t + consolidating,
                                                                    this, nullptr);
     if (choice == 0)   // cancelar
         return false;

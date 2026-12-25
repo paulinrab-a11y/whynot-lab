@@ -193,10 +193,27 @@ void runSlicingSelfTest (SelfTestContext& ctx)
         rack.refresh (model.get());
         rack.filesDropped (juce::StringArray { dark.getFullPathName() }, 400, 480);
 
+        // (fluidez, 25/12) o rack lê o som numa thread: o canal chega pela fila de mensagens
+        for (int i = 0; i < 1500 && findByName ("Dark") == nullptr; ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+
         const auto* c = findByName ("Dark");
         rep.check (c != nullptr && c->mono && ! c->oneShot && c->glideMs > 0.0f && ! c->cutItself,
                    "arrastado para o rack, o 808 da pasta 808s nasce mono, com glide de "_t
                        + (c != nullptr ? juce::String (c->glideMs, 0) : juce::String ("?")) + " ms e respeitando a duração da nota");
+
+        // o mesmo arquivo pelo caminho antigo (o comando na hora): mono, glide, nota e corte iguais
+        if (c != nullptr)
+        {
+            const auto dropped = *c;
+            const auto direct = app.run ("channel.addSampler", args ({ { "path", dark.getFullPathName() } }));
+            const auto* d = model.get().findChannel (direct.value["channel"].toString());
+            rep.check (d != nullptr && d->mono == dropped.mono && d->glideMs == dropped.glideMs && d->rootKey == dropped.rootKey
+                           && d->rootCents == dropped.rootCents && d->cutItself == dropped.cutItself && d->oneShot == dropped.oneShot,
+                       "soltar no rack (pelo fundo) e o comando na hora dão o mesmo canal: mono, glide, nota e corte"_t);
+            app.run ("edit.undo");   // só o canal do soltar fica, como antes
+        }
+
         host.removeChildComponent (&rack);
     }
 
@@ -536,6 +553,11 @@ void runSlicingSelfTest (SelfTestContext& ctx)
             rack.refresh (model.get());
             rep.check (rack.isInterestedInFileDrag ({ kit2.getFullPathName() }), "o rack aceita soltar uma pasta"_t);
             rack.filesDropped ({ kit2.getFullPathName() }, 400, 680);
+
+            // (fluidez N6, 24/12) o rack lê a pasta numa thread: os canais chegam pela fila de mensagens
+            for (int i = 0; i < 1500 && (int) model.get().channels.size() == before; ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+
             rack.refresh (model.get());
 
             const auto shot = ctx.work.getChildFile ("fatiar-kit-rack.png");

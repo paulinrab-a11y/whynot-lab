@@ -1,5 +1,8 @@
 #include <JuceHeader.h>
 
+#include <cstdio>
+#include <cstdlib>
+
 #include "AppController.h"
 #include "CrashReport.h"
 #include "SelfTest.h"
@@ -38,7 +41,8 @@ namespace
 
 /** Linha de comando:
       whynot-lab                                  abre a janela
-      whynot-lab --self-test <relatorio.txt>      testes headless; código de saída = nº de falhas
+      whynot-lab --self-test <relatorio.txt> [--parte k/n]  testes headless; código de saída = nº de falhas
+                                                  (--parte: só a parte k de n das áreas, para o CI dividir)
       whynot-lab --render <projeto.wnl> <saida.wav> [loops]  (padrão 4; na falha grava <saida>.erro.txt e sai com 1)
       whynot-lab --screenshot <saida.png> [projeto.wnl] [playlist|channelRack|pianoRoll|projects|sounds|plugins|mixer:<trilha>|ideias:<canal>[+plugins|+sons][@LxA]]
       whynot-lab --screenshot-fx <saida.png> <projeto.wnl> <trilha> <slot 1-10>   janela do efeito nativo
@@ -68,12 +72,18 @@ public:
         auto args = juce::StringArray::fromTokens (commandLine, true);
         juce::String themeArg;
         int waitPid = 0;
+        juce::String appFolderArg;
 
         for (int i = args.size(); --i >= 0;)
         {
             if (args[i].startsWith ("--tema="))
             {
                 themeArg = args[i].fromFirstOccurrenceOf ("=", false, false);
+                args.remove (i);
+            }
+            else if (args[i].startsWith ("--pasta-app="))   // (atualização) a troca roda de uma cópia do exe
+            {
+                appFolderArg = args[i].fromFirstOccurrenceOf ("=", false, false).unquoted();
                 args.remove (i);
             }
             else if (args[i].startsWith ("--esperar-pid="))   // (atualização) o app antigo ainda fechando
@@ -127,12 +137,35 @@ public:
             return;
         }
 
+        // Uma troca de arquivos da atualização que foi interrompida (o PC desligou no meio, 24/12): a versão de antes
+        // volta inteira antes de qualquer arquivo da pasta abrir. Se o exe voltou a ser o antigo, quem roda aqui pode
+        // ser o novo que acabou de sair do lugar: abre o que voltou (com os mesmos argumentos) e sai.
+        // a pasta do app: a do exe, ou a dada pela troca que roda de uma cópia do exe (.atualizacao/instalador)
+        const auto appFolder = juce::File::isAbsolutePath (appFolderArg) && juce::File (appFolderArg).getChildFile ("WHYNOT LAB.exe").existsAsFile()
+                                   ? juce::File (appFolderArg)
+                                   : juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
+
+        if (args[0] != "--self-test")
+        {
+            const auto& folder = appFolder;
+            const auto recovered = update::recoverInterrupted (folder);
+
+            if (recovered.exeChanged
+                && folder.getChildFile ("WHYNOT LAB.exe").startAsProcess (args.joinIntoString (" ") + " --esperar-pid=" + juce::String (Session::currentPid())))
+            {
+                quit();
+                return;
+            }
+
+            update::startupNotice() = recovered.message.isNotEmpty() ? recovered.message : update::takeSavedNotice (folder);
+        }
+
         // Atualização (Updater.h): o app antigo baixou e conferiu, fechou e reabriu este exe com --instalar-atualizacao.
         // A troca é aqui, antes de abrir o motor e o piano (nenhum arquivo da pasta aberto). Deu certo: abre o exe
         // novo e sai. Não deu: a pasta ficou como estava e esta versão abre normalmente, com o motivo no pé.
         if (args[0] == "--instalar-atualizacao")
         {
-            const auto folder = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
+            const auto& folder = appFolder;
             const auto r = update::installStaged (folder);
 
             if (r.wasOk() && folder.getChildFile ("WHYNOT LAB.exe").startAsProcess ("--esperar-pid=" + juce::String (Session::currentPid())))
@@ -143,7 +176,86 @@ public:
 
             update::startupNotice() = r.failed() ? "A atualização não foi instalada: "_t + r.getErrorMessage()
                                                  : "A atualização foi instalada, mas a versão nova não abriu. Feche e abra o app."_t;
+
+            // rodando da cópia do exe: quem abre é o exe da pasta, com o recado
+            if (r.failed() && folder != juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory())
+            {
+                update::saveNotice (folder, update::startupNotice());
+
+                if (folder.getChildFile ("WHYNOT LAB.exe").startAsProcess ("--esperar-pid=" + juce::String (Session::currentPid())))
+                {
+                    quit();
+                    return;
+                }
+            }
+
             args.clear();
+        }
+
+        // A versão nova que cai ao abrir (Updater.h, 25/12): cada partida da janela conta até a versão se provar
+        // (abaixo, a tela pronta e 10 s de pé); fechar pelo Sair desconta. Duas quedas seguidas: pergunta se volta à
+        // anterior, antes do motor (que pode ser o que cai). --teste-queda: o autoteste conta e "cai" aqui mesmo;
+        // --teste-volta: o autoteste responde "Sim" e sai com o resultado (0 voltou, 2 não voltou, 5 não perguntou).
+        if (args.isEmpty() || ! args[0].startsWith ("--") || args[0] == "--teste-queda" || args[0] == "--teste-volta")
+        {
+            const bool testingRollback = ! args.isEmpty() && args[0] == "--teste-volta";
+            const auto& folder = appFolder;
+            auto trial = update::beginTrialStart (folder);
+
+            if (trial == update::TrialStart::offerRollback)
+            {
+                const bool back = testingRollback || juce::NativeMessageBox::showYesNoBox (juce::MessageBoxIconType::WarningIcon, "A versão nova não abriu"_t,
+                                      "A WHYNOT LAB fechou sozinha nas duas últimas vezes que abriu, logo depois de atualizar.\n\n"
+                                      "Voltar para a versão de antes? Os seus projetos não mudam.\n\n"
+                                      "Não = tentar abrir esta versão de novo."_t) == 1;
+                bool exeChanged = false;
+
+                if (back)
+                {
+                    const auto r = update::rollbackTrial (folder, exeChanged);
+
+                    if (testingRollback)
+                    {
+                        if (r.failed())
+                        {
+                            std::fputs (update::rollbackFailedText (r).toRawUTF8(), stdout);   // o autoteste lê o que a caixa mostraria
+                            std::fflush (stdout);
+                        }
+
+                        std::_Exit (r.wasOk() && exeChanged ? 0 : 2);
+                    }
+
+                    // a pessoa disse "Sim" e a volta não deu: ela precisa saber, antes de o app abrir (ou cair de novo)
+                    if (r.failed())
+                        juce::NativeMessageBox::showMessageBox (juce::MessageBoxIconType::WarningIcon, "A versão de antes não voltou"_t,
+                                                                update::rollbackFailedText (r));
+
+                    if (r.wasOk() && exeChanged
+                        && folder.getChildFile ("WHYNOT LAB.exe").startAsProcess (args.joinIntoString (" ") + " --esperar-pid=" + juce::String (Session::currentPid())))
+                    {
+                        quit();
+                        return;
+                    }
+
+                    update::startupNotice() = r.failed() ? "Não deu para voltar à versão de antes: "_t + r.getErrorMessage()
+                                                         : "A versão de antes voltou. Feche e abra o app."_t;
+                }
+                else
+                {
+                    update::keepTrial (folder);
+                }
+
+                trial = update::beginTrialStart (folder);
+            }
+
+            if (testingRollback)
+                std::_Exit (5);
+
+            trialCounted = trial == update::TrialStart::counted;
+            trialFolder = folder;
+
+            if (args[0] == "--teste-queda")
+                std::_Exit (3);   // sem o shutdown: para a prova, igual a uma queda
         }
 
         // Registro de queda (CrashReport.h) antes de qualquer outra coisa. O processo do scan, acima, fica de
@@ -158,7 +270,20 @@ public:
         {
             const juce::File report (arg (1));
             const auto work = report.getParentDirectory().getChildFile ("selftest_work");
-            const int failures = runSelfTest (report, work);
+            // --parte k/n (CI): roda só uma parte das áreas; ver runSelfTest
+            int part = 1, parts = 1;
+            if (args[2] == "--parte")
+            {
+                part = arg (3).upToFirstOccurrenceOf ("/", false, false).getIntValue();
+                parts = arg (3).fromFirstOccurrenceOf ("/", false, false).getIntValue();
+                if (parts < 1 || part < 1 || part > parts)
+                {
+                    setApplicationReturnValue (1);
+                    quit();
+                    return;
+                }
+            }
+            const int failures = runSelfTest (report, work, part, parts);
             setApplicationReturnValue (failures);
             quit();
             return;
@@ -362,11 +487,25 @@ public:
 
         // atualização automática: só com a janela de quem produz (nunca nas capturas)
         if (! capture)
+        {
             mainWindow->getContent().startUpdateCheck();
+
+            // a tela está pronta: 10 s de pé e a versão nova se provou (a cópia de antes é solta)
+            if (trialCounted)
+                juce::Timer::callAfterDelay (10000, [this]
+                {
+                    update::confirmTrial (trialFolder);
+                    trialCounted = false;
+                });
+        }
     }
 
     void shutdown() override
     {
+        // fechar pelo Sair antes da prova não é queda
+        if (trialCounted)
+            update::endTrialStartCleanly (trialFolder);
+
         splash = nullptr;
         parentWatch = nullptr;
         controlServer = nullptr;   // a ponte sai antes da janela e do motor
@@ -424,6 +563,11 @@ private:
 
         whynot::log ("WHYNOT LAB "_t + getApplicationVersion() + " - sessão iniciada, pid "_t + juce::String (Session::currentPid()));
         whynot::log ("Linha de comando: "_t + (args.isEmpty() ? juce::String ("(vazia)") : args.joinIntoString (" ")));
+
+        for (auto& line : update::startupLog())
+            whynot::log (line);
+
+        update::startupLog().clear();
         whynot::log ("Sistema: "_t + juce::SystemStats::getOperatingSystemName() + ", " + juce::SystemStats::getCpuModel()
                        + ", " + juce::String (juce::SystemStats::getNumCpus()) + " núcleos, "_t
                        + juce::String (juce::SystemStats::getMemorySizeInMegabytes()) + " MB");
@@ -452,6 +596,8 @@ private:
     }
 
     std::unique_ptr<juce::ChildProcessWorker> isolatedWorker;
+    bool trialCounted = false;   // esta partida contou na prova da versão nova (Updater.h)
+    juce::File trialFolder;
     std::unique_ptr<AppController> controller;
     std::unique_ptr<MainWindow> mainWindow;
     std::unique_ptr<SplashWindow> splash;

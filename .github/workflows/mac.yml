@@ -10,6 +10,18 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    # (25/12) reserva para quando o arm64 não acha máquina (esperou 41 min e caiu no run 51699371624): escolher
+    # outra etiqueta e, com o número de um run cujo "App para Mac" já passou, rodar só o autoteste e o zip, sem recompilar
+    inputs:
+      maquina_autoteste:
+        description: "Máquina do autoteste e do zip (macos-15-intel pega em segundos; os tempos de fluidez não se comparam com o arm64)"
+        type: choice
+        options: [macos-latest, macos-15, macos-15-intel]   # macos-14 em arm64: "not supported" (25/12)
+        default: macos-latest
+      run_do_app:
+        description: "Número de um run deste workflow com o App para Mac verde (o artefato mac-autoteste-entrada dura 1 dia); vazio compila"
+        type: string
+        default: ""
   workflow_call:   # o release.yml chama este para pôr o zip do Mac na release
 
 permissions:
@@ -17,7 +29,8 @@ permissions:
   actions: read   # o passo de comparação baixa o zip do último run verde da main
 
 concurrency:
-  group: mac-${{ github.ref }}
+  # o disparo manual com outra máquina ou outro app não cancela nem substitui o run da main que está na fila
+  group: mac-${{ github.ref }}${{ inputs.run_do_app && format('-{0}', inputs.run_do_app) || '' }}${{ inputs.maquina_autoteste && format('-{0}', inputs.maquina_autoteste) || '' }}
   # na main cada push termina (o build leva ~55 min e o zip do último run verde é o que a beta baixa); nos PRs, o push novo cancela o velho
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
@@ -30,7 +43,7 @@ jobs:
   # Para voltar a compilar no arm64, troque só a linha abaixo por macos-latest.
   app-mac:
     name: App para Mac (universal)
-    if: github.event_name != 'pull_request' || ! github.event.pull_request.draft
+    if: (github.event_name != 'pull_request' || ! github.event.pull_request.draft) && ! inputs.run_do_app
     runs-on: macos-15-intel
     timeout-minutes: 120
     # cache de compilação (ccache): os objetos ficam guardados entre runs; só o que mudou recompila
@@ -111,6 +124,8 @@ jobs:
         run: |
           APP=$(find build -name "WHYNOT LAB.app" -maxdepth 4 | head -1)
           test -n "$APP"
+          # o commit dentro do .app (antes de assinar): o autoteste e o zip conferem que o app é deste commit
+          echo "$GITHUB_SHA" > "$APP/Contents/Resources/versao.txt"
           codesign --force --deep -s - "$APP"
           codesign --verify --deep --strict "$APP"
 
@@ -129,7 +144,7 @@ jobs:
         with:
           name: mac-autoteste-entrada
           path: mac-autoteste.tgz
-          retention-days: 1
+          retention-days: 1   # o disparo manual com run_do_app só reaproveita dentro deste prazo
 
       # Relatórios de queda (.ips/.crash) de qualquer processo do job: o app, o filho que examina plugins,
       # o autoteste e os testes. Vão no artefato quedas-mac; o nome do processo e a pilha da thread que caiu, no resumo.
@@ -154,28 +169,66 @@ jobs:
           if-no-files-found: ignore
 
   autoteste-mac:
+    # o nome fica "(arm64)" para os checks obrigatórios e a release; o processador de verdade vai no log e no resumo
     name: Autoteste do Mac (arm64)
     needs: app-mac
-    runs-on: macos-latest
+    # com run_do_app o app-mac fica de fora (skipped) e o app vem do outro run
+    if: ${{ ! cancelled() && (needs.app-mac.result == 'success' || (needs.app-mac.result == 'skipped' && inputs.run_do_app != '')) }}
+    runs-on: ${{ inputs.maquina_autoteste || 'macos-latest' }}
     timeout-minutes: 60
     steps:
-      # o código-fonte também: há teste que lê arquivos de src/
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
+      # fora da pasta do checkout (o checkout limpa a pasta): o commit do app sai do versao.txt antes do checkout
       - uses: actions/download-artifact@v4
         with:
           name: mac-autoteste-entrada
+          path: ${{ runner.temp }}/entrada
+          run-id: ${{ inputs.run_do_app || github.run_id }}
+          github-token: ${{ github.token }}
+
+      # Recusa app de outro commit (ou sem o commit dentro): o zip sai do mesmo app testado e o checkout é o commit do app.
+      # Num run de PR o app é do commit de merge que o GitHub monta (25/12, run 51733061200), filho do head do PR.
+      - name: Origem do app
+        id: origem
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_DO_APP: ${{ inputs.run_do_app }}
+        run: |
+          dentro=$(tar -xzOf "$RUNNER_TEMP/entrada/mac-autoteste.tgz" --include '*/Contents/Resources/versao.txt' 2>/dev/null | head -1 || true)
+          # vem de um artefato: só um sha (40 hex) segue para o gh api e para o checkout
+          [[ "$dentro" =~ ^[0-9a-f]{40}$ ]] || dentro=
+          if [ -n "$RUN_DO_APP" ]; then
+            read -r head evento < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_DO_APP" --jq '.head_sha + " " + .event')
+            ok=; [ "$dentro" = "$head" ] && ok=sim   # numa lista com &&, o -e do bash não encerra
+            if [ -z "$ok" ] && [ "$evento" = pull_request ] && [ -n "$dentro" ]; then
+              gh api "repos/$GITHUB_REPOSITORY/commits/$dentro" --jq '.parents[].sha' | grep -qx "$head" && ok=sim
+            fi
+            origem="do run $RUN_DO_APP ($evento, head $head), sem recompilar"
+          else
+            ok=; [ "$dentro" = "$GITHUB_SHA" ] && ok=sim
+            origem="deste run"
+          fi
+          if [ -z "$ok" ]; then
+            echo "::error title=App de outro commit::o app diz '${dentro:-sem versao.txt}', não é do run de origem ($origem)"
+            exit 1
+          fi
+          echo "sha=$dentro" >> "$GITHUB_OUTPUT"
+          echo "**App $origem; commit do app (Contents/Resources/versao.txt): $dentro**" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # o código-fonte também (há teste que lê arquivos de src/), no commit do app
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ steps.origem.outputs.sha }}
 
       - name: Extrair o app e os testes
         run: |
           touch "$RUNNER_TEMP/inicio"
-          tar -xzf mac-autoteste.tgz
-          rm mac-autoteste.tgz
+          tar -xzf "$RUNNER_TEMP/entrada/mac-autoteste.tgz"
+          rm "$RUNNER_TEMP/entrada/mac-autoteste.tgz"
           echo "máquina: $(uname -m); testes: $(lipo -archs "$(find build -name whynot_audio_tests -type f | head -1)")"
+          echo "**Máquina do autoteste: $(uname -m) (${{ inputs.maquina_autoteste || 'macos-latest' }})**" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: ctest (arm64)
+      - name: ctest
         run: ctest --test-dir build --output-on-failure --timeout 600
 
       - name: Autoteste
@@ -193,13 +246,13 @@ jobs:
           echo "::endgroup::"
           tail -5 relatorio-mac.txt
           if [ "$n" -ne 0 ]; then
-            echo "=================== AUTOTESTE DO MAC: $n FALHA(S) ==================="
+            echo "=================== AUTOTESTE DO MAC ($(uname -m)): $n FALHA(S) ==================="
             awk '/^[^ ]/{ if (bad) printf "%s", buf; sec=$0; buf=$0 "\n"; bad=0; next }
                  { buf=buf $0 "\n" } /FALHOU/{ bad=1 }
                  END { if (bad) printf "%s", buf }' relatorio-mac.txt
             echo "::warning title=Autoteste do Mac: $n falha(s)::o check fica verde; as seções que falharam estão no log deste passo"
           fi
-          echo "## Autoteste do Mac: $n falha(s)" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Autoteste do Mac ($(uname -m)): $n falha(s)" >> "$GITHUB_STEP_SUMMARY"
           exit 0
 
       # o zip sai daqui: a release e a beta só o recebem se o ctest em arm64 passou e o run ficou verde

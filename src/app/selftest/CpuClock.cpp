@@ -11,6 +11,13 @@
  #endif
  #include <windows.h>
  #include <intrin.h>
+#else
+ #include <sys/resource.h>
+ #include <unistd.h>
+#endif
+
+#if defined(__APPLE__)
+ #include <mach/mach.h>
 #endif
 
 namespace whynot::selftest
@@ -50,6 +57,10 @@ double processCpuMs()
         const auto ticks = [] (const FILETIME& t) { return (double) (((ULONGLONG) t.dwHighDateTime << 32) | t.dwLowDateTime); };
         return (ticks (kernel) + ticks (user)) / 10000.0;
     }
+   #else
+    // (24/12) como o GetProcessTimes: usuário + sistema, somando todas as threads do processo
+    if (rusage u {}; getrusage (RUSAGE_SELF, &u) == 0)
+        return 1000.0 * (double) (u.ru_utime.tv_sec + u.ru_stime.tv_sec) + (double) (u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1000.0;
    #endif
     return juce::Time::getMillisecondCounterHiRes();
 }
@@ -64,6 +75,16 @@ double machineBusyMs()
         const auto ticks = [] (const FILETIME& t) { return (double) (((ULONGLONG) t.dwHighDateTime << 32) | t.dwLowDateTime); };
         return (ticks (kernel) + ticks (user) - ticks (idle)) / 10000.0;
     }
+   #elif defined(__APPLE__)
+    // (24/12) como o GetSystemTimes: os ticks ocupados de todos os núcleos (usuário, sistema e nice), em ms
+    static const mach_port_t host = mach_host_self();
+    static const double msPerTick = 1000.0 / (double) juce::jmax (1L, sysconf (_SC_CLK_TCK));
+    host_cpu_load_info_data_t load {};
+    mach_msg_type_number_t count = HOST_CPU_LOAD_INFO_COUNT;
+
+    if (host_statistics (host, HOST_CPU_LOAD_INFO, (host_info_t) &load, &count) == KERN_SUCCESS)
+        return msPerTick * ((double) load.cpu_ticks[CPU_STATE_USER] + (double) load.cpu_ticks[CPU_STATE_SYSTEM]
+                            + (double) load.cpu_ticks[CPU_STATE_NICE]);
    #endif
     return 0.0;
 }

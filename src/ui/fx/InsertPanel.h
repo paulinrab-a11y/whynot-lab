@@ -88,6 +88,8 @@ private:
 
     juce::ComboBox roleBox;
     juce::StringArray roleIds;
+    juce::String roleListFor;   // trilha e nome da lista de papéis montada (23/12: refeita só quando mudam)
+    bool laidOut = false;
     juce::TextButton chainButton, addSendButton;
     juce::OwnedArray<Slot> slots;
     juce::OwnedArray<SendRow> sends;

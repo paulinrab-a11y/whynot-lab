@@ -155,7 +155,7 @@ namespace whynot::changescope
 
     /** changesModel = false: o registro não chama o changed() por eles. */
     inline constexpr std::string_view notModel[] = {
-        "audio.analyzeNotes", "audio.detectBpm", "audio.detectKey", "audio.devices", "audio.findSilence",
+        "audio.analyzeNotes", "audio.cancelBackground", "audio.detectBpm", "audio.detectKey", "audio.devices", "audio.findSilence",
         "arrangement.list", "audio.performance", "audio.resetXruns", "audio.setDevice", "automation.list", "automation.setRecording",
         "automation.targets", "browser.find", "browser.info", "browser.setTags", "browser.tags", "channel.layers", "edit.redo", "edit.undo",
         "edit.undoToggle", "export.cancel", "export.producerTag", "export.setProducerTag", "export.status",

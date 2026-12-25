@@ -100,6 +100,7 @@ namespace
         Entry { "arrangement.rename",         ok() },
         Entry { "arrangement.select",         ok() },
         Entry { "audio.analyzeNotes",         ok() },   // afinação nota a nota (27/10)
+        Entry { "audio.cancelBackground",     ok() },   // fluidez (23/12): cancela a análise ou o render de fundo
         Entry { "audio.cancelStems",          ok() },   // separação de stems (06/12)
         Entry { "audio.clearNoteTune",        ok() },   // afinação nota a nota (27/10)
         Entry { "audio.consolidate",          ok() },

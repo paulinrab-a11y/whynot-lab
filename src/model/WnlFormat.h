@@ -115,7 +115,7 @@ void normalise (Project&);
     A gravação é atômica: arquivo temporário e troca.
 */
 juce::Result save (Project&, const juce::File& file, bool collectSamples, const juce::File& previousFolder = {},
-                   SaveReport* report = nullptr);
+                   SaveReport* report = nullptr, int insistMs = 0);   // insistMs: quanto insistir na troca se o arquivo estiver preso
 
 /** Antes de gravar por cima de um .wnl de esquema mais antigo, copia o original para
     `history/<nome> (esquema N).wnl` (uma vez por esquema): um app antigo não abre o convertido.

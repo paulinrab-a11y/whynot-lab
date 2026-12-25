@@ -8,6 +8,7 @@
 #include "../../record/RecordEngine.h"
 
 #include <algorithm>
+#include <thread>
 #include <vector>
 
 namespace whynot::selftest
@@ -248,6 +249,86 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         rep.check (model.dirty, "ajuste de plugin com Ctrl+S e autosave na fila: o asterisco continua"_t);
         app.run ("project.save");
         rep.check (! model.dirty, "salvar de novo, sem nada no meio, tira o asterisco"_t);
+    }
+
+    //--------------------------------------------------------------------------
+    rep.section ("Salvar fora da tela: arquivo preso um instante (antivírus) e a checagem no meio"_t);
+    {
+        // outro programa (antivírus, indexador) abre o .wnl sem deixar apagar; o FileOutputStream do JUCE compartilha
+        // só leitura. Começa depois da checagem do Ctrl+S, como o antivírus que abre o arquivo recém-gravado.
+        const auto held = folder.getChildFile ("Preso.wnl");
+        app.run ("project.new");
+        app.run ("project.save", args ({ { "path", held.getFullPathName() } }));
+        const auto ch = model.get().channels.front().id;
+        const auto hold = [&held] (int ms, juce::WaitableEvent& opened)
+        {
+            return std::thread ([&held, ms, &opened] { juce::FileOutputStream s (held); opened.signal(); juce::Thread::sleep (ms); });
+        };
+        const auto errors = [&notices] { juce::StringArray e; for (auto& n : notices) if (n.second) e.add (n.first); return e.joinIntoString (" | "); };
+        const auto salvos = [&notices] { int k = 0; for (auto& n : notices) k += n.first == "Salvo"_t ? 1 : 0; return k; };
+
+        // a. preso 1,5 s logo depois da checagem: a troca insiste e grava
+        setStep (ch, 4, true);
+        notices.clear();
+        app.delaySavesForTest (200);
+        const auto ra = app.saveProjectInBackground();
+        juce::WaitableEvent openedA;
+        auto ta = hold (1500, openedA);
+        openedA.wait (2000);
+        app.waitForSaves();
+        ta.join();
+        rep.check (ra.wasOk() && stepInFile (held, ch, 4) && ! model.dirty && errors().isEmpty(),
+                   "preso por 1,5 s depois do Ctrl+S: a troca insiste, grava e tira o asterisco ["_t + errors() + "]");
+
+        // b. dois Ctrl+S com o arquivo preso entre eles: a checagem do segundo não recusa (a fila decide e insiste)
+        setStep (ch, 8, true);
+        notices.clear();
+        app.delaySavesForTest (200);
+        const auto r1 = app.saveProjectInBackground();
+        juce::WaitableEvent openedB;
+        auto tb = hold (1500, openedB);
+        openedB.wait (2000);
+        setStep (ch, 9, true);
+        const auto r2 = app.saveProjectInBackground();   // a checagem dele roda com o arquivo preso e o 1º na fila
+        app.waitForSaves();
+        tb.join();
+        rep.check (r1.wasOk() && r2.wasOk() && salvos() == 2 && stepInFile (held, ch, 8) && stepInFile (held, ch, 9) && ! model.dirty,
+                   "dois Ctrl+S com o arquivo preso no meio: os dois gravam, sem recusa na hora ["_t + r2.getErrorMessage() + errors() + "]");
+
+        // c. preso de vez: depois de insistir, avisa o erro; o asterisco fica e o arquivo de antes continua inteiro
+        const auto before = held.loadFileAsString();
+        setStep (ch, 6, true);
+        notices.clear();
+        app.delaySavesForTest (200);
+        const auto rc = app.saveProjectInBackground();
+        juce::WaitableEvent openedC;
+        auto tc = hold (5000, openedC);
+        openedC.wait (2000);
+        app.waitForSaves();
+        const auto errorC = errors();
+        tc.join();
+        rep.check (rc.wasOk() && errorC.isNotEmpty() && model.dirty && held.loadFileAsString() == before,
+                   "preso de vez: avisa o erro, o asterisco fica e o arquivo de antes ficou inteiro ["_t + errorC + "]");
+        // a falha soltou a contagem do arquivo: sem nada na fila, a checagem na hora volta a sondar e recusa o preso
+        juce::WaitableEvent openedE;
+        auto te = hold (300, openedE);
+        openedE.wait (2000);
+        const auto re = app.saveProjectInBackground();
+        te.join();
+        app.waitForSaves();
+        rep.check (re.failed(), "depois da falha, com o arquivo preso e nada na fila, o Ctrl+S recusa na hora ["_t + re.getErrorMessage() + "]");
+        rep.check (app.run ("project.save").ok && stepInFile (held, ch, 6), "solto, salvar de novo grava"_t);
+
+        // d. só leitura com um salvar do mesmo arquivo na fila: ainda recusa na hora
+        app.delaySavesForTest (200);
+        app.saveProjectInBackground();
+        held.setReadOnly (true, false);
+        const auto rd = app.saveProjectInBackground();
+        app.waitForSaves();
+        held.setReadOnly (false, false);
+        rep.check (rd.failed() && rd.getErrorMessage().contains ("leitura"_t),
+                   "só leitura com outro salvar do mesmo arquivo na fila: recusa na hora, com o motivo"_t);
+        app.run ("project.save");
     }
 
     //--------------------------------------------------------------------------

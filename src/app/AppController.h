@@ -459,6 +459,7 @@ private:
     te::Engine engine;
     SampleCache cache;
     ProjectModel model;
+    std::map<juce::String, int> savesQueuedTo;   // (25/12) salvamentos na fila por arquivo: a checagem na hora não sonda esses
     std::unique_ptr<SaveQueue> saveQueue = std::make_unique<SaveQueue> (model);   // salvar e autosave fora da tela (23/12)
 
     // abrir fora da tela (N5): o que a leitura deixa pronto para a troca na tela, e o número do pedido mais novo

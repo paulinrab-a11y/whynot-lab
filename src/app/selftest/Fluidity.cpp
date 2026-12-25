@@ -16,6 +16,7 @@
 #include "../../dsp/FxCatalog.h"
 #include "../../ui/ChannelRack.h"
 #include "../../ui/SampleBrowser.h"
+#include "../../engine/SoundInfo.h"
 #include "../../library/ProjectsView.h"
 #include "../../ui/MixerView.h"
 #include "../../ui/AutomationLanes.h"
@@ -26,6 +27,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <atomic>
+#include <thread>
 #include <vector>
 
 namespace whynot::selftest
@@ -1040,6 +1043,23 @@ namespace
             rep.check (rebuild <= 8.0, "refazer a lista com a pasta aberta (cada letra da busca, cada estrela) "_t + ms (rebuild) + " (meta 8 ms)");
             rep.check (scroll <= 8.0, "rolar a lista e pintar a página "_t + ms (scroll) + " (meta 8 ms)");
 
+            // abrir e fechar pastas não grava os ajustes no clique (24/12, achado N2): com a pasta de dados no OneDrive,
+            // um tranco por clique. Uma gravação só, depois que os cliques param.
+            {
+                const int before = browser.settingsWritesForTest();
+
+                for (int i = 0; i < 20; ++i)
+                    browser.toggleFolderForTest (big);
+
+                const int inClicks = browser.settingsWritesForTest() - before;
+                pumpUntil ([&] { return browser.settingsWritesForTest() > before; }, 3000);
+                pump (300);
+                const int after = browser.settingsWritesForTest() - before;
+                rep.check (inClicks == 0 && after == 1, "abrir e fechar a pasta 20 vezes grava os ajustes "_t + juce::String (inClicks)
+                                                           + " vezes no clique e " + juce::String (after) + " depois (meta 0 e 1)");
+                pumpUntil ([&] { return browser.rowOf (last) >= 0; }, 10000);
+            }
+
             // a busca numa biblioteca de 50 mil sons (achado N7): o resultado de uma busca, depois que a digitação para
             {
                 juce::Array<juce::File> many;
@@ -1054,8 +1074,101 @@ namespace
                 browser.setSearchForTest ({});
             }
 
+            // o filtro de tom e BPM numa biblioteca de 50 mil sons já lidos (24/12, achados N7 e N8): cada aviso da leitura
+            // refazia a lista copiando as 50 mil leituras e pondo os 50 mil caminhos em minúsculas
+            if (auto* cache = app.soundInfo())
+            {
+                const auto ghosts = folder.getChildFile ("fantasmas");   // não existem: a leitura de cada um é instantânea
+                juce::Array<juce::File> many;
+                many.ensureStorageAllocated (50000);
+
+                for (int i = 0; i < 50000; ++i)
+                    many.add (ghosts.getChildFile ("loop " + juce::String (i) + ".wav"));
+
+                const auto probe = many;
+                browser.setIndexForTest (std::move (many));
+                browser.setFilters (soundinfo::KeyFilter::any, soundinfo::BpmFilter::any, soundinfo::KindFilter::loops);
+                const bool allRead = pumpUntil ([&]
+                {
+                    for (int i = 0; i < probe.size(); i += 997)
+                        if (! cache->isSettled (probe.getReference (i)))
+                            return false;
+
+                    return cache->isSettled (probe.getLast()) && cache->pending() == 0;
+                }, 180000);
+                pump (1500);   // o último aviso da leitura refaz a lista
+                const double filtered = medianMs (7, [&] (int) { browser.setSearchForTest ({}); });
+                rep.check (allRead && filtered <= 8.0, "refazer a lista com o filtro ligado e 50 mil sons já lidos "_t + ms (filtered)
+                                                           + " (meta 8 ms; a leitura avisa a cada 1 s" + (allRead ? juce::String (")") : juce::String ("; a leitura não terminou)")));
+                browser.setFilters (soundinfo::KeyFilter::any, soundinfo::BpmFilter::any, soundinfo::KindFilter::any);
+            }
+
+            // trocar o índice no meio da leitura não espera o velho (24/12, achado N10): abrir e fechar o painel Sons
+            // durante a leitura esperava o índice velho terminar as tags dos 50 mil sons
+            {
+                juce::Array<juce::File> first, second;
+
+                for (int i = 0; i < 50000; ++i)
+                    first.add (big.getChildFile ("Drums/Kits/Trap/kick snare hat 808 " + juce::String (i) + ".wav"));
+
+                second = first;
+                second.removeLast();
+                browser.startIndexingForTest (std::move (first));
+                juce::Thread::sleep (5);   // o índice velho já está nas tags
+                const auto t0 = nowMs();
+                browser.startIndexingForTest (std::move (second));
+                const double restart = nowMs() - t0;
+                const bool done = pumpUntil ([&] { return ! browser.isIndexingForTest(); }, 30000);
+                pump (200);   // se o velho ainda entregasse, chegaria aqui
+                rep.check (restart <= 8.0 && done && browser.indexSizeForTest() == 49999,
+                           "trocar o índice de 50 mil sons no meio da leitura segura a tela "_t + ms (restart)
+                               + " (meta 8 ms); fica o índice novo: " + juce::String (browser.indexSizeForTest()) + " sons (meta 49999)");
+            }
+
             browser.showOnlyFolderForTest ({});
             host.removeChildComponent (&browser);
+        }
+
+        // --- o cache de BPM e tom gravando 100 mil sons não segura a lista (24/12, achado N9): a gravação copiava tudo
+        // segurando a trava que a lista pega a cada linha pintada
+        {
+            const auto dir = folder.getChildFile ("cache-100mil");
+            dir.createDirectory();
+            const auto cacheFile = dir.getChildFile ("sons.json");
+            const auto base = dir.getFullPathName().replace ("\\", "\\\\");
+            const char* sep = juce::File::getSeparatorChar() == '\\' ? "\\\\" : "/";   // a barra do Windows, escapada no JSON
+            juce::MemoryOutputStream json;
+            json << "{\"format\":\"whynot-sons\",\"version\":1,\"sounds\":[";
+
+            for (int i = 0; i < 100000; ++i)
+                json << (i > 0 ? "," : "") << "{\"path\":\"" << base << sep << "som " << i << ".wav\",\"stamp\":\"1 2\",\"readable\":true,"
+                     << "\"seconds\":2.0,\"bpm\":120,\"bpmSource\":\"nome\",\"root\":9,\"major\":false,\"note\":false,"
+                     << "\"keySource\":\"nome\",\"role\":\"loop\",\"print\":[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,0.1,0.2,0.3,0.4,0.5,0.6,0.7]}";
+
+            json << "]}";
+            const bool written = cacheFile.replaceWithText (json.toString());
+            SoundInfoCache cache (cacheFile);
+            const auto probe = dir.getChildFile ("som 777.wav");
+            const bool loaded = cache.find (probe).has_value();
+            cacheFile.deleteFile();   // sem o arquivo, o save() grava tudo de novo
+
+            std::atomic<bool> saved { false };
+            std::thread saver ([&] { cache.save(); saved = true; });
+            double worst = 0.0;
+            int probes = 0;
+
+            while (! saved)
+            {
+                const auto t0 = nowMs();
+                (void) cache.find (probe);
+                worst = std::max (worst, nowMs() - t0);
+                ++probes;
+            }
+
+            saver.join();
+            rep.check (written && loaded && cacheFile.existsAsFile() && probes > 1 && worst <= 8.0,
+                       "o cache gravando 100 mil sons: a consulta de uma linha da lista espera no pior caso "_t + ms (worst)
+                           + " (meta 8 ms; " + juce::String (probes) + " consultas durante a gravação)");
         }
 
         // --- a prévia do navegador decodifica o som (até 30 s) antes de tocar

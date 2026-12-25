@@ -1000,7 +1000,9 @@ void SoundInfoCache::run()
             }
 
             drained = queue.empty();
-            saveNow = unsaved >= 50 || (drained && unsaved > 0);
+            // a cada 50 leituras, ou a cada 10% do cache numa biblioteca grande (24/12): cada gravação escreve o cache
+            // inteiro, e com 50 mil sons gravar a cada 50 deixava a leitura da biblioteca quadrática
+            saveNow = unsaved >= juce::jmax (50, (int) known.size() / 10) || (drained && unsaved > 0);
         }
 
         if (saveNow)

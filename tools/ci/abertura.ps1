@@ -1,5 +1,5 @@
 ﻿# O tempo de abrir o app de verdade (fluidez, 25/12): do CreateProcess até a primeira pintura da janela.
-# Roda o exe no modo normal, lê a linha "Abertura: total N ms: ..." que a primeira pintura grava no registro
+# (O JUCE escreve os ms com casas: String (x, 0) não arredonda.) Roda o exe no modo normal, lê a linha "Abertura: total N ms: ..." que a primeira pintura grava no registro
 # da sessão (StartupTimes.h) e compara a hora dela com a hora em que o processo nasceu. O que sobra fora do
 # total das marcas é o que vem antes delas: carregar o exe e as DLLs, os estáticos e o começo do initialise().
 #
@@ -80,7 +80,7 @@ function Measure-Opening([string] $scenario, [string] $kind, [string[]] $exeArgs
             if ($log) {
                 $text = Read-Shared $log.FullName
                 $full = $text.Substring(0, $text.LastIndexOf("`n") + 1)
-                $line = $full -split "`n" | Where-Object { $_ -match '^\d\d:\d\d:\d\d\.\d\d\d .*Abertura: total \d+ ms: .+' } | Select-Object -First 1
+                $line = $full -split "`n" | Where-Object { $_ -match '^\d\d:\d\d:\d\d\.\d\d\d .*Abertura: total [\d.]+ ms: .+' } | Select-Object -First 1
             }
         }
 
@@ -90,14 +90,14 @@ function Measure-Opening([string] $scenario, [string] $kind, [string[]] $exeArgs
 
         if (-not $line) { Write-Host "volta $round ($scenario, $kind): sem a linha Abertura em 120 s"; continue }
 
-        $m = [regex]::Match($line, '^(\d\d):(\d\d):(\d\d)\.(\d\d\d) .*Abertura: total (\d+) ms: (.*?)\r?$')
+        $m = [regex]::Match($line, '^(\d\d):(\d\d):(\d\d)\.(\d\d\d) .*Abertura: total ([\d.]+) ms: (.*?)\r?$')
         if (-not $m.Success) { Write-Host "volta $round ($scenario, $kind): linha fora do formato: $line"; continue }
         $painted = $born.Date.AddHours([int] $m.Groups[1].Value).AddMinutes([int] $m.Groups[2].Value).AddSeconds([int] $m.Groups[3].Value).AddMilliseconds([int] $m.Groups[4].Value)
         if ($painted -lt $born.AddHours(-1)) { $painted = $painted.AddDays(1) }
         $whole = ($painted - $born).TotalMilliseconds
         $marks = [double] $m.Groups[5].Value
         $stages = @{}
-        foreach ($s in [regex]::Matches($m.Groups[6].Value.Trim(), '(.+?) (\d+) ms(?:, |$)')) { $stages[$s.Groups[1].Value] = [double] $s.Groups[2].Value }
+        foreach ($s in [regex]::Matches($m.Groups[6].Value.Trim(), '(.+?) ([\d.]+) ms(?:, |$)')) { $stages[$s.Groups[1].Value] = [double] $s.Groups[2].Value }
         Write-Host ("{0} {1} volta {2}: CreateProcess até a primeira pintura {3:0} ms (marcas {4:0}, antes delas {5:0})" -f $scenario, $kind, $round, $whole, $marks, ($whole - $marks))
         $script:results += [pscustomobject] @{ Scenario = $scenario; Kind = $kind; Whole = $whole; Marks = $marks; Before = $whole - $marks; Stages = $stages }
     }

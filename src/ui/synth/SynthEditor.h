@@ -36,6 +36,7 @@ public:
     void showPage (int page, int layer = 0);
     static constexpr int simplePage = 4;   // "3 OSC" (26/10): os três primeiros osciladores lado a lado
     int getPage() const noexcept   { return page; }
+    int getLayouts() const noexcept   { return layouts; }   // quantas vezes a página foi montada (autoteste de fluidez)
 
 private:
     struct Cell  { int param; juce::String caption; int width = ParamControl::cellWidth; };
@@ -65,7 +66,9 @@ private:
     void preview();
 
     std::vector<Row> rowsFor (int page, int layer) const;
+    juce::String layoutKey() const;
     void layoutPage();
+    void showVisuals (const std::vector<float>& values);
 
     AppController& app;
     te::Plugin::Ptr keepAlive;
@@ -95,6 +98,8 @@ private:
     juce::String channelName, presetName, presetId, presetInfo;
     bool modified = false;
     int previewKey = -1, previewSerial = 0;
+    juce::String laidOutFor, layerItemsShown, headerShown;   // (24/12, fluidez) o que já está na tela: refeito só quando muda
+    int layouts = 0;
 
     static constexpr int browserWidth = 290, headerHeight = 64, tabsHeight = 44, groupTitle = 18;
 };

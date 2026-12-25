@@ -9,6 +9,7 @@
 #include "SelfTestKit.h"
 #include "TimingKit.h"
 #include "CpuClock.h"
+#include "../../ui/NoteTuneEditor.h"
 #include "../../engine/PreviewPlayer.h"
 #include "../../engine/Mp3Encoder.h"
 #include "../../model/WnlFormat.h"
@@ -16,6 +17,7 @@
 #include "../../dsp/FxCatalog.h"
 #include "../../ui/ChannelRack.h"
 #include "../../ui/SampleBrowser.h"
+#include "../../engine/SoundInfo.h"
 #include "../../library/ProjectsView.h"
 #include "../../ui/MixerView.h"
 #include "../../ui/AutomationLanes.h"
@@ -26,7 +28,10 @@
 
 #include <algorithm>
 #include <cstring>
+#include <atomic>
+#include <thread>
 #include <vector>
+
 
 namespace whynot::selftest
 {
@@ -835,6 +840,49 @@ namespace
         rep.check (velocity.total() <= budget, line ("força na raia:", velocity));
         rep.check (playhead.total() <= budget, line ("agulha andando:", playhead));
 
+        // a barra de rolagem na mão, tocando (o mesmo da playlist, 79d8c22): a barra avisa por mensagem, e o quadro que
+        // chega antes não pode escrever a posição velha por cima
+        {
+            juce::ScrollBar* bar = nullptr;
+
+            for (auto* child : grid.getChildren())
+                if (auto* b = dynamic_cast<juce::ScrollBar*> (child); b != nullptr && ! b->isVertical())
+                    bar = b;
+
+            const bool wasFollowing = grid.isFollowing();
+            int zoomed = 0;
+
+            while (bar != nullptr && zoomed < 30 && bar->getCurrentRangeSize() * 4.0 > bar->getMaximumRangeLimit())
+            {
+                grid.zoomBy (1.0f, 200.0f);
+                ++zoomed;
+            }
+
+            bool takes = false;
+            double pageAt = 0.0, held = 0.0, after = 0.0;
+
+            if (bar != nullptr)
+            {
+                const double page = bar->getCurrentRangeSize();
+                grid.setFollowing (true);
+                grid.setPlayhead (1.0);
+                grid.setPlayhead (page * 1.5);   // a agulha saiu da vista: a tela pula uma página
+                pageAt = bar->getCurrentRangeStart();
+                held = bar->getMaximumRangeLimit() - page;
+                bar->setCurrentRangeStart (held);   // o que o arrasto da barra faz; o aviso ainda está na fila
+                grid.setPlayhead (pageAt + page * 1.2);   // o próximo quadro: sem o conserto, a página pulava por cima
+                after = bar->getCurrentRangeStart();
+                pump (30);
+                grid.setPlayhead (pageAt + page * 1.3);
+                takes = pageAt > 0.0 && juce::approximatelyEqual (after, held) && juce::approximatelyEqual (bar->getCurrentRangeStart(), held) && ! grid.isFollowing();
+                grid.setPlayhead (-1.0);
+                grid.setFollowing (wasFollowing);
+            }
+
+            rep.check (takes, "tocando, arrastar a barra de rolagem pega na primeira: da página em "_t + juce::String (juce::roundToInt (pageAt)) + " para "
+                                  + juce::String (juce::roundToInt (after)) + " ticks (pedido " + juce::String (juce::roundToInt (held)) + "), e o seguir desliga");
+        }
+
         model.removeListener (&follow);
         host.removeChildComponent (&roll);
 
@@ -899,6 +947,158 @@ namespace
     /** Fluidez das telas (23/12, Paulo: "o bagulho não pode ficar todo travado"): o channel rack com muitos canais, o
         navegador com uma pasta de milhares de sons, a prévia e a tela Projetos com muitos projetos. Meta: 8 ms de
         trabalho por quadro (60 Hz) e nenhuma ação segurando a tela por mais de 50 ms. Dono: frente fluido-rack. */
+    // a afinação nota a nota com uma voz de 20 s (24/12): arrastar todas as notas e rolar, cada quadro pintando o editor
+    // inteiro (ele não marca partes), no tempo de CPU da thread e no relógio
+    void runNoteTuneFrames (SelfTestContext& ctx)
+    {
+        auto& rep = ctx.rep;
+        auto& app = ctx.app;
+        constexpr double budget = 8.0, rate = 48000.0, seconds = 20.0;
+        rep.section ("Fluidez: afinação nota a nota com uma voz de 20 s (arrastar todas, rolar)"_t);
+
+        // a voz: uma nota a cada 0,3 s (0,25 s cantada), subindo e descendo uma escala; 8 harmônicos
+        juce::AudioBuffer<float> voice (1, (int) (seconds * rate));
+        voice.clear();
+        const int scale[] = { 57, 59, 60, 62, 64, 65, 67, 69, 67, 65, 64, 62, 60, 59 };
+        double phase = 0.0;
+
+        for (int i = 0; i < voice.getNumSamples(); ++i)
+        {
+            const double t = i / rate, at = std::fmod (t, 0.3);
+            const int note = (int) (t / 0.3);
+
+            if (at > 0.25)
+                continue;
+
+            const double f0 = 440.0 * std::pow (2.0, (scale[note % 14] - 69) / 12.0);
+            const double amp = juce::jmin (1.0, at / 0.02, (0.25 - at) / 0.02);
+            phase = std::fmod (phase + juce::MathConstants<double>::twoPi * f0 / rate, juce::MathConstants<double>::twoPi * 1000.0);
+            double x = 0.0;
+
+            for (int h = 1; h <= 8; ++h)
+                x += std::sin (phase * h) / h;
+
+            voice.setSample (0, i, (float) (0.2 * amp * x));
+        }
+
+        const auto file = ctx.work.getChildFile ("fluidez-voz-20s.wav");
+        bool written = false;
+        {
+            file.deleteFile();
+            std::unique_ptr<juce::OutputStream> stream (file.createOutputStream().release());
+            juce::WavAudioFormat wav;
+
+            if (stream != nullptr)
+                if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (rate).withNumChannels (1).withBitsPerSample (24)))
+                    written = w->writeFromAudioSampleBuffer (voice, 0, voice.getNumSamples());
+        }
+
+        app.run ("project.new");
+        const auto clip = app.run ("playlist.addItem", args ({ { "kind", "audio" }, { "path", file.getFullPathName() }, { "track", 1 }, { "start", 0 } }))
+                              .value["item"].toString();
+
+        theme::LookAndFeel laf;
+        NoteTuneEditor editor (app, clip);   // fora da tela, como no autoteste da afinação
+        editor.setLookAndFeel (&laf);
+        editor.setSize (1600, 900);
+        const bool ready = editor.waitForAnalysis (60000);
+        const int count = (int) editor.shownNotes().size();
+        rep.check (written && ready && count >= 30, "a voz analisada no editor: "_t + juce::String (count) + " notas");
+
+        if (! ready || count < 30)
+        {
+            editor.setLookAndFeel (nullptr);
+            return;
+        }
+
+        juce::Image canvas (juce::Image::ARGB, editor.getWidth(), editor.getHeight(), true, juce::SoftwareImageType());
+        auto paint = [&] { juce::Graphics g (canvas); editor.paintEntireComponent (g, true); };
+        auto mouseAt = [&editor] (juce::Point<float> p, int mods = 0)
+        {
+            const auto now = juce::Time::getCurrentTime();
+            return juce::MouseEvent { juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | mods),
+                                      juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                      juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY,
+                                      &editor, &editor, now, p, now, 1, false };
+        };
+
+        struct Frame { double cpu = 1.0e9, wall = 1.0e9; };
+        // a mediana de n quadros (gesto e pintura); a melhor de 3 rodadas, como o CpuBudget
+        auto frames = [&] (int n, std::function<void (int)> step)
+        {
+            Frame best;
+
+            for (int round = 0; round < 3; ++round)
+            {
+                std::vector<double> cpu, wall;
+
+                for (int i = 0; i < n; ++i)
+                {
+                    const auto w0 = nowMs();
+                    const auto c0 = threadCpuMs();
+                    step (i);
+                    paint();
+                    cpu.push_back (threadCpuMs() - c0);
+                    wall.push_back (nowMs() - w0);
+                }
+
+                std::sort (cpu.begin(), cpu.end());
+                std::sort (wall.begin(), wall.end());
+
+                if (cpu[cpu.size() / 2] < best.cpu)
+                    best = { cpu[cpu.size() / 2], wall[wall.size() / 2] };
+
+                if (best.cpu <= budget)
+                    break;
+            }
+
+            return best;
+        };
+
+        paint();   // aquece as fontes
+        const auto full = frames (9, [] (int) {});
+        // onde vai o tempo (24/12): a pintura por faixa de 100 px de altura, com os controles por cima
+        auto bands = [&]
+        {
+            juce::StringArray parts;
+
+            for (int y = 0; y < editor.getHeight(); y += 100)
+            {
+                const juce::Rectangle<int> band (0, y, editor.getWidth(), 100);
+                parts.add (juce::String (y) + " " + ms (medianMs (5, [&] (int) { juce::Graphics g (canvas); g.reduceClipRegion (band); editor.paintEntireComponent (g, true); })));
+            }
+
+            return parts.joinIntoString (", ");
+        };
+        const auto bandsIdle = bands();
+
+        std::set<int> all;
+        for (int i = 0; i < count; ++i) all.insert (i);
+        editor.selectNotes (all);
+        const auto grab = editor.noteBounds (count / 2).getCentre();
+        const float row = editor.noteBounds (count / 2).getHeight() / 0.78f;
+        editor.mouseDown (mouseAt (grab));
+        const auto drag = frames (12, [&] (int i) { editor.mouseDrag (mouseAt (grab + juce::Point<float> (0.0f, -row * (float) (i % 3 + 1)))); });
+        const auto bandsDrag = bands();
+        const double dragWork = medianMs (9, [&] (int i) { editor.mouseDrag (mouseAt (grab + juce::Point<float> (0.0f, -row * (float) (i % 3 + 1)))); });
+        editor.mouseUp (mouseAt (grab));
+        app.run ("edit.undo");
+
+        juce::MouseWheelDetails w {};
+        const auto scroll = frames (12, [&] (int i) { w.deltaY = i % 2 == 0 ? 0.14f : -0.14f; editor.mouseWheelMove (mouseAt (grab, 0), w); });
+
+        auto line = [] (const char* what, const Frame& f)
+        {
+            return juce::String::fromUTF8 (what) + " " + ms (f.cpu) + " de CPU, " + ms (f.wall) + " no relógio";
+        };
+
+        rep.check (true, line ("pintar o editor inteiro:", full));
+        rep.check (true, "pintura por faixa de 100 px: parado "_t + bandsIdle + "; arrastando " + bandsDrag + "; o gesto sem pintar " + ms (dragWork));
+        rep.check (drag.cpu <= budget, line ("arrastar as notas todas:", drag));
+        rep.check (scroll.cpu <= budget, line ("rolar:", scroll));
+        editor.setLookAndFeel (nullptr);
+    }
+
     void runScreensFluidity (SelfTestContext& ctx)
     {
         auto& rep = ctx.rep;
@@ -1040,6 +1240,23 @@ namespace
             rep.check (rebuild <= 8.0, "refazer a lista com a pasta aberta (cada letra da busca, cada estrela) "_t + ms (rebuild) + " (meta 8 ms)");
             rep.check (scroll <= 8.0, "rolar a lista e pintar a página "_t + ms (scroll) + " (meta 8 ms)");
 
+            // abrir e fechar pastas não grava os ajustes no clique (24/12, achado N2): com a pasta de dados no OneDrive,
+            // um tranco por clique. Uma gravação só, depois que os cliques param.
+            {
+                const int before = browser.settingsWritesForTest();
+
+                for (int i = 0; i < 20; ++i)
+                    browser.toggleFolderForTest (big);
+
+                const int inClicks = browser.settingsWritesForTest() - before;
+                pumpUntil ([&] { return browser.settingsWritesForTest() > before; }, 3000);
+                pump (300);
+                const int after = browser.settingsWritesForTest() - before;
+                rep.check (inClicks == 0 && after == 1, "abrir e fechar a pasta 20 vezes grava os ajustes "_t + juce::String (inClicks)
+                                                           + " vezes no clique e " + juce::String (after) + " depois (meta 0 e 1)");
+                pumpUntil ([&] { return browser.rowOf (last) >= 0; }, 10000);
+            }
+
             // a busca numa biblioteca de 50 mil sons (achado N7): o resultado de uma busca, depois que a digitação para
             {
                 juce::Array<juce::File> many;
@@ -1054,8 +1271,175 @@ namespace
                 browser.setSearchForTest ({});
             }
 
+            // o filtro de tom e BPM numa biblioteca de 50 mil sons já lidos (24/12, achados N7 e N8): cada aviso da leitura
+            // refazia a lista copiando as 50 mil leituras e pondo os 50 mil caminhos em minúsculas
+            if (auto* cache = app.soundInfo())
+            {
+                const auto ghosts = folder.getChildFile ("fantasmas");   // não existem: a leitura de cada um é instantânea
+                juce::Array<juce::File> many;
+                many.ensureStorageAllocated (50000);
+
+                for (int i = 0; i < 50000; ++i)
+                    many.add (ghosts.getChildFile ("loop " + juce::String (i) + ".wav"));
+
+                const auto probe = many;
+                browser.setIndexForTest (std::move (many));
+                browser.setFilters (soundinfo::KeyFilter::any, soundinfo::BpmFilter::any, soundinfo::KindFilter::loops);
+                const bool allRead = pumpUntil ([&]
+                {
+                    for (int i = 0; i < probe.size(); i += 997)
+                        if (! cache->isSettled (probe.getReference (i)))
+                            return false;
+
+                    return cache->isSettled (probe.getLast()) && cache->pending() == 0;
+                }, 180000);
+                pump (1500);   // o último aviso da leitura refaz a lista
+                const double filtered = medianMs (7, [&] (int) { browser.setSearchForTest ({}); });
+                rep.check (allRead && filtered <= 8.0, "refazer a lista com o filtro ligado e 50 mil sons já lidos "_t + ms (filtered)
+                                                           + " (meta 8 ms; a leitura avisa a cada 1 s" + (allRead ? juce::String (")") : juce::String ("; a leitura não terminou)")));
+                browser.setFilters (soundinfo::KeyFilter::any, soundinfo::BpmFilter::any, soundinfo::KindFilter::any);
+            }
+
+            // o filtro guarda as leituras (N8): um loop exportado de novo como one-shot, relido pelo browser.info, sai do
+            // "Só loops" (revisão de 24/12; antes, o filtro seguia com o BPM do loop velho)
+            if (auto* cache = app.soundInfo())
+            {
+                const auto dir = folder.getChildFile ("troca");
+                dir.createDirectory();
+                const auto file = dir.getChildFile ("troca.wav");
+                constexpr double rate = 44100.0;
+                const double twoPi = juce::MathConstants<double>::twoPi;
+                juce::Random noise (7);
+
+                auto write = [&] (double seconds, const std::function<float (double)>& sample)
+                {
+                    juce::AudioBuffer<float> b (1, (int) (seconds * rate));
+
+                    for (int i = 0; i < b.getNumSamples(); ++i)
+                        b.setSample (0, i, sample (i / rate));
+
+                    file.deleteFile();
+                    std::unique_ptr<juce::OutputStream> out = std::make_unique<juce::FileOutputStream> (file);
+
+                    if (auto w = juce::WavAudioFormat().createWriterFor (out, juce::AudioFormatWriterOptions{}.withSampleRate (rate).withNumChannels (1).withBitsPerSample (24)))
+                        w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                };
+
+                // o loop de 120 BPM do autoteste da comunidade (uma batida a cada 0,5 s sobre um acorde)
+                auto chord = [twoPi] (double t) { return 0.2 * std::sin (twoPi * 110.0 * t) + 0.1 * (std::sin (twoPi * 220.0 * t) + std::sin (twoPi * 261.63 * t) + std::sin (twoPi * 329.63 * t)); };
+                write (4.0, [&] (double t)
+                {
+                    const double sinceBeat = std::fmod (t, 0.5);
+                    const double hit = sinceBeat < 0.012 ? 0.8 * (noise.nextFloat() * 2.0 - 1.0) * (1.0 - sinceBeat / 0.012) : 0.0;
+                    return (float) (chord (t) + hit);
+                });
+
+                browser.setIndexForTest ({ file });
+                browser.setFilters (soundinfo::KeyFilter::any, soundinfo::BpmFilter::any, soundinfo::KindFilter::loops);
+                const bool loopRead = cache->waitFor (file, 30000).isLoop();
+                pump (600);
+                browser.setSearchForTest ({});
+                const bool shownAsLoop = browser.rowOf (file) >= 0;
+
+                // o mesmo nome, agora um kick (one-shot)
+                write (0.35, [&] (double t) { return (float) (0.9 * std::sin (twoPi * (55.0 + 120.0 * std::exp (-t * 40.0)) * t) * std::exp (-t * 12.0)); });
+                const auto info = app.run ("browser.info", args ({ { "path", file.getFullPathName() }, { "wait", true } }));
+                pump (600);
+                browser.setSearchForTest ({});
+                const bool gone = browser.rowOf (file) < 0;
+                rep.check (loopRead && shownAsLoop && info.ok && ! (bool) info.value["loop"] && gone,
+                           "o loop exportado de novo como one-shot sai do filtro \"Só loops\" depois de relido ("_t
+                               + (loopRead && shownAsLoop ? "antes aparecia" : "o loop não apareceu antes") + "; depois "
+                               + (gone ? "saiu" : "ficou com a leitura velha") + ")");
+                browser.setFilters (soundinfo::KeyFilter::any, soundinfo::BpmFilter::any, soundinfo::KindFilter::any);
+            }
+
+            // trocar o índice no meio da leitura não espera o velho (24/12, achado N10): abrir e fechar o painel Sons
+            // durante a leitura esperava o índice velho terminar as tags dos 50 mil sons
+            // A melhor de 5 trocas (revisão de 24/12): uma preempção da máquina ou a criação da thread não reprovam
+            // sozinhas; a espera pelo índice velho aparecia nas 5.
+            {
+                juce::Array<juce::File> first;
+
+                for (int i = 0; i < 50000; ++i)
+                    first.add (big.getChildFile ("Drums/Kits/Trap/kick snare hat 808 " + juce::String (i) + ".wav"));
+
+                double restart = 1.0e9;
+                bool done = true;
+
+                for (int round = 0; round < 5; ++round)
+                {
+                    auto second = first;
+                    second.removeLast();
+                    browser.startIndexingForTest (first);
+                    juce::Thread::sleep (5);   // o índice velho já está nas tags
+                    const auto tSwap = nowMs();
+                    browser.startIndexingForTest (std::move (second));
+                    restart = std::min (restart, nowMs() - tSwap);
+                    done = pumpUntil ([&] { return ! browser.isIndexingForTest(); }, 30000) && done;
+                }
+
+                pump (200);   // se um velho ainda entregasse, chegaria aqui
+                rep.check (restart <= 8.0 && done && browser.indexSizeForTest() == 49999,
+                           "trocar o índice de 50 mil sons no meio da leitura segura a tela "_t + ms (restart)
+                               + " (a melhor de 5; meta 8 ms); fica o índice novo: " + juce::String (browser.indexSizeForTest()) + " sons (meta 49999)");
+            }
+
             browser.showOnlyFolderForTest ({});
             host.removeChildComponent (&browser);
+        }
+
+        // --- o cache de BPM e tom gravando 100 mil sons não segura a lista (24/12, achado N9): a gravação copiava tudo
+        // segurando a trava que a lista pega a cada linha pintada
+        {
+            const auto dir = folder.getChildFile ("cache-100mil");
+            dir.createDirectory();
+            const auto cacheFile = dir.getChildFile ("sons.json");
+            const auto base = dir.getFullPathName().replace ("\\", "\\\\");
+            const char* sep = juce::File::getSeparatorChar() == '\\' ? "\\\\" : "/";   // a barra do Windows, escapada no JSON
+            juce::MemoryOutputStream json;
+            json << "{\"format\":\"whynot-sons\",\"version\":1,\"sounds\":[";
+
+            for (int i = 0; i < 100000; ++i)
+                json << (i > 0 ? "," : "") << "{\"path\":\"" << base << sep << "som " << i << ".wav\",\"stamp\":\"1 2\",\"readable\":true,"
+                     << "\"seconds\":2.0,\"bpm\":120,\"bpmSource\":\"nome\",\"root\":9,\"major\":false,\"note\":false,"
+                     << "\"keySource\":\"nome\",\"role\":\"loop\",\"print\":[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,0.1,0.2,0.3,0.4,0.5,0.6,0.7]}";
+
+            json << "]}";
+            const bool written = cacheFile.replaceWithText (json.toString());
+            SoundInfoCache cache (cacheFile);
+            const auto probe = dir.getChildFile ("som 777.wav");
+            const bool loaded = cache.find (probe).has_value();
+
+            // o pior caso de cada gravação; vale a melhor de 3 (revisão de 24/12): uma preempção da máquina no meio de
+            // ~400 mil consultas não reprova sozinha, e a cópia segurando a trava aparecia nas 3
+            double worst = 1.0e9;
+            int probes = 0;
+            bool savedAll = true;
+
+            for (int round = 0; round < 3; ++round)
+            {
+                cacheFile.deleteFile();   // sem o arquivo, o save() grava tudo de novo
+                std::atomic<bool> saved { false };
+                std::thread saver ([&] { cache.save(); saved = true; });
+                double roundWorst = 0.0;
+
+                while (! saved)
+                {
+                    const auto t0 = nowMs();
+                    (void) cache.find (probe);
+                    roundWorst = std::max (roundWorst, nowMs() - t0);
+                    ++probes;
+                }
+
+                saver.join();
+                worst = std::min (worst, roundWorst);
+                savedAll = savedAll && cacheFile.existsAsFile();
+            }
+
+            rep.check (written && loaded && savedAll && probes > 3 && worst <= 8.0,
+                       "o cache gravando 100 mil sons: a consulta de uma linha da lista espera no pior caso "_t + ms (worst)
+                           + " (a melhor de 3 gravações; meta 8 ms; " + juce::String (probes) + " consultas nas 3)");
         }
 
         // --- a prévia do navegador decodifica o som (até 30 s) antes de tocar
@@ -1634,6 +2018,7 @@ void runFluiditySelfTest (SelfTestContext& ctx)
 
     runScreensFluidity (ctx);
     runPianoRollFrames (ctx);
+    runNoteTuneFrames (ctx);
 }
 
 } // namespace whynot::selftest

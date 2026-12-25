@@ -203,9 +203,9 @@ std::unique_ptr<RenderJob> RenderJob::prepare (te::Engine& engine, SampleCache& 
     job->length = job->projector->lengthSeconds();
 
     // (25/12) plugin isolado que não abriu no Edit do render: a trilha sairia muda com "exportado com sucesso"
-    if (const auto notOpen = plugin_host::isolatedNotOpen (*job->edit, catalog); notOpen.isNotEmpty())
+    if (const auto notOpen = plugin_host::firstIsolatedNotOpen (*job->edit, catalog); notOpen.isNotEmpty())
     {
-        error = juce::Result::fail (notOpen);
+        error = juce::Result::fail ("O plugin "_t + notOpen + " não abriu no processo isolado: o export foi cancelado."_t);
         return {};
     }
 
@@ -328,15 +328,6 @@ juce::Result RenderJob::run()
     {
         removeOutput = true;
         return juce::Result::fail ("Exportação cancelada."_t);
-    }
-
-    // (25/12) plugin isolado que caiu ou travou no meio: o resto do arquivo seria o silêncio dele (ou o som sem ele).
-    // O parcial sai no destrutor; o arquivo de antes fica como estava.
-    if (const auto stopped = plugin_host::stoppedIsolated (*edit); stopped.isNotEmpty())
-    {
-        removeOutput = true;
-        return juce::Result::fail ("O plugin "_t + stopped + " caiu ou travou no processo isolado durante o export: o export foi cancelado "
-                                   "e o arquivo de antes ficou como estava."_t);
     }
 
     const auto taskError = task->errorMessage;

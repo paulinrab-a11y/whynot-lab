@@ -676,7 +676,7 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
             const bool watcherGone = ! watcher.running() && GetProcessTimes (watcher.pi.hProcess, &created, &exited, &kernel, &user);
             const auto ticks = [] (FILETIME t) { return (juce::int64) (((juce::uint64) t.dwHighDateTime << 32) | t.dwLowDateTime); };
             const auto watcherMs = watcherGone ? (double) (ticks (exited) - ticks (closedAt)) / 10000.0 : -1.0;
-            rep.check (bothAlive && watcherGone && code == 0 && exe.loadFileAsString() == "exe v2",
+            rep.check (bothAlive && watcherStillThere && watcherGone && code == 0 && exe.loadFileAsString() == "exe v2",
                        "o vigia de queda de verdade (o exe da pasta) de uma janela que acabou de fechar não faz a troca ser recusada: "_t
                            + "o vigia saiu "_t + juce::String (watcherMs / 1000.0, 2) + " s depois da janela, a v2 entrou em "_t
                            + juce::String (took / 1000.0, 2) + " s [janela " + juce::String (windowProcess.pid()) + (windowProcess.ok ? "" : " não abriu")
@@ -767,7 +767,88 @@ void runTrialSelfTest (Report& rep, const juce::File& root)
         rep.check (backups (app) == 0 && beginTrialStart (app) == TrialStart::none, "a v3 de pé se provou: a cópia de antes foi solta"_t);
     }
 
+    // uma pasta com a v2 instalada pela troca e caída duas vezes (a prova pede a volta)
+    auto crashedTwice = [&] (const juce::String& name)
+    {
+        const auto m = setUp (root.getChildFile (name), put (root.getChildFile (name + "-exe"), "exe v2"));
+        const bool ok = runFromFolder (m.second, m.first) == 0 && beginTrialStart (m.first) == TrialStart::counted
+                        && beginTrialStart (m.first) == TrialStart::counted && beginTrialStart (m.first) == TrialStart::offerRollback;
+        return std::make_pair (m.first, ok);
+    };
+    auto text = [] (const juce::File& f) { return f.loadFileAsString(); };
+    auto journalLeft = [] (const juce::File& a) { return a.getChildFile (".atualizacao/troca.txt").exists(); };
+
+    // a pessoa extrai o zip da v3 por cima da v2 que caiu: a prova velha não vale mais, sai, e nada é oferecido
+    {
+        const auto [zipApp, ok] = crashedTwice ("zip-por-cima");
+        const auto exe3 = put (zipApp.getChildFile ("WHYNOT LAB.exe"), "exe v3");
+        const Manifest v3 { "v3", { Entry { "WHYNOT LAB.exe", exe3.getSize(), sha256Of (exe3), "v3" } }, 300 };
+        localManifestFile (zipApp).replaceWithText (toJson (v3));
+        bool changed = false;
+        rep.check (ok && beginTrialStart (zipApp) == TrialStart::none && ! zipApp.getChildFile (".atualizacao/prova.txt").exists()
+                       && rollbackTrial (zipApp, changed).failed() && text (exe3) == "exe v3" && version (zipApp) == "v3",
+                   "zip da v3 extraído por cima da v2 que caiu: a prova velha sai e a v3 não oferece voltar"_t);
+    }
+
+    // uma cópia da versão de antes estragada: a volta nem começa
+    {
+        const auto [bad, ok] = crashedTwice ("copia-estragada");
+        const auto saved = bad.getChildFile (".atualizacao").findChildFiles (juce::File::findFiles, true, "WHYNOT LAB.exe");
+        const bool spoiled = saved.size() == 1 && saved[0].replaceWithText ("estragado");
+        bool changed = false;
+        const auto r = rollbackTrial (bad, changed);
+        rep.check (ok && spoiled && r.failed() && text (bad.getChildFile ("WHYNOT LAB.exe")) == "exe v2" && version (bad) == "v2"
+                       && bad.getChildFile ("novo-v2.txt").exists() && ! journalLeft (bad) && refusedVersion (bad).isEmpty(),
+                   "com a cópia de antes estragada, a volta nem começa e a v2 fica inteira: "_t + r.getErrorMessage());
+    }
+
+    // a volta interrompida no meio (o PC desligou): o diário fica, e a próxima partida termina a volta
+    {
+        const auto [cut, ok] = crashedTwice ("volta-interrompida");
+        swapStepHookForTest() = [] (const juce::String& step) { return step == "volta"; };
+        bool changed = false;
+        const auto r = rollbackTrial (cut, changed);
+        swapStepHookForTest() = nullptr;
+        rep.check (ok && r.failed() && journalLeft (cut) && refusedVersion (cut) == "v2", "a volta grava o diário e a recusada antes de mexer"_t);
+        const auto rec = recoverInterrupted (cut);
+        rep.check (text (cut.getChildFile ("WHYNOT LAB.exe")) == "exe v1" && version (cut) == "v1" && ! cut.getChildFile ("novo-v2.txt").exists()
+                       && ! journalLeft (cut) && rec.message.isNotEmpty() && beginTrialStart (cut) == TrialStart::none
+                       && text (cut.getChildFile ("meu-projeto.wnl")) == "{ meu beat }",
+                   "a volta interrompida termina na partida seguinte: a v1 inteira, sem prova e sem diário"_t);
+    }
+
    #if JUCE_WINDOWS
+    // um arquivo preso no meio da volta (antivírus): ela para, e a partida seguinte termina
+    {
+        const auto [held, ok] = crashedTwice ("volta-arquivo-preso");
+        bool changed = false, failed = false, left = false;
+        {
+            ExclusiveOpen lockFile (held.getChildFile ("novo-v2.txt"));
+            failed = lockFile.ok() && rollbackTrial (held, changed).failed();
+            left = journalLeft (held);
+        }
+        recoverInterrupted (held);
+        rep.check (ok && failed && left && text (held.getChildFile ("WHYNOT LAB.exe")) == "exe v1" && version (held) == "v1"
+                       && ! held.getChildFile ("novo-v2.txt").exists() && ! journalLeft (held),
+                   "um arquivo preso no meio da volta: o diário fica, e solto o arquivo a próxima partida termina a volta"_t);
+    }
+
+    // dois cliques no ícone: a partida de antes ainda de pé não é uma queda
+    {
+        const auto m = setUp (root.getChildFile ("duas-janelas"), put (root.getChildFile ("duas-janelas-exe"), "exe v2"));
+        const bool ok = runFromFolder (m.second, m.first) == 0 && beginTrialStart (m.first) == TrialStart::counted;
+        Spawned other ({ juce::File::getSpecialLocation (juce::File::windowsSystemDirectory).getChildFile ("PING.EXE").getFullPathName(),
+                         "-n", "30", "127.0.0.1" });
+        const auto proof = m.first.getChildFile (".atualizacao/prova.txt");
+        auto lines = juce::StringArray::fromLines (proof.loadFileAsString());
+        lines.set (2, "1 " + juce::String (other.pid()));   // a partida que contou é a outra, ainda de pé
+        proof.replaceWithText (lines.joinIntoString ("\n"));
+        const bool notCounted = beginTrialStart (m.first) == TrialStart::none && beginTrialStart (m.first) == TrialStart::none;
+        other.kill();
+        rep.check (ok && other.ok && notCounted && beginTrialStart (m.first) == TrialStart::counted,
+                   "com a partida de antes ainda de pé (dois cliques), a nova não conta como queda; fechada a outra, conta"_t);
+    }
+
     // um exe de verdade que cai: o deste autoteste, posto como a v2 numa pasta, abre com --teste-queda, conta a
     // partida e sai sem fechar direito, como uma queda
     {
@@ -790,10 +871,34 @@ void runTrialSelfTest (Report& rep, const juce::File& root)
         rep.check (first == 3 && second == 3, "o exe novo caiu duas vezes ao abrir (saída "_t + juce::String (first) + " e " + juce::String (second) + ")");
         rep.check (beginTrialStart (real) == TrialStart::offerRollback, "na terceira partida, a volta é oferecida"_t);
 
-        bool changed = false;
-        rep.check (rollbackTrial (real, changed).wasOk() && real.getChildFile ("WHYNOT LAB.exe").loadFileAsString() == "exe v1" && version (real) == "v1"
-                       && real.getChildFile ("meu-projeto.wnl").loadFileAsString() == "{ meu beat }",
-                   "com um clique, a v1 voltou e o projeto da pessoa ficou"_t);
+        // outra janela aberta na pasta (o exe novo de pé): a volta é recusada sem mexer em nada
+        {
+            juce::ChildProcess blocker;
+            juce::StringArray command;
+            command.add (real.getChildFile ("WHYNOT LAB.exe").getFullPathName());
+            command.add ("--esperar-pid=" + juce::String (Session::currentPid()));
+            command.add ("--atualizar-de");
+            command.add (root.getChildFile ("nada").getFullPathName());
+            const bool started = blocker.start (command, 0);
+            juce::Thread::sleep (1500);
+            bool changed = false;
+            const auto r = rollbackTrial (real, changed);
+            blocker.kill();
+            blocker.waitForProcessToFinish (5000);
+            rep.check (started && r.failed() && r.getErrorMessage().contains ("outro WHYNOT LAB") && sha256Of (real.getChildFile ("WHYNOT LAB.exe")) == sha256Of (self)
+                           && refusedVersion (real).isEmpty() && ! journalLeft (real),
+                       "com outra janela aberta na pasta, a volta é recusada e nada muda: "_t + r.getErrorMessage());
+        }
+
+        // o "Sim" dado pelo próprio exe novo, que está rodando do lugar que volta
+        juce::ChildProcess yes;
+        juce::StringArray command;
+        command.add (real.getChildFile ("WHYNOT LAB.exe").getFullPathName());
+        command.add ("--teste-volta");
+        const int code = yes.start (command) && yes.waitForProcessToFinish (60000) ? (int) yes.getExitCode() : -1;
+        rep.check (code == 0 && real.getChildFile ("WHYNOT LAB.exe").loadFileAsString() == "exe v1" && version (real) == "v1"
+                       && real.getChildFile ("meu-projeto.wnl").loadFileAsString() == "{ meu beat }" && ! journalLeft (real),
+                   "com um clique, o próprio exe novo pôs a v1 de volta e o projeto da pessoa ficou (saída "_t + juce::String (code) + ")");
     }
    #endif
 

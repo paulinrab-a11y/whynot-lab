@@ -192,15 +192,17 @@ public:
 
         // A versão nova que cai ao abrir (Updater.h, 25/12): cada partida da janela conta até a versão se provar
         // (abaixo, a tela pronta e 10 s de pé); fechar pelo Sair desconta. Duas quedas seguidas: pergunta se volta à
-        // anterior, antes do motor (que pode ser o que cai). --teste-queda: o autoteste conta e "cai" aqui mesmo.
-        if (args.isEmpty() || ! args[0].startsWith ("--") || args[0] == "--teste-queda")
+        // anterior, antes do motor (que pode ser o que cai). --teste-queda: o autoteste conta e "cai" aqui mesmo;
+        // --teste-volta: o autoteste responde "Sim" e sai com o resultado (0 voltou, 2 não voltou, 5 não perguntou).
+        if (args.isEmpty() || ! args[0].startsWith ("--") || args[0] == "--teste-queda" || args[0] == "--teste-volta")
         {
+            const bool testingRollback = ! args.isEmpty() && args[0] == "--teste-volta";
             const auto& folder = appFolder;
             auto trial = update::beginTrialStart (folder);
 
             if (trial == update::TrialStart::offerRollback)
             {
-                const bool back = juce::NativeMessageBox::showYesNoBox (juce::MessageBoxIconType::WarningIcon, "A versão nova não abriu"_t,
+                const bool back = testingRollback || juce::NativeMessageBox::showYesNoBox (juce::MessageBoxIconType::WarningIcon, "A versão nova não abriu"_t,
                                       "A WHYNOT LAB fechou sozinha nas duas últimas vezes que abriu, logo depois de atualizar.\n\n"
                                       "Voltar para a versão de antes? Os seus projetos não mudam.\n\n"
                                       "Não = tentar abrir esta versão de novo."_t) == 1;
@@ -209,6 +211,9 @@ public:
                 if (back)
                 {
                     const auto r = update::rollbackTrial (folder, exeChanged);
+
+                    if (testingRollback)
+                        std::_Exit (r.wasOk() && exeChanged ? 0 : 2);
 
                     if (r.wasOk() && exeChanged
                         && folder.getChildFile ("WHYNOT LAB.exe").startAsProcess (args.joinIntoString (" ") + " --esperar-pid=" + juce::String (Session::currentPid())))
@@ -227,6 +232,9 @@ public:
 
                 trial = update::beginTrialStart (folder);
             }
+
+            if (testingRollback)
+                std::_Exit (5);
 
             trialCounted = trial == update::TrialStart::counted;
             trialFolder = folder;

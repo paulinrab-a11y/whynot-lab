@@ -735,6 +735,14 @@ bool undoSwap (const juce::File& app, const juce::File& backup, const juce::Stri
     localManifestFile (app).getSiblingFile ("manifesto.json.novo").deleteFile();
     return allBack;
 }
+/** A prova vai inteira ou não vai: grava ao lado e entra por cima de uma vez (um desligamento no meio não deixa uma
+    prova pela metade, que seria lida como "sem prova"). */
+bool writeTrialText (const juce::File& app, const juce::String& text)
+{
+    const auto f = trialFile (app);
+    const auto fresh = f.getSiblingFile (f.getFileName() + ".novo");
+    return writeDurably (fresh, text) && renameOver (fresh, f);
+}
 } // namespace
 
 std::function<bool (const juce::String&)>& swapStepHookForTest()
@@ -898,7 +906,7 @@ juce::Result install (const Plan& plan, const juce::File& appFolder)
         return fail ("não deu para fechar o diário da troca"_t);
 
     // a versão de antes fica guardada até a nova se provar (sem a prova gravada, sai na próxima limpeza, como antes)
-    writeDurably (trialFile (appFolder), backupName + "\n" + plan.remote.version + "\n0\n" + lines.joinIntoString ("\n") + "\nfim\n");
+    writeTrialText (appFolder, backupName + "\n" + plan.remote.version + "\n0\n" + lines.joinIntoString ("\n") + "\nfim\n");
 
     staging.deleteRecursively();
     return juce::Result::ok();
@@ -1011,7 +1019,8 @@ struct Trial
 {
     juce::String backupName, version;
     int starts = 0;              // partidas da versão nova que ainda não se provaram nem fecharam direito
-    juce::StringArray lines;     // as da troca ("1|sha|caminho", "0|sha|caminho")
+    juce::Array<int> pids;       // a partida que contou por último (viva = um segundo clique no ícone, não uma queda)
+    juce::StringArray lines;     // as do diário da troca ("1|novo|antigo|caminho", "0|novo|-|caminho")
 };
 
 bool readTrial (const juce::File& app, Trial& t)
@@ -1025,7 +1034,12 @@ bool readTrial (const juce::File& app, Trial& t)
 
     t.backupName = lines[0];
     t.version = lines[1];
-    t.starts = lines[2].getIntValue();
+    t.starts = lines[2].getIntValue();   // "partidas pid,pid" (a prova de antes tinha só o número)
+
+    for (auto& pid : juce::StringArray::fromTokens (lines[2].fromFirstOccurrenceOf (" ", false, false), ",", {}))
+        if (pid.getIntValue() > 0)
+            t.pids.add (pid.getIntValue());
+
     t.lines = lines;
     t.lines.removeRange (t.lines.size() - 1, 1);
     t.lines.removeRange (0, 3);
@@ -1034,7 +1048,27 @@ bool readTrial (const juce::File& app, Trial& t)
 
 void writeTrial (const juce::File& app, const Trial& t)
 {
-    writeDurably (trialFile (app), t.backupName + "\n" + t.version + "\n" + juce::String (t.starts) + "\n" + t.lines.joinIntoString ("\n") + "\nfim\n");
+    juce::StringArray pids;
+
+    for (auto pid : t.pids)
+        pids.add (juce::String (pid));
+
+    writeTrialText (app, t.backupName + "\n" + t.version + "\n" + juce::String (t.starts) + (pids.isEmpty() ? "" : " " + pids.joinIntoString (","))
+                             + "\n" + t.lines.joinIntoString ("\n") + "\nfim\n");
+}
+
+/** A prova é da versão que está na pasta? Um zip de outra versão extraído por cima deixa a prova velha: ela não vale
+    mais (voltar por ela misturaria as duas), e sai. */
+bool readCurrentTrial (const juce::File& app, Trial& t)
+{
+    if (! readTrial (app, t))
+        return false;
+
+    if (Manifest local; readLocal (app, local).wasOk() && local.version == t.version)
+        return true;
+
+    trialFile (app).deleteFile();
+    return false;
 }
 } // namespace
 
@@ -1042,13 +1076,19 @@ TrialStart beginTrialStart (const juce::File& appFolder)
 {
     Trial t;
 
-    if (! readTrial (appFolder, t))
+    if (! readCurrentTrial (appFolder, t))
         return TrialStart::none;
+
+    // a partida de antes ainda de pé (dois cliques no ícone, a outra janela): esta não conta nem pergunta
+    for (auto pid : t.pids)
+        if (pid != Session::currentPid() && Session::processAlive (pid))
+            return TrialStart::none;
 
     if (t.starts >= 2)
         return TrialStart::offerRollback;
 
     ++t.starts;
+    t.pids = { Session::currentPid() };
     writeTrial (appFolder, t);
     return TrialStart::counted;
 }
@@ -1058,6 +1098,7 @@ void endTrialStartCleanly (const juce::File& appFolder)
     if (Trial t; readTrial (appFolder, t) && t.starts > 0)
     {
         --t.starts;
+        t.pids.removeAllInstancesOf (Session::currentPid());
         writeTrial (appFolder, t);
     }
 }
@@ -1067,6 +1108,7 @@ void keepTrial (const juce::File& appFolder)
     if (Trial t; readTrial (appFolder, t))
     {
         t.starts = 0;
+        t.pids.clear();
         writeTrial (appFolder, t);
     }
 }
@@ -1085,8 +1127,8 @@ juce::Result rollbackTrial (const juce::File& appFolder, bool& exeChanged)
 {
     Trial t;
 
-    if (! readTrial (appFolder, t))
-        return juce::Result::fail ("não há versão anterior guardada"_t);
+    if (! readCurrentTrial (appFolder, t))
+        return juce::Result::fail ("não há versão anterior guardada desta versão"_t);
 
     UpdateLock lock (appFolder, 3000);
 
@@ -1097,12 +1139,47 @@ juce::Result rollbackTrial (const juce::File& appFolder, bool& exeChanged)
     if (otherWindowStays (appFolder))
         return juce::Result::fail (otherWindowOpenMessage ("voltar"));
 
-    // a mesma volta da troca interrompida: o que a troca pôs sai, o que ela tirou volta (só arquivos da release)
-    if (! undoSwap (appFolder, workFolder (appFolder).getChildFile (t.backupName), t.lines, exeChanged))
-        return juce::Result::fail ("nem todos os arquivos da versão anterior voltaram (algum está aberto?)"_t);
+    // todas as cópias da versão de antes inteiras (sha) antes de mexer em qualquer arquivo: senão nada começa
+    const auto backup = workFolder (appFolder).getChildFile (t.backupName);
 
-    refusedFile (appFolder).replaceWithText (t.version);
-    trialFile (appFolder).deleteFile();
+    for (auto& text : t.lines)
+    {
+        JournalLine line;
+
+        if (! line.parse (text) || ! line.existed)
+            continue;
+
+        const auto place = target (appFolder, line.path);
+        const auto saved = backup.getChildFile (line.path);
+        juce::String placeSha;
+
+        if (line.oldSha != "-" && place.existsAsFile() && readableSha (place, placeSha) && placeSha == line.oldSha)
+            continue;   // já é o de antes
+
+        if (! saved.existsAsFile() || (line.oldSha != "-" && sha256Of (saved) != line.oldSha))
+            return juce::Result::fail ("a cópia guardada da versão de antes não está inteira ("_t + line.path + "). Nada mudou.");
+    }
+
+    // a volta é uma troca como a outra: recusada anotada e diário no disco antes de mexer; um desligamento ou um
+    // arquivo preso no meio, e a próxima partida termina a volta (recoverInterrupted)
+    const auto journal = journalFile (appFolder);
+
+    if (! writeDurably (refusedFile (appFolder), t.version)
+        || ! writeDurably (journal, t.backupName + "\n" + t.lines.joinIntoString ("\n") + "\nfim\n"))
+    {
+        journal.deleteFile();
+        return juce::Result::fail ("não deu para gravar o diário da volta. Nada mudou."_t);
+    }
+
+    trialFile (appFolder).deleteFile();   // daqui em diante quem manda é o diário
+
+    if (auto& stop = swapStepHookForTest(); stop && stop ("volta"))
+        return juce::Result::fail ("interrompido"_t);
+
+    if (! undoSwap (appFolder, backup, t.lines, exeChanged))
+        return juce::Result::fail ("nem todos os arquivos da versão anterior voltaram agora (algum está aberto?). A volta termina na próxima vez que o app abrir."_t);
+
+    journal.deleteFile();
     return juce::Result::ok();
 }
 
@@ -1194,9 +1271,13 @@ void Checker::check (std::function<void (const Found&)> done)
             else
             {
                 f.ok = true;
-                f.available = isNewer (remote, local) && remote.version != refusedVersion (appFolder);
+                const bool refused = remote.version == refusedVersion (appFolder);
+                f.available = isNewer (remote, local) && ! refused;
                 f.message = f.available ? "Versão nova: "_t + remote.version
-                                        : "A WHYNOT LAB está atualizada ("_t + local.version + ").";
+                          : refused && isNewer (remote, local)
+                              ? "A versão "_t + remote.version + " foi recusada depois de fechar sozinha duas vezes; você está na "
+                                    + local.version + ". Para tentar de novo, baixe o zip na página do projeto."
+                              : "A WHYNOT LAB está atualizada ("_t + local.version + ").";
 
                 if (f.available)
                     f.plan = makePlan (local, remote, appFolder);

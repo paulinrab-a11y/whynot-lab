@@ -419,6 +419,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/PatternGate.cpp
     src/app/selftest/PianoKeysLit.cpp
     src/app/selftest/PlayheadHeard.cpp
+    src/app/selftest/MixerMedida.cpp
     src/app/selftest/MixerVolumeShown.cpp
     src/app/selftest/MeterTuner.cpp
     src/app/selftest/AutomationCapture.cpp

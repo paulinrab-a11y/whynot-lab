@@ -163,11 +163,6 @@ void Synth::prepare (double newRate, int maxBlockSize)
     rebuildCache();
     updateEffects();
 
-    latency = 0;
-
-    for (auto* host : { sat.get(), eq.get(), stereo.get(), delay.get(), reverb.get() })
-        latency += host->latencySamples();
-
     for (auto* host : { sat.get(), eq.get(), stereo.get() })
         host->prepare (sampleRate, maxBlock);
 
@@ -181,6 +176,13 @@ void Synth::prepare (double newRate, int maxBlockSize)
             host->prepare (sampleRate, maxBlock);
             live->store (true, std::memory_order_release);
         }
+
+    // Só depois dos prepare: o saturador calcula a latência dele no próprio prepare (o oversampling).
+    // Delay e reverb não têm latência, preparados ou não, então a soma é a mesma de antes de 25/12.
+    latency = 0;
+
+    for (auto* host : { sat.get(), eq.get(), stereo.get(), delay.get(), reverb.get() })
+        latency += host->latencySamples();
 
     volume.prepare (sampleRate, 20.0f);
     volume.snap (dsp::dbToGain (cache.volumeDb));

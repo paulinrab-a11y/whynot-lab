@@ -314,6 +314,21 @@ int main()
                notReady, missed);
     }
 
+    // A latência informada ao motor (que compensa os canais) já vale no primeiro prepare de um synth novo, ligado ou
+    // não, e não muda no segundo. 25/12: ela era somada antes de o saturador calcular a dele, e saía 0.
+    for (const auto* values : { &off, &both })
+    {
+        Synth s;
+        s.prepareEffectsFor (*values);
+        s.setAll (*values);
+        s.prepare (48000.0, block);
+        const int first = s.latencySamples();
+        s.prepare (48000.0, block);
+        const int second = s.latencySamples();
+        CHECK (first > 0 && second == first, "latência de um synth novo %s: %d amostras no 1º prepare, %d no 2º",
+               values == &off ? "com os efeitos desligados" : "com delay e reverb ligados", first, second);
+    }
+
     std::printf ("\n%s\n", failures == 0 ? "TODOS OS TESTES PASSARAM" : (std::to_string (failures) + " TESTE(S) FALHARAM").c_str());
     return failures == 0 ? 0 : 1;
 }

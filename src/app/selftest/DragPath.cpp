@@ -244,7 +244,8 @@ void runDragPathSelfTest (SelfTestContext& ctx)
         rep.check (total <= 8.0, juce::String ("arrastar ") + g.name + ": " + ms (total) + " por passo em " + juce::String ((int) totals.size())
                                      + " passos (comando "_t + ms (median (runs)) + ", telas " + ms (median (screens)) + ", motor "
                                      + ms (median (syncs)) + "; pior passo "_t + ms (*std::max_element (totals.begin(), totals.end()))
-                                     + "; motor: " + parts + ")");
+                                     + "; motor: " + parts + "; canais só com o clipe do bloco: "
+                                     + juce::String (app.getProjector().lastPatchedChannels) + ")");
 
         // no meio do gesto, depois da remontagem do passo: um sync completo não pode mudar o motor
         const auto during = engineState (app);

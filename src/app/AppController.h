@@ -496,6 +496,9 @@ private:
     const std::optional<std::set<juce::String>>* runningChannels = nullptr;   // os canais do comando em curso, se ele diz
     std::set<juce::String> syncChannels;   // os canais dos passos do gesto desde o último sync do motor
     bool syncChannelsUnknown = false;      // algum passo não disse quais canais mexeu: o sync é o de sempre
+    bool runningMove = false;              // o comando em curso é um playlist.updateItem de gesto
+    std::vector<Projector::ItemMove> syncMoves;   // os blocos de padrão mudados desde o último sync, na ordem
+    bool syncMovesOnly = true;             // e nenhum outro passo mexeu no projeto: o motor troca só os clipes deles
     juce::Range<int> timeSelection;
     int needleTicks = 0;                            // a agulha: o play do modo SONG começa aqui e o stop volta para cá
     int patternStartTicks = 0;                      // (29/10) o começo do play no PAT, dentro do padrão patternStartFor

@@ -10,7 +10,10 @@
 #include "../plugins/PluginCatalog.h"
 #include "../dsp/Master.h"
 
+#include <algorithm>
 #include <map>
+#include <numeric>
+#include <optional>
 #include <set>
 #include <tuple>
 
@@ -516,7 +519,8 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
 }
 
 //==============================================================================
-void Projector::sync (const Project& p, const juce::File& projectFolder, change::Mask what, const std::set<juce::String>* onlyChannels)
+void Projector::sync (const Project& p, const juce::File& projectFolder, change::Mask what, const std::set<juce::String>* onlyChannels,
+                      const std::vector<ItemMove>* moves)
 {
     const juce::ScopedValueSetter<bool> applying (applyingParameters, true);   // gravar automação: não é a pessoa
     songMode = mode == Mode::song || (mode == Mode::followProject && p.songMode);
@@ -554,7 +558,7 @@ void Projector::sync (const Project& p, const juce::File& projectFolder, change:
     if (onlyChannels != nullptr && (mask & ~(change::patterns | change::playlist)) == 0 && channels.size() == p.channels.size())
     {
         tempoChanged = false;   // sem change::transport o andamento é o do último sync
-        syncChannels (p, projectFolder, onlyChannels);
+        syncChannels (p, projectFolder, onlyChannels, (mask & ~change::playlist) == 0 ? moves : nullptr);
         timed ("canais");
         syncFreeze (p);
         timed ("congelar");
@@ -844,7 +848,8 @@ void Projector::flushPendingLoads()
         cache.flushPendingLoads();   // os lotes fecham aqui dentro, pelos callbacks
 }
 
-void Projector::syncChannels (const Project& p, const juce::File& projectFolder, const std::set<juce::String>* only)
+void Projector::syncChannels (const Project& p, const juce::File& projectFolder, const std::set<juce::String>* only,
+                              const std::vector<ItemMove>* moves)
 {
     // Só alguns canais (passo de gesto, 24/12): mais os do mesmo grupo de corte, cujas notas cortam as deles. Os outros
     // ficam como estão, com os problemas deles; nenhum canal entra nem sai (a máscara não tem change::channels).
@@ -918,6 +923,15 @@ void Projector::syncChannels (const Project& p, const juce::File& projectFolder,
         return it->second;
     };
 
+    lastPatchedChannels = 0;
+
+    // a posição de cada bloco na playlist: a ordem entre clipes de mesmo começo (patchMoves), uma conta por sync
+    std::map<juce::String, size_t> order;
+
+    if (moves != nullptr)
+        for (size_t i = 0; i < p.playlistItems.size(); ++i)
+            order.emplace (p.playlistItems[i].id, i);
+
     for (auto& c : p.channels)
     {
         if (only != nullptr && touched.count (c.id) == 0)
@@ -960,7 +974,11 @@ void Projector::syncChannels (const Project& p, const juce::File& projectFolder,
                                                                     : projectFolder.getChildFile (c.samplePath);
         const auto resolved = file.getFullPathName();
 
+        // o bloco de padrão mudado num passo de gesto: só o clipe dele muda em cada canal (sem varrer os 2000 blocos)
+        const bool patched = moves != nullptr && patchMoves (p, c, b, *moves, order);
+        lastPatchedChannels += patched ? 1 : 0;
         std::vector<MidiSpec> midi;
+        std::vector<juce::String> items;
         std::vector<AudioSpec> audio;
 
         if (c.isAudio())
@@ -1125,20 +1143,23 @@ void Projector::syncChannels (const Project& p, const juce::File& projectFolder,
             shape.bendRange = curves::bendRangeFor (c);   // o mesmo alcance com que as curvas viram pitch wheel (27/10)
             b.sampler->setShape (shape);
             b.sampler->setSlices (c.slices, c.sliceKey);
-            midi = midiFor (p, c);
+            if (! patched)
+                midi = midiFor (p, c, &items);
             addChokeCuts (p, c, midi);
         }
         else if (c.isPlugin())
         {
             syncInstrument (b, c);
-            midi = midiFor (p, c);
+            if (! patched)
+                midi = midiFor (p, c, &items);
             addChokeCuts (p, c, midi);
         }
         else if (b.synth != nullptr)
         {
             b.synth->setOwner (c.id);
             b.synth->applyChannel (c, p.bpm);
-            midi = midiFor (p, c);
+            if (! patched)
+                midi = midiFor (p, c, &items);
         }
         else if (b.piano != nullptr)
         {
@@ -1148,16 +1169,20 @@ void Projector::syncChannels (const Project& p, const juce::File& projectFolder,
             if (! b.piano->hasLibrary())
                 problems.set (c.id, b.piano->getLoadError());
 
-            midi = midiFor (p, c);
+            if (! patched)
+                midi = midiFor (p, c, &items);
             addChokeCuts (p, c, midi);
         }
 
-        if (! b.built || tempoChanged || midi != b.midi || audio != b.audio)
+        if (! patched && (! b.built || tempoChanged || midi != b.midi || audio != b.audio))
             rebuildClips (b, c.name, std::move (midi), std::move (audio), ! b.built || tempoChanged);
+
+        if (! patched)
+            b.midiItems = std::move (items);
     }
 }
 
-std::vector<Projector::MidiSpec> Projector::midiFor (const Project& p, const Channel& c) const
+std::vector<Projector::MidiSpec> Projector::midiFor (const Project& p, const Channel& c, std::vector<juce::String>* items) const
 {
     std::vector<MidiSpec> midi;
 
@@ -1177,6 +1202,7 @@ std::vector<Projector::MidiSpec> Projector::midiFor (const Project& p, const Cha
         };
 
         std::map<Key, std::vector<Note>> known;
+        std::vector<juce::String> ids;
 
         for (auto& item : p.playlistItems)
         {
@@ -1197,11 +1223,32 @@ std::vector<Projector::MidiSpec> Projector::midiFor (const Project& p, const Cha
                     it = known.emplace (key, notesFor (p, *pat, c, item.length, item.patternOffset, seed)).first;
 
                 if (! it->second.empty())
+                {
                     midi.push_back ({ item.start, item.length, it->second });
+                    ids.push_back (item.id);
+                }
             }
         }
 
-        std::sort (midi.begin(), midi.end(), [] (const MidiSpec& a, const MidiSpec& x) { return a.start < x.start; });
+        // por começo; no empate, na ordem da playlist (estável: o patchMoves põe o bloco mudado no mesmo lugar)
+        std::vector<size_t> byStart (midi.size());
+        std::iota (byStart.begin(), byStart.end(), size_t (0));
+        std::stable_sort (byStart.begin(), byStart.end(), [&midi] (size_t a, size_t x) { return midi[a].start < midi[x].start; });
+        std::vector<MidiSpec> sorted;
+        sorted.reserve (midi.size());
+
+        for (auto i : byStart)
+            sorted.push_back (std::move (midi[i]));
+
+        midi = std::move (sorted);
+
+        if (items != nullptr)
+        {
+            items->clear();
+
+            for (auto i : byStart)
+                items->push_back (ids[i]);
+        }
     }
     else if (auto* pat = p.currentPatternPtr())
     {
@@ -1374,6 +1421,138 @@ static void keepClipsBeforePlugins (te::Track& track)
 
     for (auto& v : late)
         state.moveChild (state.indexOf (v), state.getNumChildren() - 1, nullptr);
+}
+
+bool Projector::patchMoves (const Project& p, const Channel& c, ChannelBinding& b, const std::vector<ItemMove>& moves,
+                            const std::map<juce::String, size_t>& order)
+{
+    // Só o caso simples; o resto volta ao midiFor de sempre. Fica de fora o que olha os outros blocos do canal: o corte
+    // do grupo (as notas dos outros canais), a chance (o sorteio pelo começo), a curva (o descanso dos clipes sem curva),
+    // o glide do VST3 mono e o andamento novo. No empate de começo, a ordem é a da playlist, como no midiFor.
+    if (! songMode || ! b.built || b.track == nullptr || tempoChanged || c.chokeGroup > 0 || c.isAudio() || c.isPlugin()
+        || b.midiClips.size() != b.midi.size() || b.midiItems.size() != b.midi.size() || ! b.audio.empty())
+        return false;
+
+    const auto curvy = [] (const MidiSpec& m)
+    {
+        return m.restPitch || m.restMod || std::any_of (m.notes.begin(), m.notes.end(), [] (const Note& n)
+                                                        { return ! n.pitch.empty() || ! curves::of (n, curves::Kind::mod).empty(); });
+    };
+
+    if (! b.midi.empty() && curvy (b.midi.front()))   // num canal com curva, todo clipe tem curva ou o descanso
+        return false;
+
+    // o clipe que o bloco dá neste canal (como no midiFor): -1 = não sei, 0 = nenhum, 1 = `out`
+    const auto specOf = [&] (const PlaylistItem& item, MidiSpec& out)
+    {
+        if (item.kind != "pattern" || ! p.itemSounds (item) || ! item.playsChannel (c.id))
+            return 0;
+
+        const auto* pat = p.findPattern (item.ref);
+
+        if (pat == nullptr)
+            return 0;
+
+        if (usesChance (*pat, c.id))
+            return -1;
+
+        out = { item.start, item.length, notesFor (p, *pat, c, item.length, item.patternOffset, 0) };
+
+        if (out.notes.empty())
+            return 0;
+
+        return curvy (out) ? -1 : 1;
+    };
+
+    const auto byStart = [] (const MidiSpec& m, int start) { return m.start < start; };
+    const auto positionOf = [&order] (const juce::String& id) { auto it = order.find (id); return it == order.end() ? std::optional<size_t>() : it->second; };
+
+    for (auto& move : moves)
+    {
+        MidiSpec was, now;
+        const int hadClip = specOf (move.before, was), hasClip = specOf (move.after, now);
+
+        if (hadClip < 0 || hasClip < 0)
+            return false;
+
+        te::Clip::Ptr clip;
+
+        if (hadClip > 0)
+        {
+            auto i = (size_t) (std::lower_bound (b.midi.begin(), b.midi.end(), was.start, byStart) - b.midi.begin());
+
+            while (i < b.midi.size() && b.midi[i].start == was.start && b.midiItems[i] != move.before.id)
+                ++i;
+
+            if (i == b.midi.size() || b.midi[i].start != was.start || ! (b.midi[i] == was) || b.midiClips[i] == nullptr)
+                return false;   // o motor não está como o bloco era: o caminho de sempre acerta
+
+            clip = b.midiClips[i];
+            b.midi.erase (b.midi.begin() + (std::ptrdiff_t) i);
+            b.midiClips.erase (b.midiClips.begin() + (std::ptrdiff_t) i);
+            b.midiItems.erase (b.midiItems.begin() + (std::ptrdiff_t) i);
+        }
+
+        if (hasClip > 0)
+        {
+            // no empate de começo, a ordem da playlist (a do midiFor)
+            auto index = (size_t) (std::lower_bound (b.midi.begin(), b.midi.end(), now.start, byStart) - b.midi.begin());
+            const auto mine = positionOf (move.after.id);
+            bool known = mine.has_value();
+
+            for (; known && index < b.midi.size() && b.midi[index].start == now.start; ++index)
+            {
+                const auto other = positionOf (b.midiItems[index]);
+                known = other.has_value();
+
+                if (known && *other > *mine)
+                    break;
+            }
+
+            if (! known)
+            {
+                // bloco que a playlist não tem mais: o clipe tirado sai, e o caminho de sempre refaz o canal a partir do
+                // que ficou (b.midi e os clipes continuam um para um)
+                if (clip != nullptr)
+                    clip->removeFromParent();
+
+                return false;
+            }
+
+            if (clip == nullptr)
+            {
+                clip = insertMidiClip (*b.track, c.name, now);
+
+                if (clip == nullptr)
+                    return false;
+
+                keepClipsBeforePlugins (*b.track);
+            }
+            else if (auto* midiClip = dynamic_cast<te::MidiClip*> (clip.get()); midiClip != nullptr && was.notes == now.notes)
+            {
+                midiClip->setPosition (midiPosition (now));   // o mesmo conteúdo em outro lugar: só a posição
+            }
+            else if (midiClip != nullptr)
+            {
+                writeMidi (*midiClip, now);
+            }
+            else
+            {
+                clip->removeFromParent();
+                return false;
+            }
+
+            b.midi.insert (b.midi.begin() + (std::ptrdiff_t) index, std::move (now));
+            b.midiClips.insert (b.midiClips.begin() + (std::ptrdiff_t) index, clip);
+            b.midiItems.insert (b.midiItems.begin() + (std::ptrdiff_t) index, move.after.id);
+        }
+        else if (clip != nullptr)
+        {
+            clip->removeFromParent();
+        }
+    }
+
+    return true;
 }
 
 void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::vector<MidiSpec> midi,

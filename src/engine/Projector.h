@@ -55,11 +55,17 @@ public:
     /** `what` diz o que mudou desde o último sync (change::Mask; 0 = tudo). Sem canal, padrão, playlist nem transporte
         mudados (um fader, um efeito), os canais não são reconciliados: no projeto de 100 canais era a etapa que
         pesava (carga, 12/12). */
+    /** Um bloco de padrão que um passo de gesto mudou (playlist.updateItem): como era e como ficou. */
+    struct ItemMove { PlaylistItem before, after; };
+
+    /** `moves`: com `onlyChannels`, todos os passos desde o último sync foram blocos de padrão mudados; cada canal troca
+        só o clipe deles, sem refazer os clipes de todos os blocos (arrasto com 2000 blocos, 24/12). */
     void sync (const Project&, const juce::File& projectFolder, change::Mask what = change::all,
-               const std::set<juce::String>* onlyChannels = nullptr);
+               const std::set<juce::String>* onlyChannels = nullptr, const std::vector<ItemMove>* moves = nullptr);
 
     /** O tempo de cada etapa do último sync, em ms, na ordem (o teste de carga mostra onde pesa, 12/12). */
     std::vector<std::pair<const char*, double>> lastSyncTimes;
+    int lastPatchedChannels = 0;   // canais que o último sync trocou só pelo clipe do bloco mudado (o autoteste mostra)
 
     /** Uma passada do padrão atual, em segundos. */
     double patternSeconds() const noexcept   { return currentPatternSeconds; }
@@ -262,6 +268,7 @@ private:
         std::vector<MidiSpec> midi;
         std::vector<AudioSpec> audio;
         std::vector<te::Clip::Ptr> midiClips;    // o clipe de cada MidiSpec, na mesma ordem
+        std::vector<juce::String> midiItems;     // o bloco (id) de cada MidiSpec no SONG, na mesma ordem (patchMoves)
         std::vector<te::Clip::Ptr> audioClips;   // o clipe de cada AudioSpec, na mesma ordem
         bool built = false;
     };
@@ -286,7 +293,8 @@ private:
     te::TimePosition toTime (int ticks) const;
     void syncTempo (const Project&);
     void syncMixer (const Project&);
-    void syncChannels (const Project&, const juce::File& projectFolder, const std::set<juce::String>* only = nullptr);
+    void syncChannels (const Project&, const juce::File& projectFolder, const std::set<juce::String>* only = nullptr,
+                       const std::vector<ItemMove>* moves = nullptr);
     void syncLength (const Project&);
     void syncRouting (const Project&);
     void planSolo (const Project&);
@@ -300,7 +308,8 @@ private:
     te::Clip::Ptr insertMidiClip (te::AudioTrack&, const juce::String& name, const MidiSpec&);
     void writeMidi (te::MidiClip&, const MidiSpec&);
     te::ClipPosition midiPosition (const MidiSpec&) const;   // o lugar do clipe, em segundos no andamento de agora
-    std::vector<MidiSpec> midiFor (const Project&, const Channel&) const;
+    std::vector<MidiSpec> midiFor (const Project&, const Channel&, std::vector<juce::String>* items = nullptr) const;
+    bool patchMoves (const Project&, const Channel&, ChannelBinding&, const std::vector<ItemMove>&, const std::map<juce::String, size_t>& order);
     void addChokeCuts (const Project&, const Channel&, std::vector<MidiSpec>&) const;
     void syncInstrument (ChannelBinding&, const Channel&);
     void syncAudition();

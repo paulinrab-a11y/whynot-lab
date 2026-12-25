@@ -702,7 +702,26 @@ CommandResult AppController::run (const juce::String& id, const juce::var& param
     // Num gesto, os canais que o comando mexe (a nota, o passo, o bloco de padrão): o motor refaz só eles (24/12)
     const auto channelsTouched = registry.isInGesture() ? channelsOfCommand (id, params) : std::nullopt;
     const juce::ScopedValueSetter<const std::optional<std::set<juce::String>>*> scope (runningChannels, &channelsTouched);
-    return registry.run (id, params);
+
+    // o bloco de padrão como era: o motor troca só o clipe dele em cada canal (2000 blocos, 24/12)
+    std::optional<PlaylistItem> before;
+
+    if (channelsTouched.has_value() && id == "playlist.updateItem")
+        if (const auto* item = model.get().findItem (params["item"].toString()))
+            before = *item;
+
+    const juce::ScopedValueSetter<bool> moving (runningMove, before.has_value());
+    auto result = registry.run (id, params);
+
+    if (before.has_value())
+    {
+        if (const auto* after = model.get().findItem (before->id); result.ok && after != nullptr)
+            syncMoves.push_back ({ *before, *after });
+        else
+            syncMovesOnly = false;
+    }
+
+    return result;
 }
 
 std::optional<std::set<juce::String>> AppController::channelsOfCommand (const juce::String& id, const juce::var& a) const
@@ -759,6 +778,8 @@ void AppController::projectChangedMasked (const ProjectModel& m, change::Mask wh
             syncChannels.insert ((*runningChannels)->begin(), (*runningChannels)->end());
         else
             syncChannelsUnknown = true;
+
+        syncMovesOnly = syncMovesOnly && runningMove;
     }
 
     projectChanged (m);
@@ -770,8 +791,11 @@ void AppController::syncProjector()
     // no meio do gesto, com os canais de todos os passos sabidos: só eles; fora do gesto (e no fim dele), tudo
     const bool partial = registry.isInGesture() && ! syncChannelsUnknown && ! syncChannels.empty();
     const auto only = std::exchange (syncChannels, {});
+    const auto moves = std::exchange (syncMoves, {});
+    const bool onlyMoves = std::exchange (syncMovesOnly, true) && ! moves.empty();
     syncChannelsUnknown = false;
-    projector->sync (model.get(), model.projectFolder(), std::exchange (pendingSync, change::Mask (0)), partial ? &only : nullptr);
+    projector->sync (model.get(), model.projectFolder(), std::exchange (pendingSync, change::Mask (0)), partial ? &only : nullptr,
+                     partial && onlyMoves ? &moves : nullptr);
     applyTransportLoop();
     syncMonitoring();
     requestBeatKeys();

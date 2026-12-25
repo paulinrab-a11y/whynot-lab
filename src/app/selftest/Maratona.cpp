@@ -293,7 +293,7 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
                 const auto t0 = juce::Time::getMillisecondCounterHiRes();
 
                 for (int k = 0; k < 100; ++k)
-                    juce::ignoreUnused (props.getValue ("nao_existe_" + juce::String (k)));
+                    juce::ignoreUnused (props.getValue ("nao_existe_" + juce::String (k), {}));
 
                 parts.add ("Settings.xml: "_t + juce::String (props.size()) + " chaves (" + kinds.joinIntoString (", ") + "), busca "
                            + juce::String (msSince (t0) / 100.0, 4) + " ms");

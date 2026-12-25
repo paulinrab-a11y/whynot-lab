@@ -24,6 +24,8 @@
  #include <mach/mach.h>
  #include <mach/thread_policy.h>
  #include <pthread.h>
+ #include <mach-o/dyld.h>
+ #include <sys/resource.h>
 #endif
 
 namespace whynot::selftest
@@ -206,17 +208,40 @@ void runMixer128SelfTest (SelfTestContext& ctx)
     // (CPU bem acima da parede = threads girando à espera; as duas juntas e altas = trabalho de verdade). A carga de
     // cada uma é a menor das duas sobre o áudio, como antes; o limite vale para a mediana das 5.
     {
-        struct Take { bool ok = false; double wall = 0.0, cpu = 0.0, prepareMs = 0.0, others = 0.0, audioMs = 0.0; bool realtime = false; };
+        struct Take { bool ok = false; double wall = 0.0, cpu = 0.0, prepareMs = 0.0, others = 0.0, audioMs = 0.0; bool realtime = false;
+                       juce::String prepareDetail; };
 
         // um render do padrão; tweak roda entre montar e tocar (a thread que toca, a estratégia das threads)
         auto renderTake = [&] (const juce::File& wav, const std::function<void()>& tweak)
         {
             Take t;
             juce::Result error = juce::Result::ok();
+           #if JUCE_MAC
+            // (25/12) o que montar o Edit gasta: no Mac Intel do CI o 1º levou 7,7 s e os outros ~0,4 s (no arm64, 0,26 s)
+            rusage r0 {};
+            getrusage (RUSAGE_SELF, &r0);
+            const auto images0 = _dyld_image_count();
+            const auto busy0 = machineBusyMs();
+           #endif
             const auto prepareStart = nowMs();
             auto job = RenderJob::prepare (app.getEngine(), app.getSampleCache(), model.get(), model.projectFolder(), false, 1, wav,
                                            &app.getPluginCatalog(), { 48000.0, 32 }, error);
             t.prepareMs = nowMs() - prepareStart;
+           #if JUCE_MAC
+            {
+                rusage r1 {};
+                getrusage (RUSAGE_SELF, &r1);
+                const auto tvMs = [] (const timeval& v) { return (double) v.tv_sec * 1000.0 + (double) v.tv_usec / 1000.0; };
+                const double user = tvMs (r1.ru_utime) - tvMs (r0.ru_utime), sys = tvMs (r1.ru_stime) - tvMs (r0.ru_stime);
+                const double outside = std::max (0.0, (machineBusyMs() - busy0 - user - sys) / std::max (1.0, t.prepareMs * juce::SystemStats::getNumCpus()));
+                t.prepareDetail = "CPU de usuário "_t + ms (user) + ", de sistema " + ms (sys) + "; falhas de página "
+                                  + juce::String ((juce::int64) (r1.ru_minflt - r0.ru_minflt)) + " sem disco e "
+                                  + juce::String ((juce::int64) (r1.ru_majflt - r0.ru_majflt)) + " com disco, "
+                                  + juce::String ((juce::int64) (r1.ru_inblock - r0.ru_inblock)) + " leituras de disco; "
+                                  + juce::String ((int) _dyld_image_count() - (int) images0) + " binários carregados; outros processos "
+                                  + juce::String (juce::roundToInt (100.0 * outside)) + "% da máquina";
+            }
+           #endif
 
             if (tweak)
                 tweak();
@@ -257,10 +282,18 @@ void runMixer128SelfTest (SelfTestContext& ctx)
         double audioMs = 0.0;
         const auto reference = ctx.work.getNonexistentChildFile ("mixer128-ref", ".wav", false);
 
+        int slowTake = 0;   // o 1º render cujo montar passou de 1 s: ele e o seguinte (para comparar) mostram onde foi o tempo
+
         for (int take = 1; take <= 5; ++take)
         {
             const auto wav = take == 1 ? reference : ctx.work.getNonexistentChildFile ("mixer128", ".wav", false);
             const auto t = renderTake (wav, {});
+
+            if (slowTake == 0 && t.prepareMs > 1000.0)
+                slowTake = take;
+
+            if (t.prepareDetail.isNotEmpty() && slowTake > 0 && (take == slowTake || take == slowTake + 1 || t.prepareMs > 1000.0))
+                rep.lines.add ("  montar o Edit do render "_t + juce::String (take) + " (" + ms (t.prepareMs) + "): " + t.prepareDetail);
 
             if (take > 1)
                 wav.deleteFile();

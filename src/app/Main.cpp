@@ -127,6 +127,24 @@ public:
             return;
         }
 
+        // Uma troca de arquivos da atualização que foi interrompida (o PC desligou no meio, 24/12): a versão de antes
+        // volta inteira antes de qualquer arquivo da pasta abrir. Se o exe voltou a ser o antigo, quem roda aqui pode
+        // ser o novo que acabou de sair do lugar: abre o que voltou (com os mesmos argumentos) e sai.
+        if (args[0] != "--self-test")
+        {
+            const auto folder = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
+            const auto recovered = update::recoverInterrupted (folder);
+
+            if (recovered.exeChanged
+                && folder.getChildFile ("WHYNOT LAB.exe").startAsProcess (args.joinIntoString (" ") + " --esperar-pid=" + juce::String (Session::currentPid())))
+            {
+                quit();
+                return;
+            }
+
+            update::startupNotice() = recovered.message;
+        }
+
         // Atualização (Updater.h): o app antigo baixou e conferiu, fechou e reabriu este exe com --instalar-atualizacao.
         // A troca é aqui, antes de abrir o motor e o piano (nenhum arquivo da pasta aberto). Deu certo: abre o exe
         // novo e sai. Não deu: a pasta ficou como estava e esta versão abre normalmente, com o motivo no pé.

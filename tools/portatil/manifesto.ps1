@@ -77,7 +77,9 @@ foreach ($f in Get-ChildItem -LiteralPath $PastaApp -Recurse -File -Force | Sort
     $lista.Add([ordered] @{ caminho = $caminho; tamanho = $f.Length; sha256 = $sha; tag = $tag })
 }
 
-$manifesto = [ordered] @{ formato = 1; versao = $Versao; arquivos = $lista.ToArray() }
+# ordem: quando a release foi montada (segundos UTC). O app só troca por uma release de ordem maior: nunca volta para
+# uma mais velha, mesmo que ela seja marcada como a última no GitHub (Updater.h, isNewer).
+$manifesto = [ordered] @{ formato = 1; versao = $Versao; ordem = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); arquivos = $lista.ToArray() }
 $json = $manifesto | ConvertTo-Json -Depth 4
 [IO.File]::WriteAllText((Join-Path $PastaApp 'manifesto.json'), $json, (New-Object System.Text.UTF8Encoding $false))
 

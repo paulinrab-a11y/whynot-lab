@@ -1785,6 +1785,13 @@ void MainComponent::offerUpdate (const update::Plan& plan)
         return;
     }
 
+    // pasta sem permissão (Arquivos de Programas): avisa da versão nova e diz o caminho, sem um botão que falharia
+    if (plan.blocked.isNotEmpty())
+    {
+        statusBar.showNote ("Versão nova da WHYNOT LAB: "_t + plan.remote.version + ". Não dá para atualizar sozinho: "_t + plan.blocked);
+        return;
+    }
+
     const auto megabytes = juce::String (juce::jmax (0.1, (double) plan.bytes / (1024.0 * 1024.0)), 1) + " MB";
     statusBar.showNote ("Versão nova da WHYNOT LAB: "_t + plan.remote.version + " (" + megabytes + " para baixar). Os seus projetos não mudam."_t,
                         "Atualizar", [safe, plan] { if (safe != nullptr) safe->downloadUpdate (plan); });

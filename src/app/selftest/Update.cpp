@@ -6,13 +6,296 @@
 // - a troca leva o exe novo e não apaga nada: nem o que saiu da release (o piano, numa release sem ele), nem o que
 //   não é dela (projeto, atalhos);
 // - uma falha no meio da troca volta tudo como estava.
+// 24/12 (runRobustnessSelfTest): nunca volta para versão mais velha, duas janelas não atualizam juntas, o PC que
+// desliga no meio da troca tem volta na partida, disco cheio, rede caindo, arquivo baixado estragado, manifesto local
+// estragado e pasta sem permissão.
 
 #include "SelfTestKit.h"
 
 #include "../Updater.h"
 
+#include <atomic>
+#include <map>
+
 namespace whynot::selftest
 {
+
+namespace
+{
+using namespace update;
+
+/** Uma fonte que corta a conexão no meio de um arquivo (metade dos bytes e "fim"), menos no exe. */
+struct CuttingSource final : Source
+{
+    explicit CuttingSource (juce::File folder) : real (folderSource (folder)) {}
+
+    juce::Result fetchManifest (juce::String& json) override { return real->fetchManifest (json); }
+
+    juce::Result fetchFile (const Entry& e, juce::OutputStream& out, const std::function<bool (juce::int64)>& progress) override
+    {
+        ++fetches;
+
+        if (! cut || e.path == "WHYNOT LAB.exe")
+            return real->fetchFile (e, out, progress);
+
+        juce::MemoryOutputStream all;
+        const auto r = real->fetchFile (e, all, {});
+        out.write (all.getData(), all.getDataSize() / 2);
+        return r;
+    }
+
+    std::unique_ptr<Source> real;
+    int fetches = 0;
+    bool cut = true;
+};
+
+/** Segura a trava da pasta numa outra thread, como outra janela do app faria (a trava do Windows é por thread). */
+struct OtherWindow final : juce::Thread
+{
+    explicit OtherWindow (juce::File f) : juce::Thread ("outra janela"), app (std::move (f)) { startThread(); held.wait (5000); }
+    ~OtherWindow() override { done.signal(); stopThread (5000); }
+
+    void run() override
+    {
+        UpdateLock lock (app, 0);
+        locked = lock.locked();
+        held.signal();
+        done.wait (-1);
+    }
+
+    juce::File app;
+    juce::WaitableEvent held, done;
+    std::atomic<bool> locked { false };
+};
+
+/** A noite de 24/12: a atualização não pode deixar ninguém sem app. Cada bloco é um conserto, e falha sem ele. */
+void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::File& appDir, const juce::File& release)
+{
+    rep.section ("Atualização firme: versão mais velha, duas janelas, PC desligando, disco cheio, rede caindo, manifesto estragado, pasta sem permissão (24/12)"_t);
+
+    const auto made = root.getChildFile ("feitos-24-12");
+    auto put = [] (const juce::File& f, const juce::String& text)
+    {
+        f.getParentDirectory().createDirectory();
+        f.replaceWithText (text);
+        return f;
+    };
+    auto text = [&] (const juce::String& path) { return appDir.getChildFile (path).loadFileAsString(); };
+    auto localVersion = [&] { Manifest m; return readLocal (appDir, m).wasOk() ? m.version : juce::String(); };
+    auto staging = appDir.getChildFile (".atualizacao/baixando");
+
+    // cada release falsa daqui em diante: todos os arquivos publicados com o conteúdo, para o manifesto local estragado
+    // (que baixa tudo) também achar
+    std::map<juce::String, juce::String> contents;
+    contents["WHYNOT LAB.exe"] = text ("WHYNOT LAB.exe");
+    contents["Bibliotecas/p/a.txt"] = text ("Bibliotecas/p/a.txt");
+    contents["Bibliotecas/novo.txt"] = text ("Bibliotecas/novo.txt");
+
+    int serial = 0;
+    auto makeRelease = [&] (const juce::String& version, juce::int64 order, std::map<juce::String, juce::String> changes)
+    {
+        for (auto& [path, body] : changes)
+            contents[path] = body;
+
+        Manifest m { version, {}, order };
+
+        for (auto& [path, body] : contents)
+        {
+            const auto f = put (made.getChildFile (juce::String (++serial)), body);
+            Entry e { path, f.getSize(), sha256Of (f), version };
+            put (release.getChildFile (version).getChildFile (e.sha256), body);
+            m.files.push_back (e);
+        }
+
+        put (release.getChildFile ("manifesto.json"), toJson (m));
+        return m;
+    };
+
+    // 1) nunca volta para uma versão mais velha
+    {
+        auto v = [] (const char* version, juce::int64 order = 0) { return Manifest { version, {}, order }; };
+        rep.check (isNewer (v ("beta-2026-12-24b"), v ("beta-2026-12-24")) && ! isNewer (v ("beta-2026-12-24"), v ("beta-2026-12-24b")),
+                   "a beta-2026-12-24b é mais nova que a beta-2026-12-24, e não o contrário"_t);
+        rep.check (isNewer (v ("beta-2026-12-24"), v ("beta-2026-12-07")) && ! isNewer (v ("beta-2026-12-07"), v ("beta-2026-12-24")),
+                   "a beta-2026-12-24 é mais nova que a beta-2026-12-07, e não o contrário"_t);
+        rep.check (isNewer (v ("a", 200), v ("z", 100)) && ! isNewer (v ("z", 100), v ("a", 200)), "com ordem nas duas, vale a ordem, não o nome"_t);
+        rep.check (! isNewer (v ("zzz"), v ("a", 100)) && isNewer (v ("a", 100), v ("zzz")),
+                   "uma release sem ordem (antiga) nunca passa por cima de uma com ordem"_t);
+        rep.check (! isNewer (v ("x", 5), v ("x")) && ! isNewer (v ("x"), v ("x")), "a mesma versão não é nova"_t);
+
+        Manifest back;
+        const Manifest withOrder { "x", { { "WHYNOT LAB.exe", 1, juce::String::repeatedString ("a", 64), "x" } }, 1766600000 };
+        rep.check (parseManifest (toJson (withOrder), back).wasOk() && back.order == 1766600000, "a ordem vai e volta pelo manifesto"_t);
+        rep.check (parseManifest (toJson (withOrder).replace ("1766600000", "-3"), back).failed(), "manifesto com ordem inválida é recusado"_t);
+
+        Manifest older;
+        readLocal (appDir, older);
+        const auto before = text ("WHYNOT LAB.exe");
+        put (release.getChildFile ("manifesto.json"), toJson (Manifest { "v1", older.files, 0 }));
+        rep.check (runFromFolder (release, appDir) == 1 && text ("WHYNOT LAB.exe") == before && localVersion() == "v2",
+                   "a release mais velha (v1) marcada como a última não passa por cima da v2 (1)"_t);
+
+        put (staging.getChildFile ("manifesto.json"), toJson (Manifest { "v1", older.files, 0 }));
+        rep.check (installStaged (appDir).wasOk() && localVersion() == "v2" && ! staging.exists(),
+                   "um download mais velho que sobrou não é instalado, e sai"_t);
+    }
+
+    // 2) duas janelas: uma atualiza, a outra espera
+    {
+        const auto v4 = makeRelease ("v4", 400, { { "WHYNOT LAB.exe", "exe v4" } });
+        {
+            OtherWindow other (appDir);
+            rep.check (other.locked, "a outra janela pegou a trava da pasta"_t);
+            rep.check (runFromFolder (release, appDir) == 2 && text ("WHYNOT LAB.exe") == "exe v2" && localVersion() == "v2",
+                       "com outra janela atualizando, esta não baixa nem troca nada (2)"_t);
+        }
+
+        auto source = folderSource (release);
+        Manifest local;
+        readLocal (appDir, local);
+        rep.check (download (makePlan (local, v4, appDir), *source, appDir).wasOk(), "sozinha, a janela baixa a v4"_t);
+        {
+            OtherWindow other (appDir);
+            const auto r = installStaged (appDir);
+            rep.check (r.failed() && r.getErrorMessage().contains ("outra janela") && text ("WHYNOT LAB.exe") == "exe v2",
+                       "com outra janela no meio, a troca espera e desiste sem mexer em nada: "_t + r.getErrorMessage());
+        }
+        rep.check (installStaged (appDir).wasOk() && text ("WHYNOT LAB.exe") == "exe v4" && localVersion() == "v4",
+                   "com a outra janela fechada, a v4 entra"_t);
+        cleanup (appDir);
+    }
+
+    // 3) o PC desliga no meio da troca: a próxima partida põe a versão de antes de volta, inteira
+    {
+        const auto v5 = makeRelease ("v5", 500, { { "WHYNOT LAB.exe", "exe v5" }, { "Bibliotecas/novo.txt", "mudou na v5" }, { "so-na-v5.txt", "nova" } });
+        auto& hook = swapStepHookForTest();
+
+        for (auto* at : { "preparou Bibliotecas/novo.txt", "trocou WHYNOT LAB.exe", "trocou so-na-v5.txt", "manifesto" })
+        {
+            const juce::String stopAt (at);
+            Manifest local;
+            readLocal (appDir, local);
+            auto source = folderSource (release);
+            rep.check (download (makePlan (local, v5, appDir), *source, appDir).wasOk(), "baixou a v5"_t);
+            hook = [stopAt] (const juce::String& step) { return step == stopAt; };
+            const auto r = installStaged (appDir);
+            hook = nullptr;
+
+            const auto journal = appDir.getChildFile (".atualizacao/troca.txt");
+            rep.check (r.failed() && journal.existsAsFile(), "desligou depois de \""_t + stopAt + "\": o diário da troca ficou");
+
+            cleanup (appDir);   // a limpeza da partida não pode apagar a cópia antiga antes de ela voltar
+            const auto back = recoverInterrupted (appDir);
+            const bool exeWasSwapped = stopAt != "preparou Bibliotecas/novo.txt";
+            rep.check (back.message.isNotEmpty() && back.exeChanged == exeWasSwapped && ! journal.exists(),
+                       "desligou depois de \""_t + stopAt + "\": a partida desfez a troca" + (exeWasSwapped ? " e reabre o exe antigo" : ""));
+            rep.check (text ("WHYNOT LAB.exe") == "exe v4" && text ("Bibliotecas/novo.txt") == "chegou na v2" && ! appDir.getChildFile ("so-na-v5.txt").exists()
+                           && localVersion() == "v4" && appDir.findChildFiles (juce::File::findFiles, true, "*.wnl-novo").isEmpty(),
+                       "desligou depois de \""_t + stopAt + "\": a pasta é a v4 inteira de novo");
+        }
+
+        rep.check (recoverInterrupted (appDir).message.isEmpty(), "sem diário, a partida não desfaz nada"_t);
+        rep.check (runFromFolder (release, appDir) == 0 && text ("WHYNOT LAB.exe") == "exe v5" && text ("so-na-v5.txt") == "nova" && localVersion() == "v5",
+                   "depois de voltar, a v5 entra inteira"_t);
+        cleanup (appDir);
+    }
+
+    // 4) disco cheio: o download nem começa, e diz quanto precisa
+    {
+        Plan huge;
+        huge.remote = Manifest { "v99", {}, 9900 };
+
+        for (int i = 0; i < 3000; ++i)
+            huge.toDownload.push_back ({ "grande/" + juce::String (i), (juce::int64) 4 << 30, juce::String::repeatedString ("b", 64), "v99" });
+
+        auto source = folderSource (release);
+        const auto r = download (huge, *source, appDir);
+        rep.check (r.failed() && r.getErrorMessage().contains ("espaço") && staging.findChildFiles (juce::File::findFiles, false, "*.parcial").isEmpty()
+                       && text ("WHYNOT LAB.exe") == "exe v5",
+                   "sem espaço para 12 TB, o download para antes de começar: "_t + r.getErrorMessage());
+    }
+
+    // 5) a rede cai no meio: diz o que houve, guarda o que veio inteiro e, na volta, baixa só o resto
+    {
+        const auto v6 = makeRelease ("v6", 600, { { "WHYNOT LAB.exe", "exe v6" }, { "rede.txt", "um arquivo que a rede corta no meio" } });
+        Manifest local;
+        readLocal (appDir, local);
+        const auto plan = makePlan (local, v6, appDir);
+        CuttingSource source (release);
+        const auto r = download (plan, source, appDir);
+        rep.check (r.failed() && r.getErrorMessage().contains ("parou no meio") && text ("WHYNOT LAB.exe") == "exe v5"
+                       && staging.findChildFiles (juce::File::findFiles, false, "*.parcial").isEmpty(),
+                   "a conexão que cai no meio é dita como tal, e nada da pasta do app muda: "_t + r.getErrorMessage());
+
+        source.cut = false;
+        source.fetches = 0;
+        rep.check (download (plan, source, appDir).wasOk() && source.fetches == 1, "na volta da rede, só o arquivo cortado é baixado de novo"_t);
+
+        // 6) um arquivo baixado que estragou no disco antes da troca: a troca recusa, e o download o pede de novo
+        Entry exe;
+        for (auto& e : v6.files)
+            if (e.path == "WHYNOT LAB.exe")
+                exe = e;
+
+        staging.getChildFile (exe.sha256).replaceWithText ("exe vX");
+        rep.check (installStaged (appDir).failed() && text ("WHYNOT LAB.exe") == "exe v5", "o exe baixado que estragou no disco não é instalado"_t);
+        source.fetches = 0;
+        rep.check (download (plan, source, appDir).wasOk() && source.fetches == 1 && installStaged (appDir).wasOk() && text ("WHYNOT LAB.exe") == "exe v6",
+                   "baixado de novo só ele, a v6 entra"_t);
+        cleanup (appDir);
+    }
+
+    // 7) o manifesto ao lado do exe estragou: em vez de nunca mais atualizar, baixa e confere tudo
+    {
+        makeRelease ("v7", 700, { { "WHYNOT LAB.exe", "exe v7" } });
+        localManifestFile (appDir).replaceWithText ("{ estragado");
+        rep.check (runFromFolder (release, appDir) == 0 && text ("WHYNOT LAB.exe") == "exe v7" && localVersion() == "v7"
+                       && text ("Bibliotecas/p/a.txt") == contents["Bibliotecas/p/a.txt"],
+                   "com o manifesto local estragado, a v7 vem inteira e o manifesto volta a valer"_t);
+        cleanup (appDir);
+    }
+
+   #if JUCE_WINDOWS
+    // 8) pasta sem permissão de gravação: a conferência sabe antes, e a troca não deixa nada pela metade
+    {
+        makeRelease ("v8", 800, { { "WHYNOT LAB.exe", "exe v8" } });
+        rep.check (folderAcceptsWrites (appDir), "a pasta de teste aceita gravação"_t);
+
+        auto icacls = [&] (const juce::String& how, const juce::String& rule)
+        {
+            juce::StringArray command;
+            command.add ("icacls");
+            command.add (appDir.getFullPathName());
+            command.add (how);
+            command.add (rule);
+            juce::ChildProcess p;
+            return p.start (command) && p.waitForProcessToFinish (20000) && p.getExitCode() == 0;
+        };
+
+        // Todos (S-1-1-0) sem criar arquivo na pasta do app (só nela: .atualizacao, dentro, continua aceitando)
+        if (icacls ("/deny", "*S-1-1-0:(W)"))
+        {
+            const bool writable = folderAcceptsWrites (appDir);
+            const int code = runFromFolder (release, appDir);
+            icacls ("/remove:d", "*S-1-1-0");
+            rep.check (! writable, "sem permissão, a conferência já sabe que não dá para atualizar sozinho"_t);
+            rep.check (code == 2 && text ("WHYNOT LAB.exe") == "exe v7" && localVersion() == "v7"
+                           && appDir.findChildFiles (juce::File::findFiles, true, "*.wnl-novo").isEmpty()
+                           && ! appDir.getChildFile (".atualizacao/troca.txt").exists(),
+                       "sem permissão, a troca para antes de mexer e a v7 continua inteira (2)"_t);
+        }
+        else
+        {
+            rep.check (false, "não deu para tirar a permissão da pasta de teste (icacls)"_t);
+        }
+
+        rep.check (folderAcceptsWrites (appDir) && runFromFolder (release, appDir) == 0 && text ("WHYNOT LAB.exe") == "exe v8",
+                   "com a permissão de volta, a v8 entra"_t);
+    }
+   #endif
+}
+} // namespace
+
 
 void runUpdateSelfTest (SelfTestContext& ctx)
 {
@@ -162,6 +445,7 @@ void runUpdateSelfTest (SelfTestContext& ctx)
     rep.check (githubFileUrl (v2.files[0]) == "https://github.com/paulinrab-a11y/whynot-lab/releases/download/v2/" + v2.files[0].sha256,
                "o endereço do arquivo é sempre o das Releases do projeto, em HTTPS"_t);
 
+    runRobustnessSelfTest (rep, root, appDir, release);
     root.deleteRecursively();
 }
 

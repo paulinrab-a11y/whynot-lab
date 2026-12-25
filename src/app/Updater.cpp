@@ -37,6 +37,23 @@ bool isWindowsReserved (const juce::String& part)
 
 juce::File workFolder (const juce::File& app)    { return app.getChildFile (workFolderName); }
 juce::File stagingFolder (const juce::File& app) { return workFolder (app).getChildFile ("baixando"); }
+juce::File journalFile (const juce::File& app)   { return workFolder (app).getChildFile ("troca.txt"); }
+juce::File newBeside (const juce::File& place)   { return place.getSiblingFile (place.getFileName() + ".wnl-novo"); }
+
+juce::String otherWindowMessage() { return "outra janela do WHYNOT LAB está atualizando esta pasta agora; espere ela terminar"_t; }
+
+/** Grava e manda para o disco (FlushFileBuffers) antes de seguir: o diário tem de sobreviver a um desligamento. */
+bool writeDurably (const juce::File& f, const juce::String& text)
+{
+    f.deleteFile();
+    juce::FileOutputStream out (f);
+
+    if (! out.openedOk() || ! out.writeText (text, false, false, "\n"))
+        return false;
+
+    out.flush();
+    return out.getStatus().wasOk();
+}
 
 juce::File target (const juce::File& app, const juce::String& path)
 {
@@ -244,8 +261,31 @@ juce::Result parseManifest (const juce::String& json, Manifest& out)
     if (! hasExe)
         return juce::Result::fail ("o manifesto não tem o WHYNOT LAB.exe"_t);
 
+    const auto& order = root["ordem"];
+
+    if (! order.isVoid() && (! (order.isInt() || order.isInt64()) || (juce::int64) order <= 0))
+        return juce::Result::fail ("ordem inválida no manifesto"_t);
+
+    m.order = order.isVoid() ? 0 : (juce::int64) order;
     out = std::move (m);
     return juce::Result::ok();
+}
+
+bool isNewer (const Manifest& remote, const Manifest& local)
+{
+    if (remote.version == local.version)
+        return false;
+
+    if (local.version.isEmpty())
+        return true;
+
+    if (remote.order > 0 && local.order > 0)
+        return remote.order > local.order;
+
+    if (remote.order > 0 || local.order > 0)
+        return remote.order > 0;
+
+    return remote.version.compareNatural (local.version) > 0;
 }
 
 juce::String toJson (const Manifest& m)
@@ -265,6 +305,10 @@ juce::String toJson (const Manifest& m)
     auto* root = new juce::DynamicObject();
     root->setProperty ("formato", 1);
     root->setProperty ("versao", m.version);
+
+    if (m.order > 0)
+        root->setProperty ("ordem", m.order);
+
     root->setProperty ("arquivos", files);
     return juce::JSON::toString (juce::var (root));
 }
@@ -278,7 +322,33 @@ juce::Result readLocal (const juce::File& appFolder, Manifest& out)
     if (! f.existsAsFile())
         return juce::Result::fail ("esta cópia do app não veio de uma release (não tem o manifesto.json ao lado do exe)"_t);
 
-    return parseManifest (f.loadFileAsString(), out);
+    if (parseManifest (f.loadFileAsString(), out).failed())
+        out = {};   // estragado: a próxima atualização baixa e confere tudo
+
+    return juce::Result::ok();
+}
+
+UpdateLock::UpdateLock (const juce::File& appFolder, int waitMs)
+    : lock ("WHYNOT-LAB-atualizacao-" + juce::String::toHexString (appFolder.getFullPathName().toLowerCase().hashCode64()))
+{
+    ok = lock.enter (waitMs);
+}
+
+UpdateLock::~UpdateLock()
+{
+    if (ok)
+        lock.exit();
+}
+
+bool folderAcceptsWrites (const juce::File& appFolder)
+{
+    // criar ao lado do exe e renomear de lá para a pasta de trabalho: as duas coisas que a troca faz
+    const auto probe = appFolder.getChildFile (".wnl-teste-de-gravacao");
+    const auto moved = workFolder (appFolder).getChildFile ("teste-de-gravacao");
+    const bool ok = workFolder (appFolder).createDirectory() && probe.replaceWithText ("ok") && probe.moveFileTo (moved);
+    probe.deleteFile();
+    moved.deleteFile();
+    return ok;
 }
 
 std::unique_ptr<Source> githubSource()                          { return std::make_unique<GithubSource>(); }
@@ -323,9 +393,26 @@ juce::Result download (const Plan& plan, Source& source, const juce::File& appFo
                        const std::function<bool (juce::int64, juce::int64)>& progress)
 {
     const auto staging = stagingFolder (appFolder);
+    UpdateLock lock (appFolder, 0);
+
+    if (! lock.locked())
+        return juce::Result::fail (otherWindowMessage());
 
     if (! staging.createDirectory())
         return juce::Result::fail ("não deu para criar "_t + staging.getFullPathName() + " (a pasta do app aceita gravação?)");
+
+    // disco cheio: avisa antes de baixar, com folga para o manifesto e o diário da troca
+    juce::int64 missing = 0;
+
+    for (auto& e : plan.toDownload)
+        if (const auto f = staging.getChildFile (e.sha256); ! (f.existsAsFile() && f.getSize() == e.size))
+            missing += e.size;
+
+    const auto needed = missing + ((juce::int64) 64 << 20);
+
+    if (const auto freeBytes = staging.getBytesFreeOnVolume(); missing > 0 && freeBytes > 0 && freeBytes < needed)
+        return juce::Result::fail ("falta espaço no disco: a atualização precisa de "_t + juce::String (needed >> 20) + " MB livres onde o app está ("
+                                   + juce::String (freeBytes >> 20) + " MB livres)");
 
     juce::int64 done = 0;
 
@@ -358,6 +445,9 @@ juce::Result download (const Plan& plan, Source& source, const juce::File& appFo
                 r = out.getStatus();
         }
 
+        if (r.wasOk() && partial.getSize() < e.size)
+            r = juce::Result::fail ("o download parou no meio (a conexão caiu?). O que já veio inteiro fica guardado: tente de novo"_t);
+
         if (r.wasOk() && partial.getSize() != e.size)
             r = juce::Result::fail ("o tamanho de "_t + e.path + " não bate com o manifesto");
 
@@ -386,6 +476,57 @@ juce::Result download (const Plan& plan, Source& source, const juce::File& appFo
     return juce::Result::ok();
 }
 
+namespace
+{
+/** Desfaz uma troca pelas linhas do diário ("1|caminho": havia arquivo antes; "0|caminho": é novo). O que entrou
+    sai (renomeado para a cópia antiga: o exe que está rodando pode ser renomeado, não apagado) e o que saiu volta.
+    true = tudo voltou. */
+bool undoSwap (const juce::File& app, const juce::File& backup, const juce::StringArray& lines, bool& exeChanged)
+{
+    bool allBack = true;
+
+    for (auto& line : lines)
+    {
+        const bool existed = line.startsWith ("1|");
+        const auto path = line.fromFirstOccurrenceOf ("|", false, false);
+        const auto place = target (app, path);
+
+        if (place == juce::File() || path.contains (".."))
+            continue;
+
+        const auto saved = backup.getChildFile (path);
+        newBeside (place).deleteFile();
+
+        if (existed && ! saved.existsAsFile())
+            continue;   // ainda não tinha saído do lugar
+
+        if (place.existsAsFile())
+        {
+            const auto away = backup.getChildFile ("descartado").getChildFile (path);
+
+            if (! away.getParentDirectory().createDirectory() || ! place.moveFileTo (away))
+                place.deleteFile();
+
+            exeChanged = exeChanged || path == exeName;
+        }
+
+        if (existed && ! saved.moveFileTo (place))
+            allBack = false;
+
+        allBack = allBack && (existed || ! place.exists());
+    }
+
+    localManifestFile (app).getSiblingFile ("manifesto.json.novo").deleteFile();
+    return allBack;
+}
+} // namespace
+
+std::function<bool (const juce::String&)>& swapStepHookForTest()
+{
+    static std::function<bool (const juce::String&)> hook;
+    return hook;
+}
+
 juce::Result install (const Plan& plan, const juce::File& appFolder)
 {
     const auto staging = stagingFolder (appFolder);
@@ -402,69 +543,90 @@ juce::Result install (const Plan& plan, const juce::File& appFolder)
             return juce::Result::fail (e.path + " não está baixado e conferido; baixe de novo"_t);
     }
 
-    const auto backup = workFolder (appFolder).getChildFile ("antigo-" + juce::String (juce::Time::currentTimeMillis()));
+    const auto manifest = localManifestFile (appFolder);
+    const auto backupName = "antigo-" + juce::String (juce::Time::currentTimeMillis());
+    const auto backup = workFolder (appFolder).getChildFile (backupName);
+    const auto journal = journalFile (appFolder);
+    auto& stop = swapStepHookForTest();
 
-    struct Step { juce::File place, saved; };
-    std::vector<Step> steps;
+    // o diário vai para o disco antes de qualquer arquivo mudar: com ele, um desligamento no meio tem volta
+    juce::StringArray lines;
 
-    auto rollback = [&steps]
+    for (auto& e : plan.toDownload)
+        lines.add ((target (appFolder, e.path).existsAsFile() ? "1|" : "0|") + e.path);
+
+    lines.add ((manifest.existsAsFile() ? "1|" : "0|") + juce::String ("manifesto.json"));
+
+    if (! backup.createDirectory() || ! writeDurably (journal, backupName + "\n" + lines.joinIntoString ("\n") + "\nfim\n"))
     {
-        for (auto it = steps.rbegin(); it != steps.rend(); ++it)
-        {
-            it->place.deleteFile();
-
-            if (it->saved != juce::File())
-                it->saved.moveFileTo (it->place);
-        }
-    };
-
-    // tira o arquivo do lugar (o exe que está rodando pode ser renomeado no Windows, só não apagado)
-    auto moveAside = [&] (const juce::File& place, const juce::String& path) -> bool
-    {
-        Step s { place, {} };
-
-        if (place.exists())
-        {
-            s.saved = backup.getChildFile (path);
-
-            if (! s.saved.getParentDirectory().createDirectory() || ! place.moveFileTo (s.saved))
-                return false;
-        }
-
-        steps.push_back (s);
-        return true;
-    };
+        journal.deleteFile();
+        return juce::Result::fail ("não deu para gravar em "_t + workFolder (appFolder).getFullPathName() + ". Nada mudou: a versão de antes continua aí.");
+    }
 
     auto fail = [&] (const juce::String& why)
     {
-        rollback();
+        bool exeChanged = false;
+
+        if (undoSwap (appFolder, backup, lines, exeChanged))
+            journal.deleteFile();   // senão o diário fica e a próxima partida tenta desfazer de novo
+
         return juce::Result::fail (why + ". Nada mudou: a versão de antes continua aí."_t);
     };
+
+    // 1) cada arquivo novo para o lado do seu lugar (o lento: disco cheio ou pasta sem permissão param aqui, com a
+    //    pasta do app intacta). Movido do que foi baixado (mesmo disco, sem cópia), copiado se o mesmo conteúdo
+    //    vai para mais de um caminho.
+    std::map<juce::String, int> uses;
+
+    for (auto& e : plan.toDownload)
+        ++uses[e.sha256];
 
     for (auto& e : plan.toDownload)
     {
         const auto place = target (appFolder, e.path);
+        const auto fresh = newBeside (place);
+        const auto staged = staging.getChildFile (e.sha256);
+        const bool lastUse = --uses[e.sha256] == 0;
 
-        if (! moveAside (place, e.path))
+        if (place.isDirectory() || ! place.getParentDirectory().createDirectory()
+            || ! (lastUse ? staged.moveFileTo (fresh) : staged.copyFileTo (fresh)) || fresh.getSize() != e.size)
+            return fail ("não deu para preparar "_t + e.path + " (falta espaço ou a pasta não aceita gravação?)");
+
+        if (stop && stop ("preparou " + e.path))
+            return juce::Result::fail ("interrompido"_t);
+    }
+
+    // 2) só renomeações: o antigo sai, o novo entra
+    for (auto& e : plan.toDownload)
+    {
+        const auto place = target (appFolder, e.path);
+        const auto saved = backup.getChildFile (e.path);
+
+        if (place.existsAsFile() && (! saved.getParentDirectory().createDirectory() || ! place.moveFileTo (saved)))
             return fail ("não deu para tirar "_t + e.path + " do lugar (o arquivo está aberto em outro programa?)");
 
-        if (! place.getParentDirectory().createDirectory() || ! staging.getChildFile (e.sha256).copyFileTo (place)
-            || place.getSize() != e.size)
+        if (! newBeside (place).moveFileTo (place))
             return fail ("não deu para pôr "_t + e.path + " no lugar");
+
+        if (stop && stop ("trocou " + e.path))
+            return juce::Result::fail ("interrompido"_t);
     }
 
-    // o manifesto por último: se algo acima falhou, ele continua dizendo a versão antiga
-    const auto manifest = localManifestFile (appFolder);
-    const auto fresh = manifest.getSiblingFile ("manifesto.json.novo");
+    // 3) o manifesto: até aqui ele dizia a versão antiga
+    const auto freshManifest = manifest.getSiblingFile ("manifesto.json.novo");
 
-    if (! fresh.replaceWithText (toJson (plan.remote)))
+    if (! writeDurably (freshManifest, toJson (plan.remote)))
         return fail ("não deu para gravar o manifesto novo"_t);
 
-    if (! moveAside (manifest, "manifesto.json") || ! fresh.moveFileTo (manifest))
-    {
-        fresh.deleteFile();
+    if ((manifest.existsAsFile() && ! manifest.moveFileTo (backup.getChildFile ("manifesto.json"))) || ! freshManifest.moveFileTo (manifest))
         return fail ("não deu para trocar o manifesto"_t);
-    }
+
+    if (stop && stop ("manifesto"))
+        return juce::Result::fail ("interrompido"_t);
+
+    // 4) sem o diário, a troca vale
+    if (! journal.deleteFile())
+        return fail ("não deu para fechar o diário da troca"_t);
 
     staging.deleteRecursively();
     return juce::Result::ok();
@@ -478,6 +640,12 @@ juce::Result installStaged (const juce::File& appFolder)
     if (! staged.existsAsFile())
         return juce::Result::fail ("não há atualização baixada"_t);
 
+    // a janela antiga já fechou; outra janela pode estar baixando ou trocando: espera um pouco
+    UpdateLock lock (appFolder, 3000);
+
+    if (! lock.locked())
+        return juce::Result::fail (otherWindowMessage());
+
     auto r = readLocal (appFolder, local);
 
     if (r.wasOk())
@@ -486,10 +654,55 @@ juce::Result installStaged (const juce::File& appFolder)
     if (r.failed())
         return r;
 
-    if (remote.version == local.version)
-        return juce::Result::ok();   // já instalada (o app foi reaberto duas vezes)
+    // já instalada (o app foi reaberto duas vezes) ou mais velha que a instalada (sobrou de antes): nada a trocar
+    if (! isNewer (remote, local))
+    {
+        if (remote.version != local.version)
+            stagingFolder (appFolder).deleteRecursively();
+
+        return juce::Result::ok();
+    }
 
     return install (makePlan (local, remote, appFolder), appFolder);
+}
+
+Recovery recoverInterrupted (const juce::File& appFolder)
+{
+    Recovery result;
+    const auto journal = journalFile (appFolder);
+
+    if (! journal.existsAsFile())
+        return result;
+
+    UpdateLock lock (appFolder, 0);
+
+    if (! lock.locked())
+        return result;   // outra janela está no meio da troca: o diário é dela
+
+    juce::StringArray lines;
+    journal.readLines (lines);
+    lines.removeEmptyStrings();
+
+    // sem o "fim", o diário não terminou de ser gravado: nenhum arquivo tinha mudado ainda
+    if (lines.size() < 3 || lines[lines.size() - 1] != "fim" || ! lines[0].startsWith ("antigo-") || lines[0].containsAnyOf ("/\\."))
+    {
+        journal.deleteFile();
+        return result;
+    }
+
+    const auto backup = workFolder (appFolder).getChildFile (lines[0]);
+    lines.removeRange (lines.size() - 1, 1);
+    lines.remove (0);
+
+    if (! undoSwap (appFolder, backup, lines, result.exeChanged))
+    {
+        result.message = "Uma atualização foi interrompida no meio e nem tudo voltou ainda; feche e abra o app de novo."_t;
+        return result;
+    }
+
+    journal.deleteFile();
+    result.message = "Uma atualização foi interrompida no meio (o PC desligou?). A versão de antes voltou inteira; dá para atualizar de novo."_t;
+    return result;
 }
 
 juce::String& startupNotice()
@@ -500,6 +713,9 @@ juce::String& startupNotice()
 
 void cleanup (const juce::File& appFolder)
 {
+    if (journalFile (appFolder).exists())
+        return;   // a cópia antiga é o que a recoverInterrupted põe de volta
+
     for (auto& d : workFolder (appFolder).findChildFiles (juce::File::findDirectories, false, "antigo-*"))
         d.deleteRecursively();   // falha (o exe antigo ainda fechando) fica para a próxima partida
 }
@@ -558,12 +774,16 @@ void Checker::check (std::function<void (const Found&)> done)
             else
             {
                 f.ok = true;
-                f.available = remote.version != local.version;
+                f.available = isNewer (remote, local);
                 f.message = f.available ? "Versão nova: "_t + remote.version
                                         : "A WHYNOT LAB está atualizada ("_t + local.version + ").";
 
                 if (f.available)
                     f.plan = makePlan (local, remote, appFolder);
+
+                if (f.available && ! folderAcceptsWrites (appFolder))
+                    f.plan.blocked = "a pasta do app não aceita gravação ("_t + appFolder.getFullPathName()
+                                   + "). Baixe o zip novo na página do projeto, ou ponha o app numa pasta sua (Documentos, por exemplo).";
             }
         }
 
@@ -623,7 +843,7 @@ int runFromFolder (const juce::File& releaseFolder, const juce::File& appFolder)
         return 2;
     }
 
-    if (remote.version == local.version)
+    if (! isNewer (remote, local))
         return 1;
 
     const auto plan = makePlan (local, remote, appFolder);

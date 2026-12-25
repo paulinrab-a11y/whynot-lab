@@ -178,6 +178,16 @@ Desde 05/12 o app confere, uns segundos depois de abrir e em **Arquivo > Ajuda >
 
 **O que o app confere.** Só baixa por HTTPS de `github.com/paulinrab-a11y/whynot-lab/releases/` (o manifesto não traz endereço: o app monta a partir da tag e do sha256). Recusa o manifesto inteiro se um caminho sair da pasta do app (`..`, unidade, barra invertida, a pasta `.atualizacao`). Confere tamanho e SHA-256 de cada arquivo ao baixar e de novo antes de trocar; o exe só abre depois disso. A troca guarda o arquivo antigo em `.atualizacao\antigo-*` e desfaz tudo se algo falhar; a cópia antiga sai na partida seguinte. Projetos (`Músicas\WHYNOT LAB`) e configurações (`%APPDATA%\WHYNOT LAB`) ficam fora da pasta do app e nunca entram. Arquivo que sai do manifesto não é apagado (a release do CI vem sem o piano).
 
+**O que não deixa ninguém sem app (24/12).**
+- **Nunca volta versão.** O manifesto traz `ordem` (segundos UTC da montagem), e o app só troca por uma release de ordem maior. Releases sem o campo (até a beta-2026-12-24b) se comparam pelo nome da tag (`beta-2026-12-24b` > `beta-2026-12-24`).
+- **PC desligando no meio.** Antes de mexer, a troca grava `.atualizacao\troca.txt` no disco. Os arquivos novos vão primeiro para o lado do lugar (`*.wnl-novo`); depois a troca é só de nomes, e o diário sai no fim. Se ele sobrar, a próxima partida põe a versão de antes de volta, inteira, antes de abrir qualquer coisa.
+- **Duas janelas.** Uma trava do Windows por pasta não deixa duas janelas baixarem ou trocarem juntas.
+- **Disco cheio.** O download confere o espaço antes de começar e diz quantos MB faltam.
+- **Rede caindo.** O erro diz que a conexão caiu. O que já veio inteiro fica, e a próxima tentativa baixa só o resto.
+- **Manifesto local estragado.** Em vez de nunca mais atualizar, o app baixa e confere a pasta inteira.
+- **Pasta sem permissão** (Arquivos de Programas). O aviso da versão nova diz para baixar o zip, sem um botão que falharia.
+- **Ressalva.** A troca roda com o código da versão **instalada**. Estas proteções só valem a partir da troca feita por uma versão que já as tem; a ida da 24 para a 24b ainda usa o código antigo.
+
 **Sem assinatura digital, a confiança é o HTTPS do GitHub e a conta do dono.** O manifesto prova que o arquivo baixado é o que a release publicou, não quem publicou: quem conseguir publicar uma release no repositório (conta ou token do dono comprometidos) consegue mandar um exe para todos. Com o certificado da SignPath (seção 2f), o próximo passo é o app conferir, antes de abrir o exe novo, a assinatura Authenticode dele (`WinVerifyTrust`) e o nome do assinante. Aí uma release adulterada sem a chave de assinatura não instala, mesmo com o GitHub comprometido.
 
 **Testar sem publicar.** `"WHYNOT LAB.exe" --atualizar-de <pasta>` instala de uma release falsa numa pasta (`<pasta>\manifesto.json` e `<pasta>\<tag>\<sha256>`), sem janela e sem rede; o código de saída é 0 (instalou), 1 (nada a fazer) ou 2 (erro, nada mudou). O autoteste faz o mesmo com arquivos pequenos (seção "Atualização automática").

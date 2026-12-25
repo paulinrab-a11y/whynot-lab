@@ -80,42 +80,17 @@ bool anyOpening (te::Edit& edit)
     return opening;
 }
 
-juce::String isolatedNotOpen (te::Edit& edit, const PluginCatalog* catalog)
-{
-    juce::String message;
-    forEachPlugin (edit, [&] (te::Plugin* p)
-    {
-        auto* ext = dynamic_cast<te::ExternalPlugin*> (p);
-
-        if (message.isNotEmpty() || ext == nullptr || catalog == nullptr || ! p->isEnabled())
-            return;   // em bypass ele não toca: não há o que cancelar
-
-        const auto file = ext->desc.fileOrIdentifier;
-
-        if (! catalog->isIsolated (file) || catalog->blockReason (file).isNotEmpty())
-            return;   // bloqueado: o aviso é outro
-
-        bool known = false;
-
-        for (auto& d : catalog->getTypes())
-            known = known || d.fileOrIdentifier == file;
-
-        auto* iso = dynamic_cast<IsolatedPluginInstance*> (instanceOf (p));
-
-        if (known && (iso == nullptr || iso->health() != IsolatedPluginInstance::Health::running))
-            message = "O plugin "_t + ext->desc.name + " não abriu no processo isolado: o export foi cancelado."_t;
-    });
-    return message;
-}
-
-juce::String stoppedIsolated (te::Edit& edit)
+juce::String firstIsolatedNotOpen (te::Edit& edit, const PluginCatalog* catalog)
 {
     juce::String name;
     forEachPlugin (edit, [&] (te::Plugin* p)
     {
-        if (auto* iso = dynamic_cast<IsolatedPluginInstance*> (instanceOf (p)); iso != nullptr && name.isEmpty() && p->isEnabled()
-            && iso->health() != IsolatedPluginInstance::Health::running)
-            name = iso->getName();
+        auto* ext = dynamic_cast<te::ExternalPlugin*> (p);
+        auto* iso = dynamic_cast<IsolatedPluginInstance*> (instanceOf (p));
+
+        if (name.isEmpty() && ext != nullptr && catalog != nullptr && catalog->isIsolated (ext->desc.fileOrIdentifier)
+            && (! isOpen (p) || (iso != nullptr && iso->health() == IsolatedPluginInstance::Health::loading)))
+            name = ext->desc.name;
     });
     return name;
 }

@@ -188,9 +188,10 @@ int main()
     auto base = defaultValues();
     base[(size_t) P::env (0, eSustain)] = 80.0f;
     const auto off = with (base, { { P::dlyOn, 0.0f }, { P::revOn, 0.0f } });
-    const auto both = with (base, { { P::dlyOn, 1.0f }, { P::dlyMix, 40.0f }, { P::dlyFb, 50.0f },
-                                    { P::revOn, 1.0f }, { P::revMix, 40.0f }, { P::revDecay, 3.0f } });
-    const auto delayOnly = with (both, { { P::revOn, 0.0f } });
+    // Os parâmetros de cada efeito mudam junto com o "ligado", nunca com ele desligado: aí o som sai igual ao de
+    // antes. Mexer com ele desligado e depois ligar é o único caso diferente (abaixo, só informado).
+    const auto delayOnly = with (off, { { P::dlyOn, 1.0f }, { P::dlyMix, 40.0f }, { P::dlyFb, 50.0f } });
+    const auto both = with (delayOnly, { { P::revOn, 1.0f }, { P::revMix, 40.0f }, { P::revDecay, 3.0f } });
 
     scene ("desligados (o padrão)", 48000.0, off, {}, 120, true);
     scene ("ligados desde o começo", 48000.0, both, {});
@@ -205,6 +206,16 @@ int main()
                { { 60, wet->values }, { 140, plain->values } });
     else
         CHECK (false, "achar um preset sem delay e reverb e outro com os dois");
+
+    // Mexer no mix e no decay do reverb com ele desligado e só depois ligar: antes, o reverb deslizava dos valores
+    // da montagem para os novos (~20 ms); agora ele nasce com os novos. Melhor, mas não igual: só informa.
+    {
+        const auto tweakedOff = with (delayOnly, { { P::revMix, 40.0f }, { P::revDecay, 3.0f } });
+        const std::vector<Change> changes { { 30, tweakedOff }, { 70, both } };
+        const float diff = maxDiff (play (true, 48000.0, off, changes, 200), play (false, 48000.0, off, changes, 200));
+        std::printf ("  (informativo) mexer no reverb desligado e depois ligar: diferença máxima %g para o de antes (sem o deslize)\n",
+                     (double) diff);
+    }
 
     // troca de taxa com o áudio parado: os efeitos ligados ganham memória na taxa nova
     scene ("ligados, 44,1 para 96 kHz", 44100.0, both, { { 80, {}, 96000.0 } }, 220);

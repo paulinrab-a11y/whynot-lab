@@ -66,6 +66,25 @@ namespace
         return times.empty() ? 0.0 : times[times.size() / 2];
     }
 
+    /** Como a de cima, mas só f conta: antes e depois preparam e desfazem cada execução, fora da conta. */
+    template <typename B, typename F, typename A>
+    double medianMs (int n, B&& before, F&& f, A&& after)
+    {
+        std::vector<double> times;
+
+        for (int i = 0; i < n; ++i)
+        {
+            before (i);
+            const auto t0 = nowMs();
+            f (i);
+            times.push_back (nowMs() - t0);
+            after (i);
+        }
+
+        std::sort (times.begin(), times.end());
+        return times[times.size() / 2];
+    }
+
     juce::String ms (double v)   { return juce::String (v, v < 10.0 ? 2 : 1) + " ms"; }
 
     void pump (int milliseconds)   { juce::MessageManager::getInstance()->runDispatchLoopUntil (milliseconds); }
@@ -848,6 +867,78 @@ namespace
         rep.check (resize.total() <= budget, line ("esticar as 2048:", resize));
         rep.check (velocity.total() <= budget, line ("força na raia:", velocity));
         rep.check (playhead.total() <= budget, line ("agulha andando:", playhead));
+
+        // a 100, 125 e 150% (25/12): a grade pintada na escala (o sujo de cada passo) e o soltar do arrasto (R4, com a
+        // pintura que ele pede). Só relatório: o que passar de 8 ms por quadro ou de 50 ms por ação vira conserto
+        {
+            juce::Image scaled;
+            auto paintAt = [&] (float s, juce::Rectangle<int> area)
+            {
+                area = area.getIntersection (grid.getLocalBounds());
+                const int w = juce::roundToInt ((float) grid.getWidth() * s), h = juce::roundToInt ((float) grid.getHeight() * s);
+
+                if (scaled.getWidth() != w || scaled.getHeight() != h)
+                    scaled = juce::Image (juce::Image::ARGB, w, h, true, juce::SoftwareImageType());
+
+                juce::Graphics g (scaled);
+                g.addTransform (juce::AffineTransform::scale (s));
+                g.reduceClipRegion (area);
+                grid.paintEntireComponent (g, true);
+            };
+            auto paintDirtyAt = [&] (float s)
+            {
+                paintAt (s, grid.lastDirtyArea().isEmpty() ? grid.getLocalBounds() : grid.lastDirtyArea());
+                grid.clearDirtyArea();
+            };
+            auto stepAt = [&] (float s, int n, const std::function<void (int)>& step)
+            {
+                return medianMs (n, [&] (int i) { grid.clearDirtyArea(); step (i); paintDirtyAt (s); });
+            };
+            auto mark = [] (double v, double goal) { return ms (v) + (v > goal ? " (ACIMA DA META)" : ""); };
+            juce::StringArray rows;
+
+            for (const float s : { 1.0f, 1.25f, 1.5f })
+            {
+                paintAt (s, grid.getLocalBounds());
+                const double whole = medianMs (5, [&] (int) { paintAt (s, grid.getLocalBounds()); });
+                const double sc = stepAt (s, 10, [&] (int i) { grid.mouseWheelMove (mouseAt (middle), wheel (i % 2 == 0 ? -0.14f : 0.14f)); });
+                const double zm = stepAt (s, 10, [&] (int i) { grid.mouseWheelMove (mouseAt (middle, juce::ModifierKeys::ctrlModifier), wheel (i % 2 == 0 ? 0.14f : -0.14f)); });
+                const auto grabNow = [&]
+                {
+                    auto n0 = first;
+                    for (auto& n : notesNow()) if (n.id == first.id) n0 = n;
+                    return grid.pointAt (n0.start + n0.length * 0.4, n0.key);
+                };
+                auto at = grabNow();
+                auto before = notesNow();
+                grid.mouseDown (mouseAt (at));
+                const double mv = stepAt (s, 9, [&] (int i) { grid.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -rowPx * (float) (i % 4 + 1)), juce::ModifierKeys::altModifier)); });
+                grid.mouseUp (mouseAt (at));
+                pump (10);
+                undoIfChanged (before);
+                // o soltar: um arrasto curto, e o tempo do mouseUp com a pintura do que ele sujou
+                const double up = medianMs (5, [&] (int)
+                {
+                    at = grabNow();
+                    before = notesNow();
+                    grid.mouseDown (mouseAt (at));
+                    grid.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -2.0f * rowPx), juce::ModifierKeys::altModifier));
+                    grid.clearDirtyArea();
+                }, [&] (int)
+                {
+                    grid.mouseUp (mouseAt (at + juce::Point<float> (0.0f, -2.0f * rowPx)));
+                    paintDirtyAt (s);
+                }, [&] (int)
+                {
+                    pump (10);
+                    undoIfChanged (before);
+                });
+                rows.add (juce::String (juce::roundToInt (s * 100.0f)) + "%: grade inteira " + mark (whole, 50.0) + ", rolar " + mark (sc, 8.0) + ", zoom " + mark (zm, 8.0)
+                          + ", arrastar as 2048 " + mark (mv, 8.0) + ", soltar o arrasto " + mark (up, 50.0));
+            }
+
+            rep.check (true, "piano roll por escala (o que o app pinta; metas 8 ms por quadro e 50 ms ao abrir e ao soltar): "_t + rows.joinIntoString ("; "));
+        }
 
         // a barra de rolagem na mão, tocando (o mesmo da playlist, 79d8c22): a barra avisa por mensagem, e o quadro que
         // chega antes não pode escrever a posição velha por cima
@@ -1673,10 +1764,54 @@ namespace
             return juce::String::fromUTF8 (what) + " " + ms (f.cpu) + " de CPU, " + ms (f.wall) + " no relógio";
         };
 
+        // a 100, 125 e 150% (25/12): o editor pintado na escala a cada passo e o soltar do arrasto (com a pintura).
+        // Só relatório: o que passar de 8 ms por quadro ou de 50 ms por ação vira conserto
+        juce::StringArray scaleRows;
+        {
+            juce::Image scaled;
+            auto paintAt = [&] (float s)
+            {
+                const int w = juce::roundToInt ((float) editor.getWidth() * s), h = juce::roundToInt ((float) editor.getHeight() * s);
+
+                if (scaled.getWidth() != w || scaled.getHeight() != h)
+                    scaled = juce::Image (juce::Image::ARGB, w, h, true, juce::SoftwareImageType());
+
+                juce::Graphics g (scaled);
+                g.addTransform (juce::AffineTransform::scale (s));
+                editor.paintEntireComponent (g, true);
+            };
+            auto mark = [] (double v, double goal) { return ms (v) + (v > goal ? " (ACIMA DA META)" : ""); };
+
+            for (const float s : { 1.0f, 1.25f, 1.5f })
+            {
+                paintAt (s);
+                const double whole = medianMs (5, [&] (int) { paintAt (s); });
+                editor.selectNotes (all);
+                editor.mouseDown (mouseAt (grab));
+                const double dr = medianMs (9, [&] (int i) { editor.mouseDrag (mouseAt (grab + juce::Point<float> (0.0f, -row * (float) (i % 3 + 1)))); paintAt (s); });
+                editor.mouseUp (mouseAt (grab));
+                app.run ("edit.undo");
+                const double sc = medianMs (10, [&] (int i) { w.deltaY = i % 2 == 0 ? 0.14f : -0.14f; editor.mouseWheelMove (mouseAt (grab, 0), w); paintAt (s); });
+                const double up = medianMs (5, [&] (int)
+                {
+                    editor.selectNotes (all);
+                    editor.mouseDown (mouseAt (grab));
+                    editor.mouseDrag (mouseAt (grab + juce::Point<float> (0.0f, -2.0f * row)));
+                }, [&] (int)
+                {
+                    editor.mouseUp (mouseAt (grab + juce::Point<float> (0.0f, -2.0f * row)));
+                    paintAt (s);
+                }, [&] (int) { app.run ("edit.undo"); });
+                scaleRows.add (juce::String (juce::roundToInt (s * 100.0f)) + "%: inteiro " + mark (whole, 50.0) + ", arrastar as " + juce::String (count) + " " + mark (dr, 8.0)
+                               + ", rolar " + mark (sc, 8.0) + ", soltar o arrasto " + mark (up, 50.0));
+            }
+        }
+
         rep.check (true, line ("pintar o editor inteiro:", full));
         rep.check (true, "pintura por faixa de 100 px: parado "_t + bandsIdle + "; arrastando " + bandsDrag + "; o gesto sem pintar " + ms (dragWork));
         rep.check (drag.cpu <= budget, line ("arrastar as notas todas:", drag));
         rep.check (scroll.cpu <= budget, line ("rolar:", scroll));
+        rep.check (true, "afinação nota a nota por escala (metas 8 ms por quadro e 50 ms ao abrir e ao soltar): "_t + scaleRows.joinIntoString ("; "));
         editor.setLookAndFeel (nullptr);
     }
 

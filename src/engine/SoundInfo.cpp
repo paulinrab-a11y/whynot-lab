@@ -1,4 +1,5 @@
 #include "SoundInfo.h"
+#include "../common/FileWrite.h"
 
 #include "SampleAnalysis.h"
 #include "../common/Text.h"
@@ -1079,19 +1080,11 @@ void SoundInfoCache::save()
     root->setProperty ("sounds", sounds);
 
     file.getParentDirectory().createDirectory();
-    juce::TemporaryFile temp (file);
     const auto text = juce::JSON::toString (juce::var (root), juce::JSON::FormatOptions{}.withSpacing (juce::JSON::Spacing::none));
 
-    if (temp.getFile().replaceWithText (text) && temp.overwriteTargetFileWithTemporary())
-        return;
-
-    // (31/12) a troca falha com o cache.json aberto em outro programa sem liberar a troca (o antivírus lendo o arquivo
-    // recém-gravado): o JUCE desiste calado em 0,5 s e o disco ficava com o cache velho. Na abertura seguinte o som
-    // parecia mudado e era lido de novo. Grava no lugar: pela metade, o load() só perde o cache.
-    juce::FileOutputStream out (file);
-
-    if (out.openedOk() && out.setPosition (0) && out.truncate().wasOk())
-        out.writeText (text, false, false, nullptr);
+    // (31/12) com o cache.json aberto em outro programa sem liberar a troca (o antivírus lendo o arquivo recém-gravado)
+    // grava no lugar; (25/12) com o disco cheio, o cache de antes fica (pela metade, o load() perdia tudo)
+    writeTextFile (file, text);
 }
 
 void SoundInfoCache::load()

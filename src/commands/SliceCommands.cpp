@@ -5,7 +5,10 @@
 // As fatias são campos opcionais de um canal do sampler (Channel::slices): sem kind novo, o .wnl
 // fica no esquema 4. O som sai do WhynotSampler, que toca cada fatia no tom original até a seguinte.
 
+#include "BackgroundRerun.h"
 #include "CommandRegistry.h"
+#include <map>
+#include <mutex>
 #include "../model/PlaylistEdit.h"
 #include "../record/BlockFile.h"
 #include "../record/ReversedAudio.h"
@@ -17,6 +20,109 @@ namespace whynot
 namespace
 {
     using params::schema;
+
+    // Fluidez (N6, 24/12): o que a thread de fundo já decodificou, para o comando rodar de novo na tela sem decodificar.
+    // shortcut: sem limite; são uns poucos KB por som. Limitar se uma sessão passar de milhares de sons.
+    std::mutex knownLock;
+    std::map<juce::String, SampleProfile> knownProfiles;
+    std::map<juce::String, SliceResult> knownSlices;
+
+    juce::String fileKey (const juce::File& f)
+    {
+        return f.getFullPathName() + "|" + juce::String (f.getSize()) + "|" + juce::String (f.getLastModificationTime().toMilliseconds());
+    }
+
+    SampleProfile profileOf (const juce::File& f)
+    {
+        const auto key = fileKey (f);
+
+        {
+            const std::lock_guard<std::mutex> sl (knownLock);
+
+            if (const auto found = knownProfiles.find (key); found != knownProfiles.end())
+                return found->second;
+        }
+
+        const auto profile = analyseSample (f);
+
+        if (profile.valid)   // (revisão da #247) a leitura que falhou (arquivo preso, só na nuvem) não fica guardada
+        {
+            const std::lock_guard<std::mutex> sl (knownLock);
+            knownProfiles[key] = profile;
+        }
+
+        return profile;
+    }
+
+    SliceResult sliceOf (const juce::File& f, SliceMode mode, audio::Sensitivity s, double division, double bpm, double projectBpm)
+    {
+        const auto key = fileKey (f) + "|" + juce::String ((int) mode) + "|" + juce::String ((int) s) + "|" + juce::String (division)
+                         + "|" + juce::String (bpm) + "|" + juce::String (projectBpm);
+
+        {
+            const std::lock_guard<std::mutex> sl (knownLock);
+
+            if (const auto found = knownSlices.find (key); found != knownSlices.end())
+                return found->second;
+        }
+
+        auto result = sliceFile (f, mode, s, division, bpm, projectBpm);
+
+        if (result.ok)   // (revisão da #247) a falha não fica guardada: liberado o arquivo, a próxima tentativa lê de novo
+        {
+            const std::lock_guard<std::mutex> sl (knownLock);
+            knownSlices[key] = result;
+        }
+
+        return result;
+    }
+
+    /** background: a decodificação (`warm`, que enche o cache acima) vai para a thread de fundo e o comando volta na hora
+        com pending; no fim, o mesmo comando roda de novo na tela, já sem decodificar, num passo de desfazer só dele, e o
+        aviso sai com `told`. false = não há thread aqui (testes do controle): rode na hora. */
+    bool rerunInBackground (CommandContext& c, const juce::String& command, const juce::var& a, const juce::String& title,
+                            std::function<void (const std::function<bool()>&)> warm,
+                            std::function<juce::String (const CommandResult&)> told,
+                            std::function<bool()> stale = {})
+    {
+        if (c.app.commandRegistry() == nullptr || a.getDynamicObject() == nullptr)
+            return false;
+
+        auto again = a.clone();
+        again.getDynamicObject()->removeProperty ("background");
+        again.getDynamicObject()->setProperty ("rerun", true);   // a volta do fundo: o que sumiu no meio não é erro de quem pediu
+        auto& app = c.app;
+
+        return app.inBackground ([warm] (const std::function<bool()>& stop) { warm (stop); return juce::var(); },
+                                 [&app, command, a, again, title, told, stale] (const juce::var&)
+                                 {
+                                     auto* registry = app.commandRegistry();
+
+                                     // (revisão 24/12) o que a leitura usou mudou (o BPM): ler de novo no fundo, não na tela
+                                     if (stale && stale())
+                                     {
+                                         // (revisão da #247) a releitura que falha avisa: senão a barra ficava no "Fatiando..."
+                                         if (const auto reread = registry->run (command, a); ! reread.ok)
+                                             app.notice (reread.error, true);
+
+                                         return;
+                                     }
+
+                                     CommandResult result;
+                                     registry->runAsStep (-1, title, [&] { result = registry->run (command, again); return result; });
+                                     app.notice (result.ok ? told (result) : result.error, ! result.ok);
+
+                                     if (result.ok)
+                                         app.backgroundDone (command, result.value);   // a tela seleciona o que chegou
+                                 });
+    }
+
+    CommandResult pendingResult()
+    {
+        auto o = new juce::DynamicObject();
+        o->setProperty ("pending", true);
+        return CommandResult::success (juce::var (o));
+    }
 
     audio::Sensitivity sensitivityOf (const juce::var& a)
     {
@@ -51,8 +157,8 @@ namespace
             return juce::Result::fail ("Só um canal do sampler com sample pode ser fatiado."_t);
 
         const double bpm = params::number (a, "bpm", 0.0);
-        result = sliceFile (c.model.resolveSample (ch.samplePath), mode, sensitivityOf (a), divisionBeats (a),
-                            std::isfinite (bpm) ? bpm : 0.0, c.model.get().bpm);
+        result = sliceOf (c.model.resolveSample (ch.samplePath), mode, sensitivityOf (a), divisionBeats (a),
+                          std::isfinite (bpm) ? bpm : 0.0, c.model.get().bpm);
 
         if (! result.ok)
             return juce::Result::fail (result.error);
@@ -176,6 +282,20 @@ namespace
         return SampleRole::unknown;
     }
 
+    // Os sons de uma pasta de kit (nas subpastas também), sem os ocultos.
+    juce::Array<juce::File> kitFiles (const juce::File& kit)
+    {
+        auto files = kit.findChildFiles (juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3", juce::File::FollowSymlinks::no);
+        files.removeIf ([] (const juce::File& f) { return f.isHidden() || f.getFileName().startsWithChar ('.'); });
+        return files;
+    }
+
+    /** A nota só importa onde ela é tocada (808, melodia, voz): a bateria fica em C4, como no FL. */
+    bool pitchedRole (SampleRole r)
+    {
+        return r == SampleRole::bass || r == SampleRole::unknown || r == SampleRole::vocal || r == SampleRole::fx || r == SampleRole::loop;
+    }
+
     // Os campos de fatiar, iguais no channel.slice e no channel.addSlicer.
     #define WHYNOT_SLICE_FIELDS \
         { "mode", "string", false, "attack (padrão: pelas batidas), grid (fatias iguais) ou none (tira as fatias)"_t }, \
@@ -183,6 +303,17 @@ namespace
         { "division", "string", false, "Pela grade: 1/4, 1/8 (padrão), 1/16, 1/32, beat ou bar"_t }, \
         { "bpm", "number", false, "Andamento do beat; ausente = o do nome do arquivo, o do tamanho ou o do projeto"_t }, \
         { "key", "integer", false, "Tecla da primeira fatia (padrão 60, C4)"_t }
+}
+
+SampleProfile cachedSampleProfile (const juce::File& f)   { return profileOf (f); }
+CommandResult backgroundPendingResult()                    { return pendingResult(); }
+
+bool rerunCommandInBackground (CommandContext& c, const juce::String& command, const juce::var& args, const juce::String& title,
+                               std::function<void (const std::function<bool()>&)> warm,
+                               std::function<juce::String (const CommandResult&)> told,
+                               std::function<bool()> stale)
+{
+    return rerunInBackground (c, command, args, title, std::move (warm), std::move (told), std::move (stale));
 }
 
 void registerSliceCommands (CommandRegistry& r)
@@ -255,7 +386,10 @@ void registerSliceCommands (CommandRegistry& r)
              schema ({ { "path", "string", true, "Arquivo de áudio do beat ou do sample (WAV, AIFF, FLAC, OGG, MP3)"_t },
                        { "name", "string", false, "Nome do canal; padrão = nome do arquivo"_t },
                        WHYNOT_SLICE_FIELDS,
-                       { "toPianoRoll", "boolean", false, "Põe uma nota por fatia no piano roll do padrão atual (padrão true)"_t } }), true,
+                       { "toPianoRoll", "boolean", false, "Põe uma nota por fatia no piano roll do padrão atual (padrão true)"_t },
+                       { "pattern", "string", false, "Id do padrão que recebe as notas (padrão = o atual)"_t },
+                       { "background", "boolean", false, "true = a leitura do beat roda numa thread e o comando volta na hora (pending); o canal "
+                                                         "entra quando ela acaba, num passo de desfazer. O audio.cancelBackground cancela"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  const juce::File file (params::string (a, "path"));
@@ -263,7 +397,49 @@ void registerSliceCommands (CommandRegistry& r)
                  if (! file.existsAsFile())
                      return CommandResult::fail ("Arquivo não encontrado: "_t + file.getFullPathName());
 
+                 // Fluidez (N6, 24/12): fatiar lê até 60 s do beat. Em segundo plano a tela não para; no fim, o mesmo comando
+                 // roda de novo, já com as fatias guardadas.
+                 if (params::boolean (a, "background", false))
+                 {
+                     SliceMode mode = SliceMode::attack;
+
+                     if (auto mr = checkMode (a, mode); mr.failed())
+                         return CommandResult::fail (mr.getErrorMessage());
+
+                     const double bpm = params::number (a, "bpm", 0.0), division = divisionBeats (a), projectBpm = c.model.get().bpm;
+                     const auto sensitivity = sensitivityOf (a);
+                     const auto name = file.getFileNameWithoutExtension();
+
+                     // (revisão 24/12) as notas vão para o padrão de quando a pessoa pediu, não para o atual no fim da leitura
+                     auto request = a.clone();
+
+                     if (! request.hasProperty ("pattern"))
+                         request.getDynamicObject()->setProperty ("pattern", c.model.get().currentPattern);
+
+                     auto& model = c.model;
+
+                     if (rerunInBackground (c, "channel.addSlicer", request, "Fatiar um beat"_t,
+                                            [file, mode, sensitivity, division, bpm, projectBpm] (const std::function<bool()>&)
+                                            { sliceOf (file, mode, sensitivity, division, std::isfinite (bpm) ? bpm : 0.0, projectBpm); },
+                                            [name] (const CommandResult& r)
+                                            {
+                                                // (revisão da #247) o padrão pedido sumiu durante a leitura: o canal entra sem notas
+                                                return name + ": "_t + juce::String ((int) r.value["slices"]) + " fatias no channel rack"_t
+                                                       + ((bool) r.value["notes"] ? ", com as notas no piano roll"_t
+                                                                                  : ", sem notas (o padrão do pedido não existe mais)"_t);
+                                            },
+                                            [&model, projectBpm] { return std::abs (model.get().bpm - projectBpm) > 1.0e-9; }))
+                         return pendingResult();
+                 }
+
                  auto& p = c.model.data();
+                 const bool wantNotes = params::boolean (a, "toPianoRoll", true);
+                 auto* target = a.hasProperty ("pattern") ? p.findPattern (params::string (a, "pattern")) : p.currentPatternPtr();
+
+                 // (revisão da #247) quem pede um padrão que não existe recebe a falha; a volta do fundo (rerun) entra sem notas
+                 if (wantNotes && target == nullptr && a.hasProperty ("pattern") && ! params::boolean (a, "rerun", false))
+                     return CommandResult::fail ("O padrão "_t + params::string (a, "pattern") + " não existe."_t);
+
                  Channel ch;
                  ch.id = makeId ("ch");
                  ch.name = params::string (a, "name", file.getFileNameWithoutExtension()).trim();
@@ -286,12 +462,12 @@ void registerSliceCommands (CommandRegistry& r)
                  p.channels.push_back (ch);
                  insertBeforeMaster (p, mx);
 
-                 if (params::boolean (a, "toPianoRoll", true) && ! ch.slices.empty())
-                     if (auto* pat = p.currentPatternPtr())
-                         dumpToPianoRoll (p, p.channels.back(), *pat, result.seconds);
+                 const bool notes = wantNotes && ! ch.slices.empty() && target != nullptr
+                                    && dumpToPianoRoll (p, p.channels.back(), *target, result.seconds).wasOk();
 
                  auto info = sliceInfo (p.channels.back(), result);
                  info.getDynamicObject()->setProperty ("mixerTrack", mx.id);
+                 info.getDynamicObject()->setProperty ("notes", notes);
                  return CommandResult::success (info);
              } });
 
@@ -299,7 +475,9 @@ void registerSliceCommands (CommandRegistry& r)
     // o papel adivinhado (o 808 mono e com glide, os chimbais no mesmo grupo de corte).
     r.add ({ "channel.addKit", "Adicionar kit",
              schema ({ { "folder", "string", true, "Pasta do kit: um canal por som (WAV, AIFF, FLAC, OGG, MP3), nas subpastas também"_t },
-                       { "max", "integer", false, "Quantos sons no máximo (padrão 64, até 128)"_t } }), true,
+                       { "max", "integer", false, "Quantos sons no máximo (padrão 64, até 128)"_t },
+                       { "background", "boolean", false, "true = a leitura dos sons roda numa thread e o comando volta na hora (pending); os "
+                                                         "canais entram quando ela acaba, num passo de desfazer. O audio.cancelBackground cancela"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  const juce::File kit (params::string (a, "folder"));
@@ -309,6 +487,42 @@ void registerSliceCommands (CommandRegistry& r)
 
                  const double maxValue = params::number (a, "max", 64.0);
                  const int max = std::isfinite (maxValue) ? juce::jlimit (1, 128, (int) maxValue) : 64;
+
+                 // Fluidez (N6, 24/12): ler os sons sem nome que diga e os com nota travava a tela. Em segundo plano, a
+                 // thread lê e guarda; no fim, o mesmo comando roda de novo sem decodificar.
+                 // shortcut: a pasta ainda é listada de novo na tela (rápido no disco local); levar a lista junto se pesar.
+                 if (params::boolean (a, "background", false))
+                 {
+                     const auto name = kit.getFileName();
+
+                     if (rerunInBackground (c, "channel.addKit", a, "Adicionar kit"_t,
+                                            [kit] (const std::function<bool()>& stop)
+                                            {
+                                                for (auto& f : kitFiles (kit))
+                                                {
+                                                    if (stop && stop())
+                                                        return;
+
+                                                    if (pitchedRole (roleInKit (f, kit)))
+                                                        profileOf (f);
+                                                }
+                                            },
+                                            [name, max] (const CommandResult& r)
+                                            {
+                                                int bass = 0, hats = 0;
+
+                                                if (auto* list = r.value["roles"].getArray())
+                                                    for (auto& role : *list)
+                                                        bass += role.toString() == "808" ? 1 : 0, hats += role.toString() == "hat" || role.toString() == "openHat" ? 1 : 0;
+
+                                                return "Kit "_t + name + ": " + juce::String (r.value["channels"].size()) + " canais"
+                                                       + (bass > 0 ? ", " + juce::String (bass) + " 808 mono com glide"_t : juce::String())
+                                                       + (hats > 0 ? ", chimbais no grupo de corte 1"_t : juce::String())
+                                                       + ((int) r.value["skipped"] > 0 ? " (" + juce::String ((int) r.value["skipped"]) + " sons ficaram de fora: o limite é "_t
+                                                                                            + juce::String (max) + ")" : juce::String());
+                                            }))
+                         return pendingResult();
+                 }
 
                  struct Sound
                  {
@@ -320,17 +534,14 @@ void registerSliceCommands (CommandRegistry& r)
 
                  std::vector<Sound> sounds;
 
-                 for (auto& f : kit.findChildFiles (juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3", juce::File::FollowSymlinks::no))
+                 for (auto& f : kitFiles (kit))
                  {
-                     if (f.isHidden() || f.getFileName().startsWithChar ('.'))
-                         continue;
-
                      // O nome decide rápido; só o som sem nome que diga passa pela análise (o 808 sem "808").
                      Sound s { f, roleInKit (f, kit), {}, false };
 
                      if (s.role == SampleRole::unknown)
                      {
-                         s.profile = analyseSample (f);
+                         s.profile = profileOf (f);
                          s.analysed = true;
                          s.role = soundsLikeBass (s.profile) ? SampleRole::bass : SampleRole::unknown;
                      }
@@ -368,14 +579,10 @@ void registerSliceCommands (CommandRegistry& r)
                      ch.colour = channelColourForIndex ((int) p.channels.size());
                      ch.samplePath = s.file.getFullPathName().replaceCharacter ('\\', '/');
 
-                     // A nota só onde ela importa (808, melodia, voz): a bateria fica em C4, como no FL.
-                     const bool pitched = s.role == SampleRole::bass || s.role == SampleRole::unknown
-                                          || s.role == SampleRole::vocal || s.role == SampleRole::fx || s.role == SampleRole::loop;
-
-                     if (pitched)
+                     if (pitchedRole (s.role))
                      {
                          if (! s.analysed)
-                             s.profile = analyseSample (s.file);
+                             s.profile = profileOf (s.file);
 
                          if (rootIsReliable (s.profile.pitch))
                          {

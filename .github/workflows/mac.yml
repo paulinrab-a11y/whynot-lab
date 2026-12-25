@@ -177,45 +177,54 @@ jobs:
     runs-on: ${{ inputs.maquina_autoteste || 'macos-latest' }}
     timeout-minutes: 60
     steps:
-      # de que commit é o app reaproveitado: o checkout tem de ser o mesmo
+      # fora da pasta do checkout (o checkout limpa a pasta): o commit do app sai do versao.txt antes do checkout
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-autoteste-entrada
+          path: ${{ runner.temp }}/entrada
+          run-id: ${{ inputs.run_do_app || github.run_id }}
+          github-token: ${{ github.token }}
+
+      # Recusa app de outro commit (ou sem o commit dentro): o zip sai do mesmo app testado e o checkout é o commit do app.
+      # Num run de PR o app é do commit de merge que o GitHub monta (25/12, run 51733061200), filho do head do PR.
       - name: Origem do app
         id: origem
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_DO_APP: ${{ inputs.run_do_app }}
         run: |
+          dentro=$(tar -xzOf "$RUNNER_TEMP/entrada/mac-autoteste.tgz" --include '*/Contents/Resources/versao.txt' 2>/dev/null | head -1 || true)
+          # vem de um artefato: só um sha (40 hex) segue para o gh api e para o checkout
+          [[ "$dentro" =~ ^[0-9a-f]{40}$ ]] || dentro=
           if [ -n "$RUN_DO_APP" ]; then
-            sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_DO_APP" --jq .head_sha)
-            test -n "$sha"
-            echo "sha=$sha" >> "$GITHUB_OUTPUT"
-            echo "App reaproveitado do run $RUN_DO_APP (commit $sha), sem recompilar" | tee -a "$GITHUB_STEP_SUMMARY"
+            read -r head evento < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_DO_APP" --jq '.head_sha + " " + .event')
+            ok=; [ "$dentro" = "$head" ] && ok=sim   # numa lista com &&, o -e do bash não encerra
+            if [ -z "$ok" ] && [ "$evento" = pull_request ] && [ -n "$dentro" ]; then
+              gh api "repos/$GITHUB_REPOSITORY/commits/$dentro" --jq '.parents[].sha' | grep -qx "$head" && ok=sim
+            fi
+            origem="do run $RUN_DO_APP ($evento, head $head), sem recompilar"
+          else
+            ok=; [ "$dentro" = "$GITHUB_SHA" ] && ok=sim
+            origem="deste run"
           fi
+          if [ -z "$ok" ]; then
+            echo "::error title=App de outro commit::o app diz '${dentro:-sem versao.txt}', não é do run de origem ($origem)"
+            exit 1
+          fi
+          echo "sha=$dentro" >> "$GITHUB_OUTPUT"
+          echo "**App $origem; commit do app (Contents/Resources/versao.txt): $dentro**" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # o código-fonte também: há teste que lê arquivos de src/
+      # o código-fonte também (há teste que lê arquivos de src/), no commit do app
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ steps.origem.outputs.sha || github.sha }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: mac-autoteste-entrada
-          run-id: ${{ inputs.run_do_app || github.run_id }}
-          github-token: ${{ github.token }}
+          ref: ${{ steps.origem.outputs.sha }}
 
       - name: Extrair o app e os testes
         run: |
           touch "$RUNNER_TEMP/inicio"
-          tar -xzf mac-autoteste.tgz
-          rm mac-autoteste.tgz
-          # recusa app de outro commit (ou sem o commit dentro): o zip sai do mesmo app testado, do commit do checkout
-          esperado="${{ steps.origem.outputs.sha || github.sha }}"
-          dentro=$(cat "$(find build -name 'WHYNOT LAB.app' -maxdepth 4 | head -1)/Contents/Resources/versao.txt" 2>/dev/null || true)   # sem o arquivo: cai no erro abaixo, não no -e do bash
-          if [ "$dentro" != "$esperado" ]; then
-            echo "::error title=App de outro commit::o app diz '${dentro:-sem versao.txt}', o checkout é $esperado"
-            exit 1
-          fi
-          echo "**Commit do app (Contents/Resources/versao.txt): $dentro**" >> "$GITHUB_STEP_SUMMARY"
+          tar -xzf "$RUNNER_TEMP/entrada/mac-autoteste.tgz"
+          rm "$RUNNER_TEMP/entrada/mac-autoteste.tgz"
           echo "máquina: $(uname -m); testes: $(lipo -archs "$(find build -name whynot_audio_tests -type f | head -1)")"
           echo "**Máquina do autoteste: $(uname -m) (${{ inputs.maquina_autoteste || 'macos-latest' }})**" >> "$GITHUB_STEP_SUMMARY"
 

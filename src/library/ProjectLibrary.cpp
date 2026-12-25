@@ -1367,7 +1367,7 @@ juce::Result ProjectLibrary::saveCombo (const Combo& c) const
     if (! comboFolder().createDirectory())
         return juce::Result::fail ("Não consegui criar a pasta "_t + comboFolder().getFullPathName());
 
-    if (! comboFile (c.name).replaceWithText (juce::JSON::toString (root)))
+    if (! writeTextFile (comboFile (c.name), juce::JSON::toString (root)))   // (25/12) disco cheio: o de antes fica
         return juce::Result::fail ("Não consegui gravar o combo "_t + c.name);
 
     return juce::Result::ok();

@@ -1,4 +1,5 @@
 #include "ProjectIndex.h"
+#include "../common/FileWrite.h"
 
 #include "../model/WnlFormat.h"
 
@@ -175,8 +176,8 @@ juce::Result writePreviewInfo (const juce::File& wnl, const PreviewInfo& info)
     if (! file.getParentDirectory().createDirectory())
         return juce::Result::fail ("Não consegui criar a pasta "_t + file.getParentDirectory().getFullPathName());
 
-    // replaceWithText grava num temporário e troca: quem lê nunca pega o arquivo pela metade
-    if (! file.replaceWithText (juce::JSON::toString (v, true)))
+    // grava num temporário conferido e troca: quem lê nunca pega o arquivo pela metade, nem com o disco cheio (25/12)
+    if (! writeTextFile (file, juce::JSON::toString (v, true)))
         return juce::Result::fail ("Não consegui gravar "_t + file.getFullPathName());
 
     return juce::Result::ok();

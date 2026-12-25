@@ -1,4 +1,5 @@
 #include "KeyMap.h"
+#include "../common/FileWrite.h"
 #include "../common/SafeJson.h"
 #include "../common/Text.h"
 
@@ -238,7 +239,7 @@ bool KeyMap::save() const
 
     root->setProperty ("overrides", juce::var (obj));
     file.getParentDirectory().createDirectory();
-    return file.replaceWithText (juce::JSON::toString (juce::var (root)));
+    return writeTextFile (file, juce::JSON::toString (juce::var (root)));   // (25/12) disco cheio: o de antes fica
 }
 
 void KeyMap::setPreset (const juce::String& name)

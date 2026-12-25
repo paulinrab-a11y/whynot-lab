@@ -159,7 +159,10 @@ void PlaylistGrid::refresh (const Project& p)
         drawnFrom->currentPattern = keep;
     }
 
-    const auto before = std::make_tuple (timeSelection, brushKind, brushRef, brushName, brushChannel, selectedItem, selection, openGroups, scrollY, scrollTicks);
+    // o nome do pincel só aparece na grade vazia (o convite "Clique na grade para colocar..."); com blocos ele vai só na barra
+    const auto drawnState = [this] { return std::make_tuple (timeSelection, blocks.empty() ? brushName : juce::String(), selectedItem, selection,
+                                                             openGroups, scrollY, scrollTicks); };
+    const auto before = drawnState();
     bpm = p.bpm;
     punchOn = p.punchOn;
     punchIn = p.punchIn;
@@ -377,7 +380,7 @@ void PlaylistGrid::refresh (const Project& p)
     updateScrollBars();
     drawnFrom = p;
 
-    if (! sameDrawing || before != std::make_tuple (timeSelection, brushKind, brushRef, brushName, brushChannel, selectedItem, selection, openGroups, scrollY, scrollTicks))
+    if (! sameDrawing || before != drawnState())
         repaint();
 }
 

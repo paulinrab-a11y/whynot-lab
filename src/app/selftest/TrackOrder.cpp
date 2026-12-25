@@ -92,13 +92,15 @@ namespace
         return f;
     }
 
-    /** Cada trilha, na ordem da árvore: clipes (começo e duração), plugins (tipo) e os outros nós. */
+    /** Cada trilha (por nome: a ordem das trilhas no Edit é a de criação, que não muda o som), e dentro dela os nós na
+        ordem da árvore: clipes (começo e duração), plugins (tipo) e os outros. */
     juce::String signature (te::Edit& edit)
     {
-        juce::String s;
+        juce::StringArray tracks;
 
         for (auto* t : te::getAudioTracks (edit))
         {
+            juce::String s;
             s << t->getName() << ":";
 
             for (int i = 0; i < t->state.getNumChildren(); ++i)
@@ -113,10 +115,23 @@ namespace
                     s << " " << c.getType().toString();
             }
 
-            s << "\n";
+            tracks.add (s);
         }
 
-        return s;
+        tracks.sort (false);
+        return tracks.joinIntoString ("\n");
+    }
+
+    /** "" se iguais; senão a primeira trilha diferente das duas, para o relatório dizer onde. */
+    juce::String firstDifference (const juce::String& a, const juce::String& b)
+    {
+        const auto x = juce::StringArray::fromLines (a), y = juce::StringArray::fromLines (b);
+
+        for (int i = 0; i < juce::jmax (x.size(), y.size()); ++i)
+            if (x[i] != y[i])
+                return " [vivo: " + x[i].substring (0, 160) + " | do zero: " + y[i].substring (0, 160) + "]";
+
+        return {};
     }
 
     /** Os passos em todos os canais do kit: cada bloco de padrão vira um clipe em cada trilha. */
@@ -246,8 +261,9 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
                    "mover um dos dois blocos do mesmo começo: os outros clipes do kick e do clap ficam os mesmos ("_t
                        + juce::String (kept (kickBefore, kickAfter)) + " de " + juce::String ((int) kickBefore.size()) + " e "
                        + juce::String (kept (clapBefore, clapAfter)) + " de " + juce::String ((int) clapBefore.size()) + ")");
-        rep.check (signature (app.getEdit()) == signature (*fresh.edit),
-                   "e a trilha fica igual à de um projeto montado do zero: nenhum clipe velho para trás, cada um no seu começo"_t);
+        const auto liveSig = signature (app.getEdit()), freshSig = signature (*fresh.edit);
+        rep.check (liveSig == freshSig, "e a trilha fica igual à de um projeto montado do zero: nenhum clipe velho para trás, cada um no seu começo"_t
+                                            + firstDifference (liveSig, freshSig));
     }
 
     // 2) editar depois de montado: pôr, mover, dividir e apagar bloco, trocar a ordem dos efeitos e pôr um efeito novo
@@ -267,8 +283,10 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
         const auto liveFile = folder.getChildFile ("vivo.wav"), freshFile = folder.getChildFile ("do-zero.wav");
         const bool rendered = renderEdit (app.getEdit(), seconds, liveFile) && renderEdit (*fresh.edit, seconds, freshFile);
         const auto live = readWav (liveFile), zero = readWav (freshFile);
-        rep.check (edited && signature (app.getEdit()) == signature (*fresh.edit),
-                   "depois de pôr, mover, dividir e apagar bloco, trocar a ordem dos efeitos e pôr um novo: a trilha é a de um projeto montado do zero"_t);
+        const auto liveSig = signature (app.getEdit()), freshSig = signature (*fresh.edit);
+        rep.check (edited && liveSig == freshSig,
+                   "depois de pôr, mover, dividir e apagar bloco, trocar a ordem dos efeitos e pôr um novo: a trilha é a de um projeto montado do zero"_t
+                       + firstDifference (liveSig, freshSig));
         rep.check (rendered && live.valid && zero.valid && live.buffer.getNumSamples() == zero.buffer.getNumSamples() && maxDiff (live, zero) == 0.0f
                        && peakDb (live) > -30.0f,
                    "e o som também, amostra por amostra (diferença "_t + juce::String (live.valid && zero.valid ? maxDiff (live, zero) : -1.0f) + ")");

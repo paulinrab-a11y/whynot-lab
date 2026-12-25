@@ -231,7 +231,18 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         pumpUntil ([&] { return projector.isFrozen (bellTrack) && projector.pendingRefreezes() == 0 && ! projector.freezeFileFor (bellTrack).getFileName().isEmpty()
                                 && projector.freezeFileFor (bellTrack).existsAsFile(); }, 30000);
         setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);
-        const auto frozen = readWav (projector.freezeFileFor (bellTrack));
+        // o congelado é o .freeze do Tracktion (FloatAudioFormat), não WAV
+        Audio frozen;
+
+        if (auto* fmt = app.getEngine().getAudioFileFormatManager().getFrozenFileFormat())
+            if (std::unique_ptr<juce::AudioFormatReader> r (fmt->createReaderFor (projector.freezeFileFor (bellTrack).createInputStream().release(), true)); r != nullptr)
+            {
+                frozen.buffer.setSize ((int) r->numChannels, (int) r->lengthInSamples);
+                r->read (&frozen.buffer, 0, (int) r->lengthInSamples, 0, true, true);
+                frozen.sampleRate = r->sampleRate;
+                frozen.valid = true;
+            }
+
         const float frozenDb = frozen.valid ? peakDb (frozen) : -200.0f;
         rep.check (projector.isFrozen (bellTrack) && frozenDb > -60.0f && openMs < 2000.0,
                    "congelar ao abrir o projeto, com o plugin isolado ainda abrindo: o congelado tem som (pico "_t + juce::String (frozenDb, 1)

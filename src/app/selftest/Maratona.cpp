@@ -22,7 +22,8 @@ namespace
         ProcessCounters counters;
         double openMs = 0, saveMs = 0, frameMs = 0, exportMs = 0;
         double loadMs = 0, playMs = 0, editMs = 0, screenMs = 0, pluginMs = 0, newMs = 0;   // as partes, para achar quem cresce
-        int editUndo = 0;   // ações guardadas no desfazer do Edit do Tracktion (o app não usa: devia ficar parado)
+        int editUndo = 0;
+        int pluginCache = 0;   // plugins vivos no PluginCache do Edit: o que ninguém segura sai sozinho (timer de 1 s)   // ações guardadas no desfazer do Edit do Tracktion (o app não usa: devia ficar parado)
     };
 
     double msSince (double startMs)   { return juce::Time::getMillisecondCounterHiRes() - startMs; }
@@ -173,7 +174,7 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
 
     std::vector<Lap> laps;
     const auto csv = rep.file.getSiblingFile ("maratona.csv");
-    csv.replaceWithText ("volta;minutos;memoria_mb;handles;gdi;user;threads;abrir_ms;salvar_ms;quadro_ms;exportar_ms;ler_wnl_ms;tocar_ms;editar_ms;telas_ms;plugin_ms;novo_ms;desfazer_edit\n");
+    csv.replaceWithText ("volta;minutos;memoria_mb;handles;gdi;user;threads;abrir_ms;salvar_ms;quadro_ms;exportar_ms;ler_wnl_ms;tocar_ms;editar_ms;telas_ms;plugin_ms;novo_ms;desfazer_edit;plugins_no_cache\n");
     const auto wavOut = folder.getChildFile ("render").getChildFile ("volta.wav");
     const auto mp3Out = folder.getChildFile ("render").getChildFile ("volta.mp3");
     wavOut.getParentDirectory().createDirectory();
@@ -279,6 +280,7 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
 
         lap.counters = processCounters();
         lap.editUndo = app.getEdit().getUndoManager().getNumActionsInCurrentTransaction();
+        lap.pluginCache = app.getEdit().getPluginCache().getPlugins().size();
         lap.minutes = msSince (started) / 60000.0;
         laps.push_back (lap);
 
@@ -288,17 +290,33 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
                                              juce::String (lap.openMs, 1), juce::String (lap.saveMs, 1), juce::String (lap.frameMs, 2),
                                              juce::String (lap.exportMs, 0), juce::String (lap.loadMs, 1), juce::String (lap.playMs, 0),
                                              juce::String (lap.editMs, 1), juce::String (lap.screenMs, 0), juce::String (lap.pluginMs, 1),
-                                             juce::String (lap.newMs, 1), juce::String (lap.editUndo) };
+                                             juce::String (lap.newMs, 1), juce::String (lap.editUndo), juce::String (lap.pluginCache) };
         csv.appendText (row.joinIntoString (";") + "\n");
         // uma linha por volta: o vigia de travada olha a hora do relatório
         rep.lines.add ("  volta " + row[0] + " (" + row[1] + " min): " + row[2] + " MB, " + row[3] + " handles, GDI " + row[4]
                        + ", USER " + row[5] + ", " + row[6] + " threads; abrir " + row[7] + " ms, salvar " + row[8] + " ms, quadro "
                        + row[9] + " ms, exportar " + row[10] + " ms; ler " + row[11] + ", editar " + row[13] + ", plugin " + row[15]
-                       + ", novo " + row[16] + " ms; desfazer do Edit " + row[17]);
+                       + ", novo " + row[16] + " ms; desfazer do Edit " + row[17] + ", plugins no cache " + row[18]);
         rep.flush();
     }
 
     const int n = (int) laps.size();
+
+    // quem está no cache no fim, por tipo: o que sobra é o que alguém segura
+    {
+        std::map<juce::String, int> byType;
+
+        for (auto* plugin : app.getEdit().getPluginCache().getPlugins())
+            ++byType[plugin->getPluginType() + " (" + plugin->getName() + ")"];
+
+        juce::StringArray parts;
+
+        for (auto& [type, count] : byType)
+            parts.add (type + " x" + juce::String (count));
+
+        rep.lines.add ("  plugins no cache do Edit no fim, por tipo: "_t + parts.joinIntoString (", "));
+        rep.flush();
+    }
     rep.check (changedOpens == 0, "o projeto aberto em cada volta é sempre o mesmo ("_t + juce::String (changedOpens) + " voltas diferentes)");
     rep.check (refused == 0, "nenhum comando recusado nas voltas"_t + (refused == 0 ? juce::String() : ": " + juce::String (refused) + ", o primeiro " + firstRefusal));
 
@@ -344,6 +362,7 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
     compare ("tempo de editar e desfazer"_t, [] (const Lap& l) { return l.editMs; }, 5.0, "ms", true);
     compare ("tempo de pôr e tirar o plugin"_t, [] (const Lap& l) { return l.pluginMs; }, 5.0, "ms", true);
     compare ("tempo do projeto novo"_t, [] (const Lap& l) { return l.newMs; }, 5.0, "ms", true);
+    compare ("plugins vivos no cache do Edit"_t, [] (const Lap& l) { return (double) l.pluginCache; }, 20.0, "", false);
     compare ("ações no desfazer do Edit do Tracktion"_t, [] (const Lap& l) { return (double) l.editUndo; }, 200.0, "", false);
     compare ("tempo de exportar"_t, [] (const Lap& l) { return l.exportMs; }, 50.0, "ms", true);
 

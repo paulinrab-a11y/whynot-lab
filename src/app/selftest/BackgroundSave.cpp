@@ -176,6 +176,92 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
     }
 
     //--------------------------------------------------------------------------
+    rep.section ("Salvar fora da tela: sem perda de projeto"_t);
+    {
+        // fechar o app no meio do Ctrl+S: o fim do AppController espera o disco, e o arquivo sai com a foto
+        const auto file = folder.getChildFile ("Meio.wnl");
+        juce::String channel;
+        double t0 = 0;
+        {
+            AppController closing (true, ctx.data);
+            closing.run ("project.new");
+            closing.run ("project.save", args ({ { "path", file.getFullPathName() } }));
+            channel = closing.getModel().get().channels.front().id;
+            closing.run ("steps.set", args ({ { "channel", channel }, { "index", 2 }, { "on", true } }));
+            closing.delaySavesForTest (800);   // disco lento: o fechar chega com o Ctrl+S ainda na fila
+            closing.saveProjectInBackground();
+            t0 = nowMs();
+        }
+        const double closeMs = nowMs() - t0;
+        rep.check (stepInFile (file, channel, 2) && closeMs >= 700,
+                   "fechar o app no meio do Ctrl+S: o fechar esperou "_t + ms (closeMs) + " e o arquivo tem a foto");
+
+        // disco cheio: a pasta recusa arquivo novo, como o disco sem espaço recusa o temporário
+        const auto full = folder.getChildFile ("Cheio");
+        full.createDirectory();
+        const auto fullFile = full.getChildFile ("Cheio.wnl");
+        app.run ("project.new");
+        app.run ("project.save", args ({ { "path", fullFile.getFullPathName() } }));
+        const auto ch = model.get().channels.front().id;
+        const auto before = fullFile.loadFileAsString();
+        setStep (ch, 4, true);
+
+        const auto refuseNewFiles = [&full] (bool refuse)
+        {
+           #if JUCE_WINDOWS
+            const auto user = juce::SystemStats::getLogonName();
+            juce::StringArray a { "icacls", full.getFullPathName() };
+            a.addArray (refuse ? juce::StringArray { "/deny", user + ":(WD,AD)" } : juce::StringArray { "/remove:d", user });
+            juce::ChildProcess p;
+            return p.start (a, 0) && p.waitForProcessToFinish (15000) && p.getExitCode() == 0;
+           #else
+            return full.setReadOnly (refuse, false);
+           #endif
+        };
+        const bool denied = refuseNewFiles (true);
+        const auto probe = full.getChildFile ("sonda.txt");
+        const bool probeRefused = ! probe.replaceWithText ("x");
+        probe.deleteFile();
+        rep.check (denied && probeRefused, "disco cheio simulado: a pasta recusa arquivo novo"_t);
+
+        notices.clear();
+        rep.check (app.saveProjectInBackground().wasOk(), "Ctrl+S com o disco cheio volta na hora"_t);
+        app.makeAutosaveDue();
+        app.serviceAutosave (true);   // o autosave junto não pode piorar nada
+        app.waitForSaves();
+        const bool warned = std::any_of (notices.begin(), notices.end(), [] (auto& n) { return n.second; });
+        Project reloaded;
+        rep.check (warned && model.dirty, "disco cheio: aviso de erro e o asterisco fica"_t);
+        rep.check (fullFile.loadFileAsString() == before && wnl::load (fullFile, reloaded).wasOk(),
+                   "disco cheio: o arquivo de antes ficou inteiro e abre"_t);
+
+        refuseNewFiles (false);
+        rep.check (app.run ("project.save").ok && ! model.dirty && stepInFile (fullFile, ch, 4),
+                   "com espaço de volta, salvar grava o que estava na tela"_t);
+
+        // autosave junto do Ctrl+S, nas duas ordens: o projeto fica no arquivo dele, com tudo, e o autosave abre
+        const auto both = folder.getChildFile ("Junto.wnl");
+        app.run ("project.new");
+        app.run ("project.save", args ({ { "path", both.getFullPathName() } }));
+        const auto bc = model.get().channels.front().id;
+        setStep (bc, 6, true);
+        app.saveProjectInBackground();
+        app.makeAutosaveDue();
+        const auto auto1 = app.serviceAutosave (true);
+        setStep (bc, 8, true);
+        app.makeAutosaveDue();
+        const auto auto2 = app.serviceAutosave (true);
+        app.saveProjectInBackground();
+        app.waitForSaves();
+        rep.check (stepInFile (both, bc, 6) && stepInFile (both, bc, 8) && ! model.dirty && model.file == both,
+                   "autosave e Ctrl+S juntos: o projeto tem as duas mudanças, continua no arquivo dele e sem asterisco"_t);
+        rep.check (auto1 != juce::File() && auto2.existsAsFile() && stepInFile (auto2, bc, 8),
+                   "autosave e Ctrl+S juntos: o autosave também foi gravado e abre"_t);
+        rep.check (folder.findChildFiles (juce::File::findFiles, false, "*temp*").isEmpty(),
+                   "nenhum temporário ficou na pasta"_t);
+    }
+
+    //--------------------------------------------------------------------------
     rep.section ("Salvar fora da tela: tempo de tela parada no projeto grande"_t);
     {
         const auto big = ctx.work.getChildFile ("fluidez").getChildFile ("Grande.wnl");

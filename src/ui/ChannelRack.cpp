@@ -53,6 +53,13 @@ ChannelRack::ChannelRack (AppController& a) : app (a)
 
         if (safe != nullptr && command == "channel.addSlicer" && channel.isNotEmpty())
         {
+            // (revisão da #247) a pessoa escolheu outro canal enquanto lia: a escolha dela fica
+            const bool moved = safe->sliceAsked && safe->selectedChannel != safe->selectionAtSlice;
+            safe->sliceAsked = false;
+
+            if (moved)
+                return;
+
             safe->setSelectedChannel (channel);
 
             if (safe->onChannelSelected)
@@ -1738,36 +1745,40 @@ void ChannelRack::chooseBeatToSlice()
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
                           {
-                              const auto file = fc.getResult();
-
-                              if (! file.existsAsFile())
-                                  return;
-
-                              const auto result = app.run ("channel.addSlicer", args ({ { "path", file.getFullPathName() }, { "background", true } }));
-
-                              if (! result.ok)
-                              {
-                                  if (onStatus) onStatus (result.error, true);
-                                  return;
-                              }
-
-                              if ((bool) result.value["pending"])   // (N6) lido numa thread; o fim avisa na barra
-                              {
-                                  if (onStatus) onStatus ("Fatiando "_t + file.getFileNameWithoutExtension() + "...", false);
-                                  return;
-                              }
-
-                              const auto channel = result.value["channel"].toString();
-                              setSelectedChannel (channel);
-
-                              if (onChannelSelected) onChannelSelected (channel);
-
-                              if (onStatus)
-                                  onStatus (juce::String ((int) result.value["slices"]) + " fatias nas teclas "_t
-                                                + Project::keyName ((int) result.value["firstKey"]) + " a " + Project::keyName ((int) result.value["lastKey"])
-                                                + ", a " + juce::String ((double) result.value["bpm"], 0) + " BPM. As notas estão no piano roll (F7)."_t,
-                                            false);
+                              if (const auto file = fc.getResult(); file.existsAsFile())
+                                  sliceInBackground (file);
                           });
+}
+
+void ChannelRack::sliceInBackground (const juce::File& file)
+{
+    const auto result = app.run ("channel.addSlicer", args ({ { "path", file.getFullPathName() }, { "background", true } }));
+
+    if (! result.ok)
+    {
+        if (onStatus) onStatus (result.error, true);
+        return;
+    }
+
+    if ((bool) result.value["pending"])   // (N6) lido numa thread; o fim avisa na barra
+    {
+        sliceAsked = true;
+        selectionAtSlice = selectedChannel;
+
+        if (onStatus) onStatus ("Fatiando "_t + file.getFileNameWithoutExtension() + "...", false);
+        return;
+    }
+
+    const auto channel = result.value["channel"].toString();
+    setSelectedChannel (channel);
+
+    if (onChannelSelected) onChannelSelected (channel);
+
+    if (onStatus)
+        onStatus (juce::String ((int) result.value["slices"]) + " fatias nas teclas "_t
+                      + Project::keyName ((int) result.value["firstKey"]) + " a " + Project::keyName ((int) result.value["lastKey"])
+                      + ", a " + juce::String ((double) result.value["bpm"], 0) + " BPM. As notas estão no piano roll (F7)."_t,
+                  false);
 }
 
 void ChannelRack::slice (const juce::String& channel, const juce::var& how)

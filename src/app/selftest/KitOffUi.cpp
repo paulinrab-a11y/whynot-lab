@@ -208,6 +208,20 @@ void runKitOffUiSelfTest (SelfTestContext& ctx)
         rep.check (arrived && rack.getSelectedChannel() == model.get().channels.back().id,
                    "fatiar em segundo plano: o canal novo fica selecionado no rack quando chega"_t);
 
+        // (revisão da #247) a pessoa escolhe outro canal enquanto o rack fatia: a escolha dela fica
+        {
+            const auto other = model.get().channels.front().id;
+            const auto beatMoved = folder.getChildFile ("f").getChildFile ("beat para fatiar.wav");
+            beatMoved.getParentDirectory().createDirectory();
+            beat.copyFileTo (beatMoved);
+            const auto before = model.get().channels.size();
+            rack.sliceInBackground (beatMoved);
+            rack.setSelectedChannel (other);
+            const bool came = waitFor ([&] { return model.get().channels.size() > before; }, 60000, longest);
+            rep.check (came && rack.getSelectedChannel() == other,
+                       "fatiar pelo rack e escolher outro canal enquanto lê: a escolha da pessoa fica"_t);
+        }
+
         host.removeChildComponent (&rack);
         host.setLookAndFeel (nullptr);
     }
@@ -220,6 +234,44 @@ void runKitOffUiSelfTest (SelfTestContext& ctx)
     double longest = 0.0;
     waitFor ([] { return false; }, 3000, longest);
     rep.check (model.get().channels.size() == empty, "abrir outro projeto durante a leitura do kit: nada cai no projeto novo"_t);
+
+    // (revisão da #247) a leitura que falhou não fica guardada: com o arquivo ilegível falha, liberado (mesmo caminho,
+    // tamanho e data) dá certo sem reiniciar
+    {
+        const auto locked = folder.getChildFile ("g").getChildFile ("beat preso.wav");
+        locked.getParentDirectory().createDirectory();
+        beat.copyFileTo (locked);
+        juce::MemoryBlock good;
+        locked.loadFileAsData (good);
+        const auto when = locked.getLastModificationTime();
+        juce::MemoryBlock junk (good.getSize(), true);   // o mesmo tamanho, sem cabeçalho de áudio: a leitura falha
+        locked.replaceWithData (junk.getData(), junk.getSize());
+        locked.setLastModificationTime (when);
+        app.run ("project.new");
+        const auto failed = app.run ("channel.addSlicer", args ({ { "path", locked.getFullPathName() } }));
+        locked.replaceWithData (good.getData(), good.getSize());
+        locked.setLastModificationTime (when);
+        const auto worked = app.run ("channel.addSlicer", args ({ { "path", locked.getFullPathName() } }));
+        rep.check (! failed.ok && worked.ok, "fatiar um arquivo ilegível falha; liberado, o mesmo arquivo fatia sem reiniciar o app ("_t
+                                                 + (worked.ok ? juce::String ("ok") : worked.error) + ")");
+    }
+
+    // (revisão da #247) fatiar na hora para um padrão que não existe falha; o kit de fundo avisa os sons que ficaram de fora
+    {
+        app.run ("project.new");
+        const auto missing = app.run ("channel.addSlicer", args ({ { "path", beat.getFullPathName() }, { "pattern", "nao-existe" } }));
+        rep.check (! missing.ok, "fatiar na hora para um padrão que não existe: falha com o motivo ("_t + missing.error + ")");
+
+        juce::String lastNotice;
+        const auto keepNotice = app.onNotice;
+        app.onNotice = [&lastNotice] (const juce::String& text, bool) { lastNotice = text; };
+        app.run ("channel.addKit", args ({ { "folder", kit.getFullPathName() }, { "max", 2 }, { "background", true } }));
+        double kitLongest = 0.0;
+        waitFor ([&] { return lastNotice.startsWith ("Kit "); }, 60000, kitLongest);
+        app.onNotice = keepNotice;
+        rep.check (lastNotice.contains ("ficaram de fora"), "kit em segundo plano com limite: o aviso diz quantos sons ficaram de fora (\""_t
+                                                              + lastNotice + "\")");
+    }
 
     app.getProjector().setAsyncSampleLoads (false);
     folder.deleteRecursively();

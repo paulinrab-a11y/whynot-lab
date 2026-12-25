@@ -44,8 +44,13 @@ namespace
         }
 
         const auto profile = analyseSample (f);
-        const std::lock_guard<std::mutex> sl (knownLock);
-        knownProfiles[key] = profile;
+
+        if (profile.valid)   // (revisão da #247) a leitura que falhou (arquivo preso, só na nuvem) não fica guardada
+        {
+            const std::lock_guard<std::mutex> sl (knownLock);
+            knownProfiles[key] = profile;
+        }
+
         return profile;
     }
 
@@ -62,8 +67,13 @@ namespace
         }
 
         auto result = sliceFile (f, mode, s, division, bpm, projectBpm);
-        const std::lock_guard<std::mutex> sl (knownLock);
-        knownSlices[key] = result;
+
+        if (result.ok)   // (revisão da #247) a falha não fica guardada: liberado o arquivo, a próxima tentativa lê de novo
+        {
+            const std::lock_guard<std::mutex> sl (knownLock);
+            knownSlices[key] = result;
+        }
+
         return result;
     }
 
@@ -80,6 +90,7 @@ namespace
 
         auto again = a.clone();
         again.getDynamicObject()->removeProperty ("background");
+        again.getDynamicObject()->setProperty ("rerun", true);   // a volta do fundo: o que sumiu no meio não é erro de quem pediu
         auto& app = c.app;
 
         return app.inBackground ([warm] (const std::function<bool()>& stop) { warm (stop); return juce::var(); },
@@ -90,7 +101,10 @@ namespace
                                      // (revisão 24/12) o que a leitura usou mudou (o BPM): ler de novo no fundo, não na tela
                                      if (stale && stale())
                                      {
-                                         registry->run (command, a);
+                                         // (revisão da #247) a releitura que falha avisa: senão a barra ficava no "Fatiando..."
+                                         if (const auto reread = registry->run (command, a); ! reread.ok)
+                                             app.notice (reread.error, true);
+
                                          return;
                                      }
 
@@ -408,12 +422,24 @@ void registerSliceCommands (CommandRegistry& r)
                                             [file, mode, sensitivity, division, bpm, projectBpm] (const std::function<bool()>&)
                                             { sliceOf (file, mode, sensitivity, division, std::isfinite (bpm) ? bpm : 0.0, projectBpm); },
                                             [name] (const CommandResult& r)
-                                            { return name + ": "_t + juce::String ((int) r.value["slices"]) + " fatias no channel rack, com as notas no piano roll"_t; },
+                                            {
+                                                // (revisão da #247) o padrão pedido sumiu durante a leitura: o canal entra sem notas
+                                                return name + ": "_t + juce::String ((int) r.value["slices"]) + " fatias no channel rack"_t
+                                                       + ((bool) r.value["notes"] ? ", com as notas no piano roll"_t
+                                                                                  : ", sem notas (o padrão do pedido não existe mais)"_t);
+                                            },
                                             [&model, projectBpm] { return std::abs (model.get().bpm - projectBpm) > 1.0e-9; }))
                          return pendingResult();
                  }
 
                  auto& p = c.model.data();
+                 const bool wantNotes = params::boolean (a, "toPianoRoll", true);
+                 auto* target = a.hasProperty ("pattern") ? p.findPattern (params::string (a, "pattern")) : p.currentPatternPtr();
+
+                 // (revisão da #247) quem pede um padrão que não existe recebe a falha; a volta do fundo (rerun) entra sem notas
+                 if (wantNotes && target == nullptr && a.hasProperty ("pattern") && ! params::boolean (a, "rerun", false))
+                     return CommandResult::fail ("O padrão "_t + params::string (a, "pattern") + " não existe."_t);
+
                  Channel ch;
                  ch.id = makeId ("ch");
                  ch.name = params::string (a, "name", file.getFileNameWithoutExtension()).trim();
@@ -436,12 +462,12 @@ void registerSliceCommands (CommandRegistry& r)
                  p.channels.push_back (ch);
                  insertBeforeMaster (p, mx);
 
-                 if (params::boolean (a, "toPianoRoll", true) && ! ch.slices.empty())
-                     if (auto* pat = a.hasProperty ("pattern") ? p.findPattern (params::string (a, "pattern")) : p.currentPatternPtr())
-                         dumpToPianoRoll (p, p.channels.back(), *pat, result.seconds);
+                 const bool notes = wantNotes && ! ch.slices.empty() && target != nullptr
+                                    && dumpToPianoRoll (p, p.channels.back(), *target, result.seconds).wasOk();
 
                  auto info = sliceInfo (p.channels.back(), result);
                  info.getDynamicObject()->setProperty ("mixerTrack", mx.id);
+                 info.getDynamicObject()->setProperty ("notes", notes);
                  return CommandResult::success (info);
              } });
 
@@ -481,7 +507,7 @@ void registerSliceCommands (CommandRegistry& r)
                                                         profileOf (f);
                                                 }
                                             },
-                                            [name] (const CommandResult& r)
+                                            [name, max] (const CommandResult& r)
                                             {
                                                 int bass = 0, hats = 0;
 
@@ -491,7 +517,9 @@ void registerSliceCommands (CommandRegistry& r)
 
                                                 return "Kit "_t + name + ": " + juce::String (r.value["channels"].size()) + " canais"
                                                        + (bass > 0 ? ", " + juce::String (bass) + " 808 mono com glide"_t : juce::String())
-                                                       + (hats > 0 ? ", chimbais no grupo de corte 1"_t : juce::String());
+                                                       + (hats > 0 ? ", chimbais no grupo de corte 1"_t : juce::String())
+                                                       + ((int) r.value["skipped"] > 0 ? " (" + juce::String ((int) r.value["skipped"]) + " sons ficaram de fora: o limite é "_t
+                                                                                            + juce::String (max) + ")" : juce::String());
                                             }))
                          return pendingResult();
                  }

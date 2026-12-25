@@ -294,6 +294,7 @@ RecordEngine::InputDevices RecordEngine::inputsOf (juce::AudioIODeviceType& type
     // varre ao iniciar, e o Windows Audio, o DirectSound e o CoreAudio refazem a lista quando um microfone entra ou sai.
     if (d.separate)
     {
+        type.scanForDevices();   // SEM O CONSERTO N11
         d.names = type.getDeviceNames (true);
         const int index = type.getDefaultDeviceIndex (true);
         d.defaultName = juce::isPositiveAndBelow (index, d.names.size()) ? d.names[index] : juce::String();

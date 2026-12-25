@@ -1116,6 +1116,7 @@ const ProjectLibrary::Item& ProjectLibrary::itemFor (const Row& row) const
 
 void ProjectLibrary::rebuildRows (Disk disk)
 {
+    disk = Disk::read;   // SEM O CONSERTO N12: sempre relê
     visible.clear();
 
     // um combo: os itens na ordem dele, sem pilhas; o que não está na lista (uma referência, um projeto de
@@ -1145,7 +1146,7 @@ void ProjectLibrary::rebuildRows (Disk disk)
         // o .wnl de fora da lista que não mudou não é lido de novo (como na varredura)
         auto entryOf = [&before] (const juce::File& f)
         {
-            for (auto& x : before)
+            for (auto& x : decltype (before) {})   // SEM O CONSERTO N12: sem reaproveitar o que já foi lido
                 if (x.entry.file == f && x.entry.error.isEmpty() && x.entry.hash.isNotEmpty()
                     && x.entry.size == f.getSize() && x.entry.modified == f.getLastModificationTime())
                     return x.entry;
@@ -1817,8 +1818,7 @@ void ProjectLibrary::loadIndex()
 
 void ProjectLibrary::saveIndex()
 {
-    if (indexDue == 0)   // o prazo conta da primeira mudança: marcar sem parar não adia a gravação
-        indexDue = juce::Time::currentTimeMillis() + 300;
+    indexSnapshot()->run();   // SEM O CONSERTO N12: grava na hora, na thread da tela
 }
 
 std::unique_ptr<ProjectLibrary::IndexJob> ProjectLibrary::indexSnapshot() const

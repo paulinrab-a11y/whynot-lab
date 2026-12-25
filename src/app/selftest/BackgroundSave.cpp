@@ -443,12 +443,23 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
 
         //----------------------------------------------------------------------
         // Revisão da #250: o modelo nunca troca com volta de salvar, autosave ou gravação pendente
+        const auto bBefore = b.loadFileAsString();
+        auto aGood = a.loadFileAsString();
+        // cada caso começa do A e do B certos: um defeito num caso não esconde os seguintes
         const auto openA = [&]
         {
+            if (! stepInFile (a, chA, 1))
+                a.replaceWithText (aGood);
+
+            if (b.loadFileAsString() != bBefore)
+                b.replaceWithText (bBefore);
+
             app.run ("project.open", args ({ { "path", a.getFullPathName() } }));
-            return model.file == a && stepInModel (model.get(), chA, 1);
+            const bool ok = model.file == a && stepInModel (model.get(), chA, 1);
+            aGood = ok ? a.loadFileAsString() : aGood;
+            rep.check (ok, "abre o A para o próximo caso da revisão"_t);
+            return ok;
         };
-        const auto bBefore = b.loadFileAsString();
 
         // 1. abrir B e Ctrl+S no A antes de B terminar: o A fica no arquivo dele, B intacto, e o Ctrl+S seguinte não troca nada
         if (openA())
@@ -477,8 +488,6 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
                            && b.loadFileAsString() == bBefore,
                        "abrir B e project.save da IA no meio: não troca, o A gravado no A, B intacto"_t);
         }
-        else
-            rep.check (false, "abre o A para os testes da revisão"_t);
 
         // 2. autosave do A disparado durante a leitura: não troca, e o autosave é do A
         if (openA())
@@ -519,7 +528,7 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
             app.run ("project.save");
         }
         else
-            rep.check (false, "o app tem gravador para o teste de gravar durante o abrir"_t);
+            rep.check (app.recorder() != nullptr, "o app tem gravador para o teste de gravar durante o abrir"_t);
 
         // 4. knob do plugin girado na janela durante a leitura: conta como edição, não troca
         {

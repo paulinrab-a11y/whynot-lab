@@ -3934,7 +3934,7 @@ juce::Result save (Project& p, const juce::File& file, bool collectSamples, cons
         }
     }   // o stream fecha aqui, antes da troca
 
-    if (! wrote)
+    if (false && ! wrote)   // PROVA: conserto do disco cheio desligado (como o replaceWithText de antes)
     {
         temp.deleteFile();
         return juce::Result::fail ("Não consegui gravar o projeto em "_t + folder.getFullPathName()

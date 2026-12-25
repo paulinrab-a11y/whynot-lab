@@ -99,7 +99,17 @@ public:
         O "Salvo" ou o erro chegam pelo notice; o asterisco só sai quando o arquivo foi gravado. */
     juce::Result saveProjectInBackground (const juce::File& = {});
 
-    /** Há salvamento ou autosave indo para o disco. */
+    /** Abrir pela tela (fluidez N5, 24/12): ler o .wnl e procurar os samples sumidos vão para a fila do disco (depois
+        de um Ctrl+S pendente), fora da tela; só a troca do projeto e os plugins rodam na tela, antes do `done`. Um pedido
+        mais novo (outro abrir, novo, recuperar, fechar o app) passa na frente: este não troca e o `done` recebe falha. */
+    void openProjectInBackground (const juce::File&, std::function<void (const juce::Result&)> done = {});
+    /** Desiste do abrir em andamento (fechar o app, "Salvar como"): a volta não troca o projeto e mostra `reason`. */
+    void cancelOpening (const juce::String& reason);
+    void throwInNextOpenForTest() noexcept   { throwInNextRead = true; }
+    /** Na fila só há a leitura de um abrir (nada de salvar): a espera do fechar diz "abrindo", não "salvando". */
+    bool isOnlyOpening() const;
+
+    /** Há salvamento, autosave ou leitura de projeto na fila do disco. */
     bool isSaving() const;
 
     /** Espera os salvamentos pendentes e aplica as voltas deles (fechar, abrir outro, "Salvar alterações?"). */
@@ -450,6 +460,17 @@ private:
     SampleCache cache;
     ProjectModel model;
     std::unique_ptr<SaveQueue> saveQueue = std::make_unique<SaveQueue> (model);   // salvar e autosave fora da tela (23/12)
+
+    // abrir fora da tela (N5): o que a leitura deixa pronto para a troca na tela, e o número do pedido mais novo
+    juce::String openCancelReason;   // o motivo do cancelOpening, para a volta do abrir mostrar
+    bool throwInNextRead = false;     // autoteste: a próxima leitura lança
+    int readsOutstanding = 0;         // leituras de abrir na fila, ainda sem volta (o autosave de rotina espera)
+    std::set<std::string> restlessPlugins;   // plugins cujo estado muda sozinho (LFO, hora): a volta do abrir não conta
+    bool skipRestlessPlugins = false;
+    void findRestlessPlugins();
+    struct OpenedFile { juce::Result result = juce::Result::ok(); Project loaded; wnl::LoadReport report; };
+    juce::Result applyOpenedProject (const juce::File&, OpenedFile&);
+    std::uint64_t openRequest = 0;
     record::MasterLog masterLogger;   // antes do edit e do projector: vive mais que o plugin que escreve nele
     std::unique_ptr<te::Edit> edit;
     std::unique_ptr<Projector> projector;

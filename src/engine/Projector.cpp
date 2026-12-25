@@ -9,6 +9,7 @@
 #include "../model/WnlFormat.h"
 #include "../plugins/PluginCatalog.h"
 #include "../dsp/Master.h"
+#include "NanGuard.h"
 
 #include <map>
 #include <set>
@@ -1264,6 +1265,19 @@ void Projector::syncInstrument (ChannelBinding& b, const Channel& c)
         }
     }
 
+    // (25/12) a guarda de NaN logo depois do instrumento VST3: o canal sem trilha de mixer sai direto no master, e o
+    // infinito dele picotava a mixagem inteira. Ela nasce e morre com o instrumento; os nossos instrumentos não precisam.
+    if (b.instrument != nullptr && b.instrumentGuard == nullptr)
+    {
+        if ((b.instrumentGuard = edit.getPluginCache().createNewPlugin (NanGuardPlugin::xmlTypeName, {})) != nullptr)
+            b.track->pluginList.insertPlugin (b.instrumentGuard, b.track->pluginList.indexOf (b.instrument.get()) + 1, nullptr);
+    }
+    else if (b.instrument == nullptr)
+    {
+        if (auto guard = std::exchange (b.instrumentGuard, nullptr))
+            guard->deleteFromParent();
+    }
+
     if (const auto problem = plugin_host::problemFor (b.instrument.get(), c.plugin, catalog); problem.isNotEmpty())
         problems.set (c.id, problem);
 }
@@ -1280,6 +1294,67 @@ void Projector::syncInstrument (ChannelBinding& b, const Channel& c)
     disparava de novo o 808 e os pads a cada passo. Agora (10/11) o clipe MIDI fica (o mesmo id) e só ganha a
     posição nova; os de áudio continuam sendo refeitos, porque o corte, os fades e o esticar deles são em
     segundos e o Tracktion os ajusta ao tamanho do clipe na hora em que são postos. */
+// O Tracktion põe cada clipe novo no fim da trilha, depois dos plugins e das saídas, e o ClipList ordena a trilha
+// depois (clipes antes de plugins, saídas e LFOs). Essa ordem move um clipe de cada vez, e cada movimento reordena a
+// lista de clipes inteira: com 800 clipes numa trilha, a primeira tela do SONG levava 89 s; com 2000, mais de 10 min
+// (24/12, seção do arrasto). Levar ao fim os poucos nós que vêm depois dos clipes deixa a trilha já na ordem dele.
+static void keepClipsBeforePlugins (te::Track& track)
+{
+    auto& state = track.state;
+    const auto rank = [] (const juce::ValueTree& v)
+    {
+        const auto t = v.getType();
+        return t == te::IDs::PLUGIN ? 2 : t == te::IDs::OUTPUTDEVICES ? 3 : t == te::IDs::LFOS ? 4 : 0;
+    };
+
+    int lastClip = -1;
+
+    for (int i = 0; i < state.getNumChildren(); ++i)
+        if (te::Clip::isClipState (state.getChild (i)))
+            lastClip = i;
+
+    std::vector<juce::ValueTree> late;   // todos os que vão depois dos clipes, para ficarem entre si na ordem dele
+    bool beforeAClip = false;
+
+    for (int i = 0; i < state.getNumChildren(); ++i)
+        if (rank (state.getChild (i)) > 0)
+        {
+            late.push_back (state.getChild (i));
+            beforeAClip = beforeAClip || i < lastClip;
+        }
+
+    if (! beforeAClip)
+        return;
+
+    // Move o lado menor (revisão, 25/12): pintar um bloco a mais no SONG montado põe um clipe depois dos 4 ou 5 nós;
+    // subir esse clipe é um movimento só. Os nós de rank 0 depois do primeiro dos de fim (clipes e outros) sobem, na
+    // ordem, para antes dele, e a trilha fica igual à de levar os do fim para o fim. Vale quando os do fim já estão na
+    // ordem do rank; senão, eles vão para o fim, na ordem em que estavam (o Tracktion ordena esses entre si pelo rank,
+    // e a ordem estável fica).
+    const bool lateInOrder = std::is_sorted (late.begin(), late.end(), [&] (const juce::ValueTree& x, const juce::ValueTree& y) { return rank (x) < rank (y); });
+    const int firstLate = state.indexOf (late.front());
+    std::vector<juce::ValueTree> stray;
+
+    for (int i = firstLate + 1; i < state.getNumChildren(); ++i)
+        if (rank (state.getChild (i)) == 0)
+            stray.push_back (state.getChild (i));
+
+    if (lateInOrder && stray.size() < late.size())
+    {
+        int at = firstLate;
+
+        for (auto& v : stray)
+            state.moveChild (state.indexOf (v), at++, nullptr);
+
+        return;
+    }
+
+    std::stable_sort (late.begin(), late.end(), [&] (const juce::ValueTree& x, const juce::ValueTree& y) { return rank (x) < rank (y); });
+
+    for (auto& v : late)
+        state.moveChild (state.indexOf (v), state.getNumChildren() - 1, nullptr);
+}
+
 void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::vector<MidiSpec> midi,
                               std::vector<AudioSpec> audio, bool everything)
 {
@@ -1337,14 +1412,25 @@ void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::
     std::vector<te::Clip::Ptr> midiClips (midi.size());
     std::vector<bool> usedMidi (b.midi.size(), false);
 
+    // pelo começo, sem varrer todos os clipes velhos para cada novo (2000 blocos num canal: 4 milhões de comparações por
+    // passo de arrasto); entre os de mesmo começo, o primeiro livre, como antes
+    std::multimap<int, size_t> oldByStart;
+
+    for (size_t i = 0; i < b.midi.size(); ++i)
+        oldByStart.emplace (b.midi[i].start, i);
+
     for (size_t j = 0; j < midi.size(); ++j)
-        for (size_t i = 0; i < b.midi.size(); ++i)
-            if (! usedMidi[i] && b.midi[i].start == midi[j].start && b.midi[i] == midi[j])
+    {
+        auto [from, to] = oldByStart.equal_range (midi[j].start);
+
+        for (auto it = from; it != to; ++it)
+            if (const auto i = it->second; ! usedMidi[i] && b.midi[i] == midi[j])
             {
                 midiClips[j] = b.midiClips[i];
                 usedMidi[i] = true;
                 break;
             }
+    }
 
     // 2) o resto reaproveita os clipes que sobraram, na ordem, reescritos no lugar; 3) faltou clipe: cria
     size_t nextOld = 0;
@@ -1516,6 +1602,9 @@ void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::
 
         b.audioClips[j] = clip;
     }
+
+    if (keepTrackOrder)
+        keepClipsBeforePlugins (*b.track);
 }
 
 void Projector::playFileAsIs (te::WaveAudioClip& clip, const te::ClipPosition& position)
@@ -2793,6 +2882,17 @@ void Projector::syncInsertList (MixerBinding& b, te::PluginList& list, const Mix
 
     for (auto& ib : b.inserts)
         desired.push_back (ib.plugin);
+
+    // (24/12) a guarda de NaN fecha os efeitos da trilha: um VST3 (efeito ou instrumento) que devolve NaN cala só
+    // esta trilha, não o master inteiro. No master não: o NaN ali já é a mixagem toda.
+    if (&b != &masterBinding)
+    {
+        if (b.nanGuard == nullptr)
+            b.nanGuard = edit.getPluginCache().createNewPlugin (NanGuardPlugin::xmlTypeName, {});
+
+        if (b.nanGuard != nullptr)
+            desired.push_back (b.nanGuard);
+    }
 
     bool inPlace = list.size() >= (int) desired.size() + (anchor != nullptr ? 1 : 0);
 

@@ -826,6 +826,7 @@ void MainComponent::showIdeas (const juce::String& idOrName)
 
 void MainComponent::importMidi()
 {
+    app.cancelOpening ("A abertura foi cancelada: abra de novo."_t);   // a resposta desta caixa vale para o projeto de agora
     // as notas entram no canal escolhido, no padrão atual: o piano roll aparece para mostrar onde
     showView (View::pianoRoll);
     pianoRoll.chooseMidiFile();
@@ -1925,6 +1926,7 @@ void MainComponent::cleanupProject()
                       + "\nCtrl+Z volta tudo de uma vez."_t;
     juce::Component::SafePointer<MainComponent> safe (this);
 
+    app.cancelOpening ("A abertura foi cancelada: abra de novo."_t);   // a resposta desta caixa vale para o projeto de agora
     juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Limpar o projeto", text, "Limpar", "Cancelar", this,
                                         juce::ModalCallbackFunction::create ([safe] (int choice)
                                         {
@@ -2108,6 +2110,7 @@ void MainComponent::newFromTemplate (const juce::String& name)
 
 void MainComponent::saveTemplateDialog()
 {
+    app.cancelOpening ("A abertura foi cancelada: abra de novo."_t);   // a resposta desta caixa vale para o projeto de agora
     // O nome e o que vai junto: tudo (as notas, os blocos e a automação também, um esqueleto de arranjo) ou só a
     // estrutura (canais, mixer, BPM, tom e raias). O diálogo fica no membro até fechar.
     templateDialog = std::make_unique<juce::AlertWindow> ("Salvar como template"_t,
@@ -2152,9 +2155,27 @@ void MainComponent::openProject()
                               if (file == juce::File())
                                   return;
 
-                              const auto result = app.run ("project.open", args ({ { "path", file.getFullPathName() } }));
-                              showStatus (result.ok ? "Aberto: " + file.getFileName() : result.error, ! result.ok);
+                              openInBackground (file, false);
                           });
+}
+
+void MainComponent::openInBackground (const juce::File& file, bool showWork)
+{
+    // (fluidez N5, 24/12) a leitura vai para a fila do disco e a tela segue viva; a troca chega no done
+    showStatus ("Abrindo "_t + file.getFileName() + "...", false);
+    juce::Component::SafePointer<MainComponent> safe (this);
+
+    app.openProjectInBackground (file, [safe, file, showWork] (const juce::Result& r)
+    {
+        if (safe == nullptr)
+            return;
+
+        safe->showStatus (r.wasOk() ? "Aberto: " + file.getFileName() : r.getErrorMessage(), r.failed());
+
+        // aberto para trabalhar: sai da lista para a música (ou o rack, se ainda não há arranjo)
+        if (r.wasOk() && showWork)
+            safe->showView (safe->app.getModel().get().playlistItems.empty() ? View::channelRack : View::playlist);
+    });
 }
 
 void MainComponent::openAutosave()
@@ -2183,12 +2204,7 @@ void MainComponent::openProjectFile (const juce::File& file)
     if (auto* w = findParentComponentOfClass<MainWindow>(); w != nullptr && ! w->confirmDiscardChanges())
         return;
 
-    const auto result = app.run ("project.open", args ({ { "path", file.getFullPathName() } }));
-    showStatus (result.ok ? "Aberto: " + file.getFileName() : result.error, ! result.ok);
-
-    // aberto para trabalhar: sai da lista para a música (ou o rack, se ainda não há arranjo)
-    if (result.ok)
-        showView (app.getModel().get().playlistItems.empty() ? View::channelRack : View::playlist);
+    openInBackground (file, true);
 }
 
 bool MainComponent::saveProject (bool asNew)
@@ -2215,6 +2231,8 @@ bool MainComponent::saveProject (bool asNew)
     const auto folder = app.getDefaultProjectsFolder();
     folder.createDirectory();
 
+    // um abrir em andamento trocaria o projeto com o seletor aberto, e o nome escolhido para este receberia o outro
+    app.cancelOpening ("A abertura foi cancelada: abra de novo."_t);
     chooser = std::make_unique<juce::FileChooser> ("Salvar projeto", folder.getChildFile ("Meu beat.wnl"), "*.wnl");
     chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
                               | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -2310,6 +2328,7 @@ void MainComponent::offerRecoveredTake()
 
 void MainComponent::askNewerAppSave (const juce::String& question, const juce::File& target)
 {
+    app.cancelOpening ("A abertura foi cancelada: abra de novo."_t);   // a resposta desta caixa vale para o projeto de agora
     // A mesma caixa da recuperação: o primeiro botão devolve 1; o segundo e o Esc, 0 (não salva).
     juce::Component::SafePointer<MainComponent> safe (this);
 

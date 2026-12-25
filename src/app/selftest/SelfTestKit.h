@@ -304,6 +304,7 @@ void runBeatInteiroSelfTest (SelfTestContext&);         // beat inteiro: montar,
 void runSettingsProjectsDiskSelfTest (SelfTestContext&);   // F10 e Projetos sem disco na thread da tela (fluidez N11 e N12)
 void runPluginWindowSaveSelfTest (SelfTestContext&);  // fluido-janela (24/12): ajuste na janela aberta durante o salvar
 void runBackgroundSaveSelfTest (SelfTestContext&);  // fluido-salvar (23/12): Ctrl+S e autosave fora da tela
+void runNanGuardTrackSelfTest (SelfTestContext&); // VST3 que devolve NaN e infinito numa trilha (25/12, guarda-nan)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

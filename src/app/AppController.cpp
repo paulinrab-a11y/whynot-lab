@@ -10,6 +10,7 @@
 #include "../engine/Exporter.h"
 #include "../engine/KitGenerator.h"
 #include "../engine/MidiPreview.h"
+#include "../engine/NanGuard.h"
 #include "../engine/Mp3Encoder.h"
 #include "../engine/FlacExport.h"
 #include "../engine/PianoLibrary.h"
@@ -402,6 +403,7 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     engine.getPluginManager().createBuiltInType<WhynotSamplerPlugin>();
     engine.getPluginManager().createBuiltInType<WhynotSynthPlugin>();
     engine.getPluginManager().createBuiltInType<WhynotPianoPlugin>();
+    engine.getPluginManager().createBuiltInType<NanGuardPlugin>();   // (24/12) Projector: guarda de NaN por trilha
     WhynotFxPlugin::registerAll (engine);
     Favorites::get().setFolder (dataFolder);   // favoritos.json; migra o synth-favoritos.txt antigo
     piano::setDataFolder (dataFolder);

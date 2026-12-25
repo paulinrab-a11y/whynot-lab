@@ -323,6 +323,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Load.cpp
     src/app/selftest/MidiChannel.cpp
     src/app/selftest/Mixing.cpp
+    src/app/selftest/NanGuardTrack.cpp
     src/app/selftest/NoteChop.cpp
     src/app/selftest/NoteFlip.cpp
     src/app/selftest/NoteLengths.cpp

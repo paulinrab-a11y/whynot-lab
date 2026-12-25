@@ -11,16 +11,16 @@ function Conferir([bool] $ok, [string] $texto) {
     if ($ok) { Write-Host "  ok: $texto" } else { Write-Host "  FALHOU: $texto" -ForegroundColor Red; $script:falhas++ }
 }
 function Sha([string] $f) { (Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.ToLower() }
-function Diskpart([string] $roteiro) {
+function Invoke-Roteiro([string] $roteiro) {
     $f = Join-Path $env:RUNNER_TEMP 'diskpart.txt'
     Set-Content -Path $f -Value $roteiro -Encoding ascii
-    diskpart /s $f | Out-Host
+    diskpart.exe /s $f | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "diskpart falhou ($LASTEXITCODE)" }
 }
 
 $vhd = Join-Path $env:RUNNER_TEMP 'exfat.vhdx'
 $letra = 'X'
-Diskpart "create vdisk file=`"$vhd`" maximum=1024 type=expandable`nselect vdisk file=`"$vhd`"`nattach vdisk`ncreate partition primary`nformat fs=exfat quick label=PENDRIVE`nassign letter=$letra"
+Invoke-Roteiro "create vdisk file=`"$vhd`" maximum=1024 type=expandable`nselect vdisk file=`"$vhd`"`nattach vdisk`ncreate partition primary`nformat fs=exfat quick label=PENDRIVE`nassign letter=$letra"
 
 try {
     $fs = (Get-Volume -DriveLetter $letra).FileSystem
@@ -55,7 +55,7 @@ try {
     Conferir (-not (Test-Path "$app\.atualizacao\troca.txt")) 'não sobrou diário'
 }
 finally {
-    Diskpart "select vdisk file=`"$vhd`"`ndetach vdisk"
+    Invoke-Roteiro "select vdisk file=`"$vhd`"`ndetach vdisk"
     Remove-Item -LiteralPath $vhd -Force -ErrorAction SilentlyContinue
 }
 

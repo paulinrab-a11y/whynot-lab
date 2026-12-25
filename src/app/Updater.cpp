@@ -14,6 +14,7 @@
   #define NOMINMAX
  #endif
  #include <windows.h>
+ #include <tlhelp32.h>
 #endif
 
 namespace whynot::update
@@ -374,6 +375,74 @@ juce::String sha256Of (const juce::File& f)
     return juce::SHA256 (f).toHexString();
 }
 
+namespace
+{
+/** O sha de um arquivo que abre; false se ele não abre agora (aberto sem dividir por outro programa): o
+    juce::SHA256 (File) daria o sha de um arquivo vazio, e um diário com ele nunca bateria (25/12). */
+bool readableSha (const juce::File& f, juce::String& out)
+{
+    juce::FileInputStream in (f);
+
+    if (! in.openedOk())
+        return false;
+
+    out = juce::SHA256 (in).toHexString();
+    return true;
+}
+
+/** Põe no disco o que já foi escrito no arquivo (abre sem truncar, só para o flush). */
+bool flushToDisk (const juce::File& f)
+{
+    juce::FileOutputStream out (f);
+
+    if (! out.openedOk())
+        return false;
+
+    out.flush();
+    return ! out.getStatus().failed();
+}
+
+/** Outro processo rodando o exe desta pasta (outra janela do app): com ele aberto, a troca do exe pode não ser
+    de uma vez só. */
+bool otherWindowRunning (const juce::File& appFolder)
+{
+   #if JUCE_WINDOWS
+    const auto exe = appFolder.getChildFile (exeName);
+    const auto snap = CreateToolhelp32Snapshot (TH32CS_SNAPPROCESS, 0);
+
+    if (snap == INVALID_HANDLE_VALUE)
+        return false;
+
+    PROCESSENTRY32W pe {};
+    pe.dwSize = sizeof (pe);
+    bool found = false;
+
+    for (BOOL more = Process32FirstW (snap, &pe); more && ! found; more = Process32NextW (snap, &pe))
+    {
+        if (pe.th32ProcessID == GetCurrentProcessId() || juce::String (pe.szExeFile).compareIgnoreCase (exeName) != 0)
+            continue;
+
+        if (const auto h = OpenProcess (PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID))
+        {
+            wchar_t path[4096];
+            DWORD n = (DWORD) (sizeof (path) / sizeof (path[0]));
+
+            if (QueryFullProcessImageNameW (h, 0, path, &n))
+                found = juce::File (juce::String (path, (size_t) n)) == exe;
+
+            CloseHandle (h);
+        }
+    }
+
+    CloseHandle (snap);
+    return found;
+   #else
+    juce::ignoreUnused (appFolder);
+    return false;
+   #endif
+}
+} // namespace
+
 Plan makePlan (const Manifest& local, const Manifest& remote, const juce::File& appFolder)
 {
     Plan plan;
@@ -521,16 +590,7 @@ bool keepCopy (const juce::File& place, const juce::File& saved)
     if (auto& hook = swapStepHookForTest())
         hook ("copiou " + saved.getFileName() + ".parcial");   // (autoteste) pode estragar a cópia aqui
 
-    {
-        juce::FileOutputStream out (partial);   // abre sem truncar: só para o flush ir ao disco
-
-        if (! out.openedOk() || partial.getSize() != place.getSize())
-            return false;
-
-        out.flush();
-    }
-
-    return renameOver (partial, saved);
+    return partial.getSize() == place.getSize() && flushToDisk (partial) && renameOver (partial, saved);
 }
 
 /** Uma linha do diário: "1|<sha novo>|<sha antigo>|caminho" (havia arquivo antes) ou "0|<sha novo>|-|caminho" (é
@@ -588,7 +648,13 @@ bool undoSwap (const juce::File& app, const juce::File& backup, const juce::Stri
 
         if (line.existed)
         {
-            const auto placeSha = place.existsAsFile() ? sha256Of (place) : juce::String();
+            juce::String placeSha;
+
+            if (place.existsAsFile() && ! readableSha (place, placeSha))
+            {
+                allBack = false;   // não abre agora: não dá para saber o que está no lugar
+                continue;
+            }
 
             if (line.oldSha != "-" && placeSha == line.oldSha)
                 continue;   // nunca saiu do lugar, ou já voltou
@@ -602,8 +668,15 @@ bool undoSwap (const juce::File& app, const juce::File& backup, const juce::Stri
                     // o lugar é o exe que está rodando (a versão nova abriu e está desfazendo): renomeia e põe
                     const auto away = backup.getChildFile ("descartado").getChildFile (path);
 
-                    if (! away.getParentDirectory().createDirectory() || ! place.moveFileTo (away) || ! saved.moveFileTo (place))
+                    if (! away.getParentDirectory().createDirectory() || ! place.moveFileTo (away))
                     {
+                        allBack = false;
+                        continue;
+                    }
+
+                    if (! renameOver (saved, place))
+                    {
+                        renameOver (away, place);   // o que estava volta na hora: a pasta nunca fica sem ele
                         allBack = false;
                         continue;
                     }
@@ -679,7 +752,10 @@ juce::Result install (const Plan& plan, const juce::File& appFolder)
     for (auto& e : plan.toDownload)
     {
         const auto place = target (appFolder, e.path);
-        const auto oldSha = place.existsAsFile() ? sha256Of (place) : juce::String();
+        juce::String oldSha;
+
+        if (place.existsAsFile() && ! readableSha (place, oldSha))
+            return juce::Result::fail ("não deu para ler "_t + e.path + " (aberto em outro programa?). Nada mudou: a versão de antes continua aí.");
 
         if (oldSha == e.sha256)
             continue;
@@ -727,7 +803,7 @@ juce::Result install (const Plan& plan, const juce::File& appFolder)
         const bool lastUse = --uses[e.sha256] == 0;
 
         if (place.isDirectory() || ! place.getParentDirectory().createDirectory()
-            || ! (lastUse ? staged.moveFileTo (fresh) : staged.copyFileTo (fresh)) || fresh.getSize() != e.size)
+            || ! (lastUse ? staged.moveFileTo (fresh) : (staged.copyFileTo (fresh) && flushToDisk (fresh))) || fresh.getSize() != e.size)
             return fail ("não deu para preparar "_t + e.path + " (falta espaço ou a pasta não aceita gravação?)");
 
         if (stop && stop ("preparou " + e.path))
@@ -755,8 +831,14 @@ juce::Result install (const Plan& plan, const juce::File& appFolder)
             {
                 const auto away = backup.getChildFile ("em-uso").getChildFile (e.path);
 
-                if (! away.getParentDirectory().createDirectory() || ! place.moveFileTo (away) || ! renameOver (fresh, place))
+                if (! away.getParentDirectory().createDirectory() || ! place.moveFileTo (away))
                     return fail ("não deu para pôr "_t + e.path + " no lugar (o arquivo está aberto em outro programa?)");
+
+                if (! renameOver (fresh, place))
+                {
+                    renameOver (away, place);   // o de antes volta na hora: a pasta nunca fica sem ele
+                    return fail ("não deu para pôr "_t + e.path + " no lugar (o arquivo novo está preso por outro programa, um antivírus?)");
+                }
             }
         }
         else if (! renameOver (fresh, place))
@@ -802,6 +884,10 @@ juce::Result installStaged (const juce::File& appFolder)
     if (! lock.locked())
         return juce::Result::fail (otherWindowMessage());
 
+    // outra janela aberta com o exe desta pasta: o Windows pode não deixar o exe novo entrar de uma vez (25/12)
+    if (otherWindowRunning (appFolder))
+        return juce::Result::fail ("outra janela do WHYNOT LAB está aberta nesta pasta. Feche-a e abra o app de novo para atualizar"_t);
+
     // com uma troca pela metade, o manifesto local pode já dizer a versão nova: o diário vem antes de comparar
     if (journalFile (appFolder).exists())
         return juce::Result::fail ("uma atualização anterior parou no meio e ainda não foi desfeita. Feche e abra o app (a partida desfaz) e tente de novo"_t);
@@ -839,8 +925,13 @@ Recovery recoverInterrupted (const juce::File& appFolder)
     if (! lock.locked())
         return result;   // outra janela está no meio da troca: o diário é dela
 
-    juce::StringArray lines;
-    journal.readLines (lines);
+    // um diário que não abre agora (antivírus lendo) fica: lido como vazio, seria apagado com a troca pela metade
+    juce::FileInputStream in (journal);
+
+    if (! in.openedOk())
+        return result;
+
+    auto lines = juce::StringArray::fromLines (in.readEntireStreamAsString());
     lines.removeEmptyStrings();
 
     // sem o "fim", o diário não terminou de ser gravado: nenhum arquivo tinha mudado ainda

@@ -18,8 +18,36 @@
 #include <atomic>
 #include <map>
 
+#if JUCE_WINDOWS
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <windows.h>
+#endif
+
 namespace whynot::selftest
 {
+#if JUCE_WINDOWS
+namespace
+{
+/** Um arquivo aberto sem dividir nada (nem a leitura), como um antivírus que segura o arquivo por um instante. */
+struct ExclusiveOpen
+{
+    explicit ExclusiveOpen (const juce::File& f)
+        : h (CreateFileW (f.getFullPathName().toWideCharPointer(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr)) {}
+    ~ExclusiveOpen()          { if (ok()) CloseHandle (h); }
+    bool ok() const noexcept  { return h != INVALID_HANDLE_VALUE; }
+    ExclusiveOpen (const ExclusiveOpen&) = delete;
+    ExclusiveOpen& operator= (const ExclusiveOpen&) = delete;
+
+    HANDLE h;
+};
+} // namespace
+#endif
+
 
 namespace
 {
@@ -293,6 +321,71 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
             rep.check (held.openedOk() && back.message.contains ("inteira") && ! journal.exists() && text ("WHYNOT LAB.exe") == "exe v4",
                        "um arquivo que não mudou, aberto em outro programa, não impede a volta: "_t + back.message);
         }
+
+        // o exe novo preso (antivírus) entre os dois renames: o de antes volta na hora, a pasta nunca fica sem exe
+        {
+            downloadV5();
+            const auto freshExe = appDir.getChildFile ("WHYNOT LAB.exe.wnl-novo");
+            std::unique_ptr<juce::FileOutputStream> heldFresh;
+            hook = [&] (const juce::String& step)
+            {
+                if (step == "guardou WHYNOT LAB.exe")
+                    heldFresh = std::make_unique<juce::FileOutputStream> (freshExe);   // sem dividir a troca de nome
+
+                return false;
+            };
+            const auto r = installStaged (appDir);
+            hook = nullptr;
+            const bool held = heldFresh != nullptr && heldFresh->openedOk();
+            heldFresh.reset();
+            freshExe.deleteFile();
+            rep.check (held && r.failed() && text ("WHYNOT LAB.exe") == "exe v4" && localVersion() == "v4" && ! journal.exists(),
+                       "o exe novo preso por outro programa na troca: o de antes volta na hora e a pasta não fica sem exe: "_t + r.getErrorMessage());
+        }
+
+        // na volta, a cópia do exe presa: o exe que estava volta na hora; a próxima partida termina
+        {
+            downloadV5();
+            hook = [] (const juce::String& step) { return step == "trocou WHYNOT LAB.exe"; };
+            installStaged (appDir);
+            hook = nullptr;
+
+            {
+                juce::FileOutputStream heldSaved (savedExe());
+                const auto back = recoverInterrupted (appDir);
+                rep.check (heldSaved.openedOk() && text ("WHYNOT LAB.exe") == "exe v5" && journal.exists() && back.message.contains ("nem tudo voltou"),
+                           "na volta, com a cópia do exe presa, a pasta não fica sem exe e o diário fica: "_t + back.message);
+            }
+
+            rep.check (recoverInterrupted (appDir).message.contains ("inteira") && text ("WHYNOT LAB.exe") == "exe v4" && localVersion() == "v4",
+                       "com a cópia solta, a partida seguinte termina de desfazer"_t);
+        }
+
+        // um arquivo que existe mas não abre agora: a troca nem começa (o diário não grava um sha que nunca bateria)
+        {
+            downloadV5();
+            ExclusiveOpen lock (appDir.getChildFile ("Bibliotecas/novo.txt"));
+            const auto r = installStaged (appDir);
+            rep.check (lock.ok() && r.failed() && r.getErrorMessage().contains ("não deu para ler") && ! journal.exists() && text ("WHYNOT LAB.exe") == "exe v4",
+                       "um arquivo que não abre agora para a troca antes do diário: "_t + r.getErrorMessage());
+        }
+
+        // o diário que não abre agora (antivírus lendo) não é apagado: fica para a próxima partida
+        {
+            downloadV5();
+            hook = [] (const juce::String& step) { return step == "trocou WHYNOT LAB.exe"; };
+            installStaged (appDir);
+            hook = nullptr;
+
+            {
+                ExclusiveOpen lock (journal);
+                const auto back = recoverInterrupted (appDir);
+                rep.check (lock.ok() && back.message.isEmpty() && journal.exists(), "o diário que não abre agora fica para a próxima partida"_t);
+            }
+
+            rep.check (recoverInterrupted (appDir).message.contains ("inteira") && text ("WHYNOT LAB.exe") == "exe v4" && localVersion() == "v4",
+                       "aberto de novo, o diário desfaz a troca"_t);
+        }
        #endif
 
 
@@ -473,14 +566,19 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
             p.kill();
             p.waitForProcessToFinish (5000);
 
-            const juce::String where (runningFromPlace ? "rodando do próprio lugar" : "rodando de uma cópia ao lado");
+            if (runningFromPlace)
+            {
+                // outra janela aberta com o exe da pasta: a troca é recusada, com o motivo, e nada muda
+                const auto why = installStaged (app).getErrorMessage();
+                rep.check (started && stillRunning && code == 2 && sha256Of (exe) == sha256Of (self) && why.contains ("outra janela"),
+                           "com outra janela aberta nesta pasta, a troca é recusada e o exe fica: "_t + why);
+                rep.check (runFromFolder (rel, app) == 0 && exe.loadFileAsString() == "exe v2", "fechada a outra janela, a v2 entra"_t);
+                continue;
+            }
+
             rep.check (started && stillRunning && code == 0 && exe.loadFileAsString() == "exe v2" && oldKept,
-                       "o exe "_t + where + ": a v2 entra e o de antes fica guardado");
-            // rodando do próprio lugar, o Windows 10/11 costuma deixar substituir o exe aberto de uma vez; se não
-            // deixa, a troca usa dois renames seguidos (o único instante sem exe, dito no docs/portatil.md)
-            rep.check (exeAlways && (runningFromPlace || ! usedTwoRenames),
-                       "o exe "_t + where + ": a pasta tem exe em cada passo"
-                           + (usedTwoRenames ? " (o Windows não deixou substituir o exe aberto: foram dois renames seguidos)" : " (o novo entrou por cima de uma vez)"));
+                       "o exe rodando de uma cópia ao lado (como a troca roda): a v2 entra e o de antes fica guardado"_t);
+            rep.check (exeAlways && ! usedTwoRenames, "o exe rodando de uma cópia ao lado: o novo entra por cima de uma vez, sem um instante sem exe"_t);
         }
     }
    #endif

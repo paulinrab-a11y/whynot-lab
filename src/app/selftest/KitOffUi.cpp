@@ -19,6 +19,15 @@ namespace
     constexpr double screenBudgetMs = 50.0;
     constexpr int kitSounds = 24;
 
+    // (25/12) no Windows o relógio continua reprovando também (sem trabalho a volta é ~1 ms): pega o que a régua do
+    // trabalho do app não vê (timers, layout, trabalho fora da entrega). No Mac do CI a máquina sozinha passa de 80 ms,
+    // então lá o relógio só vai ao relatório.
+#if JUCE_WINDOWS
+    constexpr bool clockFails = true;
+#else
+    constexpr bool clockFails = false;
+#endif
+
     double nowMs()   { return juce::Time::getMillisecondCounterHiRes(); }
     juce::String ms (double v)   { return juce::String (v, 1) + " ms"; }
 
@@ -181,9 +190,9 @@ namespace
                        + " no comando, " + ms (ours) + " de trabalho do app na pior volta, pintar o rack " + ms (paint) + " (montar "
                        + ms (layout) + "); no relógio " + ms (longest) + " na maior espera (referência " + idle + ")");
         rep.check (pending.ok && (bool) pending.value["pending"], what + ": com background o comando volta na hora (pending)"_t);
-        rep.check (frozen < screenBudgetMs && ours < screenBudgetMs && paint < screenBudgetMs,
+        rep.check (frozen < screenBudgetMs && ours < screenBudgetMs && paint < screenBudgetMs && (! clockFails || longest < screenBudgetMs),
                    what + ": em segundo plano o app ocupa a tela menos de 50 ms por volta (comando "_t + ms (frozen) + ", pior volta "
-                       + ms (ours) + ", pintar o rack " + ms (paint) + ")");
+                       + ms (ours) + ", pintar o rack " + ms (paint) + (clockFails ? ", relógio "_t + ms (longest) : juce::String()) + ")");
         rep.check (arrived && channelsOf (model.get()) == expected, what + ": os canais entram iguais aos do jeito antigo"_t);
 
         app.run ("edit.undo");

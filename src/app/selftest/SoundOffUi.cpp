@@ -18,6 +18,15 @@ namespace
 {
     constexpr double screenBudgetMs = 50.0;
 
+    // (25/12) no Windows o relógio continua reprovando também (sem trabalho a volta é ~1 ms): pega o que a régua do
+    // trabalho do app não vê (timers, layout, trabalho fora da entrega). No Mac do CI a máquina sozinha passa de 80 ms,
+    // então lá o relógio só vai ao relatório.
+#if JUCE_WINDOWS
+    constexpr bool clockFails = true;
+#else
+    constexpr bool clockFails = false;
+#endif
+
     double nowMs()   { return juce::Time::getMillisecondCounterHiRes(); }
     juce::String ms (double v)   { return juce::String (v, 1) + " ms"; }
 
@@ -148,9 +157,9 @@ void runSoundOffUiSelfTest (SelfTestContext& ctx)
                    + " no comando e " + ms (ours) + " de trabalho do app na pior volta; no relógio " + ms (longest)
                    + " na maior espera (referência " + idle + ")");
     rep.check (pending.ok && (bool) pending.value["pending"], "com background o comando volta na hora (pending)"_t);
-    rep.check (frozen < screenBudgetMs && ours < screenBudgetMs,
+    rep.check (frozen < screenBudgetMs && ours < screenBudgetMs && (! clockFails || longest < screenBudgetMs),
                "em segundo plano o app ocupa a tela menos de 50 ms por volta (comando "_t + ms (frozen) + ", pior volta " + ms (ours)
-                   + "; do jeito antigo " + ms (syncMs) + ")");
+                   + (clockFails ? ", relógio "_t + ms (longest) : juce::String()) + "; do jeito antigo " + ms (syncMs) + ")");
     rep.check (arrived && lastChannel (model.get()) == expected, "o canal entra igual ao do jeito antigo ("_t + lastChannel (model.get()) + ")");
     app.run ("edit.undo");
     rep.check (model.get().channels.size() == before, "um Ctrl+Z tira o canal que entrou"_t);
@@ -177,8 +186,10 @@ void runSoundOffUiSelfTest (SelfTestContext& ctx)
 
         rep.lines.add ("  soltar o arquivo no rack: "_t + ms (dropMs) + " no soltar, " + ms (dropOurs) + " de trabalho do app na pior volta, pintar o rack "
                        + ms (paintMs) + "; no relógio " + ms (longest) + " na maior espera");
-        rep.check (dropped && dropMs < screenBudgetMs && dropOurs < screenBudgetMs && paintMs < screenBudgetMs && lastChannel (model.get()) == expected,
-                   "soltar o arquivo no rack: o app ocupa a tela "_t + ms (juce::jmax (dropMs, dropOurs, paintMs)) + " (meta 50 ms) e o canal entra igual");
+        rep.check (dropped && dropMs < screenBudgetMs && dropOurs < screenBudgetMs && paintMs < screenBudgetMs
+                       && (! clockFails || longest < screenBudgetMs) && lastChannel (model.get()) == expected,
+                   "soltar o arquivo no rack: o app ocupa a tela "_t + ms (juce::jmax (dropMs, dropOurs, paintMs))
+                       + (clockFails ? ", relógio "_t + ms (longest) : juce::String()) + " (meta 50 ms) e o canal entra igual");
 
         host.removeChildComponent (&rack);
         host.setLookAndFeel (nullptr);
@@ -234,9 +245,10 @@ void runSoundOffUiSelfTest (SelfTestContext& ctx)
         rep.lines.add ("  trocar sample: tela parada do jeito antigo "_t + ms (syncTimes[2]) + " (mediana de 5); em segundo plano "
                        + ms (swapFrozen) + " no comando e " + ms (swapOurs) + " de trabalho do app na pior volta; no relógio "
                        + ms (longest) + " na maior espera");
-        rep.check (swap.ok && (bool) swap.value["pending"] && swapFrozen < screenBudgetMs && swapOurs < screenBudgetMs,
+        rep.check (swap.ok && (bool) swap.value["pending"] && swapFrozen < screenBudgetMs && swapOurs < screenBudgetMs
+                       && (! clockFails || longest < screenBudgetMs),
                    "trocar sample em segundo plano: o app ocupa a tela menos de 50 ms por volta (comando "_t + ms (swapFrozen) + ", pior volta "
-                       + ms (swapOurs) + "; do jeito antigo " + ms (syncTimes[2]) + ")");
+                       + ms (swapOurs) + (clockFails ? ", relógio "_t + ms (longest) : juce::String()) + "; do jeito antigo " + ms (syncTimes[2]) + ")");
         rep.check (swapped && channelOf()->rootKey == syncKey && channelOf()->rootCents == syncCents && swapNotice.contains ("Sample trocado"),
                    "a troca entra com a mesma nota do jeito antigo ("_t + juce::String (syncKey) + ") e o aviso sai na barra: \"" + swapNotice + "\"");
         app.run ("edit.undo");

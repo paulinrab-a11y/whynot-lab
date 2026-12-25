@@ -383,8 +383,24 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         auto instance = [&] { return dynamic_cast<IsolatedPluginInstance*> (app.insertPluginInstance (track, insert)); };
         auto synthIso = [&] { return dynamic_cast<IsolatedPluginInstance*> (plugin_host::instanceOf (app.getProjector().instrumentFor (channel))); };
         auto opening = [] (IsolatedPluginInstance* i) { return i != nullptr && i->health() == IsolatedPluginInstance::Health::loading; };
+        // o caminho do instrumento, para a falha dizer onde parou: sem instrumento, instrumento não isolado, e a saúde de cada instância
+        juce::String trace, lastStep;
+        const void* lastInstance = nullptr;
+        auto note = [&]
+        {
+            auto* raw = app.getProjector().instrumentFor (channel);
+            auto* iso = synthIso();
+            const juce::String step = raw == nullptr ? juce::String ("sem") : iso == nullptr ? "não isolado"_t
+                                    : "saúde "_t + juce::String ((int) iso->health()) + (iso->failedToOpen() ? " não abriu"_t : juce::String());
+
+            if (step != lastStep || iso != lastInstance)
+                trace << (trace.isEmpty() ? "" : " > ") << step << (iso != lastInstance && lastInstance != nullptr ? " (outra)" : "");
+
+            lastStep = step;
+            lastInstance = iso;
+        };
         // o canal pode chegar ao motor um pouco depois do comando: espera a instância dele existir e terminar de abrir
-        pumpUntil ([&] { return ! opening (instance()) && (! addedSynth.ok || (synthIso() != nullptr && ! opening (synthIso()))); }, 30000);
+        pumpUntil ([&] { note(); return ! opening (instance()) && (! addedSynth.ok || (synthIso() != nullptr && ! opening (synthIso()))); }, 30000);
         setTestEnv ("WNL_TESTE_FALHAR_ABRIR", nullptr);
         const bool failedFirst = instance() != nullptr && instance()->failedToOpen();
         const bool synthFailedFirst = synthIso() != nullptr && synthIso()->failedToOpen();
@@ -392,7 +408,8 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
 
         app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
         auto runningNow = [] (IsolatedPluginInstance* i) { return i != nullptr && i->health() == IsolatedPluginInstance::Health::running; };
-        pumpUntil ([&] { return runningNow (instance()) && (! addedSynth.ok || runningNow (synthIso())); }, 30000);
+        trace << " | scan";
+        pumpUntil ([&] { note(); return runningNow (instance()) && (! addedSynth.ok || runningNow (synthIso())); }, 30000);
         rep.check (addedFail.ok && failedFirst && runningNow (instance()), "um plugin isolado que não abriu abre de novo depois de um scan"_t);
         auto* synthAfter = synthIso();
         rep.check (addedSynth.ok && synthFailedFirst && runningNow (synthAfter),
@@ -400,7 +417,7 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
                        + " [falhou antes: " + (synthFailedFirst ? "sim" : "não") + "; trocado: " + (synthAfter != synthBefore ? "sim" : "não")
                        + "; saúde " + juce::String (synthAfter != nullptr ? (int) synthAfter->health() : -1)
                        + (synthAfter != nullptr ? "; " + synthAfter->problem() : juce::String ("; sem instância"))
-                       + "; " + app.getProjector().sampleProblems()[channel] + "]");
+                       + "; " + app.getProjector().sampleProblems()[channel] + "; caminho: " + trace + "]");
 
         if (synthId.isNotEmpty())
             app.run ("plugins.setIsolated", args ({ { "plugin", synthId }, { "isolated", false } }));

@@ -356,6 +356,46 @@ void runMixerMedidaSelfTest (SelfTestContext& ctx)
             rep.lines.add ("  medida: medidores, 20 quadros a " + juce::String (juce::roundToInt (scale * 100)) + "%, quem pinta: " + topClasses (6));
         }
 
+        // bancada: cada primitiva da pintura de uma faixa, recortada pelo medidor, em 100, 125 e 150% (200 vezes)
+        if (auto* meterComp = findChild<juce::Component> (*mixer, [] (juce::Component& c) { return juce::String (typeid (c).name()).endsWith ("LevelMeter"); }))
+        {
+            auto* strip = meterComp->getParentComponent();
+            const auto stripArea = strip->getLocalBounds().toFloat();
+            const auto meterArea = meterComp->getBounds();
+            const auto origin = screen.getLocalPoint (strip, juce::Point<int>());
+            juce::StringArray rows;
+
+            auto time = [&] (float scale, juce::Rectangle<int> clip, std::function<void (juce::Graphics&)> draw)
+            {
+                juce::Graphics g (scale > 1.0f ? canvas150 : canvas100);
+                g.addTransform (juce::AffineTransform::scale (scale));
+                g.setOrigin (origin);
+                g.reduceClipRegion (clip);
+                const auto a = threadCpuMs();
+                for (int i = 0; i < 200; ++i) draw (g);
+                return (threadCpuMs() - a) * 1000.0 / 200.0;   // µs
+            };
+
+            const std::pair<const char*, std::function<void (juce::Graphics&)>> ops[] = {
+                { "fundo arredondado da faixa", [&] (juce::Graphics& g) { g.setColour (juce::Colours::grey.withAlpha (0.45f)); g.fillRoundedRectangle (stripArea.reduced (2.0f), 6.0f); } },
+                { "retangulo da faixa", [&] (juce::Graphics& g) { g.setColour (juce::Colours::grey.withAlpha (0.45f)); g.fillRect (stripArea.reduced (2.0f)); } },
+                { "retangulo opaco", [&] (juce::Graphics& g) { g.setColour (juce::Colours::grey); g.fillRect (stripArea.reduced (2.0f)); } },
+                { "medidor inteiro (paint)", [&] (juce::Graphics& g) { juce::Graphics::ScopedSaveState st (g); g.setOrigin (meterArea.getPosition()); meterComp->paint (g); } },
+                { "faixa inteira (paint)", [&] (juce::Graphics& g) { strip->paint (g); } },
+            };
+
+            for (auto& [name, op] : ops)
+            {
+                juce::String row = juce::String (name) + ":";
+                for (float scale : { 1.0f, 1.25f, 1.5f })
+                    row << " " << juce::roundToInt (scale * 100) << "% " << juce::String (time (scale, meterArea, op), 1) << " us";
+                rows.add (row);
+            }
+
+            rep.lines.add ("  medida: bancada recortada pelo medidor (" + meterArea.toString() + " na faixa " + strip->getBounds().toString() + "): "
+                           + rows.joinIntoString ("; "));
+        }
+
         rep.lines.add ("  medida: medidores, pintar só a 150% (sem alternar com 100%): mediana "_t + ms (pick (only150, 0.5)) + " ms, pior "
                        + ms (pick (only150, 1.0)) + " ms");
         rep.lines.add ("  medida: o transporte "_t + (app.isPlaying() ? juce::String ("tocava") : "NÃO tocava (sem placa de som)"_t)

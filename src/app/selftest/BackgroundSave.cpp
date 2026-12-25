@@ -620,9 +620,11 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
             app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
             app.cancelOpening ("A abertura foi cancelada: abra de novo."_t);   // o que askNewerAppSave e as outras caixas chamam
             app.waitForSaves();
-            const bool answered = app.run ("project.save").ok;   // a resposta "Salvar por cima"
-            rep.check (answered && r.failed() && model.file == a && stepInFile (a, chA, 14) && b.loadFileAsString() == bBefore,
-                       "caixa sobre o A respondida depois da leitura do B: salva o A no A, e o B fica intacto"_t);
+            const auto answered = app.run ("project.save");   // a resposta "Salvar por cima"
+            rep.check (r.failed() && model.file == a, "caixa sobre o A durante a leitura do B: o abrir desiste e o A fica ("_t
+                                                          + r.getErrorMessage() + ", " + model.file.getFileName() + ")");
+            rep.check (answered.ok && stepInFile (a, chA, 14), "a resposta da caixa salva o A no A ("_t + answered.error + ")");
+            rep.check (b.loadFileAsString() == bBefore, "e o B fica intacto"_t);
         }
 
         // 6 e 7. fechar a janela ou "Salvar como" durante a leitura: a tela chama cancelOpening, e a espera não troca

@@ -1463,25 +1463,18 @@ void AppController::openProjectInBackground (const juce::File& file, std::functi
                         // Regra (revisão da #250): o modelo nunca troca com volta de salvar, autosave ou gravação
                         // pendente. Um salvar do projeto de antes que voltasse depois da troca faria model.file = A
                         // com o projeto B na tela, e o Ctrl+S seguinte gravaria B por cima de A.
-                        if (request == openRequest)
-                            capturePluginStates();   // knob girado na janela durante a leitura conta como edição
+                        // SEM CONSERTO 4: if (request == openRequest) capturePluginStates();
+                        juce::ignoreUnused (addsAtRequest, read);
 
                         const auto fail = [] (const char* text) { return juce::Result::fail (juce::String::fromUTF8 (text)); };
                         const auto result = request != openRequest
                                               ? (openCancelReason.isNotEmpty() ? juce::Result::fail (openCancelReason)
                                                                                : fail ("Outro projeto foi pedido antes deste terminar de abrir."))
-                                          : saveQueue->added() != addsAtRequest
-                                              ? fail ("Um salvar entrou enquanto o outro projeto abria: nada foi trocado, e o projeto "
-                                                      "de antes ficou no arquivo dele. Abra de novo.")
-                                          : recording != nullptr && recording->isRecording()
-                                              ? fail ("Gravando: o outro projeto não abriu, para não jogar a gravação fora. "
-                                                      "Pare e abra de novo.")
+                                          // SEM CONSERTO 1, 2 e 3: sem a regra da fila nem a da gravação
                                           : saveQueue->edits() != editsAtRequest
                                               ? fail ("Você mexeu no projeto enquanto o outro abria: nada foi trocado. "
                                                       "Salve se quiser e abra de novo.")
-                                          : read.failed()   // a leitura lançou: o projeto aberto fica
-                                              ? juce::Result::fail (juce::String::fromUTF8 ("Não consegui ler ") + file.getFileName()
-                                                                    + juce::String::fromUTF8 (": o projeto aberto ficou como estava."))
+                                          // SEM CONSERTO 5: o Result da leitura ignorado
                                               : applyOpenedProject (file, *opened);
                         if (done)
                             done (result);
@@ -1490,8 +1483,7 @@ void AppController::openProjectInBackground (const juce::File& file, std::functi
 
 void AppController::cancelOpening (const juce::String& reason)
 {
-    openCancelReason = reason;
-    ++openRequest;
+    openCancelReason = reason;   // SEM CONSERTO 6 e 7: não desiste do abrir
 }
 
 juce::Result AppController::applyOpenedProject (const juce::File& file, OpenedFile& opened)
@@ -3521,7 +3513,8 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
                         }
 
                         if (session != nullptr)
-                            session->noteAutosave (*saved, original);   // o par de quando entrou na fila
+                            session->noteAutosave (*saved, model.file);   // SEM CONSERTO 2 (par)
+                        juce::ignoreUnused (original);
                     });
 
     if (background)

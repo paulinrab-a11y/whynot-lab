@@ -216,7 +216,6 @@ void runThreadStopSelfTest (SelfTestContext&);           // parar threads sem ma
 void runAudioOffUiSelfTest (SelfTestContext&);     // fluidez (23/12): soltar beat, consolidar e abrir áudio sem parar a tela (Fluidez do áudio)
 void runKitOffUiSelfTest (SelfTestContext&);       // fluidez N6 (24/12): kit e beat para fatiar no rack sem parar a tela (Fluidez do áudio)
 void runSoundOffUiSelfTest (SelfTestContext&);     // fluidez (25/12): um som avulso no rack sem parar a tela
-void measureArrivalByStage (SelfTestContext&, const juce::String& what, const std::function<size_t (int round)>& start);   // (25/12) a maior espera do fundo, por etapa (SoundOffUi.cpp)
 void runTrackOrderSelfTest (SelfTestContext&);           // trilha já na ordem do Tracktion: SONG com muitos blocos (24/12)
 void runFluidMixerSelfTest (SelfTestContext&);     // (23/12) fluidez do mixer e das janelas de efeito: custo do quadro, parado sem redesenho, medidores no relógio
 void runInsertABSelfTest (SelfTestContext&);            // A/B de ajustes do efeito (leva 51, pesquisa FL/Ableton)

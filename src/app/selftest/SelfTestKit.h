@@ -76,6 +76,10 @@ bool setGrid (AppController&, const juce::String& channel, const char* grid, int
 CommandResult addNotes (AppController&, const juce::String& channel, const juce::Array<juce::var>& notes);
 
 //==============================================================================
+/** (25/12) A maior espera de um comando em segundo plano, por etapa, em 5 voltas (SoundOffUi.cpp). `start` faz a volta e
+    devolve quantos canais havia; a volta acaba quando entra um canal a mais. */
+void measureArrivalByStage (SelfTestContext&, const juce::String& what, const std::function<size_t (int round)>& start);
+
 // As funções das áreas (run<Área>SelfTest) ficam no SelfTestAreas.h, que só o SelfTest.cpp inclui: área nova
 // não muda este arquivo, que todas as áreas incluem (cada linha nova aqui recompilava as ~220; 25/12).
 

@@ -541,6 +541,7 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
             app.run ("playlist.addItem", args ({ { "kind", "pattern" }, { "track", 1 + k }, { "start", (bars + k) * ticksPerBar4 } }));
             pump (5);   // a ordem que o Tracktion deixa para a fila de mensagens entra na conta
             (keep ? now : before).push_back (nowMs() - t0);
+            pump (200);   // fora do relógio: a ordem que ficou na fila não cai na medida do próximo
             Projector::keepTrackOrder = true;
         }
 
@@ -579,6 +580,9 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
                                                                   { "start", (2 + k) * ticksPerBar4 + ticksPerBar4 / 2 } })).ok;
             pump (5);   // o sortClips que o Tracktion deixa para a fila de mensagens entra na conta
             const auto t = nowMs() - t0;
+            // fora do relógio, ainda contando: o sortClips que num runner lento não coube nos 5 ms é deste pintar, não do
+            // próximo (Mac arm64, 25/12: 11 como antes e 1 no lugar, a 12ª do Windows atrasada)
+            pump (200);
             root.removeListener (&count);
             Projector::placeNewClips = true;
             return std::tuple<bool, int, double> { ok, count.moves, t };
@@ -640,6 +644,7 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
                 const bool synced = app.flushDeferredSyncForTest();   // no gesto, o motor remonta até 30 ms depois
                 pump (5);   // o sortClips que o Tracktion deixa para a fila de mensagens entra na conta
                 times.push_back (nowMs() - t0);
+                pump (200);   // fora do relógio, ainda contando (como no pintar)
                 root.removeListener (&count);
                 moves.push_back (synced ? count.moves : -1);
             }

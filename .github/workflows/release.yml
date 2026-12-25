@@ -108,8 +108,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           New-Item -ItemType Directory -Force -Path anterior | Out-Null
+          # seguir sem a anterior só quando ela não tem manifesto; qualquer outra falha (rede, permissão) para aqui:
+          # sem ela, todos os arquivos sobem de novo e a ordem não passa a da anterior
+          $nomes = gh release view --json assets -q '.assets[].name'
+          if ($LASTEXITCODE -ne 0) { Write-Host 'Não deu para ler a release publicada (rede?). Rode de novo.'; exit 1 }
+          if ($nomes -notcontains 'manifesto.json') { Write-Host 'A release publicada não tem manifesto.json: todos os arquivos sobem nesta.'; exit 0 }
           gh release download --pattern manifesto.json --dir anterior
-          if ($LASTEXITCODE -ne 0) { Write-Host 'A release publicada não tem manifesto.json: todos os arquivos sobem nesta.' }
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path anterior/manifesto.json)) { Write-Host 'O manifesto.json da release publicada não baixou. Rode de novo.'; exit 1 }
           exit 0
 
       # O montar-pacote.ps1 quer um branch aberto (não uma tag solta) e a pasta Músicas do usuário.

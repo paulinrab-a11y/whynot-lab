@@ -13,7 +13,10 @@ param(
     [string] $Relatorio = '',
 
     # Mata o app e falha se ele passar disto (o autoteste leva de 1 a 2 minutos num notebook).
-    [int] $MinutosNoMaximo = 20
+    [int] $MinutosNoMaximo = 20,
+
+    # "k/n": roda só a parte k de n das áreas (o CI divide o autoteste em máquinas; o tools/ci/somar-partes.ps1 junta)
+    [string] $Parte = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,7 +31,12 @@ if (-not (Test-Path -LiteralPath $Exe)) { Write-Host "Parei: não achei o app em
 New-Item -ItemType Directory -Force -Path (Split-Path $Relatorio) | Out-Null
 if (Test-Path -LiteralPath $Relatorio) { Remove-Item -LiteralPath $Relatorio -Force }
 
-$p = Start-Process -FilePath $Exe -ArgumentList @('--self-test', "`"$Relatorio`"") -PassThru
+$argumentos = @('--self-test', "`"$Relatorio`"")
+if ($Parte) {
+    if ($Parte -notmatch '^\d+/\d+$') { Write-Host "Parei: -Parte deve ser k/n, veio '$Parte'" -ForegroundColor Red; exit 1 }
+    $argumentos += @('--parte', $Parte)
+}
+$p = Start-Process -FilePath $Exe -ArgumentList $argumentos -PassThru
 $null = $p.Handle   # sem isto o ExitCode pode vir vazio no Windows PowerShell 5.1
 
 if (-not $p.WaitForExit($MinutosNoMaximo * 60 * 1000)) {

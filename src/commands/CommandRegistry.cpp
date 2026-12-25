@@ -460,6 +460,7 @@ CommandResult CommandRegistry::run (const juce::String& id, const juce::var& p)
     {
         undoManager->beginNewTransaction (cmd->title);   // fora de gesto e de lote (os dois saem antes)
         undoManager->perform (new SnapshotAction (*this, before, after, true));
+        ++historyEvents;
         model.changed (entry->scope);   // o domínio do comando (ChangeScope.h): as outras telas não se refazem
     }
 
@@ -545,11 +546,60 @@ CommandResult CommandRegistry::runBatch (const juce::Array<juce::var>& steps, co
     {
         undoManager->beginNewTransaction (title);
         undoManager->perform (new SnapshotAction (*this, before, after, true));
+        ++historyEvents;
     }
 
     auto* out = new juce::DynamicObject();
     out->setProperty ("results", results);
     return CommandResult::success (juce::var (out));
+}
+
+CommandResult CommandRegistry::runAsStep (int mark, const juce::String& title, const std::function<CommandResult()>& apply)
+{
+    if (beforeAnything)
+        beforeAnything();
+
+    if (gestureDepth > 0 || batchDepth > 0)
+        return CommandResult::fail ("Há um gesto ou um lote aberto: o trabalho de fundo espera ele acabar."_t);
+
+    // entra no último passo só se nada mudou o histórico desde a marca, e se o último passo ainda é a transação aberta
+    // do UndoManager (as SnapshotAction de uma transação se fundem numa só: o Ctrl+Z volta as duas mudanças juntas)
+    const bool join = mark == historyMark() && undoManager->getNumActionsInCurrentTransaction() > 0;
+    const Project previous = model.get();
+    const auto before = wnl::toJson (previous, &jsonCache);
+    CommandResult result;
+
+    {
+        const juce::ScopedValueSetter<int> inBatch (batchDepth, batchDepth + 1);   // os comandos de dentro não empilham
+        result = apply();
+    }
+
+    wnl::normalise (model.data());
+
+    if (! result.ok)
+    {
+        if (! (model.get() == previous))
+            model.replace (Project (previous));
+
+        return result;
+    }
+
+    if (model.get() == previous)
+        return result;
+
+    const auto after = wnl::toJson (model.get(), &jsonCache);
+    lastSnapshotProject = model.get();
+    lastSnapshotJson = after;
+
+    if (! join)
+    {
+        undoManager->beginNewTransaction (title);
+        ++historyEvents;
+    }
+
+    undoManager->perform (new SnapshotAction (*this, before, after, true));
+    model.changed (change::all);   // o apply pode ter mexido direto no projeto: todas as telas se refazem
+    return result;
 }
 
 juce::Result CommandRegistry::applySnapshot (const juce::String& json)
@@ -591,6 +641,8 @@ bool CommandRegistry::stepHistory (bool forward)
 
     if (! (forward ? undoManager->redo() : undoManager->undo()))
         return false;   // não havia passo
+
+    ++historyEvents;   // (23/12) o que um trabalho de fundo começou antes disto não entra mais no passo de agora
 
     if (historyError.isEmpty())
         return true;
@@ -639,7 +691,10 @@ void CommandRegistry::endGesture()
     gestureStart.reset();
 
     if (before != after)
+    {
         undoManager->perform (new SnapshotAction (*this, before, after, true));
+        ++historyEvents;
+    }
 }
 
 //==============================================================================

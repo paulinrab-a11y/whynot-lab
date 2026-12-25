@@ -1,4 +1,5 @@
 #include "CommandRegistry.h"
+#include "BackgroundRerun.h"
 #include "../model/WnlFormat.h"
 #include "../model/StepTools.h"
 #include "../engine/SampleAnalysis.h"
@@ -326,7 +327,9 @@ void registerCoreCommands (CommandRegistry& r)
                        { "oneShot", "boolean", false, "Toca o sample inteiro (padrão true; false no 808)"_t },
                        { "cutItself", "boolean", false, "Nota nova corta a anterior do mesmo canal (padrão false)"_t },
                        { "mono", "boolean", false, "Uma nota por vez; notas com slide deslizam (padrão false; true no 808)"_t },
-                       { "detectRole", "boolean", false, "Pelo nome e pelo som, o 808 e o baixo nascem mono, com glide e respeitando a duração da nota (padrão true)"_t } }), true,
+                       { "detectRole", "boolean", false, "Pelo nome e pelo som, o 808 e o baixo nascem mono, com glide e respeitando a duração da nota (padrão true)"_t },
+                       { "background", "boolean", false, "true = a leitura do som (nota e papel) roda numa thread e o comando volta na hora (pending); o "
+                                                         "canal entra quando ela acaba, num passo de desfazer. O audio.cancelBackground cancela"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  const juce::File file (params::string (a, "path"));
@@ -343,10 +346,28 @@ void registerCoreCommands (CommandRegistry& r)
                  ch.rootKey = juce::jlimit (0, 127, (int) params::number (a, "rootKey", 60));
                  bool rootDetected = false;
 
-                 // Uma leitura só do arquivo serve à nota e ao papel (808 ou não).
+                 // Uma leitura só do arquivo serve à nota e ao papel (808 ou não), guardada por arquivo (N6): a leitura feita no fundo serve aqui
                  const bool wantRoot = ! params::has (a, "rootKey") && params::boolean (a, "detectRoot", true);
                  const bool wantRole = params::boolean (a, "detectRole", true);
-                 const auto profile = wantRoot || wantRole ? analyseSample (file) : SampleProfile {};
+
+                 // Fluidez (25/12): soltar um som no rack lia e analisava o arquivo na tela (51 de 52 ms no CI). Em segundo
+                 // plano, a thread lê e guarda a análise; no fim, o mesmo comando roda de novo na tela, sem ler o disco.
+                 if ((wantRoot || wantRole) && params::boolean (a, "background", false))
+                 {
+                     const auto name = ch.name;
+
+                     if (rerunCommandInBackground (c, "channel.addSampler", a, "Adicionar canal"_t,
+                                                   [file] (const std::function<bool()>&) { (void) cachedSampleProfile (file); },
+                                                   [name] (const CommandResult& r)
+                                                   {
+                                                       return name + (r.value["role"].toString() == "808"
+                                                                          ? " no channel rack como 808: mono, com glide e respeitando a nota"_t
+                                                                          : " no channel rack"_t);
+                                                   }))
+                         return backgroundPendingResult();
+                 }
+
+                 const auto profile = wantRoot || wantRole ? cachedSampleProfile (file) : SampleProfile {};
 
                  if (wantRoot && rootIsReliable (profile.pitch))
                  {

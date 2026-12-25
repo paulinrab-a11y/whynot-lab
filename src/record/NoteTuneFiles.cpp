@@ -1,4 +1,5 @@
 #include "NoteTuneFiles.h"
+#include "../common/FileWrite.h"
 
 #include "../common/Text.h"
 #include "../engine/SampleAnalysis.h"
@@ -59,7 +60,7 @@ namespace
         }
 
         file.getParentDirectory().createDirectory();
-        file.replaceWithData (out.getData(), out.getDataSize());
+        writeFileChecked (file, out.getData(), out.getDataSize());   // cache: falhou, fica o de antes e a análise refaz depois
     }
 
     std::shared_ptr<const dsp::NoteAnalysis> readDisk (const juce::File& file)

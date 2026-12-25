@@ -4,6 +4,7 @@
 // Dono: frente Fluidez do áudio (fluido-kit-fora-da-tela).
 
 #include "SelfTestKit.h"
+#include "../../commands/BackgroundRerun.h"
 #include <set>
 #include "../../ui/ChannelRack.h"
 #include "../../ui/Theme.h"
@@ -73,7 +74,8 @@ namespace
     }
 
     /** Gira a fila de mensagens até a condição valer ou o prazo acabar; `longest` = a maior volta (a tela parada). */
-    bool waitFor (const std::function<bool()>& done, int timeoutMs, double& longest)
+    bool waitFor (const std::function<bool()>& done, int timeoutMs, double& longest,
+                  juce::StringArray* slow = nullptr, const std::function<int()>& count = {})
     {
         const auto until = nowMs() + timeoutMs;
         longest = 0.0;
@@ -82,7 +84,12 @@ namespace
         {
             const auto t0 = nowMs();
             juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
-            longest = juce::jmax (longest, nowMs() - t0 - 10.0);
+            const auto took = nowMs() - t0 - 10.0;
+            longest = juce::jmax (longest, took);
+
+            // (Mac, 25/12) as voltas lentas, com quantos canais havia depois de cada uma: onde a tela parou
+            if (slow != nullptr && took > 5.0)
+                slow->add (ms (took) + (count ? " (" + juce::String (count()) + ")" : juce::String()));
         }
 
         return done();
@@ -122,10 +129,15 @@ namespace
         const auto pending = app.run (command, args ({ { key, bgPath.getFullPathName() }, { "background", true } }));
         const double frozen = nowMs() - t0;
         double longest = 0.0;
-        const bool arrived = waitFor ([&] { return model.get().channels.size() >= before + added; }, 60000, longest);
+        juce::StringArray slow;
+        takeKitLotTimes();
+        const bool arrived = waitFor ([&] { return model.get().channels.size() >= before + added; }, 60000, longest,
+                                      &slow, [&] { return (int) model.get().channels.size(); });
 
         rep.lines.add ("  "_t + what + ": tela parada do jeito antigo " + ms (syncMs) + "; em segundo plano " + ms (frozen)
                        + " no comando e " + ms (longest) + " na maior espera");
+        rep.lines.add ("  "_t + what + ": voltas acima de 5 ms (canais depois): " + slow.joinIntoString (", ")
+                       + "; lotes (comando+passo, ms): " + takeKitLotTimes());
         rep.check (pending.ok && (bool) pending.value["pending"], what + ": com background o comando volta na hora (pending)"_t);
         rep.check (frozen < screenBudgetMs && longest < screenBudgetMs,
                    what + ": em segundo plano a tela para menos de 50 ms ("_t + ms (juce::jmax (frozen, longest)) + ")");

@@ -146,6 +146,7 @@ namespace
 
     std::weak_ptr<KitLots> activeKit;               // o kit entrando agora (só a thread da tela)
     std::vector<std::weak_ptr<KitLots>> kitQueue;   // os kits pedidos que ainda não acabaram (o ativo e os que esperam)
+    juce::StringArray kitLotTimes;                  // "comando+passo" em ms de cada lote, para o autoteste
     KitLots* lotRunning = nullptr;                  // o lote que o channel.addKit está pondo agora (nextKitLot)
 
     /** Descarta os kits que ainda esperam a vez (o Ctrl+Z no kit anterior, o cancelar): " Os kits A e B não entraram." */
@@ -211,9 +212,19 @@ namespace
             return finishKit (*k, "Ctrl+Z", true, dropWaitingKits (k.get()));
 
         CommandResult result;
+        double commandMs = 0.0;
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
         lotRunning = k.get();
-        registry->runAsStep (k->joinMark, "Adicionar kit"_t, [&] { result = registry->run ("channel.addKit", k->args); return result; });
+        registry->runAsStep (k->joinMark, "Adicionar kit"_t, [&]
+        {
+            const auto c0 = juce::Time::getMillisecondCounterHiRes();
+            result = registry->run ("channel.addKit", k->args);
+            commandMs = juce::Time::getMillisecondCounterHiRes() - c0;
+            return result;
+        });
         lotRunning = nullptr;
+        // (Mac, 25/12) quanto cada lote custa: o comando e o passo de desfazer em volta; o autoteste mostra
+        kitLotTimes.add (juce::String (commandMs, 1) + "+" + juce::String (juce::Time::getMillisecondCounterHiRes() - t0 - commandMs, 1));
 
         if (! result.ok)
             return finishKit (*k, result.error);
@@ -445,6 +456,7 @@ namespace
 
 SampleProfile cachedSampleProfile (const juce::File& f)   { return profileOf (f); }
 bool isBackgroundRerun()                                   { return backgroundRerun; }
+juce::String takeKitLotTimes()                             { const auto s = kitLotTimes.joinIntoString (", "); kitLotTimes.clear(); return s; }
 
 bool stopKitInLots()
 {

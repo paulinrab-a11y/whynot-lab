@@ -29,6 +29,9 @@ bool stopKitInLots();
     meio não é erro de quem pediu. Fica fora dos argumentos: um cliente não consegue dizer que é a volta do fundo. */
 bool isBackgroundRerun();
 
+/** (Mac, 25/12) O tempo de cada lote do kit desde a última chamada ("comando+passo de desfazer" em ms), e zera. */
+juce::String takeKitLotTimes();
+
 /** A resposta de quem foi para o fundo: { pending: true }. */
 CommandResult backgroundPendingResult();
 } // namespace whynot

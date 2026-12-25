@@ -1,0 +1,946 @@
+// Autoteste da playlist lisa (23/12, leva 53; pedido do Paulo: "ficar liso, todas as animações serem bem lisinhas").
+// Um projeto com 40 raias e 800 blocos, sem janela, com quadros de 60 Hz chamados à mão (PlaylistGrid::animate):
+// - rolar e dar zoom andam em passos pequenos até o alvo, em vez de pular tudo num quadro;
+// - arrastar um bloco não roda comando a cada passo do mouse (o motor refazia o grafo no meio do gesto);
+// - um quadro inteiro (andar e pintar 1920x1080) custa menos do que só desenhar as notas à vista uma a uma (24/12:
+//   47 a 72 % disso; a playlist de antes, 135 % ou mais). A meta é
+//   8 ms, só no relatório: com o PC cheio o mesmo código deu de 5,9 a 14,4 ms (24/12), mesmo contando ciclos da thread.
+
+#include "CpuClock.h"
+#include "SelfTestKit.h"
+#include "TimingKit.h"
+#include "../../model/WnlFormat.h"
+#include "../../ui/Icons.h"
+#include "../../ui/Playlist.h"
+#include "../../ui/Theme.h"
+
+namespace whynot::selftest
+{
+
+namespace
+{
+    constexpr double frame60 = 1.0 / 60.0, frameBudgetMs = 8.0;
+
+    juce::String ms (double v)   { return juce::String (v, 2).replaceCharacter ('.', ',') + " ms"; }
+
+    juce::MouseEvent mouseAt (juce::Component& c, juce::Point<float> p, juce::Point<float> down, juce::ModifierKeys mods)
+    {
+        const auto now = juce::Time::getCurrentTime();
+        return { juce::Desktop::getInstance().getMainMouseSource(), p, mods,
+                 juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                 juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY,
+                 &c, &c, now, down, now, 1, p != down };
+    }
+
+    void wheel (PlaylistGrid& c, float notches, juce::ModifierKeys mods)
+    {
+        juce::MouseWheelDetails w;
+        w.deltaX = 0.0f;
+        w.deltaY = 0.14f * notches;
+        w.isReversed = w.isSmooth = w.isInertial = false;
+        const juce::Point<float> p { 900.0f, 500.0f };
+        c.mouseWheelMove (mouseAt (c, p, p, mods), w);
+    }
+
+    /** Anota se a grade mandou repintar, sem janela. */
+    struct RepaintAsked final : juce::CachedComponentImage
+    {
+        explicit RepaintAsked (bool& a) : asked (a) {}
+        void paint (juce::Graphics&) override                    {}
+        bool invalidateAll() override                            { return asked = true; }
+        bool invalidate (const juce::Rectangle<int>&) override   { return asked = true; }
+        void releaseResources() override                         {}
+        bool& asked;
+    };
+
+    /** 40 raias, 800 blocos (760 de padrão, 40 de áudio), 8 padrões com 6 canais tocando. */
+    Project manyLanes (const Project& base, const juce::File& tone)
+    {
+        Project p = base;
+        p.patterns.clear();
+        p.playlistTracks.clear();
+        p.playlistItems.clear();
+        std::vector<juce::String> players;
+
+        for (auto& c : p.channels)
+            if (! c.isAudio() && players.size() < 6)
+                players.push_back (c.id);
+
+        Channel audio;
+        audio.id = "ch_liso";
+        audio.name = "Voz lisa";
+        audio.kind = "audio";
+        audio.samplePath = tone.getFullPathName();
+        p.channels.push_back (audio);
+
+        for (int k = 0; k < 8; ++k)
+        {
+            Pattern pat;
+            pat.id = "pt_liso" + juce::String (k);
+            pat.name = "Padrão longo "_t + juce::String (k + 1);
+            pat.lengthSteps = 16;
+
+            for (size_t c = 0; c < players.size(); ++c)
+            {
+                int id = 1;
+
+                for (int n = 0; n < 16; ++n)
+                    pat.notes[players[c]].push_back ({ id++, n * ticksPerStep, ticksPerStep / 2, 40 + (n * 5 + k * 3 + (int) c) % 36, 100, false });
+            }
+
+            p.patterns.push_back (pat);
+        }
+
+        p.currentPattern = p.patterns.front().id;
+
+        for (int lane = 0; lane < 40; ++lane)
+        {
+            const auto id = "pl_liso" + juce::String (lane);
+            p.playlistTracks.push_back ({ id, "Raia "_t + juce::String (lane + 1) });
+
+            for (int bar = 0; bar < 20; ++bar)
+            {
+                PlaylistItem i;
+                i.id = "it_liso" + juce::String (lane * 100 + bar);
+                i.track = id;
+                i.start = bar * ticksPerBar4;
+                i.length = ticksPerBar4;
+
+                if (bar == 7)
+                {
+                    i.kind = "audio";
+                    i.ref = audio.id;
+                }
+                else
+                {
+                    i.ref = p.patterns[(size_t) (lane + bar) % p.patterns.size()].id;
+                }
+
+                p.playlistItems.push_back (i);
+            }
+        }
+
+        return p;
+    }
+
+    /** Quadros medidos: o menor e a mediana, em ms de CPU da própria thread. */
+    struct FrameCost { double best = 0.0, median = 0.0; };
+
+    template <typename F>
+    FrameCost costOf (int frames, double cyclesPerMs, F&& oneFrame)
+    {
+        std::vector<double> costs;
+
+        for (int i = 0; i < frames; ++i)
+        {
+            const auto c0 = threadCycles();
+            oneFrame (i);
+            costs.push_back ((threadCycles() - c0) / cyclesPerMs);
+        }
+
+        std::sort (costs.begin(), costs.end());
+        return { costs.front(), costs[costs.size() / 2] };
+    }
+
+    double measureCyclesPerMs()
+    {
+        double best = 0.0;
+
+        for (int i = 0; i < 9; ++i)   // o maior: a rodada em que a thread não perdeu a vez
+        {
+            const auto c0 = threadCycles();
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            while (juce::Time::getMillisecondCounterHiRes() - t0 < 4.0) {}
+            best = juce::jmax (best, (threadCycles() - c0) / (juce::Time::getMillisecondCounterHiRes() - t0));
+        }
+
+        return best;
+    }
+}
+
+void runPlaylistGlideSelfTest (SelfTestContext& ctx)
+{
+    auto& rep = ctx.rep;
+    auto& app = ctx.app;
+    auto& model = ctx.model;
+
+    rep.section ("Playlist lisa: 40 raias e 800 blocos (leva 53)"_t);
+
+    app.run ("project.new");
+    const auto folder = ctx.work.getChildFile ("playlist-lisa");
+    folder.createDirectory();
+    const auto tone = folder.getChildFile ("tom.wav");
+    {
+        juce::AudioBuffer<float> b (1, 44100);
+
+        for (int i = 0; i < b.getNumSamples(); ++i)
+            b.setSample (0, i, 0.3f * std::sin ((float) i * 0.03f));
+
+        std::unique_ptr<juce::OutputStream> stream (tone.createOutputStream().release());
+        juce::WavAudioFormat wav;
+        auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (44100.0).withNumChannels (1).withBitsPerSample (16));
+        rep.check (w != nullptr && w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()), "WAV de 1 s para os blocos de áudio"_t);
+    }
+
+    const auto file = folder.getChildFile ("Muitas raias.wnl");
+    file.replaceWithText (wnl::toJson (manyLanes (model.get(), tone)));
+    const auto opened = app.run ("project.open", args ({ { "path", file.getFullPathName() } }));
+    rep.check (opened.ok && model.get().playlistItems.size() == 800 && model.get().playlistTracks.size() >= 40,
+               "o projeto abre: "_t + juce::String ((int) model.get().playlistItems.size()) + " blocos em "
+                   + juce::String ((int) model.get().playlistTracks.size()) + " raias " + opened.error);
+
+    theme::LookAndFeel laf;
+    juce::Component host;
+    host.setLookAndFeel (&laf);
+    host.setSize (1920, 1080);
+    PlaylistGrid grid (app);
+    host.addAndMakeVisible (grid);
+    grid.setBounds (host.getLocalBounds());
+    grid.refresh (model.get());
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (300);   // as miniaturas de onda
+
+    const juce::Image screen (juce::Image::ARGB, 1920, 1080, true, juce::NativeImageType());
+    auto paint = [&] (juce::Rectangle<int> dirty)
+    {
+        juce::Graphics g (screen);
+        g.reduceClipRegion (dirty);
+        grid.paintEntireComponent (g, true);
+    };
+
+    const auto all = grid.getLocalBounds();
+    const juce::ModifierKeys none, ctrl (juce::ModifierKeys::commandModifier);   // Ctrl no Windows, Cmd no Mac
+    const double cyclesPerMs = measureCyclesPerMs();
+
+    for (int i = 0; i < 5; ++i)
+        paint (all);
+
+    // ---- a imagem dos blocos é nítida: neste zoom cada nota ocupa 3 de cada 6 colunas, sem borrar para os lados
+    {
+        const juce::Image::BitmapData px (screen, juce::Image::BitmapData::readOnly);
+        int empty = 0;
+
+        for (int x = 160; x < 238; ++x)
+        {
+            bool same = true;
+
+            for (int y = 51; y < 76; ++y)
+                same = same && px.getPixelColour (x, y) == px.getPixelColour (x, 50);
+
+            empty += same ? 1 : 0;
+        }
+
+        rep.check (empty == 39, "as notas dos blocos saem nítidas: "_t + juce::String (empty) + " de 78 colunas vazias (certo: 39)");
+    }
+
+    // e iguais às desenhadas uma a uma, também com a escala do monitor em 125, 150 e 200 % (o miolo da raia 1, compassos 1 a 7),
+    // com a grade no canto da janela e deslocada nela (1 x 1,25 cai no meio de um pixel, como no app)
+    for (const int offset : { 0, 1 })
+    for (const float scale : { 1.0f, 1.25f, 1.5f, 2.0f })
+    {
+        grid.setTopLeftPosition (offset, offset);
+        auto shot = [&] (int widest)
+        {
+            const juce::Image image (juce::Image::ARGB, 1920, 1080, true, juce::NativeImageType());
+            const juce::ScopedValueSetter<int> limit (grid.widestPicture, widest);
+            {
+                juce::Graphics g (image);
+                g.addTransform (juce::AffineTransform::scale (scale));
+                host.paintEntireComponent (g, true);
+            }
+            return image;
+        };
+        const auto asPicture = shot (grid.widestPicture), oneByOne = shot (0);
+        const juce::Image::BitmapData a (asPicture, juce::Image::BitmapData::readOnly), b (oneByOne, juce::Image::BitmapData::readOnly);
+        const auto area = ((juce::Rectangle<float> (150.0f, 48.0f, 7.0f * 96.0f, 30.0f) + juce::Point<float> ((float) offset, (float) offset)) * scale).toNearestInt();
+        double sum = 0.0;
+
+        for (int y = area.getY(); y < area.getBottom(); ++y)
+            for (int x = area.getX(); x < area.getRight(); ++x)
+                sum += std::abs ((int) a.getPixelColour (x, y).getGreen() - (int) b.getPixelColour (x, y).getGreen());
+
+        const double mean = sum / (area.getWidth() * area.getHeight());
+        rep.check (mean < 1.0, "monitor a "_t + juce::String (juce::roundToInt (scale * 100.0f)) + " %, grade em "_t + juce::String (offset) + ": a imagem difere das notas uma a uma em "_t
+                                   + juce::String (mean, 2) + " de 255, na média"_t);
+    }
+
+    grid.setTopLeftPosition (0, 0);
+
+    for (int i = 0; i < 3; ++i)
+        paint (all);
+
+    // ---- o custo de um quadro
+    const auto busy0 = machineBusyMs(), wall0 = juce::Time::getMillisecondCounterHiRes();
+    const auto still = costOf (30, cyclesPerMs, [&] (int) { paint (all); });
+    const auto scroll = costOf (60, cyclesPerMs, [&] (int i) { if (i % 6 == 0) wheel (grid, i < 30 ? -1.0f : 1.0f, none); grid.animate (frame60); paint (all); });
+    const auto zoom = costOf (60, cyclesPerMs, [&] (int i) { if (i % 6 == 0) wheel (grid, i < 30 ? 1.0f : -1.0f, ctrl); grid.animate (frame60); paint (all); });
+    const auto column = costOf (60, cyclesPerMs, [&] (int i) { paint ({ 600 + 7 * i, 0, 5, all.getHeight() }); });
+    rep.check (true, "um quadro (o menor / a mediana, em ms de CPU): parada "_t + ms (still.best) + " / " + ms (still.median) + ", rolando "
+                         + ms (scroll.best) + " / " + ms (scroll.median) + ", no zoom " + ms (zoom.best) + " / " + ms (zoom.median)
+                         + ", a coluna da agulha " + ms (column.best) + " / " + ms (column.median));
+
+    // a régua: só as notas à vista (340 blocos de 96), uma a uma, na mesma máquina e no mesmo instante
+    const auto oneByOne = costOf (15, cyclesPerMs, [&] (int)
+    {
+        juce::Graphics g (screen);
+        g.setColour (theme::colour::textDim);
+
+        for (int i = 0; i < 340 * 96; ++i)
+            g.fillRect (150.0f + (float) (i % 290) * 6.0f, 48.0f + (float) (i / 290) * 8.7f, 3.0f, 1.5f);
+    });
+
+    // de onde vem o custo, para comparar o Windows com o Mac: as mesmas partes, soltas, com 340 blocos
+    {
+        const auto byNote = costOf (15, cyclesPerMs, [&] (int) { const juce::ScopedValueSetter<int> limit (grid.widestPicture, 0); paint (all); });
+        auto noBlocks = model.get();
+        noBlocks.playlistItems.clear();
+        grid.refresh (noBlocks);
+        const auto background = costOf (15, cyclesPerMs, [&] (int) { paint (all); });
+        grid.refresh (model.get());
+        const juce::Image notes (juce::Image::ARGB, 90, 28, true, juce::NativeImageType());
+        {
+            juce::Graphics g (notes);
+            g.setColour (theme::colour::textDim);
+
+            for (int i = 0; i < 96; ++i)
+                g.fillRect ((float) (i % 16) * 5.6f, (float) (i / 16) * 4.5f, 2.8f, 1.5f);
+        }
+        juce::GlyphArrangement name;
+        name.addLineOfText (theme::font (12.5f, theme::Weight::semibold), "Padrão longo 1"_t, 0.0f, 0.0f);
+        auto each = [&] (auto&& draw)
+        {
+            return costOf (15, cyclesPerMs, [&] (int)
+            {
+                juce::Graphics g (screen);
+                g.setColour (theme::colour::textDim);
+
+                for (int i = 0; i < 340; ++i)
+                    draw (g, 150.0f + (float) (i % 18) * 96.0f, 30.0f + (float) (i / 18) * 54.0f);
+            }).best;
+        };
+        const double pictures = each ([&] (juce::Graphics& g, float x, float y) { g.drawImageTransformed (notes, juce::AffineTransform::translation (x, y + 18.0f)); });
+        const double names = each ([&] (juce::Graphics& g, float x, float y) { name.draw (g, juce::AffineTransform::translation (x + 6.0f, y + 12.0f)); });
+        const double boxes = each ([] (juce::Graphics& g, float x, float y) { g.fillRoundedRectangle (x, y, 95.0f, 50.0f, 3.0f); g.fillRoundedRectangle (x, y, 95.0f, 17.0f, 3.0f); });
+        rep.check (true, "de onde vem o custo: o quadro com as notas em imagem "_t + ms (still.best) + ", com as notas uma a uma "_t + ms (byNote.best)
+                             + ", sem nenhum bloco "_t + ms (background.best) + "; soltos, 340 imagens "_t + ms (pictures) + ", 340 nomes "_t + ms (names) + ", 340 caixas arredondadas "_t + ms (boxes));
+        paint (all);
+    }
+
+    const double load = 100.0 * (machineBusyMs() - busy0)
+                        / juce::jmax (1.0, (juce::Time::getMillisecondCounterHiRes() - wall0) * juce::SystemStats::getNumCpus());
+    const double worst = juce::jmax (still.best, scroll.best, zoom.best);
+    rep.check (worst < oneByOne.best, "rolar, dar zoom e pintar a tela inteira: "_t + ms (worst) + " por quadro (meta "_t + ms (frameBudgetMs)
+                                                + ", com a máquina a "_t + juce::String (juce::roundToInt (load)) + " %), contra "_t + ms (oneByOne.best) + " só das notas uma a uma"_t);
+
+    // ---- a imagem dos blocos iguais: refaz com o tema e a escala do monitor, e não cresce sem fim
+    {
+        for (int i = 0; i < 120; ++i)
+            grid.animate (frame60);
+
+        paint (all);
+        const auto oneScreen = grid.getPictureBytes();
+        auto redNotes = [&]   // no miolo do primeiro bloco
+        {
+            const juce::Image::BitmapData px (screen, juce::Image::BitmapData::readOnly);
+            int n = 0;
+
+            for (int y = 50; y < 76; ++y)
+                for (int x = 160; x < 240; ++x)
+                    if (const auto c = px.getPixelColour (x, y); c.getRed() > c.getBlue() + 60)
+                        ++n;
+
+            return n;
+        };
+        const int before = redNotes();
+        {
+            const juce::ScopedValueSetter<juce::Colour> otherTheme (theme::colour::textDim, juce::Colours::red);
+            paint (all);
+        }
+        const int after = redNotes();
+        rep.check (before == 0 && after > 50, "trocar o tema troca a cor das notas nos blocos ("_t + juce::String (after) + " pixels)");
+
+        paint (all);
+        {
+            juce::Graphics g (screen);
+            g.addTransform (juce::AffineTransform::scale (2.0f));
+            grid.paintEntireComponent (g, true);
+        }
+        const auto doubled = grid.getPictureBytes();
+        rep.check (oneScreen > 0 && doubled > oneScreen * 3 && doubled < oneScreen * 5,
+                   "num monitor a 200% as imagens são refeitas com o dobro da nitidez ("_t + juce::String ((int) (oneScreen / 1024)) + " KB, "
+                       + juce::String ((int) (doubled / 1024)) + " KB)");
+
+        paint (all);
+        PlaylistGrid tight (app);
+        tight.setLookAndFeel (&laf);
+        tight.setBounds (all);
+        tight.refresh (model.get());
+        const auto limit = tight.pictureLimit;
+        tight.pictureLimit = oneScreen / 2;   // nem os blocos à vista cabem: o que couber fica, o resto sai nota por nota
+        auto tenFrames = [&]
+        {
+            for (int i = 0; i < 10; ++i)
+            {
+                tight.animate (frame60);
+                juce::Graphics g (screen);
+                tight.paintEntireComponent (g, true);
+            }
+        };
+        tenFrames();
+        const auto kept = tight.getPictureBytes();
+        const int had = tight.getPicturesMade();
+        tenFrames();
+        const int again = tight.getPicturesMade() - had;
+        tight.setLookAndFeel (nullptr);
+        rep.check (kept > 0 && kept <= oneScreen / 2 && tight.getPictureBytes() == kept && again == 0 && oneScreen < limit,
+                   "o que está à vista não cabe no teto de memória: "_t + juce::String ((int) (kept / 1024)) + " de "_t + juce::String ((int) (oneScreen / 2048))
+                       + " KB, e repintar 10 vezes refaz "_t + juce::String (again) + " imagens (certo: 0)");
+        paint (all);
+    }
+
+    auto unlike = [] (const juce::Image& one, const juce::Image& other)   // pixels diferentes
+    {
+        const juce::Image::BitmapData x (one, juce::Image::BitmapData::readOnly), y (other, juce::Image::BitmapData::readOnly);
+        int count = 0;
+
+        for (int row = 0; row < x.height; ++row)
+            for (int col = 0; col < x.width; ++col)
+            {
+                const auto u = x.getPixelColour (col, row), v = y.getPixelColour (col, row);
+                count += std::abs ((int) u.getRed() - (int) v.getRed()) > 3 || std::abs ((int) u.getGreen() - (int) v.getGreen()) > 3 ? 1 : 0;
+            }
+
+        return count;
+    };
+
+    // ---- cada bloco cortado de um jeito, nenhum divide a imagem: refazer todas de uma vez travava a tela por 0,3 s ou
+    // mais ao parar o zoom e ao trocar o tema (24/12). Poucas por quadro, até ficarem todas nítidas
+    {
+        auto allDifferent = model.get();
+        int nextOffset = 0;
+
+        for (auto& item : allDifferent.playlistItems)
+            if (item.kind == "pattern")
+                item.patternOffset = ++nextOffset % 380;
+
+        PlaylistGrid cut (app);
+        cut.setLookAndFeel (&laf);
+        cut.setBounds (all);
+        cut.refresh (allDifferent);
+        int most = 0;
+        auto frames = [&] (int count)   // devolve as imagens refeitas no último quadro
+        {
+            int made = 0;
+
+            for (int i = 0; i < count; ++i)
+            {
+                const int had = cut.getPicturesMade();
+                cut.animate (frame60);
+                juce::Graphics g (screen);
+                cut.paintEntireComponent (g, true);
+                made = cut.getPicturesMade() - had;
+                most = juce::jmax (most, made);
+            }
+
+            return made;
+        };
+        const int openLast = frames (60), built = cut.getPicturesMade();
+        wheel (cut, 1.0f, ctrl);
+        const int zoomLast = frames (120), zoomed = cut.getPicturesMade() - built;
+        int themeLast = 0;
+        {
+            const juce::ScopedValueSetter<juce::Colour> otherTheme (theme::colour::textDim, juce::Colours::red);
+            frames (1);
+            const auto firstFrame = screen.createCopy();
+            themeLast = frames (60);
+            const int blinked = unlike (firstFrame, screen.createCopy());
+            rep.check (blinked == 0, "trocar o tema não pisca: o primeiro quadro já é igual ao último ("_t + juce::String (blinked) + " pixels diferentes)");
+        }
+        const int themed = cut.getPicturesMade() - built - zoomed;
+        rep.check (built > 200 && zoomed > 200 && themed > 200 && most <= 8 && openLast == 0 && zoomLast == 0 && themeLast == 0,
+                   "cada bloco com a sua imagem: abrir refaz "_t + juce::String (built) + ", um zoom "_t + juce::String (zoomed) + ", o tema "_t
+                       + juce::String (themed) + ", no máximo "_t + juce::String (most) + " por quadro (limite 8), e depois nenhuma"_t);
+
+        // mudar o projeto só refaz as imagens do padrão que mudou
+        frames (60);
+        int had = cut.getPicturesMade();
+        allDifferent.playlistItems.front().muted = ! allDifferent.playlistItems.front().muted;
+        cut.refresh (allDifferent);
+        frames (60);
+        const int muted = cut.getPicturesMade() - had;
+        had = cut.getPicturesMade();
+        auto& edited = allDifferent.patterns.front();
+        edited.notes.begin()->second.front().length *= 2;
+        cut.refresh (allDifferent);
+        frames (60);
+        const int noted = cut.getPicturesMade() - had;
+        const auto users = std::count_if (allDifferent.playlistItems.begin(), allDifferent.playlistItems.end(), [&] (auto& i) { return i.ref == edited.id; });
+        rep.check (muted == 0 && noted > 0 && noted <= users, "mudar o mudo de um bloco refaz "_t + juce::String (muted) + " imagens; mudar uma nota, "_t
+                                                                  + juce::String (noted) + " (blocos do padrão: "_t + juce::String ((int) users) + ")");
+
+        // como na janela: só pinta quando a grade pede. No fim, a tela tem de ser a das notas desenhadas uma a uma
+        bool asked = false;
+        cut.setVisible (true);
+        cut.setCachedComponentImage (new RepaintAsked (asked));
+        auto live = [&] (int count)
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                cut.animate (frame60);
+
+                if (std::exchange (asked, false))
+                {
+                    juce::Graphics g (screen);
+                    cut.paintEntireComponent (g, true);
+                }
+            }
+        };
+        auto blurred = [&]   // pixels diferentes entre o que está na tela e as notas uma a uma
+        {
+            const auto shown = screen.createCopy();
+            const juce::ScopedValueSetter<int> noPictures (cut.widestPicture, 0);
+            {
+                juce::Graphics g (screen);
+                cut.paintEntireComponent (g, true);
+            }
+            return unlike (shown, screen);
+        };
+        const juce::Point<float> middle { 900.0f, 500.0f };
+        cut.setTool (PlaylistGrid::Tool::zoom);   // o clique dela não repinta nada por conta própria
+
+        wheel (cut, -1.0f, ctrl);
+        live (4);
+        cut.mouseDown (mouseAt (cut, middle, middle, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier)));
+        frames (60);
+        const int away = blurred();
+        frames (60);
+        wheel (cut, 1.0f, ctrl);   // aproximar: não entra bloco novo, que pediria outro quadro sozinho
+        live (4);
+        cut.mouseDown (mouseAt (cut, middle, middle, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier)));
+        live (60);
+        const auto clicked = screen.createCopy();
+        frames (60);
+        const int stale = unlike (clicked, screen);
+        rep.check (stale == 0, "clicar no meio do zoom não deixa nota esticada na tela ("_t + juce::String (stale) + " pixels diferentes)");
+        const int closer = blurred();
+        rep.check (away == 0 && closer == 0, "com o zoom parado no meio, as imagens são iguais às notas uma a uma ("_t + juce::String (away) + " pixels diferentes ao afastar, "_t
+                                                 + juce::String (closer) + " ao aproximar)"_t);
+        juce::StringArray stops;
+
+        for (const float way : { -1.0f, -1.0f, 1.0f, -1.0f, 1.0f, 1.0f, 1.0f, -1.0f })   // em cada parada, outros blocos cortados pela borda da tela
+        {
+            frames (60);
+            wheel (cut, way, ctrl);
+            live (4);
+            cut.mouseDown (mouseAt (cut, middle, middle, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier)));
+            frames (60);
+            stops.add (juce::String (blurred()));
+        }
+
+        rep.check (stops.joinIntoString ("").containsOnly ("0"), "parando o zoom em oito lugares, as imagens são iguais às notas uma a uma (pixels diferentes: "_t + stops.joinIntoString (", ") + ")");
+
+        frames (60);
+        cut.pictureLimit = cut.getPictureBytes() + 1;   // estoura ao refazer as primeiras, maiores
+        wheel (cut, 1.0f, ctrl);
+        live (120);
+        const int overLimit = blurred();
+        rep.check (overLimit == 0, "o teto de memória estourando no meio não deixa bloco esticado para trás ("_t + juce::String (overLimit) + " pixels diferentes)");
+
+        // rolar com o teto justo: saem as imagens de fora da vista, e as dos blocos que continuam nela ficam
+        cut.pictureLimit = 64 * 1024 * 1024;
+        frames (120);
+        auto noNotes = allDifferent;
+
+        for (auto& pat : noNotes.patterns)
+            pat.notes.clear();
+
+        cut.refresh (noNotes);   // solta todas: sobram só as da vista
+        cut.refresh (allDifferent);
+        frames (120);
+        const auto inView = cut.getPictureBytes();
+        cut.pictureLimit = inView + inView / 5;
+        const int beforeScroll = cut.getPicturesMade();
+
+        for (int i = 0; i < 4; ++i)   // 160 px de cada vez: três das vinte raias à vista são novas
+        {
+            wheel (cut, -4.0f, none);
+            frames (120);
+        }
+
+        const int remade = cut.getPicturesMade() - beforeScroll, wrong = blurred();
+        const int perRow = (int) std::ceil (all.getWidth() / ((double) ticksPerBar4 * cut.getPxPerTick())) + 1;
+        rep.check (remade > 0 && remade <= perRow * 13 * 2 && cut.getPictureBytes() <= cut.pictureLimit && cut.getPictureBytes() > inView / 2 && wrong == 0,
+                   "rolar 12 raias com o teto justo refaz "_t + juce::String (remade) + " imagens (limite "_t + juce::String (perRow * 13 * 2) + ": 13 raias entraram, uma vez no caminho e outra ao parar), e "_t
+                       + juce::String (wrong) + " pixels saem diferentes"_t);
+        cut.setCachedComponentImage (nullptr);
+        cut.setLookAndFeel (nullptr);
+        paint (all);
+    }
+
+    // ---- blocos iguais dividem a imagem só quando começam na mesma fração de pixel, e parado o cabeçalho é o de sempre
+    {
+        PlaylistGrid same (app);
+        same.setLookAndFeel (&laf);
+        same.setBounds (all);
+        same.refresh (model.get());
+        auto shot = [&] (float scale)
+        {
+            const juce::Image image (juce::Image::ARGB, all.getWidth(), all.getHeight(), true, juce::NativeImageType());
+            juce::Graphics g (image);
+            g.addTransform (juce::AffineTransform::scale (scale));
+            same.paintEntireComponent (g, true);
+            return image;
+        };
+        juce::StringArray notes, names, arrows;
+        int last = 0;
+
+        for (const float scale : { 1.0f, 1.25f, 1.5f })
+            for (const float way : { -1.0f, -1.7f, 0.6f, -0.9f })
+            {
+                wheel (same, way, ctrl);
+                wheel (same, -0.37f, juce::ModifierKeys (juce::ModifierKeys::shiftModifier));
+
+                for (int i = 0; i < 120; ++i)
+                {
+                    same.animate (frame60);
+                    const int had = same.getPicturesMade();
+                    shot (scale);
+                    last = same.getPicturesMade() - had;
+                }
+
+                const auto shown = shot (scale);
+                {
+                    const juce::ScopedValueSetter<int> noPictures (same.widestPicture, 0);
+                    notes.add (juce::String (unlike (shown, shot (scale))) + (last == 0 ? "" : " (e não para de refazer)"_t));
+                }
+
+                // o cabeçalho de um bloco da primeira raia, refeito aqui: a setinha do Icons e o nome na largura inteira
+                const float barPx = (float) ticksPerBar4 * same.getPxPerTick();
+                const int bar = (int) (same.getScrollTicks() / ticksPerBar4) + 2;
+
+                if (barPx < 46.0f || bar == 7)
+                    continue;
+
+                const float left = 150.0f + (float) ((bar * ticksPerBar4 - same.getScrollTicks()) * same.getPxPerTick());
+                const juce::Rectangle<float> arrow (left + 9.0f, 30.0f, 14.0f, 17.0f), name = juce::Rectangle<float>::leftTopRightBottom (left + 25.0f, 30.0f, left + barPx - 6.5f, 47.0f);
+                auto differs = [&] (juce::Rectangle<float> part, auto&& draw)
+                {
+                    const auto expected = shown.createCopy();
+                    {
+                        juce::Graphics g (expected);
+                        g.addTransform (juce::AffineTransform::scale (scale));
+                        g.setColour (theme::colour::raisedHigh);
+                        g.fillRect (part.reduced (0.0f, 1.0f));
+                        draw (g);
+                    }
+                    return juce::String (unlike (shown, expected));
+                };
+                arrows.add (differs (arrow, [&] (juce::Graphics& g) { icons::draw (g, Icon::chevronDown, arrow.withSizeKeepingCentre (10.0f, 10.0f), theme::colour::textDim); }));
+                names.add (differs (name, [&] (juce::Graphics& g)
+                {
+                    g.setColour (theme::colour::text);
+                    g.setFont (theme::font (12.5f, theme::Weight::semibold));
+                    g.drawText ("Padrão longo "_t + juce::String (bar % 8 + 1), name, juce::Justification::centredLeft, true);
+                }));
+            }
+
+        rep.check (notes.joinIntoString ("").containsOnly ("0"), "blocos iguais em 12 paradas, a 100, 125 e 150 %: a imagem dividida é igual às notas uma a uma (pixels diferentes: "_t + notes.joinIntoString (", ") + ")");
+        rep.check (names.size() >= 6 && names.joinIntoString ("").containsOnly ("0"), "parado, o nome usa a largura inteira do bloco (pixels diferentes: "_t + names.joinIntoString (", ") + ")");
+        rep.check (arrows.size() >= 6 && arrows.joinIntoString ("").containsOnly ("0"), "a setinha do bloco é a do Icons (pixels diferentes: "_t + arrows.joinIntoString (", ") + ")");
+        same.setLookAndFeel (nullptr);
+    }
+
+    // ---- numa tela por software as notas saem uma a uma, sem imagem da placa
+    {
+        PlaylistGrid soft (app);
+        soft.setLookAndFeel (&laf);
+        soft.setBounds (all);
+        soft.refresh (model.get());
+        const juce::Image memory (juce::Image::ARGB, all.getWidth(), all.getHeight(), true, juce::SoftwareImageType());
+        {
+            juce::Graphics g (memory);
+            soft.paintEntireComponent (g, true);
+        }
+        rep.check (soft.getPicturesMade() == 0, "pintando por software, a playlist não faz imagem da placa ("_t + juce::String (soft.getPicturesMade()) + ")");
+        soft.setLookAndFeel (nullptr);
+    }
+
+    // ---- a rodinha: passos pequenos até o mesmo lugar de quem vai direto
+    PlaylistGrid direct (app);   // sem quadros: o caminho de sempre
+    direct.setBounds (all);
+    direct.refresh (model.get());
+
+    auto settle = [&] { for (int i = 0; i < 120; ++i) grid.animate (frame60); };
+    settle();
+    grid.zoomToRange (0, 8 * ticksPerBar4);
+    direct.zoomToRange (0, 8 * ticksPerBar4);
+    settle();
+
+    auto glide = [&] (double dt, auto&& value, double& biggestStep)
+    {
+        double last = value();
+        int frames = 0;
+        biggestStep = 0.0;
+
+        for (int i = 1; i <= 400; ++i)
+        {
+            grid.animate (dt);
+
+            if (const double now = value(); now != last)
+            {
+                biggestStep = juce::jmax (biggestStep, std::abs (now - last));
+                last = now;
+                frames = i;
+            }
+        }
+
+        return frames;
+    };
+
+    const juce::ModifierKeys shift (juce::ModifierKeys::shiftModifier);
+    auto scrollPx = [&] { return grid.getScrollTicks() * grid.getPxPerTick(); };
+    double from = scrollPx(), step60 = 0.0, step144 = 0.0;
+    wheel (grid, -3.0f, shift);
+    wheel (direct, -3.0f, shift);
+    const int frames60 = glide (frame60, scrollPx, step60);
+    const double moved = scrollPx() - from;
+    rep.check (moved > 200.0 && step60 < moved * 0.45 && frames60 >= 5,
+               "rolar "_t + juce::String (moved, 0) + " px: "_t + juce::String (frames60) + " quadros, o maior passo com "_t + juce::String (step60, 0)
+                   + " px (antes, tudo num quadro)"_t);
+    rep.check (juce::approximatelyEqual (grid.getScrollTicks(), direct.getScrollTicks()), "e para no mesmo lugar de antes"_t);
+
+    wheel (grid, 3.0f, shift);
+    const int frames144 = glide (1.0 / 144.0, scrollPx, step144);
+    rep.check (step144 < step60 && std::abs (frames144 / 144.0 - frames60 / 60.0) < 0.06,
+               "num monitor de 144 Hz leva o mesmo tempo ("_t + juce::String (frames144 / 0.144, 0) + " ms contra " + juce::String (frames60 / 0.06, 0)
+                   + " ms), com passos menores (" + juce::String (step144, 0) + " px)");
+
+    // ---- o zoom: o que está debaixo do mouse não sai do lugar
+    wheel (direct, 3.0f, shift);
+    wheel (grid, -5.0f, shift);
+    wheel (direct, -5.0f, shift);
+    settle();
+    auto tickAtMouse = [&] { return grid.getScrollTicks() + (900.0 - 150.0) / grid.getPxPerTick(); };
+    const double anchor = tickAtMouse(), pxBefore = grid.getPxPerTick();
+    double drift = 0.0, zoomStep = 0.0;
+    wheel (grid, 2.0f, ctrl);
+    wheel (grid, 2.0f, ctrl);
+    wheel (direct, 2.0f, ctrl);
+    wheel (direct, 2.0f, ctrl);
+    const int zoomFrames = glide (frame60, [&] { drift = juce::jmax (drift, std::abs (tickAtMouse() - anchor) * grid.getPxPerTick()); return (double) grid.getPxPerTick(); }, zoomStep);
+    const double zoomed = grid.getPxPerTick() - pxBefore;
+    rep.check (zoomFrames >= 5 && zoomed > 0.0 && zoomStep < zoomed * 0.45 && drift < 1.0,
+               "zoom de 4 cliques em "_t + juce::String (zoomFrames) + " quadros; o ponto debaixo do mouse anda no máximo "_t + juce::String (drift, 2) + " px");
+    rep.check (std::abs (grid.getPxPerTick() / direct.getPxPerTick() - 1.0f) < 1.0e-4f
+                   && std::abs (grid.getScrollTicks() - direct.getScrollTicks()) * grid.getPxPerTick() < 1.0,
+               "e chega no mesmo zoom de antes"_t);
+
+    // ---- a barra de rolagem na mão, tocando: a barra avisa por mensagem, e o quadro que chega antes não pode desfazer
+    for (auto* view : { &direct, &grid })   // sem quadros (o pulo de página de sempre) e com a página deslizando
+    {
+        juce::ScrollBar* bar = nullptr;
+
+        for (auto* child : view->getChildren())
+            if (auto* s = dynamic_cast<juce::ScrollBar*> (child); s != nullptr && ! s->isVertical())
+                bar = s;
+
+        const bool wasFollowing = view->isFollowing();
+        view->zoomToRange (0, 4 * ticksPerBar4);
+        settle();
+        view->setFollowing (true);
+        view->setPlayhead (ticksPerBar4);
+        const double held = 16.0 * ticksPerBar4;
+
+        if (view == &grid)   // a agulha saiu da vista: a página já está deslizando quando a mão chega
+        {
+            view->setPlayhead (6 * ticksPerBar4);
+            grid.animate (frame60);
+        }
+
+        const double pageAt = view->getScrollTicks();
+
+        if (bar != nullptr)
+            bar->setCurrentRangeStart (held);   // o que o arrasto da barra faz; o aviso ainda está na fila
+
+        if (view == &grid)
+            grid.animate (frame60);
+
+        view->setPlayhead (6 * ticksPerBar4 + ticksPerStep);
+        const double after = view->getScrollTicks();
+        settle();
+        view->setPlayhead (6 * ticksPerBar4 + 2 * ticksPerStep);
+        settle();
+        rep.check (bar != nullptr && juce::approximatelyEqual (after, held) && juce::approximatelyEqual (view->getScrollTicks(), held) && ! view->isFollowing(),
+                   juce::String (view == &grid ? "com a página deslizando"_t : "no pulo de página"_t) + ", arrastar a barra de rolagem tocando pega na primeira: do compasso "_t
+                       + juce::String (pageAt / ticksPerBar4 + 1.0, 1) + " para o "_t + juce::String (view->getScrollTicks() / ticksPerBar4 + 1.0, 1)
+                       + " (pedido 17,0), e o seguir desliga"_t);
+        view->setPlayhead (-1.0);
+        view->setFollowing (wasFollowing);
+    }
+
+    // ---- com a página virando, a rodinha na vertical não desliga o seguir; na horizontal, desliga
+    for (const bool sideways : { false, true })
+    {
+        const bool wasFollowing = grid.isFollowing();
+        grid.zoomToRange (0, 8 * ticksPerBar4);
+        settle();
+        grid.setFollowing (true);
+        grid.setPlayhead (4 * ticksPerBar4);
+        grid.setPlayhead (10 * ticksPerBar4);   // fora da vista: a página começa a virar
+        grid.animate (frame60);
+        const double midway = grid.getScrollTicks();
+        wheel (grid, sideways ? -1.0f : -3.0f, sideways ? juce::ModifierKeys (juce::ModifierKeys::shiftModifier) : none);
+
+        for (int i = 1; i <= 120; ++i)
+        {
+            grid.animate (frame60);
+            grid.setPlayhead (10 * ticksPerBar4 + i);
+        }
+
+        rep.check (midway > 0.0 && midway < 8 * ticksPerBar4 && grid.getScrollTicks() > 8 * ticksPerBar4 && grid.isFollowing() == ! sideways,
+                   "rodinha na "_t + (sideways ? "horizontal"_t : "vertical"_t) + " com a página virando: o seguir "_t
+                       + (grid.isFollowing() ? "continua"_t : "desliga"_t) + (sideways ? " (certo: desliga)"_t : " (certo: continua)"_t));
+        grid.setPlayhead (-1.0);
+        grid.setFollowing (wasFollowing);
+        wheel (grid, 100.0f, none);   // de volta à primeira raia
+        settle();
+    }
+
+    // ---- arrastar um bloco: a tela segue o mouse, o motor só é refeito no fim
+    grid.zoomToRange (0, 8 * ticksPerBar4);
+    settle();
+
+    struct Changes final : ProjectModel::Listener
+    {
+        explicit Changes (PlaylistGrid& g) : grid (g) {}
+        void projectChanged (const ProjectModel& m) override   { ++count; grid.refresh (m.get()); }   // como a janela faz
+        PlaylistGrid& grid;
+        int count = 0;
+    } changes (grid);
+
+    model.addListener (&changes);
+    const juce::ModifierKeys left (juce::ModifierKeys::leftButtonModifier);
+    const auto id = model.get().playlistItems.front().id;
+    const int length = model.get().playlistItems.front().length;
+    const float barPx = (float) ticksPerBar4 * grid.getPxPerTick();
+    const juce::Point<float> down { 150.0f + barPx * 0.5f, 28.0f + 40.0f };
+    grid.mouseDown (mouseAt (grid, down, down, left));
+    const int before = changes.count;
+    const juce::Point<float> to = down.translated (barPx * 2.0f, 54.0f);
+    double dragCost = 0.0;
+    std::vector<double> dragCosts;
+
+    for (int i = 1; i <= 32; ++i)
+    {
+        const auto at = down + (to - down) * ((float) i / 32.0f);
+
+        for (int k = 0; k < 4; ++k)   // o mouse manda vários eventos por quadro
+            grid.mouseDrag (mouseAt (grid, at.translated ((float) k * 0.1f, 0.0f), down, left));
+
+        const auto c0 = threadCycles();
+        grid.animate (frame60);
+        dragCosts.push_back ((threadCycles() - c0) / cyclesPerMs);
+    }
+
+    std::sort (dragCosts.begin(), dragCosts.end());
+    dragCost = dragCosts.back();
+    const int during = changes.count - before;
+    rep.check (during == 0, "arrastar um bloco por 32 quadros e 128 eventos do mouse: "_t + juce::String (during)
+                                + " comandos no meio do gesto (cada um refaz o grafo do motor); o quadro mais caro, sem pintar, "_t + ms (dragCost));
+
+    for (int i = 0; i < 12; ++i)
+        grid.animate (frame60);
+
+    const auto* resting = model.get().findItem (id);
+    rep.check (changes.count - before == 1 && resting != nullptr && resting->start == 2 * ticksPerBar4,
+               "parou o mouse sem soltar: em 0,2 s o som acompanha, com um comando só"_t);
+    grid.mouseDrag (mouseAt (grid, to.translated (barPx, 0.0f), down, left));   // solta antes do quadro seguinte
+    grid.mouseUp (mouseAt (grid, to.translated (barPx, 0.0f), down, left));
+    const auto* dropped = model.get().findItem (id);
+    rep.check (dropped != nullptr && dropped->start == 3 * ticksPerBar4 && dropped->length == length && dropped->track == model.get().playlistTracks[1].id,
+               "soltar deixa o bloco onde o mouse soltou (compasso 4, raia 2)"_t);
+    app.run ("edit.undo");
+    const auto* undone = model.get().findItem (id);
+    rep.check (undone != nullptr && undone->start == 0 && undone->track == model.get().playlistTracks[0].id, "e um Ctrl+Z desfaz o gesto inteiro"_t);
+
+    // ---- mudar a vista com o bloco na mão: ele fica onde estava na tela em que o mouse o deixou
+    {
+        const juce::ModifierKeys leftCtrl (juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::commandModifier),
+                                 leftAlt (juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::altModifier);
+        juce::StringArray wrong;
+
+        for (const bool waiting : { true, false })   // o último movimento ainda esperando o quadro, ou já na tela
+            for (const int change : { 0, 1, 2, 3 })
+            {
+                grid.zoomToRange (0, 8 * ticksPerBar4);
+                settle();
+                const float px = (float) ticksPerBar4 * grid.getPxPerTick();
+                const juce::Point<float> grabAt { 150.0f + px * 0.5f, 68.0f }, dropAt = grabAt.translated (px * 2.0f, 54.0f);
+                grid.mouseDown (mouseAt (grid, grabAt, grabAt, left));
+                grid.mouseDrag (mouseAt (grid, dropAt, grabAt, left));
+
+                if (! waiting)
+                    grid.animate (frame60);
+
+                if (change == 0)        wheel (grid, 4.0f, leftCtrl);    // zoom
+                else if (change == 1)   wheel (grid, -4.0f, left);       // rolar as raias
+                else if (change == 2)   wheel (grid, 4.0f, leftAlt);     // altura da raia
+                else                    grid.zoomToRange (4 * ticksPerBar4, 6 * ticksPerBar4);
+
+                for (int i = 0; i < 40; ++i)
+                    grid.animate (frame60);
+
+                grid.mouseUp (mouseAt (grid, dropAt, grabAt, left));
+                const auto* landed = model.get().findItem (id);
+
+                if (landed == nullptr || landed->start != 2 * ticksPerBar4 || landed->track != model.get().playlistTracks[1].id)
+                    wrong.add (juce::String (change) + (waiting ? " esperando"_t : " na tela"_t) + ": tick "_t + juce::String (landed != nullptr ? landed->start : -1));
+
+                app.run ("edit.undo");
+
+                if (change == 1)   wheel (grid, 4.0f, none);
+                if (change == 2)   wheel (grid, -4.0f, juce::ModifierKeys (juce::ModifierKeys::altModifier));
+                settle();
+            }
+
+        rep.check (wrong.isEmpty(), "zoom, rolagem e altura da raia no meio de um arrasto não mudam onde o bloco cai (8 casos; errados: "_t
+                                        + (wrong.isEmpty() ? "nenhum"_t : wrong.joinIntoString (", ")) + ")");
+        grid.zoomToRange (0, 8 * ticksPerBar4);
+        settle();
+    }
+
+    // ---- encurtar um bloco: a imagem estica no caminho, em vez de uma nova por quadro
+    {
+        const float barNow = (float) ticksPerBar4 * grid.getPxPerTick();
+        const juce::Point<float> edge { 150.0f + (float) length * grid.getPxPerTick() - 2.0f, 68.0f }, shorter = edge.translated (barNow * -0.25f, 0.0f);
+
+        for (int i = 0; i < 40; ++i)
+        {
+            grid.animate (frame60);
+            paint (all);
+        }
+
+        const int had = grid.getPicturesMade();
+        grid.mouseDown (mouseAt (grid, edge, edge, left));
+        grid.mouseDrag (mouseAt (grid, shorter, edge, left));
+
+        for (int i = 0; i < 60; ++i)
+        {
+            grid.animate (frame60);
+            paint (all);
+        }
+
+        const int made = grid.getPicturesMade() - had;
+        grid.mouseUp (mouseAt (grid, shorter, edge, left));
+        const auto* cutShort = model.get().findItem (id);
+        rep.check (cutShort != nullptr && cutShort->length < length && made > 0 && made <= 3,
+                   "encurtar um bloco refaz "_t + juce::String (made) + " imagens em 60 quadros (limite 3)"_t);
+        app.run ("edit.undo");
+    }
+
+    model.removeListener (&changes);
+
+    host.setLookAndFeel (nullptr);
+    app.run ("project.new");
+}
+
+} // namespace whynot::selftest

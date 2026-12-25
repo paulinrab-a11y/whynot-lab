@@ -229,6 +229,7 @@ void runDesfazerEditSelfTest (SelfTestContext&);  // (25/12, maratona) o desfaze
 void runSynthFxOnDemandSelfTest (SelfTestContext&); // delay e reverb do synth com memória só quando ligados (25/12)
 void runLatencyAlignSelfTest (SelfTestContext&);   // medida: cada trilha no tempo da nota com latência no grafo (25/12)
 void runPluginStressSelfTest (SelfTestContext&);  // VST3 que devolve NaN, demora a abrir, não abre ou cai (24-25/12, plugin-estresse)
+void runPlaylistGlideSelfTest (SelfTestContext&);  // rolar, zoom, arrastar e a agulha lisos na playlist (leva 53)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

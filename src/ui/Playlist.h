@@ -52,6 +52,17 @@ public:
     void setPlayhead (double ticks);   // < 0 = parado
     void setNeedle (int ticks);        // a agulha com o transporte parado, no SONG; < 0 = não mostra
 
+    /** (leva 53) Um quadro da tela, chamado pelo MainComponent no VBlank com a playlist à vista: anda a rolagem e o zoom
+        até o alvo, desliza o bloco arrastado e aplica o último movimento do mouse. Sem quadros chegando (autoteste,
+        janela escondida) tudo vai direto ao alvo, como antes. */
+    void animate (double dt);
+
+    /** Leva 53: a memória das imagens dos blocos iguais. */
+    size_t getPictureBytes() const noexcept   { return pictureBytes; }
+    size_t pictureLimit = 64 * 1024 * 1024;   // na placa, e o JUCE guarda outro tanto na memória; passou disto, saem as dos blocos fora da vista, e o que ainda não couber sai nota por nota
+    int getPicturesMade() const noexcept      { return picturesMade; }
+    int widestPicture = 4096;   // px da tela: mais largo que isto desenha nota por nota (0 = sempre, para o autoteste comparar)
+
     /** Seguir a reprodução: tocando, quando a agulha sai da vista a tela pula uma página (TimelineFollow.h).
         Rolar ou dar zoom desliga sozinho até tocar de novo ou ligar aqui; a escolha do usuário fica gravada. */
     bool isFollowing() const noexcept   { return follower.isOn(); }
@@ -176,8 +187,36 @@ private:
                       stretchEnd, stretchStart, fadeIn, fadeOut, gain, marker, zoomBox, curvePoint };
 
     /** Miniatura de um padrão: posição em ticks e faixa vertical (0..1) de cada nota ou passo. */
-    struct Mark { int start, length; float y, h; };
-    struct Preview { int lengthTicks = ticksPerBar4; std::vector<Mark> marks; };
+    struct Mark
+    {
+        int start, length;
+        float y, h;
+        bool operator== (const Mark&) const = default;
+    };
+    // o miolo de um bloco já desenhado, com o que obriga a refazer: tamanho, escala do monitor e cores do tema
+    struct Picture
+    {
+        juce::Image image;
+        juce::Point<float> size;
+        float scale = 0.0f;
+        juce::Colour ink, seam;
+
+        size_t bytes() const   { return (size_t) image.getWidth() * (size_t) image.getHeight() * 4; }
+    };
+    static constexpr int picturesPerPaint = 8;   // cada uma custa ~0,3 ms: 360 de uma vez travavam a tela
+    int picturesMade = 0, picturesLeft = 0;
+    bool picturesPending = false;                 // faltou refazer: o quadro seguinte continua
+    size_t pictureBytes = 0;   // de todas as imagens guardadas
+    bool hiddenDropped = false;                   // uma vez por pintura basta
+    float pictureScale = 1.0f;                    // da pintura em curso: a escala do monitor e onde a grade está na janela
+    juce::Point<float> pictureWindow;
+    void dropHiddenPictures();
+    struct Preview
+    {
+        int lengthTicks = ticksPerBar4;
+        std::vector<Mark> marks;
+        std::map<std::pair<int, int>, std::map<std::pair<int, int>, Picture>> pictures;   // por corte e duração do bloco, e dentro por fase (PictureSpot)
+    };
 
     struct Block
     {
@@ -188,21 +227,59 @@ private:
         bool takeRow = false;   // o pedaço de um take na sub-raia dele (o grupo está aberto); senão, no comp ou sozinho
         bool single = false;    // bloco por canal (16/11): toca um canal só; a pílula do cabeçalho leva a cor dele
         juce::Colour stripe;
+        float slideX = 0.0f, slideY = 0.0f, slideW = 0.0f;   // leva 53: quanto falta (px) para o desenho chegar no lugar novo
     };
+
+    /** Onde o miolo do bloco cai na tela: o pixel inteiro em que a imagem começa e a fase, quanto o miolo começa depois
+        dele, em 1/64 de pixel. As notas saem só da fase e do tamanho: mesma fase, mesma imagem, pixel por pixel. */
+    struct PictureSpot { juce::Point<float> origin, size; std::pair<int, int> phase; };
+    static juce::Rectangle<float> noteArea (juce::Rectangle<float> block, float headH)   { return block.withTrimmedTop (headH).reduced (3.0f, 3.0f); }
+    PictureSpot pictureSpot (juce::Rectangle<float> notes) const;
 
     struct Thumb
     {
         juce::File file;
         double seconds = 0.0;
+        bool missing = false;   // visto uma vez ao abrir: perguntar ao disco no paint travava com o arquivo na rede
         std::unique_ptr<juce::AudioThumbnail> thumbnail;
     };
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void scrollBarMoved (juce::ScrollBar*, double) override;
     void updateScrollBars();
+    void takeScrollBars();
     void clampScroll();
     void notifyViewChanged();
     void followPlayhead (bool started);
+
+    // leva 53: a vista desliza até o alvo em vez de pular (rodinha, zoom, pular página, enquadrar)
+    struct Goal { double scroll = 0.0, y = 0.0; float px = 0.0f; };
+    Goal goal;
+    bool gliding = false, followGlide = false;   // followGlide: quem pediu foi o seguir a agulha, não a pessoa
+    double lastFrameMs = -1.0;
+    bool animated() const;
+    Goal view() const noexcept   { return gliding ? goal : Goal { scrollTicks, scrollY, pxPerTick }; }   // onde a vista vai parar
+    Goal clamped (Goal) const;
+    void glideTo (Goal);
+    void viewMoved();
+
+    // leva 53: arrastar mexe só no desenho; o comando (que refaz o grafo do motor) roda ao soltar ou ao parar o mouse
+    struct Shown { int start, track, length; };
+    std::optional<juce::MouseEvent> dragEvent;
+    std::map<juce::String, Shown> dragShown;
+    bool dragWaiting = false, committing = false, sliding = false;
+    double dragRest = 0.0;
+    void applyDrag (const juce::MouseEvent&);
+    bool showDragged (const PlaylistItem&, int start, int track, int length);
+    void slideDragged();   // leva os blocos ao lugar do dragShown, deslizando de onde o desenho está
+    void commitDrag();
+    void settleDrag();     // antes de a vista mudar: a posição do mouse só vale na vista em que ele estava
+
+    // leva 53: nomes já medidos e montados (montar o texto era a maior parte do quadro no zoom)
+    struct Label { juce::GlyphArrangement glyphs; float width = 0.0f; };
+    std::map<juce::String, Label> blockLabels, barLabels;
+    const Label& labelFor (std::map<juce::String, Label>&, const juce::String&, const juce::Font&);
+    std::vector<juce::String> laneSilences;   // o laneSilence de cada raia, uma vez por paint
 
     juce::Rectangle<int> gridArea() const;
     juce::Rectangle<int> headerArea() const;
@@ -435,6 +512,7 @@ public:
     void checkRecordInput()   { grid.checkRecordInput(); }
     void setPlayhead (double ticks)   { grid.setPlayhead (ticks); lanes.setPlayhead (ticks); }
     void setNeedle (int ticks)        { grid.setNeedle (ticks); }
+    void animate (double dt)          { grid.animate (dt); }
 
     std::function<void (const juce::String&, bool isError)> onStatus;
     std::function<void (const juce::String& pattern)> onOpenPattern;

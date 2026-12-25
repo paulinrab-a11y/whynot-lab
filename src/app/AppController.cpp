@@ -1739,6 +1739,13 @@ void AppController::waitForSaves()
         saveQueue->waitUntilIdle();
 }
 
+Session* AppController::attachSessionForTest (const juce::File& markerFolder)
+{
+    waitForSaves();
+    session = markerFolder == juce::File() ? nullptr : std::make_unique<Session> (markerFolder);
+    return session.get();
+}
+
 void AppController::delaySavesForTest (int ms)
 {
     saveQueue->add ([ms] { juce::Thread::sleep (ms); return juce::Result::ok(); }, {});
@@ -1784,8 +1791,24 @@ juce::Result AppController::queueSave (const juce::File& requested, bool backgro
     ++savesQueuedTo[path];
 
     // em segundo plano (Ctrl+S) a troca insiste até 2,5 s com o arquivo preso (antes dos 3 s do "Ainda salvando"); a sincrona, não
-    saveQueue->add ([copy, target, previousFolder, report, insistMs = background ? 2500 : 0]
+    // (25/12) a marca da sessão anota o salvar na thread que grava, logo antes e logo depois: se o app morrer no meio, a
+    // próxima abertura diz que ele não terminou (com a data do arquivo de antes); a tela não espera a marca
+    saveQueue->add ([copy, target, previousFolder, report, insistMs = background ? 2500 : 0, marks = session.get(), during = duringSaveForTest]
                     {
+                        if (marks != nullptr)
+                            marks->noteSaving (target, true);
+
+                        // a anotação sai mesmo se a gravação lançar exceção (a fila a transforma em erro)
+                        struct Unmark
+                        {
+                            Session* marks;
+                            juce::File target;
+                            ~Unmark()   { if (marks != nullptr) marks->noteSaving (target, false); }
+                        } unmark { marks, target };
+
+                        if (during)
+                            during();
+
                         return wnl::save (*copy, target, true, previousFolder, report.get(), insistMs);
                     },
                     [this, copy, before, target, report, editsAtPhoto, background, outcome, path] (const juce::Result& result)
@@ -3164,6 +3187,18 @@ bool AppController::inBackground (std::function<juce::var (const std::function<b
     return true;
 }
 
+bool AppController::onScreenSoon (std::function<void()> done)
+{
+    // por um timer, não direto na fila de mensagens: entre um passo e outro a fila esvazia e a tela pinta e recebe o
+    // mouse (uma corrente de callAsync passaria na frente da pintura e do teclado até acabar)
+    juce::Timer::callAfterDelay (1, [alive = alive, this, generation = backgroundGeneration.load(), done = std::move (done)]
+                                 {
+                                     if (*alive)
+                                         deliverBackground (generation, done);
+                                 });
+    return true;
+}
+
 bool AppController::renderRangeInBackground (const Project& p, int fromTicks, int toTicks, const juce::File& out, const juce::String& what,
                                              std::function<void (const juce::Result&, double)> done)
 {
@@ -3866,7 +3901,7 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
     editsSinceAutosave = 0;
     autosaveQueued = true;
 
-    saveQueue->add ([copyPtr, target, folder, fallback, base, saved, keep = autosavesToKeep]
+    saveQueue->add ([copyPtr, target, folder, fallback, base, saved, keep = autosavesToKeep, marks = session.get(), original = model.file]
                     {
                         if (wnl::save (*copyPtr, *saved, false).failed())
                         {
@@ -3896,9 +3931,13 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
                         pruneWriteLeftovers (saved->getParentDirectory().findChildFiles (juce::File::findFiles, false, base + " - autosave *"),
                                              newestWhole);
 
+                        // (25/12) a marca da sessão aqui, na thread que grava: com a marca presa, a insistência não para a tela
+                        if (marks != nullptr)
+                            marks->noteAutosave (*saved, original);   // o par de quando entrou na fila
+
                         return juce::Result::ok();
                     },
-                    [this, saved, target, original = model.file] (const juce::Result& result)
+                    [this, saved, target] (const juce::Result& result)
                     {
                         autosaveQueued = false;
                         if (result.failed())
@@ -3916,9 +3955,6 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
                             *saved = juce::File();
                             return;
                         }
-
-                        if (session != nullptr)
-                            session->noteAutosave (*saved, original);   // o par de quando entrou na fila
                     });
 
     if (background)

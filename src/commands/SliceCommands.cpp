@@ -144,6 +144,15 @@ namespace
         bool over = false;
     };
 
+    juce::CriticalSection heldReadLock;
+    juce::File heldRead;   // (autoteste) a leitura desta pasta de kit espera até ser solta
+
+    bool kitReadHeld (const juce::File& kit)
+    {
+        const juce::ScopedLock sl (heldReadLock);
+        return heldRead != juce::File() && kit == heldRead;
+    }
+
     std::weak_ptr<KitLots> activeKit;               // o kit entrando agora (só a thread da tela)
     std::vector<std::weak_ptr<KitLots>> kitQueue;   // os kits pedidos que ainda não acabaram (o ativo e os que esperam)
     KitLots* lotRunning = nullptr;                  // o lote que o channel.addKit está pondo agora (nextKitLot)
@@ -233,7 +242,8 @@ namespace
 
         k->joinMark = registry->historyMark();
 
-        if (! k->app.inBackground ([] (const std::function<bool()>&) { return juce::var(); }, [k] (const juce::var&) { nextKitLot (k); }))
+        // o próximo lote não passa pela fila do fundo: lá ele esperava a leitura de outro kit pedido junto (~1,5 s)
+        if (! k->app.onScreenSoon ([k] { nextKitLot (k); }))
             nextKitLot (k);   // sem a fila do fundo: o resto entra agora mesmo
     }
 
@@ -445,6 +455,12 @@ namespace
 
 SampleProfile cachedSampleProfile (const juce::File& f)   { return profileOf (f); }
 bool isBackgroundRerun()                                   { return backgroundRerun; }
+
+void holdKitReadForTest (const juce::File& kit)
+{
+    const juce::ScopedLock sl (heldReadLock);
+    heldRead = kit;
+}
 
 bool stopKitInLots()
 {
@@ -680,6 +696,9 @@ void registerSliceCommands (CommandRegistry& r)
                      // a thread lê os sons com nota (o resto só pelo nome); a tela põe os canais em lotes (nextKitLot)
                      auto warm = [kit] (const std::function<bool()>& stop)
                      {
+                         while (kitReadHeld (kit) && ! (stop && stop()))   // gancho do autoteste (holdKitReadForTest)
+                             juce::Thread::sleep (2);
+
                          for (auto& f : kitFiles (kit))
                          {
                              if (stop && stop())

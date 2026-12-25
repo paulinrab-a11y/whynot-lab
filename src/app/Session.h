@@ -2,6 +2,8 @@
 
 #include <JuceHeader.h>
 
+#include <map>
+
 #include "CrashReport.h"
 
 namespace whynot
@@ -27,6 +29,14 @@ public:
             autosave a recuperar (autosave == File()). */
         juce::String crash;
         juce::File crashReport;   // o .txt desse registro (a janela "fechou sozinha" abre a pasta dele)
+
+        /** (25/12, a prova de queda) Um salvar que começou e não terminou: o arquivo no disco ficou como estava antes dele
+            (unfinishedSaveAsOf = a data dele; unfinishedSaveExisted false = ele nem existia). Vazio = nenhum, ou na dúvida. */
+        juce::File unfinishedSave;
+        juce::Time unfinishedSaveAsOf;
+        bool unfinishedSaveExisted = false;
+
+        bool empty() const   { return autosave == juce::File() && unfinishedSave == juce::File(); }
     };
 
     explicit Session (const juce::File& dataFolder);
@@ -42,6 +52,15 @@ public:
     /** Anota o último autosave desta sessão na marca. */
     void noteAutosave (const juce::File& autosave, const juce::File& original);
 
+    /** Um salvar do projeto (Ctrl+S, project.save) começou a gravar (started) ou acabou, bem ou mal. Chamado na thread
+        que grava, logo antes e logo depois da gravação: a data de antes é a do arquivo naquela hora, e a tela não espera
+        a marca. Se o app morrer no meio, a próxima abertura diz que ele não terminou. */
+    void noteSaving (const juce::File& target, bool started);
+
+    /** Autoteste: alguma anotação (salvar ou autosave) foi gravada na marca pela thread da tela? Nunca deveria: com a
+        marca presa, a insistência pararia a tela. */
+    bool markerWrittenOnMessageThread() const noexcept   { return wroteOnMessageThread.load(); }
+
     /** true se há um processo vivo com esse PID. */
     static bool processAlive (int pid);
 
@@ -52,6 +71,12 @@ public:
     static int currentPid();
 
 private:
+    void writeMarker();   // com o lock
+
+    juce::CriticalSection lock;
+    juce::File lastAutosave, lastOriginal;
+    std::atomic<bool> wroteOnMessageThread { false };
+    std::map<juce::String, juce::int64> saving;   // gravando agora -> a data dele antes (ms; -1 = não existia)
     juce::File marker;
     Recovery recovery;
     CrashReport::LastCrash crashRecord;

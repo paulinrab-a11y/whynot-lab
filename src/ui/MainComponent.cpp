@@ -904,10 +904,8 @@ void MainComponent::timerCallback()
         }
     }
 
-    // a agulha, o rack e o piano roll andam no animateFrame (VBlank, Fluidez); a agulha parada do SONG fica aqui
     const auto& p = app.getModel().get();
     const bool playing = app.isPlaying();
-    playlist.setNeedle (! playing && p.songMode ? app.playStart() : -1);
 
     // o começo do play no PAT (29/10): a marca na régua do piano roll e sobre os passos do rack
     const int patternStart = p.songMode ? -1 : app.patternStart();
@@ -1021,7 +1019,14 @@ void MainComponent::animateFrame (double dt)
     rack.setPlayheadStep (playing && ! p.songMode ? ((int) std::floor (ticks / ticksPerStep + 1.0e-6)) % juce::jmax (1, length) : -1);
     pianoRoll.setPlayhead (playing && ! p.songMode ? std::fmod (ticks, (double) juce::jmax (1, length * ticksPerStep)) : -1.0);
     pianoRoll.getGrid().refreshLitKeys();   // a tecla acende com o teclado-piano e o MIDI também parado
+
+    // leva 53: a rolagem, o zoom e o arrasto da playlist andam no ritmo da tela. Só com ela à vista: sem janela (o
+    // autoteste, a captura) a vista vai direto ao lugar.
+    if (playlist.isShowing())
+        playlist.animate (dt);
+
     playlist.setPlayhead (playing && p.songMode ? ticks : -1.0);
+    playlist.setNeedle (! playing && p.songMode ? app.playStart() : -1);   // a agulha parada responde ao clique no quadro seguinte
 }
 
 //==============================================================================
@@ -2010,15 +2015,49 @@ void MainComponent::offerRecovery()
 
 void MainComponent::offerAutosave (const Session::Recovery& recovery)
 {
-    if (recovery.autosave == juce::File())
+    if (recovery.empty())
         return;
 
-    const auto name = recovery.original != juce::File() ? recovery.original.getFileNameWithoutExtension() : "Sem título"_t;
-    const auto text = "A WHYNOT LAB fechou sem salvar na última vez. Há um autosave de \""_t + name + "\" de "
-                      + recovery.when.formatted ("%d/%m %H:%M") + ".\n\nAbrir o autosave agora? Se escolher \"Agora não\", ele continua guardado:"_t
-                      + " abra depois em Arquivo > Abrir um autosave."_t;
+    const auto when = [] (juce::Time t) { return t.formatted ("%d/%m %H:%M"); };
+    const bool hasAutosave = recovery.autosave != juce::File();
+    juce::StringArray parts;
+
+    if (hasAutosave)
+    {
+        const auto name = recovery.original != juce::File() ? recovery.original.getFileNameWithoutExtension() : "Sem título"_t;
+        parts.add ("A WHYNOT LAB fechou sem salvar na última vez. Há um autosave de \""_t + name + "\" de " + when (recovery.when) + ".");
+    }
+    else
+    {
+        parts.add ("A WHYNOT LAB fechou no meio de um salvar na última vez."_t);
+    }
+
+    // (25/12, a prova de queda) o salvar que a queda cortou: só aparece se for verdade (Session)
+    if (const auto& f = recovery.unfinishedSave; f != juce::File())
+        parts.add (recovery.unfinishedSaveExisted
+                     ? "O último salvar de \""_t + f.getFileNameWithoutExtension() + "\" não terminou; o arquivo está como em "_t
+                         + when (recovery.unfinishedSaveAsOf) + "."
+                     : "O primeiro salvar de \""_t + f.getFileNameWithoutExtension() + "\" não terminou; o arquivo não chegou a ser criado ("_t
+                         + f.getFullPathName() + ").");
+
+    if (hasAutosave)
+        parts.add ("Abrir o autosave agora? Se escolher \"Agora não\", ele continua guardado: abra depois em Arquivo > Abrir um autosave."_t);
+
+    const auto text = parts.joinIntoString ("\n\n");
     juce::Component::SafePointer<MainComponent> safe (this);
     whynot::log ("Ao abrir, ofereci recuperar: "_t + recovery.autosave.getFullPathName() + " | "_t + text.replace ("\n", " "));
+
+    // sem autosave, a mesma janela só avisa (nada a abrir)
+    if (! hasAutosave)
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon, "Recuperar projeto", text, "OK", this,
+                                                juce::ModalCallbackFunction::create ([safe] (int)
+                                                {
+                                                    if (safe != nullptr)
+                                                        safe->grabKeyboardFocus();
+                                                }));
+        return;
+    }
 
     juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Recuperar projeto", text,
                                         "Abrir o autosave", "Agora não"_t, this,

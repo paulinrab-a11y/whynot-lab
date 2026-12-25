@@ -567,7 +567,7 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
 
         for (const auto tool : { PlaylistGrid::Tool::zoom, PlaylistGrid::Tool::select })
         {
-            const auto mods = tool == PlaylistGrid::Tool::select ? button.withFlags (juce::ModifierKeys::ctrlModifier) : button;
+            const auto mods = tool == PlaylistGrid::Tool::select ? button.withFlags (juce::ModifierKeys::commandModifier) : button;
             grid.setTool (tool);
             grid.mouseDown (mouseAt (grid, corner, corner, mods));
             grid.mouseDrag (mouseAt (grid, { 500.0f, 200.0f }, corner, mods));

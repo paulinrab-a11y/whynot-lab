@@ -163,7 +163,6 @@ void runMixerMedidaSelfTest (SelfTestContext& ctx)
     auto measure = [&] (std::function<void()> action, int settleMs)
     {
         dirty.clear();
-        screen.setCachedComponentImage (new RepaintSpy (dirty));
         const auto a = threadCpuMs();
         action();
 
@@ -172,7 +171,6 @@ void runMixerMedidaSelfTest (SelfTestContext& ctx)
 
         Sample s;
         s.workMs = threadCpuMs() - a;
-        screen.setCachedComponentImage (nullptr);   // apaga o espião: a pintura abaixo é a de verdade
         dirty.clipTo (screen.getLocalBounds());
         double area = 0;
 
@@ -184,6 +182,10 @@ void runMixerMedidaSelfTest (SelfTestContext& ctx)
         s.paint150 = paintRegion (canvas150, 1.5f);
         return s;
     };
+
+    // o espião fica posto do começo ao fim: pôr ou tirar um CachedComponentImage chama repaint() da janela inteira, e
+    // trocar a cada medida anotava 100% em toda ação (primeira rodada do CI)
+    screen.setCachedComponentImage (new RepaintSpy (dirty));
 
     // aquece as fontes e as imagens das duas escalas
     dirty = juce::RectangleList<int> (screen.getLocalBounds());

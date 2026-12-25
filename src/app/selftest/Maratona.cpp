@@ -243,49 +243,46 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
         juce::StringArray growing;
         auto note = [&] (const juce::String& name, double per100) { if (per100 > 1.0) growing.add (name + " (+" + juce::String (per100, 1) + " ms/100)"); };
 
-        // por atividade, todas abrindo o projeto da sessão
-        note ("só abrir e novo"_t, block ("só abrir e novo"_t, project, 100, [] (int) {}));
-        note ("telas"_t, block ("telas"_t, project, 100, [&] (int)
+        // (25/12, 2ª rodada de blocos) a 1ª mostrou que só abrir e novo já sobe (+3,9 ms/100 com o projeto da sessão,
+        // +1,4 com só o kit; vazio, só VST3 e só áudio ficam planos). Agora: qual etapa da sincronia do Projector
+        // sobe (lastSyncTimes da última sincronia do abrir), e quanto do abrir fica fora dela.
+        auto stages = [&] (const juce::String& name, const juce::File& opened, int count)
         {
-            MainComponent screen (app);
-            screen.setSize (1440, 900);
+            std::map<juce::String, std::vector<double>> byStage;
+            std::vector<double> outside, whole;
 
-            for (auto v : { View::playlist, View::channelRack, View::pianoRoll, View::projects })
+            for (int i = 0; i < count; ++i)
             {
-                screen.showView (v);
-                pump (10);
-            }
-        }));
-        note ("pôr e tirar o VST3"_t, block ("pôr e tirar o VST3"_t, project, 100, [&] (int i)
-        {
-            const auto ch = app.run ("channel.addPlugin", args ({ { "plugin", synthId } })).value["channel"].toString();
-            app.run ("plugin.setParameter", args ({ { "channel", ch }, { "parameter", "Volume" }, { "value", 0.2 + 0.01 * (i % 50) } }));
-            app.run ("channel.remove", args ({ { "channel", ch } }));
-        }));
-        note ("editar e desfazer"_t, block ("editar e desfazer"_t, project, 100, [&] (int i)
-        {
-            addNotes (app, channelId (model.get(), "808"), { noteVar (2 + (i % 4) * 0.25, 0.25, 36 + i % 7, i % 2 == 0) });
-            app.run ("mixer.addInsert", args ({ { "track", masterTrackId }, { "type", i % 2 == 0 ? "delay" : "eq" } }));
-            app.run ("edit.undo");
-            app.run ("edit.undo");
-        }));
-        note ("salvar e autosave"_t, block ("salvar e autosave"_t, project, 100, [&] (int)
-        {
-            app.makeAutosaveDue();
-            app.serviceAutosave();
-            app.run ("project.save", args ({ { "path", working.getFullPathName() } }));
-        }));
-        note ("tocar"_t, block ("tocar"_t, project, 60, [&] (int) { app.run ("transport.play"); pump (200); app.run ("transport.stop"); }));
-        note ("exportar"_t, block ("exportar"_t, project, 40, [&] (int)
-        {
-            app.run ("project.exportWav", args ({ { "path", folder.getChildFile ("bloco.wav").getFullPathName() } }));
-        }));
+                const double ms = openMs (opened);
+                double inSync = 0;
 
-        // por tipo de projeto, só abrir e novo
-        note ("projeto vazio"_t, block ("projeto vazio"_t, onlyEmpty, 100, [] (int) {}));
-        note ("só sampler"_t, block ("só sampler"_t, onlySampler, 100, [] (int) {}));
-        note ("só VST3"_t, block ("só VST3"_t, onlyVst, 100, [] (int) {}));
-        note ("só áudio"_t, block ("só áudio"_t, onlyAudio, 100, [] (int) {}));
+                for (auto& [stage, t] : app.getProjector().lastSyncTimes)
+                {
+                    byStage[juce::String::fromUTF8 (stage)].push_back (t);   // os nomes das etapas têm acento
+                    inSync += t;
+                }
+
+                whole.push_back (ms);
+                outside.push_back (ms - inSync);
+                app.run ("project.new");
+                pump (20);
+            }
+
+            auto per100 = [] (const std::vector<double>& v) { return slope (std::vector<double> (v.begin() + juce::jmin ((int) v.size() / 2, 20), v.end())) * 100.0; };
+            juce::StringArray parts;
+
+            for (auto& [stage, v] : byStage)
+                parts.add (stage + " " + juce::String (per100 (v), 2));
+
+            rep.lines.add ("  bloco " + name + ": " + juce::String (count) + " voltas; abrir " + juce::String (per100 (whole), 2)
+                           + " ms por 100 voltas, fora da sincronia " + juce::String (per100 (outside), 2) + "; por etapa: "_t + parts.joinIntoString (", "));
+            rep.flush();
+            note (name, per100 (whole));
+        };
+
+        stages ("projeto da sessão"_t, project, 300);
+        stages ("só sampler"_t, onlySampler, 300);
+        juce::ignoreUnused (onlyEmpty, onlyVst, onlyAudio, block);   // os blocos por atividade da 1ª rodada ficam para a próxima caçada
 
         rep.check (growing.isEmpty(), "nenhum bloco faz o abrir subir mais de 1 ms por 100 voltas"_t
                                           + (growing.isEmpty() ? juce::String() : ": " + growing.joinIntoString (", ")));

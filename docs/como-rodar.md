@@ -23,6 +23,21 @@ git -C external/tracktion_engine submodule update --init --depth 1
 
 O segundo comando troca o endereço do JUCE de SSH para HTTPS, para não precisar de chave SSH do GitHub.
 
+### 2c. O Tracktion aparece modificado no git status
+
+A configuração do CMake aplica as correções de `cmake/TracktionPatches.cmake` direto nos arquivos do submódulo, então
+o `git status` mostra ` M external/tracktion_engine`. Isso é esperado e não vai em commit nenhum (o submódulo continua
+no mesmo commit). O `tools/portatil/trocar-codigo.ps1` ignora essa mudança ao ver se o repositório está limpo.
+
+Para trocar o commit do Tracktion, desfaça as correções antes, senão o checkout novo pode parar no arquivo mudado:
+
+```
+git -C external/tracktion_engine checkout -- .
+git submodule update --init external/tracktion_engine
+```
+
+Depois, configure de novo: se o trecho corrigido mudou no Tracktion novo, a configuração para e diz qual correção rever.
+
 ### 2b. MP3 e ASIO (opcional, fora do git)
 
 O app compila sem estes dois. Sem o LAME, o Exportar MP3 explica que o build não tem MP3. Sem o ASIO SDK, a lista de drivers fica só com o WASAPI. Para ligar os dois, baixe das fontes oficiais e extraia em `external/` (essas pastas estão no `.gitignore`). No PowerShell, na pasta do projeto:

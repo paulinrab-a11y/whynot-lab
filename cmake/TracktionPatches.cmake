@@ -1,7 +1,18 @@
 # Correções no Tracktion Engine, aplicadas na configuração (o submódulo continua o mesmo repositório e o mesmo
-# commit). Cada correção troca um trecho exato por outro: se o trecho novo já está lá, não mexe (a data do arquivo
-# fica, e o cache do CI não recompila à toa); se nem o velho nem o novo estão, para com erro, porque o Tracktion
-# mudou e a correção precisa ser revista. Texto de uma linha só, então tanto faz o fim de linha (CRLF ou LF).
+# commit). Cada correção troca um trecho exato por outro: se o trecho novo já está lá, não mexe; se nem o velho nem
+# o novo estão, para com erro, porque o Tracktion mudou e a correção precisa ser revista. Texto de uma linha só,
+# então tanto faz o fim de linha (CRLF ou LF). Avisado em tools/portatil/AVISOS-DE-TERCEIROS.txt (licença).
+#
+# A data do arquivo: numa pasta já configurada, a segunda configuração não regrava, e nada recompila. No CI com
+# cache, não: o checkout traz o arquivo original, o datas-do-cache.ps1 devolve a ele a data antiga (o conteúdo é o
+# do git) e aqui ele é regravado com a data de agora, então o tracktion_engine recompila a cada run com cache.
+#
+# O git status mostra o submódulo modificado (" M external/tracktion_engine"): é esta correção. Antes de trocar o
+# commit do Tracktion, desfaça-a (docs/como-rodar.md, seção 2c).
+#
+# Anotado, sem mexer (25/12): o mesmo descarte do primeiro bloco em tracktion_NodeRenderContext.cpp:359 quando o
+# render inteiro tem menos de 512 amostras, e o mesmo erro de data.offset em tracktion_ClipEffects.cpp:569 e 598
+# (efeitos de clipe do Tracktion, que a WHYNOT não usa).
 
 function(whynot_patch_tracktion file old new why)
     set(path "${CMAKE_SOURCE_DIR}/external/tracktion_engine/${file}")

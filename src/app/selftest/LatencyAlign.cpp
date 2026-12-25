@@ -140,12 +140,12 @@ void runLatencyAlignSelfTest (SelfTestContext& ctx)
         { "kick + synth (latência do synth no canal)", false, true },
         { "kick + clap sem latência", false, false },
         { "kick + clap, denoise no canal do clap (múltiplo do bloco)", false, false },
-        { "kick + clap, limiter no master", false, false },
+        { "kick + clap, limiter no master", false, true },
         { "kick + clap, denoise num grupo (múltiplo do bloco)", false, false },
         { "kick no passo 4 + clap, limiter no master", true, false },
         { "kick + clap, denoise no master (múltiplo do bloco)", false, false },
         { "kick + clap, limiter no canal do clap", false, true },
-        { "kick + clap, limiter e denoise no master (maior que um bloco)", false, false },
+        { "kick + clap, limiter e denoise no master (maior que um bloco)", false, true },
         { "kick + clap, limiter e denoise no canal do clap (maior que um bloco)", false, true },
     };
 

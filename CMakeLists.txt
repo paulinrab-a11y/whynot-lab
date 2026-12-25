@@ -378,6 +378,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Stems.cpp
     src/app/selftest/StepFill.cpp
     src/app/selftest/StepFine.cpp
+    src/app/selftest/AlinharSynth.cpp
     src/app/selftest/StepGate.cpp
     src/app/selftest/StepHumanize.cpp
     src/app/selftest/StepMod.cpp

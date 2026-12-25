@@ -1102,9 +1102,17 @@ namespace
             screen.flushPendingRefresh();
             juce::StretchableLayoutResizerBar* bar = nullptr;
 
-            for (auto* child : screen.getChildren())
-                if (auto* b = dynamic_cast<juce::StretchableLayoutResizerBar*> (child))
-                    bar = b;
+            std::function<void (juce::Component&)> findBar = [&] (juce::Component& c)   // fica dentro de um painel, não na janela
+            {
+                for (auto* child : c.getChildren())
+                {
+                    if (auto* b = dynamic_cast<juce::StretchableLayoutResizerBar*> (child); b != nullptr && b->isVisible())
+                        bar = b;
+
+                    findBar (*child);
+                }
+            };
+            findBar (screen);
 
             if (bar != nullptr && bar->isVisible())
             {

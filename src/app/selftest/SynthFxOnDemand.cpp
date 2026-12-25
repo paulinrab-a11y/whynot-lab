@@ -227,8 +227,11 @@ void runSynthFxOnDemandSelfTest (SelfTestContext& ctx)
             synthDirect = onset (out, 0, out.getNumSamples());
         }
 
-        // Os stems contra a mixagem (só informa; se não alinharem, o conserto vai em PR própria): o stem que soa no
-        // começo é o do kick, o que soa na nota é o do synth; o deslocamento é onde ele começa menos onde a mixagem começa.
+        // Os stems contra a mixagem: o stem que soa no começo é o do kick, o que soa na nota é o do synth; o
+        // deslocamento é onde ele começa menos onde a mixagem começa (meta 0, cmake/TracktionPatches.cmake).
+        bool stemsAligned = false;
+        juce::String stemsText;
+
         {
             juce::String text = "  stems contra a mixagem: "_t;
             int found = 0;
@@ -256,26 +259,26 @@ void runSynthFxOnDemandSelfTest (SelfTestContext& ctx)
                     text << f["name"].toString() << (isKick ? " (kick) " : " (synth) ") << (shift >= 0 ? "+" : "")
                          << juce::String (shift) << " amostras; ";
                     ++found;
+                    stemsAligned = (found == 1 || stemsAligned) && shift == 0;
                 }
 
-            rep.lines.add (text + juce::String (found) + " stems, " + (stems.ok ? "exportados"_t : "a exportação falhou: "_t + stems.error));
-            rep.flush();
+            stemsAligned = stemsAligned && found >= 2 && stems.ok;
+            stemsText = text + juce::String (found) + " stems, " + (stems.ok ? "exportados"_t : "a exportação falhou: "_t + stems.error);
         }
 
         // onde o synth caiu, contado a partir de onde o kick caiu (o render pode começar antes ou depois do zero)
         const int synthVsKick = synthRendered - (kickRendered - kickRaw);
         const int expected = synthDirect - latency;
-        // (25/12) Só informa: na eacc12d, antes da #269, o kick já sai atrás do synth no mesmo render (atraso antigo);
-        // o conserto vai em PR própria. A checagem fica no que esta PR muda: a latência do synth novo passa de 0.
-        rep.check (grid && kickRendered >= 0 && kickRaw >= 0 && synthRendered > -4800 && synthDirect >= 0 && latency > 0,
-                   "alinhamento synth e sampler medido no mesmo render: a latência do synth novo é "_t + juce::String (latency) + " amostras");
+        // (25/12) O kick saía atrás do synth pela latência dele: o primeiro bloco do render não descontava a latência
+        // (cmake/TracktionPatches.cmake). Agora é checagem, com os stems na mesma conta.
         const bool aligned = std::abs (synthVsKick - expected) <= (latency <= 2 ? 0 : 1);   // latência curta: o valor exato
-        rep.lines.add ("  medida, sem meta (atraso antigo, PR própria): synth e sampler no mesmo tempo: "_t
-                       + (aligned ? "sim; "_t : "não; "_t)
+        rep.check (grid && kickRendered >= 0 && kickRaw >= 0 && synthRendered > -4800 && synthDirect >= 0 && latency > 0 && aligned
+                       && stemsAligned,
+                   "synth e sampler no mesmo tempo, com a latência do synth ("_t + juce::String (latency) + " amostras): "
                        + "o synth começa "_t + juce::String (synthVsKick) + " amostras depois da nota, medido pelo kick, e tocado direto "
                        + juce::String (synthDirect) + " menos a latência = "_t + juce::String (expected)
                        + " (kick no render " + juce::String (kickRendered) + ", no arquivo " + juce::String (kickRaw)
-                       + "; o synth no render sem o kick: " + juce::String (synthAlone) + ")");
+                       + "; o synth no render sem o kick: " + juce::String (synthAlone) + "); " + stemsText.trim());
         rep.flush();
     }
 

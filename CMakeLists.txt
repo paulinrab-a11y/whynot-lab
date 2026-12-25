@@ -64,6 +64,9 @@ if(WHYNOT_TESTS_ONLY)
     return()
 endif()
 
+# Correções no Tracktion, aplicadas aqui (o submódulo fica o mesmo): ver o arquivo.
+include(cmake/TracktionPatches.cmake)
+
 # JUCE 8.0.13, na versão exata que o Tracktion Engine fixa como submódulo.
 add_subdirectory(external/tracktion_engine/modules/juce EXCLUDE_FROM_ALL)
 # Registra tracktion_core, tracktion_graph e tracktion_engine (aliases tracktion::).
@@ -326,6 +329,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Isolated.cpp
     src/app/selftest/KitOffUi.cpp
     src/app/selftest/SoundOffUi.cpp
+    src/app/selftest/LatencyAlign.cpp
     src/app/selftest/Library.cpp
     src/app/selftest/Load.cpp
     src/app/selftest/MidiChannel.cpp

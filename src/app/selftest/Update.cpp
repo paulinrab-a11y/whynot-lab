@@ -130,23 +130,45 @@ struct CuttingSource final : Source
     bool cut = true;
 };
 
-/** Segura a trava da pasta numa outra thread, como outra janela do app faria (a trava do Windows é por thread). */
-struct OtherWindow final : juce::Thread
+/** Outra janela do app numa pasta: outro processo de verdade (este exe com --teste-trava) segurando a trava da
+    atualização até sair do escopo. No Mac a trava (fcntl) é por processo: outra thread deste não a seguraria. */
+struct OtherWindow
 {
-    explicit OtherWindow (juce::File f) : juce::Thread ("outra janela"), app (std::move (f)) { startThread(); held.wait (5000); }
-    ~OtherWindow() override { done.signal(); stopThread (5000); }
-
-    void run() override
+    explicit OtherWindow (const juce::File& app)
+        : signals (app.getSiblingFile ("outra-janela-" + juce::String (juce::Time::getHighResolutionTicks())))
     {
-        UpdateLock lock (app, 0);
-        locked = lock.locked();
-        held.signal();
-        done.wait (-1);
+        signals.createDirectory();
+        const auto taken = signals.getChildFile ("pegou.txt");
+        juce::StringArray command;
+        command.add (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName());
+        command.add ("--teste-trava");
+        command.add (app.getFullPathName());
+        command.add (signals.getFullPathName());
+
+        if (process.start (command, 0))
+            for (int i = 0; i < 400 && ! taken.existsAsFile(); ++i)   // até 20 s para o app abrir
+                juce::Thread::sleep (50);
+
+        locked = taken.loadFileAsString() == "1";
     }
 
-    juce::File app;
-    juce::WaitableEvent held, done;
-    std::atomic<bool> locked { false };
+    ~OtherWindow()
+    {
+        signals.getChildFile ("solta.txt").create();
+
+        if (! process.waitForProcessToFinish (10000))
+            process.kill();
+
+        signals.deleteRecursively();
+    }
+
+    OtherWindow (const OtherWindow&) = delete;
+    OtherWindow& operator= (const OtherWindow&) = delete;
+
+    juce::File signals;
+    juce::ChildProcess process;
+    bool locked = false;
+};
 };
 
 /** A noite de 24/12: a atualização não pode deixar ninguém sem app. Cada bloco é um conserto, e falha sem ele. */

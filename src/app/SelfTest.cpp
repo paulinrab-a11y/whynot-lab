@@ -81,6 +81,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runSlicingSelfTest (ctx);
     runProducerSelfTest (ctx);
     runFluiditySelfTest (ctx);
+    runRackDropSelfTest (ctx);
     runBeatKeySelfTest (ctx);
     runLibrarySelfTest (ctx);
     runFavoritesSelfTest (ctx);

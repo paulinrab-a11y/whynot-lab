@@ -125,16 +125,18 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         setStep (channel, 9, true);
         notices.clear();
 
-        {
-            // outro programa com o arquivo aberto (sem dividir): a troca no fim falha
-            juce::FileInputStream holder (file);
-            rep.check (app.saveProjectInBackground().wasOk(), "Ctrl+S com o arquivo preso volta na hora"_t);
-
-            while (app.isSaving())
-                juce::Thread::sleep (20);
-        }
-
+        // arquivo que não aceita ser trocado: só leitura no Windows (um leitor aberto não basta, o JUCE copia por
+        // cima); fora dele, a troca é na pasta, então a pasta fica só leitura
+       #if JUCE_WINDOWS
+        const auto locked = file;
+       #else
+        const auto locked = folder;
+       #endif
+        locked.setReadOnly (true, false);
+        rep.check (app.saveProjectInBackground().wasOk(), "Ctrl+S com o arquivo preso volta na hora"_t);
         app.waitForSaves();
+        locked.setReadOnly (false, false);
+
         const bool warned = std::any_of (notices.begin(), notices.end(), [] (auto& n) { return n.second; });
         rep.check (warned, "o erro de disco aparece como aviso de erro"_t);
         rep.check (model.dirty, "com erro o asterisco fica"_t);
@@ -382,30 +384,37 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         {
             const auto channel = model.get().channels.front().id;
             std::vector<double> waitAll, photo, autoWait, autoPhoto;
+            int autosavesWritten = 0;
+
+            // cada medida precisa de uma edição nova (o autosave sem edição não grava): o passo vira a cada vez
+            app.stop();
+            bool on = false;
+            setStep (channel, 15, false);
+            const auto flip = [&] { on = ! on; setStep (channel, 15, on); };
 
             for (int i = 0; i < 7; ++i)
             {
-                setStep (channel, 13, i % 2 == 0);
+                flip();
                 auto t0 = nowMs();
                 app.run ("project.save");   // antes: a tela espera o disco
                 waitAll.push_back (nowMs() - t0);
 
-                setStep (channel, 13, i % 2 != 0);
+                flip();
                 t0 = nowMs();
                 app.saveProjectInBackground();   // depois: só a foto
                 photo.push_back (nowMs() - t0);
                 app.waitForSaves();
 
-                setStep (channel, 15, i % 2 == 0);
+                flip();
                 app.makeAutosaveDue();
                 t0 = nowMs();
-                app.serviceAutosave (false);
+                autosavesWritten += app.serviceAutosave (false) != juce::File() ? 1 : 0;
                 autoWait.push_back (nowMs() - t0);
 
-                setStep (channel, 15, i % 2 != 0);
+                flip();
                 app.makeAutosaveDue();
                 t0 = nowMs();
-                app.serviceAutosave (true);
+                autosavesWritten += app.serviceAutosave (true) != juce::File() ? 1 : 0;
                 autoPhoto.push_back (nowMs() - t0);
                 app.waitForSaves();
                 // hora de cada rodada: cruza com a carga da máquina medida por fora
@@ -414,6 +423,7 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
                                + ", autosave " + ms (autoWait.back()) + " -> " + ms (autoPhoto.back()));
             }
 
+            rep.check (autosavesWritten == 14, "as 14 medidas de autosave gravaram de verdade: "_t + juce::String (autosavesWritten));
             const double a = median (waitAll), b = median (photo), c = median (autoWait), d = median (autoPhoto);
             rep.check (b < a, "Ctrl+S no projeto grande: tela parada "_t + ms (a) + " esperando o disco, " + ms (b) + " fora da tela");
             rep.check (d < c, "autosave no projeto grande: tela parada "_t + ms (c) + " esperando o disco, " + ms (d) + " fora da tela");

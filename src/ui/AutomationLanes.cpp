@@ -449,6 +449,9 @@ void AutomationLanes::paint (juce::Graphics& g)
     {
         const auto& lane = lanes[(size_t) i];
         const auto row = laneBounds (i);
+
+        if (! g.getClipBounds().intersects (row))   // a agulha repinta uma coluna: as raias fora dela ficam como estão
+            continue;
         const auto strip = row.withLeft (nameWidth).withRight (getWidth() - scrollSize);
         const auto curve = curveBounds (i).toFloat();
         const bool live = songMode && lane.range.has_value();   // laranja = toca; no PAT, cinza
@@ -464,8 +467,10 @@ void AutomationLanes::paint (juce::Graphics& g)
             // os compassos, como na grade de cima (de 4 em 4 mais fortes)
             const float pxPerBar = (float) barTicks * pxPerTick;
             const int every = pxPerBar >= 8.0f ? 1 : (pxPerBar >= 4.0f ? 2 : 4);
-            const int firstBar = juce::jmax (0, (int) std::floor (xToTick ((float) strip.getX()) / barTicks));
-            const int lastBar = (int) std::ceil (xToTick ((float) strip.getRight()) / barTicks);
+            // só o pedaço que repinta (a agulha: uma coluna de 5 px), com folga para a linha e as bolinhas
+            const auto shown = g.getClipBounds().getIntersection (strip);
+            const int firstBar = juce::jmax (0, (int) std::floor (xToTick ((float) shown.getX() - 2.0f) / barTicks));
+            const int lastBar = (int) std::ceil (xToTick ((float) shown.getRight() + 2.0f) / barTicks);
 
             for (int bar = firstBar; bar <= lastBar; ++bar)
             {
@@ -497,14 +502,25 @@ void AutomationLanes::paint (juce::Graphics& g)
             {
                 auto yOf = [&curve] (float v) { return curve.getBottom() - v * curve.getHeight(); };
 
-                juce::Path path;
-                path.startNewSubPath ((float) strip.getX(), yOf (lane.points.front().v));
+                // só os pontos em volta do pedaço que repinta: um antes e um depois, para a linha atravessar a borda
+                // (antes era a curva inteira a cada quadro da agulha, com até 64 passos por trecho curvado)
+                const auto& pts = lane.points;
+                const auto byTime = [] (const automation::Point& pt, double t) { return pt.t < t; };
+                const auto lo = std::lower_bound (pts.begin(), pts.end(), xToTick ((float) shown.getX() - 12.0f), byTime);
+                const auto hi = std::lower_bound (lo, pts.end(), xToTick ((float) shown.getRight() + 12.0f), byTime);
+                const size_t j0 = lo == pts.begin() ? 0 : (size_t) (lo - pts.begin()) - 1;
+                const size_t j1 = hi == pts.end() ? pts.size() - 1 : (size_t) (hi - pts.begin());
+                const float startX = j0 == 0 ? (float) strip.getX() : tickToX (pts[j0].t);
+                const float endX = j1 + 1 == pts.size() ? (float) strip.getRight() : tickToX (pts[j1].t);
 
-                for (size_t j = 0; j < lane.points.size(); ++j)
+                juce::Path path;
+                path.startNewSubPath (startX, yOf (pts[j0].v));
+
+                for (size_t j = j0; j <= j1; ++j)
                 {
                     const auto& pt = lane.points[j];
 
-                    if (j > 0 && std::abs (lane.points[j - 1].tension) >= 1.0e-4f)
+                    if (j > j0 && std::abs (lane.points[j - 1].tension) >= 1.0e-4f)
                     {
                         // um passo a cada ~3 px na tela, entre 4 e 64
                         const auto& a = lane.points[j - 1];
@@ -520,11 +536,12 @@ void AutomationLanes::paint (juce::Graphics& g)
                     path.lineTo (tickToX (pt.t), yOf (pt.v));
                 }
 
-                path.lineTo ((float) strip.getRight(), yOf (lane.points.back().v));
+                if (j1 + 1 == pts.size())
+                    path.lineTo (endX, yOf (lane.points.back().v));
 
                 auto area = path;
-                area.lineTo ((float) strip.getRight(), curve.getBottom());
-                area.lineTo ((float) strip.getX(), curve.getBottom());
+                area.lineTo (endX, curve.getBottom());
+                area.lineTo (startX, curve.getBottom());
                 area.closeSubPath();
                 g.setColour (ink.withAlpha (live ? 0.10f : 0.05f));
                 g.fillPath (area);
@@ -535,7 +552,7 @@ void AutomationLanes::paint (juce::Graphics& g)
                 // as bolinhas do meio de cada trecho (a tensão): pequenas e vazadas; maiores com o mouse em cima
                 if (lane.range.has_value())
                 {
-                    for (int j = 0; j + 1 < (int) lane.points.size(); ++j)
+                    for (int j = (int) j0; j + 1 < (int) lane.points.size() && j <= (int) j1; ++j)
                     {
                         const bool held = dragging && dragLane == i && dragSegment == j;
                         const bool over = hoverLane == i && hoverHandle == j;
@@ -559,7 +576,7 @@ void AutomationLanes::paint (juce::Graphics& g)
                     }
                 }
 
-                for (int j = 0; j < (int) lane.points.size(); ++j)
+                for (int j = (int) j0; j <= (int) j1; ++j)
                 {
                     const auto& pt = lane.points[(size_t) j];
                     const float x = tickToX (pt.t);
@@ -647,13 +664,28 @@ void AutomationLanes::mouseMove (const juce::MouseEvent& e)
                                                       : juce::MouseCursor::CrosshairCursor;
 
     setMouseCursor (newCursor);
-    repaint();
+    repaintHover();
 }
 
 void AutomationLanes::mouseExit (const juce::MouseEvent&)
 {
     hoverPos = { -1.0f, -1.0f };
-    repaint();
+    repaintHover();
+}
+
+void AutomationLanes::repaintHover()
+{
+    // o mouse em cima só aumenta um ponto ou uma bolinha: repinta a raia quando isso muda, não o painel a cada pixel
+    const int lane = laneAt (hoverPos);
+    const int point = lane >= 0 ? pointAt (lane, hoverPos) : -1;
+    const int handle = lane >= 0 && point < 0 ? handleAt (lane, hoverPos) : -1;
+
+    if (lane == hoverShown[0] && point == hoverShown[1] && handle == hoverShown[2])
+        return;
+
+    repaint (laneBounds (hoverShown[0]));
+    repaint (laneBounds (lane));
+    hoverShown = { lane, point, handle };
 }
 
 void AutomationLanes::mouseDown (const juce::MouseEvent& e)

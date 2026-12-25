@@ -392,7 +392,13 @@ private:
     void finishGestureSync();
 public:
     /** Autoteste (fluido-arrasto, 24/12): a remontagem do motor que o gesto deixou para depois, agora; true se havia. */
-    bool flushDeferredSyncForTest()   { if (! syncPending) return false; syncProjector(); return true; }
+    bool flushDeferredSyncForTest()
+    {
+        const bool had = syncPending || (gestureSync != 0 && ! registry.isInGesture());
+        if (syncPending) syncProjector();
+        if (! registry.isInGesture()) finishGestureSync();   // como o DeferredSync faz depois do gesto
+        return had;
+    }
 private:
     void installPluginLoader();
     void recoverFromPluginCrash();

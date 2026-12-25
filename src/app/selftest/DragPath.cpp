@@ -6,6 +6,7 @@
 // Meta: 8 ms por passo. Dono: frente fluido-arrasto.
 
 #include "SelfTestKit.h"
+#include "../../model/WnlFormat.h"
 #include "../../ui/MainComponent.h"
 
 #include <algorithm>
@@ -192,6 +193,7 @@ void runDragPathSelfTest (SelfTestContext& ctx)
         std::vector<double> runs, screens, syncs, totals;
         juce::String parts;   // onde o motor gastou, no último passo
 
+        const auto jsonBefore = wnl::toJson (model.get());
         std::optional<CommandRegistry::ScopedGesture> gesture;
         gesture.emplace (app.getCommands(), juce::String ("Arrastar ") + g.name);
         const auto start = nowMs();
@@ -240,6 +242,23 @@ void runDragPathSelfTest (SelfTestContext& ctx)
         const auto r3 = nowMs();
         rep.check (true, juce::String ("soltar ") + g.name + ": " + ms (r2 - r0) + " (fim do gesto "_t + ms (r1 - r0)
                              + ", telas e motor " + ms (r2 - r1) + "; fila de mensagens depois " + ms (r3 - r2) + ")");
+
+        // soltou: o motor é o do projeto, e o gesto inteiro sai e volta com um Ctrl+Z e um Ctrl+Y
+        const auto jsonAfter = wnl::toJson (model.get());
+        const auto released = engineState (app);
+        app.getProjector().sync (model.get(), model.projectFolder(), change::all);
+        rep.check (engineState (app) == released, juce::String ("depois de soltar ") + g.name + ", o motor fica igual ao de um sync completo"_t);
+
+        auto settle = [&] { screen.flushRefreshForTest(); app.flushDeferredSyncForTest(); pump (40); };
+        app.run ("edit.undo");
+        settle();
+        const auto undone = engineState (app);
+        app.getProjector().sync (model.get(), model.projectFolder(), change::all);
+        rep.check (jsonAfter != jsonBefore && wnl::toJson (model.get()) == jsonBefore && engineState (app) == undone,
+                   juce::String ("arrastar ") + g.name + ": um Ctrl+Z desfaz o gesto inteiro, e o motor acompanha"_t);
+        app.run ("edit.redo");
+        settle();
+        rep.check (wnl::toJson (model.get()) == jsonAfter, juce::String ("arrastar ") + g.name + ": um Ctrl+Y refaz o gesto inteiro"_t);
     }
 
     // a comparação enxerga um motor velho: um volume mudado no modelo sem avisar ninguém tem de aparecer

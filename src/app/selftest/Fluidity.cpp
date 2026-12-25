@@ -967,7 +967,21 @@ namespace
         struct Row { juce::String what; double ms = 0; double goal = 0; };
         std::vector<Row> rows;
         constexpr float scale = 1.5f;
-        const auto shot = [scale] (juce::Component& c) { (void) c.createComponentSnapshot (c.getLocalBounds(), true, scale); };
+        // pinta numa imagem já feita, do tamanho da tela a 150%: o createComponentSnapshot alocaria e limparia 2880x1620
+        // a cada quadro, e o quadro de verdade não faz isso
+        juce::Image canvas;
+        const auto shot = [&canvas, scale] (juce::Component& c)
+        {
+            const int w = juce::roundToInt ((float) c.getWidth() * scale), h = juce::roundToInt ((float) c.getHeight() * scale);
+
+            if (canvas.getWidth() < w || canvas.getHeight() < h)
+                canvas = juce::Image (juce::Image::ARGB, juce::jmax (w, canvas.getWidth()), juce::jmax (h, canvas.getHeight()), false, juce::SoftwareImageType());
+
+            juce::Graphics g (canvas);
+            g.reduceClipRegion (0, 0, w, h);
+            g.addTransform (juce::AffineTransform::scale (scale));
+            c.paintEntireComponent (g, true);
+        };
         const auto add = [&rows] (const juce::String& what, double t, double goal) { rows.push_back ({ what, t, goal }); };
 
         // a janela inteira
@@ -1134,9 +1148,15 @@ namespace
                 menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea ({ 200, 200, 1, 1 }));
                 juce::PopupMenu::dismissAllActiveMenus();
             }), 50.0);
+
+            // o menu fecha pela fila de mensagens: sem isto ele fica aberto (modal) e recusa o que vier depois
+            pump (100);
+            juce::ModalComponentManager::getInstance()->cancelAllModalComponents();
+            pump (50);
             host.removeChildComponent (&panel);
         }
 
+        rep.check (juce::ModalComponentManager::getInstance()->getNumModalComponents() == 0, "nada modal ficou aberto depois das medidas"_t);
         std::sort (rows.begin(), rows.end(), [] (const Row& a, const Row& b) { return a.ms / a.goal > b.ms / b.goal; });
 
         for (auto& r : rows)

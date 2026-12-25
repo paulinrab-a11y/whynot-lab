@@ -8,6 +8,7 @@
 #include "../dsp/Processor.h"
 #include "../model/Project.h"
 
+#include <array>
 #include <optional>
 
 namespace whynot
@@ -115,6 +116,8 @@ private:
     bool dragging = false;
     bool recordingShown = false;
     juce::Point<float> hoverPos { -1.0f, -1.0f };
+    std::array<int, 3> hoverShown { -1, -1, -1 };   // a raia, o ponto e a bolinha sob o mouse no último repaint
+    void repaintHover();
 };
 
 } // namespace whynot

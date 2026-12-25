@@ -540,6 +540,12 @@ void NoteTuneEditor::togglePlay()
 
 void NoteTuneEditor::timerCallback()
 {
+    if (! frames.isActive())
+        tick();
+}
+
+void NoteTuneEditor::tick()
+{
     double now = -1.0;
 
     if (app.isPlaying() && app.getModel().get().songMode)
@@ -549,13 +555,22 @@ void NoteTuneEditor::timerCallback()
         now = clipFrom + seconds;
     }
 
-    playButton.setIcon (app.isPlaying() ? Icon::stop : Icon::play);
-    playButton.setLabel (app.isPlaying() ? "Parar"_t : "Tocar"_t);
+    if (const int playing = app.isPlaying() ? 1 : 0; playing != playShown)   // só quando muda: o botão repinta
+    {
+        playShown = playing;
+        playButton.setIcon (playing ? Icon::stop : Icon::play);
+        playButton.setLabel (playing ? "Parar"_t : "Tocar"_t);
+    }
 
     if (std::abs (now - playheadSeconds) > 1.0e-4)
     {
+        // só as duas colunas da agulha (a de antes e a de agora), da grade até o fim da onda
+        const auto grid = gridArea(), wave = waveArea();
+        const auto column = [&] (double s) { return juce::Rectangle<int> ((int) xFor (s) - 2, grid.getY(), 5, wave.getBottom() - grid.getY()); };
+
+        if (playheadSeconds >= viewFrom && playheadSeconds <= viewTo) repaint (column (playheadSeconds));
         playheadSeconds = now;
-        repaint (gridArea().getUnion (waveArea()));
+        if (playheadSeconds >= viewFrom && playheadSeconds <= viewTo) repaint (column (playheadSeconds));
     }
 }
 
@@ -753,8 +768,12 @@ void NoteTuneEditor::paint (juce::Graphics& g)
         {
             juce::Path path;
             bool open = false;
-            const size_t from = (size_t) juce::jmax (0.0, std::floor (viewFrom / curve.hopSeconds));
-            const size_t to = juce::jmin (values.size(), (size_t) std::ceil (viewTo / curve.hopSeconds) + 1);
+            // só o pedaço que repinta (a agulha: uma coluna de 5 px), não a curva da tela toda a cada quadro
+            const auto shown = g.getClipBounds();
+            const double s0 = juce::jmax (viewFrom, secondsAt ((float) shown.getX() - 4.0f));
+            const double s1 = juce::jmin (viewTo, secondsAt ((float) shown.getRight() + 4.0f));
+            const size_t from = (size_t) juce::jmax (0.0, std::floor (s0 / curve.hopSeconds));
+            const size_t to = juce::jmin (values.size(), (size_t) juce::jmax (0.0, std::ceil (s1 / curve.hopSeconds) + 1));
 
             for (size_t k = from; k < to; ++k)
             {
@@ -832,7 +851,9 @@ void NoteTuneEditor::paint (juce::Graphics& g)
         const double total = (double) analysis->numFrames / analysis->sampleRate;
         const float mid = (float) wave.getCentreY(), half = (float) wave.getHeight() * 0.45f;
 
-        for (int x = wave.getX(); x < wave.getRight(); ++x)
+        const auto shown = g.getClipBounds().getIntersection (wave);
+
+        for (int x = shown.getX(); x < shown.getRight(); ++x)
         {
             const double a = secondsAt ((float) x), b = secondsAt ((float) x + 1.0f);
             const auto ia = (size_t) juce::jlimit (0.0, (double) peaks.size() - 1.0, a / total * (double) peaks.size());
@@ -929,6 +950,7 @@ void NoteTuneEditor::mouseDown (const juce::MouseEvent& e)
     dragStart = notes;
     dragFrom = e.position;
     dragChanged = false;
+    lastDragDelta = 0.0f;
 }
 
 void NoteTuneEditor::mouseDrag (const juce::MouseEvent& e)
@@ -939,6 +961,12 @@ void NoteTuneEditor::mouseDrag (const juce::MouseEvent& e)
     const bool fine = e.mods.isAltDown();
     const float delta = fine ? (dragFrom.y - e.position.y) / juce::jmax (1.0f, rowHeight()) * 0.25f
                              : (float) std::lround ((dragFrom.y - e.position.y) / juce::jmax (1.0f, rowHeight()));
+
+    // o mesmo passo de antes (o mouse andou dentro do semitom): nada muda, nem a curva do trecho todo
+    if (delta == lastDragDelta)
+        return;
+
+    lastDragDelta = delta;
     notes = dragStart;
 
     if (std::abs (delta) > 1.0e-3f)

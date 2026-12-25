@@ -1788,7 +1788,7 @@ void PianoRollGrid::previewNotes (const std::vector<Note>& changed)
     };
     const auto add = [&] (const Note& n, bool lane)
     {
-        join (noteBounds (n).expanded (6.0f, 3.0f).getIntersection (gridArea().toFloat()));
+        join (noteBounds (n).expanded (6.0f, 3.0f).getIntersection (gridArea().expanded (1).toFloat()));   // 1 px a mais: a 125/150% a linha de pixels da emenda é das duas partes
         const float x = tickToX (n.start);
 
         if (lane)
@@ -2751,7 +2751,7 @@ void PianoRollGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
     clampScroll();
     updateScrollBars();
     // (25/12) na vertical (rolar ou a altura das linhas) a régua e a raia de baixo não mudam: só as teclas e a grade
-    repaintPart (scrollTicks == ticksBefore ? gridArea().getUnion (keyboardArea()) : getLocalBounds());
+    repaintPart (scrollTicks == ticksBefore ? gridArea().getUnion (keyboardArea()).expanded (0, 1) : getLocalBounds());   // a emenda com a régua e a raia (125/150%)
 }
 
 bool PianoRollGrid::keyPressed (const juce::KeyPress& key)

@@ -8,6 +8,8 @@
 #include "../../engine/Mp3Encoder.h"
 #include "../../ui/Playlist.h"
 #include "../../ui/Theme.h"
+#include "../../model/WnlFormat.h"
+#include "../../app/Session.h"
 
 namespace whynot::selftest
 {
@@ -77,10 +79,10 @@ namespace
         if (! app.getModel().get().songMode)
             app.run ("transport.setSongMode", args ({ { "on", true } }));
 
-        const auto matched = app.run ("audio.matchBpm", args ({ { "item", item }, { "auto", true } }));
+        const auto matched = app.run ("audio.matchBpm", args ({ { "item", item }, { "auto", true }, { "background", true } }));
 
         if (matched.ok && ! (bool) matched.value["applied"])
-            app.run ("audio.warpToProject", args ({ { "item", item }, { "auto", true } }));
+            app.run ("audio.warpToProject", args ({ { "item", item }, { "auto", true }, { "background", true } }));
 
         return nowMs() - t0;
     }
@@ -269,6 +271,105 @@ void runAudioOffUiSelfTest (SelfTestContext& ctx)
                                       return i != nullptr && std::abs (i->length / (double) ticksPerBeat * 60.0 / model.get().bpm - beatSeconds) < 0.1; }, 30000),
                        file.getFileName() + ": o bloco cobre os 3 minutos do arquivo ("_t + juce::String (seconds, 1) + " s logo ao abrir)");
         }
+    }
+
+    // 4) (revisão independente, 24/12) o que o trabalho de fundo não pode fazer
+    {
+        juce::String lastNotice;
+        const auto keepNotice = app.onNotice;
+        app.onNotice = [&lastNotice] (const juce::String& text, bool) { lastNotice = text; };
+        int copies = 0;
+
+        // um arquivo que ninguém analisou ainda (o andamento de cada arquivo fica guardado)
+        auto freshBeat = [&]
+        {
+            const auto f = folder.getChildFile ("revisao " + juce::String (++copies) + ".wav");
+            wav.copyFileTo (f);
+            return f;
+        };
+
+        auto threePieces = [&]
+        {
+            juce::Array<juce::var> pieces;
+
+            for (int k = 0; k < 3; ++k)
+                pieces.add (app.run ("playlist.addItem", args ({ { "path", wav.getFullPathName() }, { "track", 1 },
+                                                                 { "start", k * 16 * ticksPerBeat }, { "length", 16 * ticksPerBeat },
+                                                                 { "offsetSeconds", k * 10.0 } })).value["item"]);
+            return pieces;
+        };
+
+        auto consolidated = [&]
+        {
+            return std::any_of (model.get().playlistItems.begin(), model.get().playlistItems.end(),
+                                [] (const PlaylistItem& i) { return i.file.contains ("_consolidado"); });
+        };
+
+        // 4.1) recuperar o autosave (com o mesmo bloco) durante a análise do beat: o andamento achado não cai no recuperado
+        {
+            app.run ("project.new");
+            double addMs = 0.0;
+            dropBeat (app, freshBeat(), addMs);
+            const auto autosave = folder.getChildFile ("autosave-revisao.wnl");
+            Project copy = model.get();
+            const bool saved = wnl::save (copy, autosave, false).wasOk();
+            Session::Recovery r;
+            r.autosave = autosave;
+            const bool recovered = app.recoverProject (r).wasOk();
+            waitFor ([&] { return tempoFound (model.get().bpm); }, 20000);
+            rep.check (saved && recovered && model.get().playlistItems.size() == 1 && std::abs (model.get().bpm - 140.0) < 0.01,
+                       "recuperar um autosave durante a análise do beat: o projeto recuperado fica como foi salvo ("_t
+                           + juce::String (model.get().bpm, 2) + " BPM)");
+        }
+
+        // 4.2) a análise atrasada não passa por cima do BPM que a pessoa digitou depois de soltar
+        {
+            app.run ("project.new");
+            double addMs = 0.0;
+            lastNotice.clear();
+            dropBeat (app, freshBeat(), addMs);
+            app.run ("transport.setBpm", args ({ { "bpm", 100.0 } }));
+            waitFor ([&] { return lastNotice.contains ("pela análise"_t); }, 30000);
+            rep.check (std::abs (model.get().bpm - 100.0) < 0.01 && lastNotice.contains ("parece estar"),
+                       "digitar o BPM antes de a análise acabar: fica o digitado ("_t + juce::String (model.get().bpm, 2)
+                           + "), e a barra só diz o achado: \"" + lastNotice + "\"");
+        }
+
+        // 4.3) soltar, Ctrl+Z e soltar o mesmo arquivo durante a análise: o segundo bloco recebe o andamento
+        {
+            app.run ("project.new");
+            const auto again = freshBeat();
+            double addMs = 0.0;
+            dropBeat (app, again, addMs);
+            app.run ("edit.undo");
+            dropBeat (app, again, addMs);
+            rep.check (waitFor ([&] { return tempoFound (model.get().bpm); }, 30000) && model.get().playlistItems.size() == 1,
+                       "soltar, desfazer e soltar o mesmo beat durante a análise: o projeto vai para o andamento dele ("_t
+                           + juce::String (model.get().bpm, 2) + " BPM)");
+        }
+
+        // 4.4) quem chama o matchBpm esperando a resposta (a IA, o MCP) recebe o andamento na hora, sem pending
+        {
+            app.run ("project.new");
+            const auto added = app.run ("playlist.addItem", args ({ { "path", freshBeat().getFullPathName() }, { "track", 1 }, { "start", 0 } }));
+            const auto matched = app.run ("audio.matchBpm", args ({ { "item", added.value["item"] }, { "auto", true } }));
+            rep.check (matched.ok && ! (bool) matched.value["pending"] && (bool) matched.value["applied"] && tempoFound (model.get().bpm),
+                       "audio.matchBpm com auto e sem background responde com o andamento ("_t + juce::String (model.get().bpm, 2) + " BPM), sem pending");
+        }
+
+        // 4.5) mudar o BPM durante o render do consolidar: o WAV (feito no andamento velho) não entra
+        {
+            app.run ("project.new");
+            lastNotice.clear();
+            const auto pending = app.run ("audio.consolidate", args ({ { "items", threePieces() }, { "background", true } }));
+            app.run ("transport.setBpm", args ({ { "bpm", 120.0 } }));
+            waitFor ([&] { return lastNotice.contains ("mudaram") || consolidated(); }, 60000);
+            rep.check (pending.ok && ! consolidated() && model.get().playlistItems.size() == 3
+                           && ! juce::File (pending.value["path"].toString()).existsAsFile(),
+                       "mudar o BPM durante o consolidar: os blocos ficam, o WAV não entra nem fica no disco"_t);
+        }
+
+        app.onNotice = keepNotice;
     }
 
     app.run ("project.new");

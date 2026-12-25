@@ -442,7 +442,40 @@ void runLibrarySelfTest (SelfTestContext& ctx)
         rep.check (std::abs (lib->matchGainDb (0) + 6.0f) < 0.1f && std::abs (lib->matchGainDb (1)) < 0.01f,
                    "igualar pelo mais baixo: A desce "_t + juce::String (lib->matchGainDb (0), 2) + " dB, B fica");
 
-        // toca 300 blocos e troca A → B no bloco 100 e B → A no 200 (o Tab); a saída tem de ser o A igualado
+        const float gA = juce::Decibels::decibelsToGain (lib->matchGainDb (0));
+
+        // A maior diferença contra a prévia de A (vezes o ganho), e onde: o instante, o bloco e o deck que soava ali
+        struct Worst { float diff = 0.0f; int at = 0; };
+
+        auto worstAgainst = [&flacA] (const juce::AudioBuffer<float>& x, float gain, int from)
+        {
+            Worst w;
+
+            for (int c = 0; c < juce::jmin (2, x.getNumChannels(), flacA.buffer.getNumChannels()); ++c)
+                for (int i = from; i < juce::jmin (x.getNumSamples(), flacA.buffer.getNumSamples()); ++i)
+                    if (const float d = std::abs (x.getSample (c, i) - flacA.buffer.getSample (c, i) * gain); d > w.diff)
+                        w = { d, i };
+
+            return w;
+        };
+
+        auto dbAt = [] (const Worst& w)
+        {
+            return juce::String (juce::Decibels::gainToDecibels (w.diff, -120.0f), 1) + " dB em " + juce::String (w.at / 48000.0, 3) + " s";
+        };
+
+        // os arquivos que os decks tocam: o A refeito com o deck tocando tem de ser a prévia de A, e o A6 ela 6 dB abaixo.
+        // Se um deles não for, a troca falha por causa do render, não do deck.
+        const auto nowA = readWav (previewAudio (fileA));
+        const auto nowA6 = readWav (previewAudio (fileA6));
+        const auto fileA0 = worstAgainst (nowA.buffer, 1.0f, 0);
+        const auto fileA6w = worstAgainst (nowA6.buffer, gA, 0);
+        rep.check (nowA.valid && nowA6.valid && fileA0.diff < 0.004f && fileA6w.diff < 0.004f,
+                   "os arquivos dos decks são a prévia de A: o A refeito "_t + dbAt (fileA0) + ", o A6 igualado " + dbAt (fileA6w)
+                       + " (" + juce::String (nowA.buffer.getNumSamples()) + ", " + juce::String (nowA6.buffer.getNumSamples()) + " e "
+                       + juce::String (flacA.buffer.getNumSamples()) + " amostras)");
+
+        // toca 300 blocos e troca A → B depois do bloco 100 e B → A depois do 200 (o Tab); a saída tem de ser o A igualado
         settle (*lib);
         lib->toggleDeck();
         const auto out = playDeck (*lib, 48000.0, 300, [&] (int b)
@@ -451,15 +484,14 @@ void runLibrarySelfTest (SelfTestContext& ctx)
             if (b == 200) app.run ("library.setActive", args ({ { "deck", "A" } }));
         }, false);
 
-        const float gA = juce::Decibels::decibelsToGain (lib->matchGainDb (0));
-        float worst = 0.0f;
-
-        for (int c = 0; c < 2; ++c)
-            for (int i = 512; i < juce::jmin (out.getNumSamples(), flacA.buffer.getNumSamples()); ++i)
-                worst = juce::jmax (worst, std::abs (out.getSample (c, i) - flacA.buffer.getSample (c, i) * gA));
-
-        rep.check (worst < 0.004f, "trocar A → B → A com o volume igualado não muda o som (diferença máxima "_t
-                                       + juce::String (juce::Decibels::gainToDecibels (worst, -120.0f), 1) + " dB)");
+        const auto worst = worstAgainst (out, gA, 512);
+        const int block = worst.at / 512;   // a rampa da troca dura 20 ms: dois blocos
+        const juce::String audible = block <= 100 ? "o A" : block <= 102 ? "a rampa do A para o B" : block <= 200 ? "o B"
+                                   : block <= 202 ? "a rampa do B para o A" : "o A";
+        rep.check (worst.diff < 0.004f, "trocar A → B → A com o volume igualado não muda o som (diferença máxima "_t + dbAt (worst)
+                                            + ", bloco " + juce::String (block) + ", soando " + audible + "; amostra "
+                                            + juce::String (out.getSample (0, worst.at), 4) + " contra "
+                                            + juce::String (flacA.buffer.getSample (0, worst.at) * gA, 4) + " no canal esquerdo)");
         rep.check (lib->getDecks().underruns() == 0, "os dois decks juntos, sem falta de áudio"_t);
 
         // sem igualar: a troca anda em 20 ms (o maior salto entre amostras não passa o do próprio A)

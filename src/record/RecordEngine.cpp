@@ -279,19 +279,26 @@ RecordEngine::InputDevices RecordEngine::inputDevices() const
     }
 
     if (auto* type = engine.getDeviceManager().deviceManager.getCurrentDeviceTypeObject())
-    {
-        d.separate = type->hasSeparateInputsAndOutputs();
-
-        if (d.separate)
-        {
-            type->scanForDevices();   // um microfone USB ligado agora entra na lista
-            d.names = type->getDeviceNames (true);
-            const int index = type->getDefaultDeviceIndex (true);
-            d.defaultName = juce::isPositiveAndBelow (index, d.names.size()) ? d.names[index] : juce::String();
-        }
-    }
+        d = inputsOf (*type);
 
     d.current = chosenInputName();
+    return d;
+}
+
+RecordEngine::InputDevices RecordEngine::inputsOf (juce::AudioIODeviceType& type)
+{
+    InputDevices d;
+    d.separate = type.hasSeparateInputsAndOutputs();
+
+    // Sem scanForDevices (fluidez N11): varrer aqui travava o F10 ao abrir e a cada troca de placa. O AudioDeviceManager
+    // varre ao iniciar, e o Windows Audio, o DirectSound e o CoreAudio refazem a lista quando um microfone entra ou sai.
+    if (d.separate)
+    {
+        d.names = type.getDeviceNames (true);
+        const int index = type.getDefaultDeviceIndex (true);
+        d.defaultName = juce::isPositiveAndBelow (index, d.names.size()) ? d.names[index] : juce::String();
+    }
+
     return d;
 }
 

@@ -82,6 +82,9 @@ public:
 
     InputDevices inputDevices() const;
 
+    /** A mesma lista, de um driver. Não varre os aparelhos: o driver refaz a lista dele sozinho quando um entra ou sai. */
+    static InputDevices inputsOf (juce::AudioIODeviceType&);
+
     /** A escuta "Quando armada" só vale de fone (fatia 8): 1 = de fone, 2 = nas caixas, 0 = perguntar de novo. */
     void setHeadphones (int answer);
 

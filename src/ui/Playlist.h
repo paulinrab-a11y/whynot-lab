@@ -255,6 +255,19 @@ private:
     void slideDragged();   // leva os blocos ao lugar do dragShown, deslizando de onde o desenho está
     void commitDrag();
 
+    // o mesmo para os gestos de um bloco só (aparar, deslizar o conteúdo, esticar, fades, ganho, pontos) e o marcador
+    struct DragCommand
+    {
+        juce::String id;
+        juce::var params;
+        PlaylistItem item;       // como o bloco aparece até o comando rodar
+        juce::String marker {};  // ou o marcador, e onde
+        int at = 0;
+    };
+    std::optional<DragCommand> dragCommand;
+    void runOnRest (DragCommand);   // mostra agora; o comando roda ao soltar ou ao parar o mouse
+    void showDragCommand();
+
     // o texto é caro: a largura é medida uma vez, e o nome do bloco é escrito uma vez numa imagem
     std::map<std::pair<int, juce::String>, float> textWidths;   // por altura da fonte e texto
     float textWidthOf (const juce::String&, const juce::Font&);

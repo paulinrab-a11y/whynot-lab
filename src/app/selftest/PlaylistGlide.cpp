@@ -617,6 +617,131 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
     app.run ("edit.undo");
     const auto* undone = model.get().findItem (id);
     rep.check (undone != nullptr && undone->start == 0 && undone->track == model.get().playlistTracks[0].id, "e um Ctrl+Z desfaz o gesto inteiro"_t);
+
+    // ---- os outros gestos de um bloco e o marcador: nenhum comando no meio, um ao parar, e o resultado de sempre
+    {
+        Changes directChanges (direct);
+        model.addListener (&directChanges);
+        const juce::String voice ("it_liso107"), notes ("it_liso103");   // raia 2: o áudio do compasso 8 e um padrão
+        app.run ("audio.setGainCurve", args ({ { "item", voice }, { "points", juce::Array<juce::var> {
+            args ({ { "ms", 500 }, { "db", -20.0 } }), args ({ { "ms", 1000 }, { "db", -10.0 } }) } } }));
+        app.run ("playlist.addMarker", args ({ { "at", 2 * ticksPerBar4 }, { "name", "Refrão"_t } }));
+        direct.refresh (model.get());
+
+        for (auto* view : { &direct, &grid })
+            view->zoomToRange (0, 8 * ticksPerBar4);
+
+        settle();
+        const float px = grid.getPxPerTick(), bar = (float) ticksPerBar4 * px;
+        auto x = [&] (double tick) { return 150.0f + (float) (tick - grid.getScrollTicks()) * px; };
+        const float start = x (7 * ticksPerBar4), end = start + bar;
+        const float pointX = start + (float) secondsToTicks (0.5, model.get().bpm) * px;
+        const float pointY = 134.0f - (-20.0f - minGainCurveDb) / (maxGainCurveDb - minGainCurveDb) * 33.0f;   // o corpo do bloco: 101 a 134
+
+        struct Gesture { juce::String name, item; juce::Point<float> from, by; PlaylistGrid::Tool tool = PlaylistGrid::Tool::draw; bool stretch = false; };
+        const Gesture gestures[] {
+            { "aparar pela esquerda"_t, voice, { start + 3.0f, 128.0f }, { bar * 0.5f, 0.0f } },
+            { "deslizar o áudio"_t, voice, { start + bar * 0.5f, 110.0f }, { bar * -0.5f, 0.0f }, PlaylistGrid::Tool::slip },
+            { "deslizar o padrão"_t, notes, { x (3.5 * ticksPerBar4), 110.0f }, { bar * -0.5f, 0.0f }, PlaylistGrid::Tool::slip },
+            { "esticar pelo fim"_t, voice, { end - 3.0f, 128.0f }, { bar * -0.5f, 0.0f }, PlaylistGrid::Tool::draw, true },
+            { "esticar pelo começo"_t, voice, { start + 3.0f, 128.0f }, { bar * 0.5f, 0.0f }, PlaylistGrid::Tool::draw, true },
+            { "fade de entrada"_t, voice, { start + 4.0f, 90.0f }, { bar * 0.3f, 0.0f } },
+            { "fade de saída, com a curva"_t, voice, { end - 4.0f, 90.0f }, { bar * -0.3f, 24.0f } },
+            { "ganho"_t, voice, { start + bar * 0.5f, 130.0f }, { 0.0f, -20.0f } },
+            { "ponto da curva de ganho"_t, voice, { pointX, pointY }, { 20.0f, -8.0f } },
+            { "marcador"_t, {}, { x (2 * ticksPerBar4) + 6.0f, 8.0f }, { bar, 0.0f } },
+        };
+
+        for (auto& gesture : gestures)
+        {
+            using State = std::pair<PlaylistItem, std::vector<Marker>>;
+            auto state = [&]
+            {
+                const auto* item = model.get().findItem (gesture.item);
+                return State { item != nullptr ? *item : PlaylistItem(), model.get().markers };
+            };
+            const auto original = state();
+            const auto target = gesture.from + gesture.by;
+            auto begin = [&] (PlaylistGrid& g)
+            {
+                g.setTool (gesture.tool);
+
+                if (gesture.stretch)
+                    g.keyPressed (juce::KeyPress ('a'));
+
+                g.mouseDown (mouseAt (g, gesture.from, gesture.from, left));
+            };
+            auto finish = [&] (PlaylistGrid& g)
+            {
+                g.mouseUp (mouseAt (g, target, gesture.from, left));
+                g.keyStateChanged (false);
+                g.setTool (PlaylistGrid::Tool::draw);
+            };
+
+            // o caminho sem quadros: um comando por passo
+            begin (direct);
+            int count = changes.count;
+
+            for (int i = 1; i <= 16; ++i)
+                direct.mouseDrag (mouseAt (direct, gesture.from + gesture.by * ((float) i / 16.0f), gesture.from, left));
+
+            const int perStep = changes.count - count;
+            finish (direct);
+            const auto expected = state();
+            app.run ("edit.undo");
+            const bool restored = state() == original;
+
+            // com quadros
+            grid.animate (frame60);
+            begin (grid);
+            count = changes.count;
+
+            juce::RectangleList<int> areas;
+
+            for (int i = 1; i <= 16; ++i)
+            {
+                if (i == 16)   // o último passo: pintar só o que ele mandou repintar tem de dar a tela inteira certa
+                {
+                    grid.setCachedComponentImage (new DirtyAreas (grid, areas));
+                    paint (all);
+                    areas.clear();
+                }
+
+                grid.mouseDrag (mouseAt (grid, gesture.from + gesture.by * ((float) i / 16.0f), gesture.from, left));
+                grid.animate (frame60);
+            }
+
+            const int moving = changes.count - count;
+            grid.setCachedComponentImage (nullptr);
+
+            for (const auto& area : areas)
+                paint (area);
+
+            const auto patched = screen.createCopy();
+            paint (all);
+            const auto held = screen.createCopy();
+            const int stale = differentPixels (patched, held);
+
+            for (int i = 0; i < 12; ++i)
+                grid.animate (frame60);
+
+            const int atRest = changes.count - count;
+            const bool heard = state() == expected;
+            paint (all);
+            const int moved = differentPixels (held, screen);   // o comando arredonda ao microssegundo: um pixel ou outro pode mudar
+            finish (grid);
+            const bool same = state() == expected;
+            app.run ("edit.undo");
+            rep.check (restored && ! (expected == original) && perStep > 1 && moving == 0 && atRest == 1 && heard && same && stale == 0 && moved < 30 && state() == original,
+                       gesture.name + ": "_t + juce::String (moving) + " comandos no gesto (eram "_t + juce::String (perStep) + "), "_t + juce::String (atRest)
+                           + " ao parar, "_t + juce::String (stale) + " pixels velhos, a tela já mostrava o resultado ("_t + juce::String (moved) + " pixels mudam ao parar), "_t
+                           + (heard && same ? "igual ao de sempre"_t : "DIFERENTE do de sempre"_t) + ", e um Ctrl+Z desfaz"_t
+                           + (restored && state() == original ? juce::String() : " (NÃO desfez)"_t));
+        }
+
+        model.removeListener (&directChanges);
+    }
+
     model.removeListener (&changes);
 
     host.setLookAndFeel (nullptr);

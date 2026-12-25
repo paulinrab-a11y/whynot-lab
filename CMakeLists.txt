@@ -630,7 +630,7 @@ endif()
 # Esticar o áudio no tempo sem mudar o tom (pedidos de 21/10): o signalsmith-stretch (MIT) já vem no Tracktion.
 target_compile_definitions(whynot_lab PRIVATE TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH=1)
 
-# a prova de queda (mcp/test/queda.test.ts): só o CI liga; o release.yml confere que o exe do pacote não tem os ganchos
+# a prova de queda (mcp/test/queda.test.ts): só o CI liga; o tools/portatil/montar-pacote.ps1 recusa um exe com os ganchos
 if(WHYNOT_TEST_HOOKS)
     target_compile_definitions(whynot_lab PRIVATE WHYNOT_TEST_HOOKS=1)
 endif()

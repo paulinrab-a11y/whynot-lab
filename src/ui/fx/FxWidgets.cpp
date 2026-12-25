@@ -327,11 +327,24 @@ void ReductionMeter::paint (juce::Graphics& g)
     }
 }
 
-void ScopeView::setSignal (const float* left, const float* right)
+bool ScopeView::setSignal (const float* left, const float* right)
 {
+    float peak = 0.0f;
+
+    for (int i = 0; i < length; ++i)
+        peak = juce::jmax (peak, std::abs (left[i]), std::abs (right[i]));
+
+    const bool nowSilent = peak < 1.0e-6f;
+
+    if ((nowSilent && silent) || (std::equal (left, left + length, l.begin()) && std::equal (right, right + length, r.begin())))
+        return false;
+
+    silent = nowSilent;
     std::copy (left, left + length, l.begin());
     std::copy (right, right + length, r.begin());
+    dotsDirty = true;
     repaint();
+    return true;
 }
 
 void ScopeView::paint (juce::Graphics& g)
@@ -376,18 +389,36 @@ void ScopeView::paint (juce::Graphics& g)
     {
         const auto box = vec.reduced (6.0f);
         const auto c = box.getCentre();
-        const float half = box.getWidth() * 0.5f;
         g.setColour (colour::line);
         g.drawVerticalLine ((int) c.x, box.getY(), box.getBottom());
         g.drawHorizontalLine ((int) c.y, box.getX(), box.getRight());
 
-        g.setColour (colour::signal.withAlpha (0.55f));
+        // (25/12) os pontos ficam numa imagem: 2048 fillRect a cada repintura (até as que vêm de outro lugar, como um
+        // hover vizinho) viram um drawImage. A imagem fica na escala física da tela (nítida a 125/150/200%) e é refeita
+        // com sinal novo, outro tamanho, outra escala ou outra cor do tema
+        const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+        const int pw = juce::jmax (1, juce::roundToInt (box.getWidth() * scale)), ph = juce::jmax (1, juce::roundToInt (box.getHeight() * scale));
+        const auto dotColour = colour::signal.withAlpha (0.55f);
 
-        for (int i = 0; i < length; ++i)
+        if (dotsDirty || dots.getWidth() != pw || dots.getHeight() != ph || dotsColour != dotColour)
         {
-            const auto d = dsp::scope::vector (l[(size_t) i], r[(size_t) i]);
-            g.fillRect (c.x + juce::jlimit (-1.0f, 1.0f, d.x) * half - 0.75f, c.y - juce::jlimit (-1.0f, 1.0f, d.y) * half - 0.75f, 1.5f, 1.5f);
+            dotsDirty = false;
+            dotsColour = dotColour;
+            dots = juce::Image (juce::Image::ARGB, pw, ph, true, juce::SoftwareImageType());
+            juce::Graphics dg (dots);
+            dg.setColour (dotColour);
+            const float cx = (float) pw * 0.5f, cy = (float) ph * 0.5f, h = (float) pw * 0.5f;   // como antes: a escala da largura nos dois eixos
+            const float dot = 1.5f * scale;
+
+            if (! silent)
+                for (int i = 0; i < length; ++i)
+                {
+                    const auto d = dsp::scope::vector (l[(size_t) i], r[(size_t) i]);
+                    dg.fillRect (cx + juce::jlimit (-1.0f, 1.0f, d.x) * h - dot * 0.5f, cy - juce::jlimit (-1.0f, 1.0f, d.y) * h - dot * 0.5f, dot, dot);
+                }
         }
+
+        g.drawImage (dots, box);
 
         g.setColour (colour::textFaint);
         g.setFont (captionFont());

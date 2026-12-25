@@ -781,6 +781,7 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         struct Gesture { juce::String name, item; juce::Point<float> from, by; PlaylistGrid::Tool tool = PlaylistGrid::Tool::draw; bool stretch = false; };
         const Gesture gestures[] {
             { "aparar pela esquerda"_t, voice, { start + 3.0f, 128.0f }, { bar * 0.5f, 0.0f } },
+            { "encurtar pelo fim"_t, voice, { end - 3.0f, 128.0f }, { bar * -0.5f, 0.0f } },
             { "deslizar o áudio"_t, voice, { start + bar * 0.5f, 110.0f }, { bar * -0.5f, 0.0f }, PlaylistGrid::Tool::slip },
             { "deslizar o padrão"_t, notes, { x (3.5 * ticksPerBar4), 110.0f }, { bar * -0.5f, 0.0f }, PlaylistGrid::Tool::slip },
             { "esticar pelo fim"_t, voice, { end - 3.0f, 128.0f }, { bar * -0.5f, 0.0f }, PlaylistGrid::Tool::draw, true },
@@ -851,6 +852,7 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
                 grid.animate (frame60);
             }
 
+            grid.animate (0.11);   // a borda termina de deslizar, sem dar o tempo de rodar o comando
             const int moving = changes.count - count;
             grid.setCachedComponentImage (nullptr);
 

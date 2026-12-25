@@ -6,6 +6,7 @@
 #include "StemsUi.h"
 #include "Theme.h"
 #include "../app/AppController.h"
+#include "../automation/AutomationTarget.h"
 #include "../common/StopThread.h"
 
 #include <array>
@@ -366,9 +367,7 @@ void PlaylistGrid::refresh (const Project& p)
 
             if (const auto it = dragShown.find (b.item.id); it != dragShown.end())
             {
-                b.item.start = it->second.start;
-                b.item.length = it->second.length;
-                b.trackIndex = it->second.track;
+                showOn (b, it->second);
             }
         }
     }
@@ -934,8 +933,35 @@ bool PlaylistGrid::showDragged (const PlaylistItem& item, int start, int track, 
         return false;
     }
 
-    dragShown[item.id] = { start, track, length };
+    auto shown = item;
+    shown.start = start;
+    shown.length = length;
+    fitToLength (shown);
+    dragShown[item.id] = { std::move (shown), track };
     return true;
+}
+
+void PlaylistGrid::fitToLength (PlaylistItem& i) const
+{
+    if (i.kind != "audio")
+        return;
+
+    // as contas do normalise (WnlFormat.cpp): os fades e a curva de ganho cabem no bloco, no arredondamento de lá
+    const double seconds = automation::itemSeconds (app.getModel().get(), i);
+    i.offsetSeconds = roundToMicroseconds (i.offsetSeconds);
+    i.fadeIn = roundToMicroseconds (juce::jlimit (0.0, seconds, i.fadeIn));
+    i.fadeOut = roundToMicroseconds (juce::jlimit (0.0, juce::jmax (0.0, seconds - i.fadeIn), i.fadeOut));
+    i.gainCurve = tidyGainCurve (i.gainCurve, juce::roundToInt (seconds * 1000.0));
+}
+
+void PlaylistGrid::showOn (Block& b, const Shown& shown)
+{
+    b.item.start = shown.item.start;
+    b.item.length = shown.item.length;
+    b.item.fadeIn = shown.item.fadeIn;
+    b.item.fadeOut = shown.item.fadeOut;
+    b.item.gainCurve = shown.item.gainCurve;
+    b.trackIndex = shown.track;
 }
 
 void PlaylistGrid::slideDragged()
@@ -948,9 +974,7 @@ void PlaylistGrid::slideDragged()
             continue;
 
         const auto before = blockBounds (b);
-        b.item.start = it->second.start;
-        b.item.length = it->second.length;
-        b.trackIndex = it->second.track;
+        showOn (b, it->second);
         b.slideX = b.slideY = b.slideW = 0.0f;
         const auto after = blockBounds (b);
         b.slideX = before.getX() - after.getX();
@@ -972,6 +996,7 @@ void PlaylistGrid::runOnRest (DragCommand c)
         return;
     }
 
+    fitToLength (c.item);
     dragCommand = std::move (c);
     showDragCommand();
 }

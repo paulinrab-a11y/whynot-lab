@@ -246,13 +246,15 @@ private:
     void moveRubberBand (juce::Point<float>);
 
     // leva 53: arrastar mexe só no desenho; o comando (que refaz o grafo do motor) roda ao soltar ou ao parar o mouse
-    struct Shown { int start, track, length; };
+    struct Shown { PlaylistItem item; int track; };
     std::optional<juce::MouseEvent> dragEvent;
     std::map<juce::String, Shown> dragShown;
     bool dragWaiting = false, committing = false, sliding = false;
     double dragRest = 0.0;
     void applyDrag (const juce::MouseEvent&);
     bool showDragged (const PlaylistItem&, int start, int track, int length);
+    void fitToLength (PlaylistItem&) const;   // o que o modelo encolhe junto com o bloco: a prévia não pula ao soltar
+    static void showOn (Block&, const Shown&);
     void slideDragged();   // leva os blocos ao lugar do dragShown, deslizando de onde o desenho está
     void commitDrag();
 

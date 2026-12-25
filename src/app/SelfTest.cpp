@@ -2,11 +2,11 @@
 //
 // Cada área fica num arquivo em src/app/selftest/ (um dono por arquivo, ver o quadro das sessões).
 // Frente nova: crie selftest/<Área>.cpp com `void run<Área>SelfTest (SelfTestContext&)`, declare em
-// SelfTestKit.h e chame aqui, antes dos arquivos inválidos. Cada área começa com project.new e monta
+// selftest/SelfTestAreas.h e chame aqui, antes dos arquivos inválidos. Cada área começa com project.new e monta
 // o que precisa; o que passa de uma área para outra fica nos campos do SelfTestContext.
 
 #include "SelfTest.h"
-#include "selftest/SelfTestKit.h"
+#include "selftest/SelfTestAreas.h"
 
 namespace whynot
 {

@@ -33,6 +33,20 @@ namespace
         return true;
     }
 
+    /** O pico da diferença entre dois WAV, em dB (-200: iguais). */
+    float diffDb (const Audio& a, const Audio& b)
+    {
+        float worst = 0.0f;
+        const int chans = juce::jmin (a.buffer.getNumChannels(), b.buffer.getNumChannels());
+        const int n = juce::jmin (a.buffer.getNumSamples(), b.buffer.getNumSamples());
+
+        for (int c = 0; c < chans; ++c)
+            for (int i = 0; i < n; ++i)
+                worst = juce::jmax (worst, std::abs (a.buffer.getSample (c, i) - b.buffer.getSample (c, i)));
+
+        return worst > 0.0f ? juce::Decibels::gainToDecibels (worst, -200.0f) : -200.0f;
+    }
+
     void pumpUntil (std::function<bool()> done, double maxMs)
     {
         const double t0 = juce::Time::getMillisecondCounterHiRes();
@@ -94,9 +108,11 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
 
     const auto withNan = render ("nan");
     const float refDb = without.valid ? peakDb (without) : -200.0f, nanDb = withNan.valid ? peakDb (withNan) : -200.0f;
-    rep.check (added.ok && withNan.valid && finite (withNan) && refDb > -60.0f && nanDb > refDb - 3.0f,
-               "um VST3 que devolve NaN e infinito na trilha Bell: o export sai limpo e o resto da mixagem toca (pico "_t
-                   + juce::String (nanDb, 1) + " dB; sem o Bell " + juce::String (refDb, 1) + " dB)"
+    // (25/12) o pico não basta: o master zera cada amostra infinita e a mixagem sai picotada com o mesmo pico
+    const float offDb = withNan.valid && without.valid ? diffDb (withNan, without) : 0.0f;
+    rep.check (added.ok && withNan.valid && finite (withNan) && refDb > -60.0f && nanDb > refDb - 3.0f && offDb < refDb - 40.0f,
+               "um VST3 que devolve NaN e infinito na trilha Bell: o export sai igual ao do Bell mudo (diferença "_t
+                   + juce::String (offDb, 1) + " dB; pico " + juce::String (nanDb, 1) + " dB, sem o Bell " + juce::String (refDb, 1) + " dB)"
                    + (added.ok ? juce::String() : ": " + added.error));
 
     const auto file = ctx.work.getChildFile ("estresse_nan.wnl");

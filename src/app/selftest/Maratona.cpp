@@ -280,8 +280,49 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
             note (name, per100 (whole));
         };
 
+        // (25/12, 3ª rodada) a 2ª mostrou que o que sobe é a sincronia de canais e a de mixer, meio a meio: as duas criam
+        // e apagam trilhas do Tracktion. Aqui, só isso, sem o app: criar e apagar trilhas num Edit novo, num segundo
+        // Edit novo (o motor guarda algo entre Edits?) e no Edit do app. Inclinação em ms por 100 ciclos.
+        auto tracksCycle = [&] (te::Edit& edit, const juce::String& name, int count)
+        {
+            std::vector<double> ins, del;
+
+            for (int i = 0; i < count; ++i)
+            {
+                auto t0 = juce::Time::getMillisecondCounterHiRes();
+                auto tracks = te::getAudioTracks (edit);
+                auto track = edit.insertNewAudioTrack (te::TrackInsertPoint (nullptr, tracks.isEmpty() ? nullptr : tracks.getLast()), nullptr);
+                ins.push_back (msSince (t0));
+
+                t0 = juce::Time::getMillisecondCounterHiRes();
+                edit.deleteTrack (track.get());
+                track = nullptr;
+                del.push_back (msSince (t0));
+
+                if (i % 20 == 19)
+                    pump (5);   // os timers do Edit e do cache de plugins andam como no app
+            }
+
+            auto per100 = [] (const std::vector<double>& v) { return slope (std::vector<double> (v.begin() + juce::jmin ((int) v.size() / 2, 20), v.end())) * 100.0; };
+            auto first = [] (const std::vector<double>& v) { return median (std::vector<double> (v.begin(), v.begin() + juce::jmin ((int) v.size(), 20))); };
+            rep.lines.add ("  trilhas " + name + ": " + juce::String (count) + " ciclos; criar começa em " + juce::String (first (ins), 3) + " ms e sobe "
+                           + juce::String (per100 (ins), 3) + " ms por 100; apagar começa em " + juce::String (first (del), 3) + " ms e sobe "
+                           + juce::String (per100 (del), 3) + " ms por 100");
+            rep.flush();
+            note ("trilhas " + name, per100 (ins) + per100 (del));
+        };
+
+        {
+            auto fresh = te::Edit::createSingleTrackEdit (app.getEngine());
+            tracksCycle (*fresh, "num Edit novo"_t, 1500);
+        }
+        {
+            auto second = te::Edit::createSingleTrackEdit (app.getEngine());
+            tracksCycle (*second, "num segundo Edit novo"_t, 300);
+        }
+        tracksCycle (app.getEdit(), "no Edit do app"_t, 600);
+
         stages ("projeto da sessão"_t, project, 300);
-        stages ("só sampler"_t, onlySampler, 300);
         juce::ignoreUnused (onlyEmpty, onlyVst, onlyAudio, block);   // os blocos por atividade da 1ª rodada ficam para a próxima caçada
 
         rep.check (growing.isEmpty(), "nenhum bloco faz o abrir subir mais de 1 ms por 100 voltas"_t

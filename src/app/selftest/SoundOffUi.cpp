@@ -147,32 +147,76 @@ void runSoundOffUiSelfTest (SelfTestContext& ctx)
         host.setLookAndFeel (nullptr);
     }
 
-    // medida, sem meta (25/12): trocar o sample soltando sobre o nome do canal (channel.setSample) acha a nota na tela
+    // trocar o sample soltando sobre o nome do canal (channel.setSample): achar a nota do som novo levava ~70 ms na tela
     {
-        const auto d = folder.getChildFile ("d").getChildFile ("som grave.wav");
-        d.getParentDirectory().createDirectory();
-        a.copyFileTo (d);
+        // cada troca num caminho novo: o que uma leitura guardou não vale para a seguinte
+        auto copyOf = [&] (const juce::String& sub)
+        {
+            const auto f = folder.getChildFile (sub).getChildFile ("som grave.wav");
+            f.getParentDirectory().createDirectory();
+            a.copyFileTo (f);
+            return f;
+        };
+
         app.run ("project.new");
         app.run ("channel.addSampler", args ({ { "path", a.getFullPathName() }, { "detectRoot", false }, { "detectRole", false } }));
         const auto id = model.get().channels.back().id;
-        std::vector<double> withNote, without;
+        const auto oldPath = model.get().channels.back().samplePath;
+        auto channelOf = [&]() -> const Channel* { return model.get().findChannel (id); };
+
+        // do jeito antigo (o comando na hora), mediana de 5
+        std::vector<double> syncTimes;
+        int syncKey = -1;
+        float syncCents = 0.0f;
 
         for (int i = 0; i < 5; ++i)
         {
+            const auto f = copyOf ("troca-" + juce::String (i));
             t0 = nowMs();
-            app.run ("channel.setSample", args ({ { "channel", id }, { "path", d.getFullPathName() } }));
-            withNote.push_back (nowMs() - t0);
-            app.run ("edit.undo");
-            t0 = nowMs();
-            app.run ("channel.setSample", args ({ { "channel", id }, { "path", d.getFullPathName() }, { "detectRoot", false } }));
-            without.push_back (nowMs() - t0);
+            app.run ("channel.setSample", args ({ { "channel", id }, { "path", f.getFullPathName() } }));
+            syncTimes.push_back (nowMs() - t0);
+            syncKey = channelOf()->rootKey;
+            syncCents = channelOf()->rootCents;
             app.run ("edit.undo");
         }
 
-        std::sort (withNote.begin(), withNote.end());
-        std::sort (without.begin(), without.end());
-        rep.check (true, "medida: trocar o sample de um canal (som de 4 s) para a tela "_t + ms (withNote[2]) + " achando a nota e "
-                             + ms (without[2]) + " sem achar (mediana de 5)");
+        std::sort (syncTimes.begin(), syncTimes.end());
+
+        // com background: volta na hora, a troca entra com a mesma nota, num Ctrl+Z
+        const auto e = copyOf ("troca-fundo");
+        juce::String swapNotice;
+        const auto keep = app.onNotice;
+        app.onNotice = [&swapNotice] (const juce::String& text, bool) { swapNotice << text << " | "; };
+        t0 = nowMs();
+        const auto swap = app.run ("channel.setSample", args ({ { "channel", id }, { "path", e.getFullPathName() }, { "background", true } }));
+        const double swapFrozen = nowMs() - t0;
+        const auto ePath = e.getFullPathName().replaceCharacter ('\\', '/');
+        const bool swapped = waitFor ([&] { return channelOf() != nullptr && channelOf()->samplePath == ePath; }, 30000, longest);
+
+        rep.lines.add ("  trocar sample: tela parada do jeito antigo "_t + ms (syncTimes[2]) + " (mediana de 5); em segundo plano "
+                       + ms (swapFrozen) + " no comando e " + ms (longest) + " na maior espera");
+        rep.check (swap.ok && (bool) swap.value["pending"] && swapFrozen < screenBudgetMs && longest < screenBudgetMs,
+                   "trocar sample em segundo plano: a tela para menos de 50 ms ("_t + ms (juce::jmax (swapFrozen, longest)) + "; do jeito antigo "
+                       + ms (syncTimes[2]) + ")");
+        rep.check (swapped && channelOf()->rootKey == syncKey && channelOf()->rootCents == syncCents && swapNotice.contains ("Sample trocado"),
+                   "a troca entra com a mesma nota do jeito antigo ("_t + juce::String (syncKey) + ") e o aviso sai na barra: \"" + swapNotice + "\"");
+        app.run ("edit.undo");
+        rep.check (channelOf() != nullptr && channelOf()->samplePath == oldPath, "um Ctrl+Z volta o sample de antes"_t);
+
+        // o canal apagado durante a leitura: avisa e não faz nada
+        const auto g = copyOf ("troca-apagado");
+        swapNotice.clear();
+        const auto count = model.get().channels.size();
+        app.run ("channel.setSample", args ({ { "channel", id }, { "path", g.getFullPathName() }, { "background", true } }));
+        app.run ("channel.remove", args ({ { "channel", id } }));
+        waitFor ([&] { return swapNotice.contains ("apagado"); }, 30000, longest);
+        app.onNotice = keep;
+        const auto gPath = g.getFullPathName().replaceCharacter ('\\', '/');
+        const bool untouched = model.get().channels.size() == count - 1
+                               && std::none_of (model.get().channels.begin(), model.get().channels.end(),
+                                                [&] (const Channel& ch) { return ch.samplePath == gPath; });
+        rep.check (untouched && swapNotice.contains ("nada mudou"),
+                   "o canal apagado durante a leitura: nada muda e a barra avisa (\""_t + swapNotice + "\")");
     }
 
     app.run ("project.new");

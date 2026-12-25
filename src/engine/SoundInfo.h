@@ -151,6 +151,10 @@ public:
 
     int pending() const;
 
+    /** Quantas vezes um som já lido foi lido de novo (mudou no disco): quem guarda as leituras (o filtro do navegador)
+        pergunta de novo quando o número muda (24/12). */
+    int rereadCount() const noexcept   { return rereads.load(); }
+
     /** Uma ou mais leituras terminaram, ou a fila esvaziou (thread de mensagem, juntando as que chegam juntas). */
     std::function<void()> onAnalysed;
 
@@ -173,6 +177,7 @@ private:
     std::set<juce::String> queued, settled;
     juce::WaitableEvent wake;
     std::atomic<bool> stopping { false };
+    std::atomic<int> rereads { 0 };
     int unsaved = 0;
     juce::CriticalSection saveLock;   // uma gravação de cada vez, e quem muda o known espera a gravação terminar
 

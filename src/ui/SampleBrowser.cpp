@@ -460,6 +460,14 @@ void SampleBrowser::rebuildRows()
         // 50 mil caminhos em minúsculas a cada aviso da leitura
         if (cache != nullptr)
         {
+            // um som já lido mudou no disco e foi lido de novo (o browser.find, o browser.info): a leitura guardada aqui
+            // ficou velha, e o filtro seguiria com o BPM, o tom e o tipo antigos
+            if (const int rereads = cache->rereadCount(); rereads != seenRereads)
+            {
+                seenRereads = rereads;
+                std::fill (indexSettled.begin(), indexSettled.end(), (char) 0);
+            }
+
             std::vector<int> ask;
             std::vector<juce::String> keys;
 

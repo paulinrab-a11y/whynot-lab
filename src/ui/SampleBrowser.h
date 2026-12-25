@@ -202,6 +202,7 @@ private:
     std::vector<juce::String> indexKeys;        // a chave de cada som no cache de BPM e tom (N7: nada de minúsculas a cada tecla)
     std::vector<std::optional<SoundInfo>> indexInfo;   // o que o cache já leu de cada som: o filtro só pergunta pelos outros (N8)
     std::vector<char> indexSettled;             // e se o cache já conferiu o som nesta sessão
+    int seenRereads = -1;                       // o rereadCount do cache da última consulta: mudou, pergunta tudo de novo
     int searchGeneration = 0;                   // a busca espera a digitação parar numa biblioteca grande
     std::vector<soundtags::Tags> indexTags;     // o tipo, o BPM e o tom de cada som do índice, pelo nome e pela pasta
     soundtags::Mask typeFilter = 0;             // 0 = qualquer tipo

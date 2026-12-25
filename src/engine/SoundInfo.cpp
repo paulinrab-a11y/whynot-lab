@@ -994,6 +994,9 @@ void SoundInfoCache::run()
 
             if (! fresh && ! cloud && ((int) known.size() < maxEntries || known.count (k) > 0))
             {
+                if (known.count (k) > 0)
+                    ++rereads;   // o som mudou no disco: o filtro do navegador pergunta tudo de novo
+
                 known[k] = info;
                 paths[k] = next.getFullPathName();
                 ++unsaved;

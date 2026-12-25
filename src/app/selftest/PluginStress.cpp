@@ -793,8 +793,14 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         ctx.data.getChildFile ("plugins.xml").copyFileTo (data.getChildFile ("plugins.xml"));
         ctx.data.getChildFile ("plugins.xml").copyFileTo (quiet.getChildFile ("plugins.xml"));
 
-        app.run ("project.new");
-        const auto track = app.run ("channel.addSynth").value["mixerTrack"].toString();
+        // o projeto de demonstração, com o plugin no Bell, que toca: num canal sem notas o render não chegava ao processBlock
+        app.run ("project.open", args ({ { "path", ctx.demoProject.getFullPathName() } }));
+        juce::String track;
+
+        for (auto& m : model.get().mixer)
+            if (m.name == "Bell")
+                track = m.id;
+
         app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
         const auto project = folder.getChildFile ("Cai no som.wnl");
         app.run ("project.save", args ({ { "path", project.getFullPathName() } }));

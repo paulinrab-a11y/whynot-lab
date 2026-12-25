@@ -1317,6 +1317,9 @@ void ProjectLibrary::loadCombos()
 
     for (const auto& entry : juce::RangedDirectoryIterator (comboFolder(), false, "*.wnlcombo"))
     {
+        if (isWriteLeftover (entry.getFile()))   // (25/12) sobra de uma gravação interrompida: não é um combo
+            continue;
+
         const auto v = juce::JSON::parse (entry.getFile());
 
         if (! v.isObject() || v.getProperty ("format", {}).toString() != "whynot-combo")
@@ -1554,7 +1557,7 @@ juce::File ProjectLibrary::resolve (const ComboItem& item) const
     {
         const auto f = entry.getFile();
 
-        if (stackKey (f) == key && entry.getModificationTime() > bestTime)
+        if (stackKey (f) == key && entry.getModificationTime() > bestTime && ! isWriteLeftover (f))
         {
             best = f;
             bestTime = entry.getModificationTime();

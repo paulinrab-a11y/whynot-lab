@@ -7,6 +7,7 @@
 #include "../../common/FileWrite.h"
 #include "../../model/WnlFormat.h"
 #include "../../engine/UserMix.h"
+#include "../../library/ProjectIndex.h"
 #include "../../library/SoundTags.h"
 #include "../../record/RecordEngine.h"
 
@@ -406,6 +407,65 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         const auto fine = writeTextChecked (f, oldText);
         rep.check (fine.wasOk() && f.loadFileAsString() == oldText && leftovers() == 0, "sem problema: grava e não deixa sobra"_t);
         f.deleteFile();
+    }
+
+    //--------------------------------------------------------------------------
+    rep.section ("Sobra \"(gravando ...)\" de uma gravação interrompida: fora das listas, nunca apagada sozinha"_t);
+    {
+        rep.check (isWriteLeftover (folder.getChildFile ("Beat (gravando 0a1b2c3d).wnl"))
+                       && isWriteLeftover (folder.getChildFile ("Beat (gravando 0a1b2c3d)2.wnlcombo"))
+                       && ! isWriteLeftover (folder.getChildFile ("Beat (gravando).wnl"))
+                       && ! isWriteLeftover (folder.getChildFile ("Beat (gravando xyz).wnl"))
+                       && ! isWriteLeftover (folder.getChildFile ("Beat.wnl")),
+                   "o nome da sobra é reconhecido, e só ele"_t);
+
+        const auto root = folder.getChildFile ("sobras");
+        root.deleteRecursively();
+        const auto dir = root.getChildFile ("Beat");
+        dir.createDirectory();
+        app.run ("project.new");
+        const auto beat = dir.getChildFile ("Beat.wnl");
+        app.run ("project.save", args ({ { "path", beat.getFullPathName() } }));
+        const auto hourAgo = juce::Time::getCurrentTime() - juce::RelativeTime::hours (1);
+
+        // inteira e velha: o trabalho mais novo de um salvar que não chegou a trocar
+        const auto whole = dir.getChildFile ("Beat (gravando 0a1b2c3d).wnl");
+        beat.copyFileTo (whole);
+        whole.setLastModificationTime (hourAgo);
+        // pela metade e velha: não é uma cópia inteira, mas também não se apaga sozinha
+        const auto half = dir.getChildFile ("Meio (gravando 12345678).wnl");
+        half.replaceWithText (beat.loadFileAsString().substring (0, 200), false, false, nullptr);
+        half.setLastModificationTime (hourAgo);
+        // inteira e nova: pode ser a gravação de outra janela em andamento
+        const auto fresh = dir.getChildFile ("Nova (gravando 87654321).wnl");
+        beat.copyFileTo (fresh);
+
+        const auto listed = library::findProjects ({ root });
+        const auto names = [&listed] { juce::StringArray n; for (auto& f : listed) n.add (f.getFileName()); return n; }();
+        const auto recovered = dir.getChildFile ("Beat (recuperado).wnl");
+        rep.check (names.size() == 2 && names.contains ("Beat.wnl") && names.contains ("Beat (recuperado).wnl"),
+                   "a lista de projetos não mostra sobra; a inteira aparece como \"(recuperado)\" ["_t + names.joinIntoString (", ") + "]");
+        rep.check (recovered.existsAsFile() && ! whole.exists(), "a sobra inteira e velha virou \"(recuperado)\" ao lado do projeto"_t);
+        rep.check (half.existsAsFile() && fresh.existsAsFile(), "a pela metade e a nova ficam onde estão, nenhuma apagada"_t);
+
+        // cadeias de efeito: a sobra não vira uma cadeia na lista
+        const auto previousMix = usermix::presetsFile().getParentDirectory();
+        usermix::setDataFolder (root);
+        usermix::chainsFolder().createDirectory();
+        beat.copyFileTo (usermix::chainsFolder().getChildFile ("Voz.wnl"));
+        beat.copyFileTo (usermix::chainsFolder().getChildFile ("Voz (gravando 0a1b2c3d).wnl"));
+        const auto chains = usermix::chainNames();
+        usermix::setDataFolder (previousMix);
+        rep.check (chains.size() == 1 && chains[0] == "Voz", "a lista de cadeias não mostra a sobra ["_t + chains.joinIntoString (", ") + "]");
+        root.deleteRecursively();
+
+        // atalhos: a falha ao gravar avisa (era calada)
+        notices.clear();
+        stopWritingAtForTest = 0;
+        app.shortcutsChanged();
+        stopWritingAtForTest = -1;
+        const bool warnedKeys = std::any_of (notices.begin(), notices.end(), [] (auto& n) { return n.second && n.first.contains ("atalhos"_t); });
+        rep.check (app.getKeyMap().getFile() != juce::File() && warnedKeys, "atalhos que não gravam: o erro aparece"_t);
     }
 
     //--------------------------------------------------------------------------

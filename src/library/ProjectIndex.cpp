@@ -36,6 +36,14 @@ namespace
                 if (depth > 1 && ! entry.isHidden() && ! skipFolder (f))
                     collect (f, depth - 1, seen, out);
             }
+            else if (f.hasFileExtension ("wnl") && isWriteLeftover (f))
+            {
+                // (25/12) sobra de um salvar interrompido: inteira, vira "(recuperado)" ao lado e entra na lista
+                const auto kept = recoverWriteLeftover (f, [] (const juce::File& x) { Project p; return wnl::load (x, p).wasOk(); });
+
+                if (kept != juce::File() && seen.insert (kept.getFullPathName().toLowerCase()).second)
+                    out.add (kept);
+            }
             else if (f.hasFileExtension ("wnl") && seen.insert (f.getFullPathName().toLowerCase()).second)
             {
                 out.add (f);

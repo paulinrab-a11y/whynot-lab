@@ -105,6 +105,38 @@ inline CheckedWrite writeTextChecked (const juce::File& file, const juce::String
     return writeFileChecked (file, text.toRawUTF8(), text.getNumBytesAsUTF8(), insistMs, keepTemp);
 }
 
+/** (25/12) A sobra de uma gravação interrompida (queda de energia, app morto entre gravar e trocar):
+    "<nome> (gravando XXXXXXXX).<ext>", com um número no fim se o nome já existia. As listas do app não a mostram. */
+inline bool isWriteLeftover (const juce::File& f)
+{
+    const auto name = f.getFileNameWithoutExtension();
+    const auto at = name.lastIndexOf (" (gravando ");
+
+    if (at < 0)
+        return false;
+
+    const auto tail = name.substring (at + 11);   // "XXXXXXXX)" e talvez dígitos
+    return tail.length() >= 9 && tail.substring (0, 8).containsOnly ("0123456789abcdefABCDEF") && tail[8] == ')'
+        && tail.substring (9).containsOnly ("0123456789");
+}
+
+/** (25/12) Uma sobra inteira (isComplete diz) pode ser a única cópia do trabalho mais novo: a gravação terminou e a
+    troca não chegou a acontecer. Ela vai para o lado do arquivo como "<nome> (recuperado).<ext>", que as listas mostram.
+    Só se for mais velha que minAge (mais nova, pode ser a gravação de outra janela em andamento). A que não está
+    inteira fica onde está, escondida das listas: nunca se apaga sozinha. Devolve o recuperado, ou File(). */
+inline juce::File recoverWriteLeftover (const juce::File& leftover, const std::function<bool (const juce::File&)>& isComplete,
+                                        juce::RelativeTime minAge = juce::RelativeTime::minutes (10))
+{
+    if (! isWriteLeftover (leftover) || juce::Time::getCurrentTime() - leftover.getLastModificationTime() < minAge
+        || ! isComplete (leftover))
+        return {};
+
+    const auto name = leftover.getFileNameWithoutExtension();
+    const auto kept = leftover.getSiblingFile (name.substring (0, name.lastIndexOf (" (gravando ")) + " (recuperado)"
+                                               + leftover.getFileExtension()).getNonexistentSibling (false);
+    return leftover.moveFileTo (kept) ? kept : juce::File();
+}
+
 /** (31/12) Grava o texto inteiro no arquivo, sem deixar o que já estava lá: pela gravação conferida e, se a troca
     falhar, no próprio arquivo. A troca falha quando outro programa está com o arquivo aberto sem liberar a troca (o
     antivírus lendo, um editor): o JUCE tenta por 0,5 s e desiste calado, e o disco ficava com o texto velho.

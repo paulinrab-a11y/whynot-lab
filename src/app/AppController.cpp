@@ -3838,6 +3838,7 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
 
                         // guarda só os mais novos deste projeto
                         auto old = saved->getParentDirectory().findChildFiles (juce::File::findFiles, false, base + " - autosave *.wnl");
+                        old.removeIf ([] (const juce::File& f) { return isWriteLeftover (f); });   // (25/12) a sobra nunca sai no rodízio
                         std::sort (old.begin(), old.end(), [] (const juce::File& x, const juce::File& y) { return x.getFileName() > y.getFileName(); });
 
                         for (int i = keep; i < old.size(); ++i)
@@ -3930,7 +3931,10 @@ juce::File AppController::autosaveBrowseFolder() const
 
 void AppController::shortcutsChanged()
 {
-    keys.save();
+    // (25/12) a falha ao gravar os atalhos era calada: a pessoa só descobria ao reabrir o app
+    if (keys.getFile() != juce::File() && ! keys.save())
+        notice ("Não consegui gravar os atalhos em "_t + keys.getFile().getFullPathName()
+                + ". Eles valem até fechar o app; confira o espaço no disco e salve de novo."_t, true);
 
     if (onShortcutsChanged)
         onShortcutsChanged();

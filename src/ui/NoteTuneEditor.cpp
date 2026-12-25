@@ -738,10 +738,20 @@ void NoteTuneEditor::paint (juce::Graphics& g)
 
     // as notas, em retângulos inteiros com o canto cortado em 1 px (24/12): o retângulo redondo (um caminho cheio e
     // dois contornos por nota) custava ~35 µs cada, 2,3 ms com 67 notas arrastadas
-    // cada nota é uma lista de retângulos preenchida de uma vez: com a tela em 125% ou 150% as bordas caem no meio do
-    // pixel, e as peças pintadas uma a uma deixariam uma emenda fina entre o miolo e as laterais
-    const auto fillPieces = [&g] (std::initializer_list<juce::Rectangle<int>> pieces)
+    // com a tela em 125% ou 150% as bordas caem no meio do pixel, e as peças pintadas uma a uma deixariam uma emenda fina
+    // entre o miolo e as laterais: lá a nota é uma lista de retângulos preenchida de uma vez. Em 100% as peças emendam
+    // no pixel inteiro, e uma a uma vão pelo caminho rápido (a lista custava ~0,9 ms no arrasto das 67)
+    const bool scaled = std::abs (g.getInternalContext().getPhysicalPixelScaleFactor() - 1.0f) > 1.0e-3f;
+    const auto fillPieces = [&g, scaled] (std::initializer_list<juce::Rectangle<int>> pieces)
     {
+        if (! scaled)
+        {
+            for (auto& piece : pieces)
+                g.fillRect (piece);
+
+            return;
+        }
+
         juce::RectangleList<float> list;
 
         for (auto& piece : pieces)

@@ -57,7 +57,8 @@ inline CheckedWrite writeFileChecked (const juce::File& file, const void* data, 
         }
     }   // o stream fecha aqui, antes da troca
 
-    if (false && ! wrote)   // PROVA: conferência da escrita desligada (como o replaceWithText de antes)
+    static volatile bool proofOn = false;   // PROVA: volatile, para o MSVC não ver código inalcançável
+    if (proofOn && ! wrote)   // PROVA: conferência da escrita desligada (como o replaceWithText de antes)
     {
         temp.deleteFile();
         result.outcome = CheckedWrite::writeFailed;

@@ -31,6 +31,9 @@ namespace
         return v[v.size() / 2];
     }
 
+    /** Compassos por raia: 50 (2000 blocos); WNL_ARRASTO_COMPASSOS muda, para ver se um custo cresce com os blocos. */
+    int barsPerLane()   { return juce::jlimit (1, 50, juce::SystemStats::getEnvironmentVariable ("WNL_ARRASTO_COMPASSOS", "50").getIntValue()); }
+
     /** 64 canais, 4 padrões com passos em todos, notas em 8 canais, 40 raias com 50 blocos cada (2000) e efeitos em 8 trilhas. */
     bool buildDragProject (SelfTestContext& ctx)
     {
@@ -88,7 +91,7 @@ namespace
                 return false;
 
         for (int track = 1; track <= 40; ++track)
-            for (int bar = 0; bar < 50; ++bar)
+            for (int bar = 0; bar < barsPerLane(); ++bar)
                 app.run ("playlist.addItem", args ({ { "kind", "pattern" }, { "ref", patterns[(track + bar) % patterns.size()] },
                                                      { "track", track }, { "start", bar * ticksPerBar4 } }));
 
@@ -126,7 +129,7 @@ void runDragPathSelfTest (SelfTestContext& ctx)
     pump (50);
     const auto& p = model.get();
 
-    rep.check (built && p.channels.size() >= 64 && p.playlistItems.size() >= 2000,
+    rep.check (built && p.channels.size() >= 64 && (int) p.playlistItems.size() >= 40 * barsPerLane(),
                juce::String ((int) p.channels.size()) + " canais, "_t + juce::String ((int) p.playlistItems.size()) + " blocos, "
                    + juce::String ((int) p.mixer.size()) + " trilhas de mixer; montado em " + ms (nowMs() - t0));
 
@@ -158,8 +161,9 @@ void runDragPathSelfTest (SelfTestContext& ctx)
         else if (panTrack.isEmpty())     panTrack = m.id;
     }
 
-    const auto itemId = p.playlistItems[1000].id;
-    const int itemStart = p.playlistItems[1000].start;
+    const auto& middle = p.playlistItems[p.playlistItems.size() / 2];
+    const auto itemId = middle.id;
+    const int itemStart = middle.start;
     juce::String noteChannel;
     int noteId = -1;
 

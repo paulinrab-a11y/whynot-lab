@@ -369,6 +369,76 @@ void runAudioOffUiSelfTest (SelfTestContext& ctx)
                        "mudar o BPM durante o consolidar: os blocos ficam, o WAV não entra nem fica no disco"_t);
         }
 
+        // 4.6) (segunda revisão, 25/12) o consolidar acaba enquanto outro projeto é lido: o abrir não é recusado por
+        // "mexeu", e o consolidado do projeto de antes é descartado com aviso
+        {
+            app.run ("project.new");
+            const auto other = folder.getChildFile ("outro-revisao.wnl");
+            Project empty = model.get();
+            const bool saved = wnl::save (empty, other, false).wasOk();
+            lastNotice.clear();
+            const auto pending = app.run ("audio.consolidate", args ({ { "items", threePieces() }, { "background", true } }));
+            app.delaySavesForTest (5000);   // a leitura fica na fila até o render acabar
+            bool called = false, renderedFirst = false;
+            juce::Result opened = juce::Result::ok();
+            app.openProjectInBackground (other, [&] (const juce::Result& r) { opened = r; called = true; renderedFirst = ! app.isRenderingRange(); });
+            waitFor ([&] { return called; }, 60000);
+            waitFor ([&] { return lastNotice.contains ("descartado"); }, 5000);
+            rep.check (saved && pending.ok && called && renderedFirst && opened.wasOk() && model.get().playlistItems.empty()
+                           && lastNotice.contains ("descartado") && ! juce::File (pending.value["path"].toString()).existsAsFile(),
+                       "o consolidar acaba durante a leitura de outro projeto: abre ("_t + (opened.wasOk() ? "ok" : opened.getErrorMessage())
+                           + "), o consolidado cai com aviso: \"" + lastNotice + "\"");
+        }
+
+        // 4.7) a leitura falha (arquivo que não existe): o consolidado entra depois dela
+        {
+            app.run ("project.new");
+            const auto pending = app.run ("audio.consolidate", args ({ { "items", threePieces() }, { "background", true } }));
+            app.delaySavesForTest (3000);
+            bool called = false;
+            juce::Result opened = juce::Result::ok();
+            app.openProjectInBackground (folder.getChildFile ("nao existe.wnl"), [&] (const juce::Result& r) { opened = r; called = true; });
+            waitFor ([&] { return called; }, 60000);
+            rep.check (pending.ok && called && opened.failed() && waitFor ([&] { return consolidated(); }, 60000)
+                           && model.get().playlistItems.size() == 1,
+                       "a leitura de outro projeto falha: o consolidado entra depois dela ("_t
+                           + juce::String ((int) model.get().playlistItems.size()) + " bloco)");
+        }
+
+        // 4.8) o render cancelado não apaga o WAV com som que outro app pôs no mesmo nome; os renders de esperar a
+        // resposta (exportar pela IA, medir a mix) não rodam junto com o de fundo
+        {
+            app.run ("project.new");
+            const auto pending = app.run ("audio.consolidate", args ({ { "items", threePieces() }, { "background", true } }));
+            const juce::File target (pending.value["path"].toString());
+            const bool reserved = target.existsAsFile();
+            const auto exportTo = folder.getChildFile ("junto.wav");
+            const bool exportRefused = app.exportWav (exportTo, 1, true).failed() && ! exportTo.existsAsFile();
+            juce::AudioBuffer<float> mix;
+            double rate = 0.0;
+            const bool mixRefused = ! app.renderMix (model.get(), true, mix, rate);
+            wav.copyFileTo (target);   // a outra janela terminou o dela neste nome
+            app.run ("audio.cancelBackground");
+            waitFor ([&] { return ! app.isRenderingRange(); }, 30000);
+            pump (300);
+            rep.check (pending.ok && reserved && exportRefused && mixRefused && target.existsAsFile() && target.getSize() > 0 && ! consolidated(),
+                       "cancelar o consolidar: o WAV de outro app no mesmo nome fica; exportar e medir a mix esperam o de fundo"_t);
+            target.deleteFile();
+        }
+
+        // 4.9) soltar, cancelar durante a análise e soltar o mesmo arquivo: o bloco novo recebe o andamento
+        {
+            app.run ("project.new");
+            const auto again = freshBeat();
+            double addMs = 0.0;
+            dropBeat (app, again, addMs);
+            app.run ("audio.cancelBackground");
+            dropBeat (app, again, addMs);
+            rep.check (waitFor ([&] { return tempoFound (model.get().bpm); }, 30000) && model.get().playlistItems.size() == 2,
+                       "soltar, cancelar e soltar o mesmo beat: o segundo bloco leva o projeto ao andamento dele ("_t
+                           + juce::String (model.get().bpm, 2) + " BPM)");
+        }
+
         app.onNotice = keepNotice;
     }
 

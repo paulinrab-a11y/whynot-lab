@@ -1431,6 +1431,95 @@ namespace
 
         juce::Image canvas (juce::Image::ARGB, editor.getWidth(), editor.getHeight(), true, juce::SoftwareImageType());
         auto paint = [&] { juce::Graphics g (canvas); editor.paintEntireComponent (g, true); };
+
+        // o canto redondo de antes nas notas grandes (25/12): o pixel junto ao canto fica com a cor do fundo da linha,
+        // não com a da nota (o corte de 1 px pintava ali)
+        {
+            paint();
+            const auto b = editor.noteBounds (count / 2);
+            const int x = juce::roundToInt (b.getX()), y = juce::roundToInt (b.getY());
+            const auto near = [] (juce::Colour p, juce::Colour q)
+            {
+                return std::abs (p.getRed() - q.getRed()) + std::abs (p.getGreen() - q.getGreen()) + std::abs (p.getBlue() - q.getBlue()) < 24;
+            };
+            const auto bg = canvas.getPixelAt (x - 3, y + 1), at = canvas.getPixelAt (x, y + 1), edge = canvas.getPixelAt (x + 8, y);
+            rep.check (b.getHeight() > 12.0f && near (at, bg) && ! near (edge, bg),
+                       "as notas grandes com o canto redondo: altura "_t + juce::String (b.getHeight(), 1) + " px, junto ao canto "
+                           + at.toDisplayString (false) + " (fundo " + bg.toDisplayString (false) + ", borda " + edge.toDisplayString (false) + ")");
+
+            // a 125% não pode haver emenda dentro da nota: a linha de cima, do canto direito até o meio, é toda da mesma cor
+            {
+                const auto shot = editor.createComponentSnapshot (editor.getLocalBounds(), true, 1.25f);
+                auto wide = b;   // a mais larga à vista: a do meio pode ser curta
+
+                for (int i = 0; i < count; ++i)
+                    if (const auto c = editor.noteBounds (i); c.getWidth() > wide.getWidth() && editor.getLocalBounds().toFloat().contains (c))
+                        wide = c;
+
+                // a linha de cima por dentro, de um canto ao outro: as emendas ficam a 5 px de cada ponta
+                const int left = juce::roundToInt (wide.getX()), right = juce::roundToInt (wide.getRight());
+                const int row = juce::roundToInt ((wide.getY() + 3.0f) * 1.25f);
+                const auto ref = shot.getPixelAt (juce::roundToInt (wide.getCentreX() * 1.25f), row);
+                int odd = 0;
+
+                for (int px = juce::roundToInt ((float) (left + 2) * 1.25f); px <= juce::roundToInt ((float) (right - 3) * 1.25f); ++px)
+                    odd += near (shot.getPixelAt (px, row), ref) ? 0 : 1;
+
+                rep.check (wide.getWidth() > 16.0f && wide.getHeight() > 12.0f && odd == 0, "as notas grandes a 125% sem emenda no canto: "_t + juce::String (odd)
+                                                                                    + " pixels fora da cor da nota (nota de " + juce::String (wide.getWidth(), 0) + " px)");
+            }
+
+            // o contorno fantasma (a nota movida, alfa 0,6): o canto com a mesma força das linhas retas. O drawImageAt
+            // multiplica pela opacidade da cor atual, e o canto já vem com o alfa dele: saía a 0,36
+            {
+                int pick = -1;
+
+                for (int i = 0; i < count; ++i)
+                    if (const auto c = editor.noteBounds (i); c.getWidth() > 16.0f && c.getHeight() > 12.0f && editor.getLocalBounds().toFloat().contains (c)
+                                                              && (pick < 0 || c.getWidth() > editor.noteBounds (pick).getWidth()))
+                        pick = i;
+
+                if (pick >= 0)
+                {
+                    const auto was = editor.noteBounds (pick);
+                    editor.selectNotes ({ pick });
+                    const bool moved = editor.moveSelected (4.0f, false);
+                    paint();
+                    const int gx = juce::roundToInt (was.getX()), gy = juce::roundToInt (was.getY());
+                    const int gw = juce::roundToInt (was.getRight()) - gx, gh = juce::roundToInt (was.getBottom()) - gy;
+                    const auto line = canvas.getPixelAt (gx + 8, gy), corner = canvas.getPixelAt (gx + 4, gy), back = canvas.getPixelAt (gx - 3, gy + 1);
+
+                    // a régua: o mesmo contorno desenhado direto (drawRoundedRectangle), na mesma cor, sobre o fundo de
+                    // baixo do canto (o pixel da ponta, de fora do arco)
+                    juce::Image ruler (juce::Image::ARGB, gw, gh, false, juce::SoftwareImageType());
+                    {
+                        juce::Graphics r (ruler);
+                        r.fillAll (canvas.getPixelAt (gx, gy));
+                        r.setColour (theme::colour::textFaint.withAlpha (0.6f));
+                        r.drawRoundedRectangle (juce::Rectangle<float> (0.0f, 0.0f, (float) gw, (float) gh).reduced (0.5f), theme::metric::radiusSmall, 1.0f);
+                    }
+                    const auto want = ruler.getPixelAt (4, 0);
+                    const auto close = [] (juce::Colour p, juce::Colour q)
+                    {
+                        return std::abs (p.getRed() - q.getRed()) <= 2 && std::abs (p.getGreen() - q.getGreen()) <= 2 && std::abs (p.getBlue() - q.getBlue()) <= 2;
+                    };
+
+                    if (moved)
+                        app.run ("edit.undo");
+
+                    editor.selectNotes ({});
+                    paint();
+                    rep.check (moved && ! near (line, back) && close (corner, want),
+                               "o contorno da nota movida tem o canto igual ao drawRoundedRectangle (2 níveis por canal): canto "_t
+                                   + corner.toDisplayString (false) + ", régua " + want.toDisplayString (false) + ", linha " + line.toDisplayString (false)
+                                   + ", fundo " + back.toDisplayString (false));
+                }
+                else
+                {
+                    rep.check (false, "o contorno da nota movida: nenhuma nota grande à vista"_t);
+                }
+            }
+        }
         auto mouseAt = [&editor] (juce::Point<float> p, int mods = 0)
         {
             const auto now = juce::Time::getCurrentTime();

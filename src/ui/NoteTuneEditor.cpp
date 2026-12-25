@@ -736,8 +736,8 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     g.saveState();
     g.reduceClipRegion (grid);
 
-    // as notas, em retângulos inteiros com o canto cortado em 1 px (24/12): o retângulo redondo (um caminho cheio e
-    // dois contornos por nota) custava ~35 µs cada, 2,3 ms com 67 notas arrastadas
+    // as notas, em retângulos inteiros (24/12): o retângulo redondo (um caminho cheio e dois contornos por nota) custava
+    // ~35 µs cada, 2,3 ms com 67 notas arrastadas
     // com a tela em 125% ou 150% as bordas caem no meio do pixel, e as peças pintadas uma a uma deixariam uma emenda fina
     // entre o miolo e as laterais: lá a nota é uma lista de retângulos preenchida de uma vez. Em 100% as peças emendam
     // no pixel inteiro, e uma a uma vão pelo caminho rápido (a lista custava ~0,9 ms no arrasto das 67)
@@ -760,20 +760,80 @@ void NoteTuneEditor::paint (juce::Graphics& g)
 
         g.fillRectList (list);
     };
-    const auto fillNote = [&g, &fillPieces] (juce::Rectangle<int> r)
+    // o canto redondo de antes (raio metric::radiusSmall) volta nas notas com altura e largura para ele aparecer: os quatro
+    // cantos são imagens de 5x5 já na cor (cheio e contorno), feitas uma vez por cor e coladas no pixel inteiro; o resto
+    // são retângulos inteiros. O caminho redondo por nota custava ~35 µs, e a máscara pintada com a cor do momento
+    // (drawImageAt com o pincel) recorta a região inteira a cada canto: mais caro ainda. Nas notas pequenas fica o corte
+    const int cr = (int) metric::radiusSmall;
+    using CornerSet = std::array<juce::Image, 4>;
+    // cheio e contorno juntos num canto só: quatro imagens por nota em vez de oito
+    const auto cornersFor = [cr] (juce::Colour fill, juce::Colour edge) -> const CornerSet&
     {
-        if (r.getWidth() < 3 || r.getHeight() < 3)
-            return g.fillRect (r);
+        static std::map<std::pair<juce::uint32, juce::uint32>, CornerSet> made;   // umas poucas cores do tema
+        auto& set = made[{ fill.getARGB(), edge.getARGB() }];
 
-        fillPieces ({ r.reduced (1, 0), { r.getX(), r.getY() + 1, 1, r.getHeight() - 2 }, { r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2 } });
+        if (set[0].isNull())
+        {
+            const int side = 2 * cr + 2;
+            juce::Image whole (juce::Image::ARGB, side, side, true, juce::SoftwareImageType());
+            {
+                juce::Graphics w (whole);
+                const juce::Rectangle<float> area (0.0f, 0.0f, (float) side, (float) side);
+                w.setColour (fill);
+                w.fillRoundedRectangle (area, metric::radiusSmall);
+                w.setColour (edge);
+                w.drawRoundedRectangle (area.reduced (0.5f), metric::radiusSmall, 1.0f);
+            }
+            const juce::Rectangle<int> at[] = { { 0, 0, cr, cr }, { side - cr, 0, cr, cr }, { 0, side - cr, cr, cr }, { side - cr, side - cr, cr, cr } };
+
+            for (int k = 0; k < 4; ++k)
+                set[(size_t) k] = whole.getClippedImage (at[k]).createCopy();
+        }
+
+        return set;
     };
-    const auto outlineNote = [&g, &fillPieces] (juce::Rectangle<int> r)
+    const auto putCorners = [&g, cr] (juce::Rectangle<int> r, const CornerSet& set)
+    {
+        g.drawImageAt (set[0], r.getX(), r.getY());
+        g.drawImageAt (set[1], r.getRight() - cr, r.getY());
+        g.drawImageAt (set[2], r.getX(), r.getBottom() - cr);
+        g.drawImageAt (set[3], r.getRight() - cr, r.getBottom() - cr);
+    };
+    // shortcut: canto redondo só a 100%; a 125/150% a borda da imagem do canto e a das peças caem em meio pixel e a
+    // emenda aparece (linha escura em L). Para ter lá também: pintar as peças e os cantos alinhados ao pixel físico
+    const bool exactPixels = std::abs (g.getInternalContext().getPhysicalPixelScaleFactor() - 1.0f) <= 1.0e-3f;
+    const auto rounded = [cr, exactPixels] (juce::Rectangle<int> r) { return exactPixels && r.getWidth() > 2 * cr && r.getHeight() > 2 * cr; };
+
+    // a nota: o miolo na cor de dentro (transparente: só o contorno) e a borda de 1 px na cor de fora
+    const auto drawNote = [&g, &fillPieces, &putCorners, &cornersFor, &rounded, cr] (juce::Rectangle<int> r, juce::Colour fill, juce::Colour edge)
     {
         if (r.getWidth() < 3 || r.getHeight() < 3)
+        {
+            g.setColour (edge);
             return g.fillRect (r);
+        }
 
-        fillPieces ({ { r.getX() + 1, r.getY(), r.getWidth() - 2, 1 }, { r.getX() + 1, r.getBottom() - 1, r.getWidth() - 2, 1 },
-                      { r.getX(), r.getY() + 1, 1, r.getHeight() - 2 }, { r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2 } });
+        const int k = rounded (r) ? cr : 1;
+
+        if (! fill.isTransparent())
+        {
+            g.setColour (fill);
+            if (k == 1)   // sem canto redondo: as mesmas peças da beta (o cheio vai até a borda e a borda pinta por cima)
+                fillPieces ({ r.reduced (1, 0), { r.getX(), r.getY() + 1, 1, r.getHeight() - 2 }, { r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2 } });
+            else
+                fillPieces ({ r.reduced (k, 1), { r.getX() + 1, r.getY() + k, k - 1, r.getHeight() - 2 * k },
+                              { r.getRight() - k, r.getY() + k, k - 1, r.getHeight() - 2 * k } });
+        }
+
+        g.setColour (edge);
+        fillPieces ({ { r.getX() + k, r.getY(), r.getWidth() - 2 * k, 1 }, { r.getX() + k, r.getBottom() - 1, r.getWidth() - 2 * k, 1 },
+                      { r.getX(), r.getY() + k, 1, r.getHeight() - 2 * k }, { r.getRight() - 1, r.getY() + k, 1, r.getHeight() - 2 * k } });
+
+        if (k != 1)
+        {
+            g.setOpacity (1.0f);   // o drawImageAt multiplica pela opacidade da cor atual: o canto já vem com o alfa dele
+            putCorners (r, cornersFor (fill, edge));
+        }
     };
 
     // as bordas arredondadas, e a largura da diferença: notas coladas emendam sem fresta nem sobra em qualquer zoom
@@ -797,15 +857,12 @@ void NoteTuneEditor::paint (juce::Graphics& g)
         if (std::abs (n.targetMidi() - n.sourceMidi) > 0.02f)
         {
             const auto was = r.withY (yFor (n.sourceMidi) - r.getHeight() * 0.5f);
-            g.setColour (colour::textFaint.withAlpha (0.6f));
-            outlineNote (snap (was));
+            drawNote (snap (was), juce::Colours::transparentBlack, colour::textFaint.withAlpha (0.6f));
         }
 
         const auto box = snap (r);
-        g.setColour (isSelected ? colour::signal : n.edited() ? colour::signalTint.withAlpha (0.55f) : colour::raisedHigh);
-        fillNote (box);
-        g.setColour (isSelected ? colour::signal : n.edited() ? colour::signal : (i == hoverNote ? colour::textDim : colour::floatingEdge));
-        outlineNote (box);
+        drawNote (box, isSelected ? colour::signal : n.edited() ? colour::signalTint.withAlpha (0.55f) : colour::raisedHigh,
+                  isSelected ? colour::signal : n.edited() ? colour::signal : (i == hoverNote ? colour::textDim : colour::floatingEdge));
 
     }
 

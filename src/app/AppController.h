@@ -106,6 +106,8 @@ public:
     /** Desiste do abrir em andamento (fechar o app, "Salvar como"): a volta não troca o projeto e mostra `reason`. */
     void cancelOpening (const juce::String& reason);
     void throwInNextOpenForTest() noexcept   { throwInNextRead = true; }
+    /** Na fila só há a leitura de um abrir (nada de salvar): a espera do fechar diz "abrindo", não "salvando". */
+    bool isOnlyOpening() const;
 
     /** Há salvamento, autosave ou leitura de projeto na fila do disco. */
     bool isSaving() const;
@@ -462,6 +464,10 @@ private:
     // abrir fora da tela (N5): o que a leitura deixa pronto para a troca na tela, e o número do pedido mais novo
     juce::String openCancelReason;   // o motivo do cancelOpening, para a volta do abrir mostrar
     bool throwInNextRead = false;     // autoteste: a próxima leitura lança
+    int readsOutstanding = 0;         // leituras de abrir na fila, ainda sem volta (o autosave de rotina espera)
+    std::set<std::string> restlessPlugins;   // plugins cujo estado muda sozinho (LFO, hora): a volta do abrir não conta
+    bool skipRestlessPlugins = false;
+    void findRestlessPlugins();
     struct OpenedFile { juce::Result result = juce::Result::ok(); Project loaded; wnl::LoadReport report; };
     juce::Result applyOpenedProject (const juce::File&, OpenedFile&);
     std::uint64_t openRequest = 0;

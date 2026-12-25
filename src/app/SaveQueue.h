@@ -56,6 +56,9 @@ public:
         volta: se entrou um salvar depois da leitura, a troca não acontece, para a volta dele não cair no projeto novo. */
     std::uint64_t added() const noexcept   { return addCount; }
 
+    /** Quantos trabalhos já tiveram a volta entregue (ou sem volta, terminaram). added() - delivered() = ainda na fila. */
+    std::uint64_t delivered() const noexcept   { return deliveredCount; }
+
     /** Roda `f` sem contar as mudanças que ele fizer no modelo (a volta do salvar troca os caminhos dos samples:
         não é edição da pessoa, e o salvar seguinte na fila não pode achar que o projeto mudou). */
     template <typename F>
@@ -79,7 +82,7 @@ private:
     void projectChanged (const ProjectModel&) override   { if (! quiet) ++editCount; }
 
     ProjectModel& model;
-    std::uint64_t editCount = 0, addCount = 0;
+    std::uint64_t editCount = 0, addCount = 0, deliveredCount = 0;
     bool quiet = false;
 
     juce::CriticalSection lock;

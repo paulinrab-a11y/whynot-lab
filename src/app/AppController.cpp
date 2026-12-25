@@ -1444,12 +1444,19 @@ void AppController::openProjectInBackground (const juce::File& file, std::functi
 
     const auto request = ++openRequest;
     openCancelReason.clear();
+
+    // o knob girado antes do pedido (com o seletor aberto) entra agora, antes de contar; um segundo olhar acha os
+    // plugins que mudam sozinhos (LFO, hora), que a volta não conta como "mexeu"
+    capturePluginStates();
+    findRestlessPlugins();
+
     const auto editsAtRequest = saveQueue->edits();
     auto opened = std::make_shared<OpenedFile>();
     const bool throwNow = std::exchange (throwInNextRead, false);
     const auto addsAtRequest = saveQueue->added() + 1;   // contando esta leitura: o que entrar depois volta depois da troca
 
     // a leitura e a caça de samples (o pesado, N5) na fila do disco; a troca volta para a tela, na ordem da fila
+    ++readsOutstanding;
     saveQueue->add ([file, kit = getKitFolder(), opened, throwNow]
                     {
                         if (throwNow)
@@ -1460,11 +1467,17 @@ void AppController::openProjectInBackground (const juce::File& file, std::functi
                     },
                     [this, file, opened, request, editsAtRequest, addsAtRequest, done] (const juce::Result& read)
                     {
+                        --readsOutstanding;
+
                         // Regra (revisão da #250): o modelo nunca troca com volta de salvar, autosave ou gravação
                         // pendente. Um salvar do projeto de antes que voltasse depois da troca faria model.file = A
                         // com o projeto B na tela, e o Ctrl+S seguinte gravaria B por cima de A.
                         if (request == openRequest)
-                            capturePluginStates();   // knob girado na janela durante a leitura conta como edição
+                        {
+                            skipRestlessPlugins = true;   // knob girado na janela durante a leitura conta como edição
+                            capturePluginStates();
+                            skipRestlessPlugins = false;
+                        }
 
                         const auto fail = [] (const char* text) { return juce::Result::fail (juce::String::fromUTF8 (text)); };
                         const auto result = request != openRequest
@@ -1486,6 +1499,11 @@ void AppController::openProjectInBackground (const juce::File& file, std::functi
                         if (done)
                             done (result);
                     });
+}
+
+bool AppController::isOnlyOpening() const
+{
+    return readsOutstanding > 0 && saveQueue->added() - saveQueue->delivered() == (std::uint64_t) readsOutstanding;
 }
 
 void AppController::cancelOpening (const juce::String& reason)
@@ -1851,6 +1869,18 @@ namespace
     }
 }
 
+void AppController::findRestlessPlugins()
+{
+    // logo depois de um capturePluginStates(): o que já difere do modelo mudou sozinho
+    restlessPlugins.clear();
+
+    forEachLiveVst3 (model.data(), *projector, [this] (const std::string& key, te::Plugin& plugin, PluginRef& ref)
+    {
+        if (const auto state = plugin_host::readState (plugin); state.isNotEmpty() && state != ref.state)
+            restlessPlugins.insert (key);
+    });
+}
+
 bool AppController::capturePluginStates (bool onlyDirty)
 {
     // onlyDirty (o autosave periódico): lê só os plugins que podem ter mudado desde a última leitura, pelo mesmo
@@ -1871,6 +1901,9 @@ bool AppController::capturePluginStates (bool onlyDirty)
 
         if (onlyDirty && ! dirtyPlugins.shouldCapture (key, showing, ref.state.isEmpty()))
             return;
+
+        if (skipRestlessPlugins && restlessPlugins.count (key) > 0)
+            return;   // muda sozinho: a diferença não é ajuste de ninguém
 
         const auto state = plugin_host::readState (plugin);
 
@@ -3274,6 +3307,11 @@ juce::File AppController::autosaveNow()
 
 juce::File AppController::serviceAutosave (bool background)
 {
+    // (revisão da #250) com um abrir lendo, o autosave de rotina espera: entrar na fila recusaria a troca com um aviso
+    // que não é verdade. Sem o tick o prazo não anda; a primeira chamada depois da volta grava.
+    if (readsOutstanding > 0)
+        return {};
+
     autosave::Busy busy;
     busy.gesture = registry.isInGesture();
     busy.recording = recording != nullptr && recording->isRecording();

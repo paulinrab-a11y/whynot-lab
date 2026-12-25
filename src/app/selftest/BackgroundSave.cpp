@@ -489,20 +489,36 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
                        "abrir B e project.save da IA no meio: não troca, o A gravado no A, B intacto"_t);
         }
 
-        // 2. autosave do A disparado durante a leitura: não troca, e o autosave é do A
+        // 2 (e ajuste 3 da segunda leitura). Autosave de rotina durante a leitura: espera, a troca acontece, e o
+        // autosave volta a contar depois (antes entrava na fila e recusava a troca com um aviso falso)
         if (openA())
         {
             setStep (chA, 12, true);
-            app.delaySavesForTest (200);
-            auto r = juce::Result::ok();
-            app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
-            app.makeAutosaveDue();
-            const auto autosave = app.serviceAutosave (true);
-            app.waitForSaves();
-            rep.check (r.failed() && model.file == a && autosave.existsAsFile() && autosave.getFileName().startsWith ("AbrirA")
-                           && stepInFile (autosave, chA, 12),
-                       "autosave do A durante a leitura do B: não troca, e o autosave é do A com a edição"_t);
             app.run ("project.save");
+            app.delaySavesForTest (200);
+            auto r = juce::Result::fail ("nada");
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+            rep.check (app.isSaving() && ! app.isOnlyOpening(), "com um salvar na fila, a espera do fechar diz \"salvando\""_t);
+            app.makeAutosaveDue();
+            const auto during = app.serviceAutosave (true);
+            app.waitForSaves();
+            rep.check (during == juce::File() && r.wasOk() && model.file == b,
+                       "autosave de rotina durante a leitura: espera, e o abrir troca sem aviso falso"_t);
+            setStep (model.get().channels.front().id, 13, true);
+            const auto after = app.serviceAutosave (true);   // sem makeAutosaveDue: o prazo ficou vencido
+            app.waitForSaves();
+            rep.check (after.existsAsFile() && after.getFileName().startsWith ("AbrirB"),
+                       "depois da troca o autosave volta a contar e grava o projeto novo"_t);
+            app.run ("project.save");   // B com o passo 13: o B de antes volta no openA do próximo caso
+        }
+
+        // ajuste 1: só a leitura na fila: a espera do fechar diz "abrindo", não "salvando"
+        if (openA())
+        {
+            app.openProjectInBackground (b, {});
+            rep.check (app.isOnlyOpening(), "só a leitura na fila: a espera não diz que está gravando"_t);
+            app.cancelOpening ("cancelado"_t);
+            app.waitForSaves();
         }
 
         // 3. gravação começada durante a leitura: não troca (a troca jogaria o take fora)
@@ -561,6 +577,19 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
                 app.waitForSaves();
                 rep.check (r.failed() && r.getErrorMessage().contains ("mexeu"_t) && model.file == a && model.dirty,
                            "knob do plugin girado durante a leitura do B: não troca, avisa, e fica o asterisco"_t);
+
+                // ajuste 2: knob girado antes do pedido (com o seletor de arquivo aberto) não recusa a abertura
+                app.run ("project.save");
+                app.getEngine().getUIBehaviour().createPluginWindow (*plugin->windowState);
+                for (auto* p : instance->getParameters())
+                    p->setValueNotifyingHost (p->getValue() < 0.5f ? 0.8f : 0.2f);
+
+                auto before = juce::Result::fail ("nada");
+                app.openProjectInBackground (b, [&] (const juce::Result& x) { before = x; });
+                app.waitForSaves();
+                rep.check (before.wasOk() && model.file == b,
+                           "knob girado antes do pedido de abrir: entra na conta antes, e o abrir troca"_t);
+                openA();
                 app.setPluginWindowFactory (nullptr);
                 app.run ("channel.remove", args ({ { "channel", channel } }));
                 app.run ("project.save");
@@ -579,6 +608,21 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
             app.waitForSaves();
             rep.check (r.failed() && model.file == a && model.get() == shownA,
                        "leitura que lança: erro, e o projeto aberto ficou igual"_t);
+        }
+
+        // ajuste 4: caixa aberta sobre o A (versão mais nova, template, limpar, importar MIDI) e respondida depois:
+        // a caixa chama cancelOpening, e a resposta (salvar) grava o A no A, não o B
+        if (openA())
+        {
+            setStep (chA, 14, true);
+            app.delaySavesForTest (200);
+            auto r = juce::Result::ok();
+            app.openProjectInBackground (b, [&] (const juce::Result& x) { r = x; });
+            app.cancelOpening ("A abertura foi cancelada: abra de novo."_t);   // o que askNewerAppSave e as outras caixas chamam
+            app.waitForSaves();
+            const bool answered = app.run ("project.save").ok;   // a resposta "Salvar por cima"
+            rep.check (answered && r.failed() && model.file == a && stepInFile (a, chA, 14) && b.loadFileAsString() == bBefore,
+                       "caixa sobre o A respondida depois da leitura do B: salva o A no A, e o B fica intacto"_t);
         }
 
         // 6 e 7. fechar a janela ou "Salvar como" durante a leitura: a tela chama cancelOpening, e a espera não troca

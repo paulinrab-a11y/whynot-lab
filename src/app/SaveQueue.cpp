@@ -121,8 +121,12 @@ void SaveQueue::handleAsyncUpdate()
     }
 
     for (auto& job : ready)
+    {
+        ++deliveredCount;
+
         if (job.done)
             job.done (job.result);
+    }
 }
 
 //==============================================================================

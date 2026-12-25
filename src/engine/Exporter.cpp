@@ -1,5 +1,6 @@
 #include "Exporter.h"
 #include "Projector.h"
+#include "PluginHost.h"
 #include "../common/FolderHints.h"
 
 namespace whynot
@@ -200,6 +201,13 @@ std::unique_ptr<RenderJob> RenderJob::prepare (te::Engine& engine, SampleCache& 
     job->projector->setAudition (settings.audition.bypassInserts, settings.audition.trimDb);
     job->projector->sync (project, projectFolder);
     job->length = job->projector->lengthSeconds();
+
+    // (25/12) plugin isolado que não abriu no Edit do render: a trilha sairia muda com "exportado com sucesso"
+    if (const auto notOpen = plugin_host::firstIsolatedNotOpen (*job->edit, catalog); notOpen.isNotEmpty())
+    {
+        error = juce::Result::fail ("O plugin "_t + notOpen + " não abriu no processo isolado: o export foi cancelado."_t);
+        return {};
+    }
 
     // Sem proxy para MP3, FLAC e OGG (ver Exporter.h): o clipe é lido direto do arquivo, e o render não
     // espera por um WAV que só um Timer da thread de mensagem começaria.

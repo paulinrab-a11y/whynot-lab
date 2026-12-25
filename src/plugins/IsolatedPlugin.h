@@ -5,6 +5,8 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <vector>
 
 namespace whynot
 {
@@ -46,6 +48,33 @@ public:
 
     /** Abre um processo novo com o último estado bom. */
     bool reload (juce::String& error);
+
+    /** (25/12) Como reload(), sem a tela esperar: o plugin abre numa thread, como no createLoading(). O Recarregar
+        da barra e da janela usam este. Abrindo ainda: não faz nada. */
+    void reloadInBackground();
+
+    /** (25/12) Não abriu (createLoading/reloadInBackground que falhou): o Projector tenta de novo depois de um scan. */
+    bool failedToOpen() const noexcept   { return openFailed; }
+
+    /** (25/12) Só o Edit que toca abre isolado sem esperar (o Projector do app liga isto enquanto monta). O render
+        e o congelamento montam com o plugin já aberto: sem isso o som dele saía em silêncio. */
+    struct OpenInBackground
+    {
+        OpenInBackground()  { ++depth(); }
+        ~OpenInBackground() { --depth(); }
+        static int& depth();
+    };
+
+    static bool opensInBackground()   { return OpenInBackground::depth() > 0; }
+
+    /** (25/12) Fechar o app: desiste das aberturas em andamento e espera as threads; os processos filhos morrem. */
+    static void stopAllLoading();
+
+    /** Só o autoteste: quantas aberturas em segundo plano ainda têm thread viva. */
+    static int loadingThreadsForTest();
+
+    /** Só o autoteste: quantos processos filhos deste app estão vivos (Windows; 0 nos outros). */
+    static int childProcessesForTest();
 
     /** Amostras somadas pelo isolamento (o bloco de atraso), sem a latência do próprio plugin. */
     int extraLatency() const noexcept   { return fifoLatency; }
@@ -144,6 +173,10 @@ private:
     bool adopt (std::unique_ptr<Link>, const juce::var& reply, juce::String& error);   // o plugin abriu: passa a tocar
     void finishLoading();               // createLoading(): o temporizador vê se o plugin já abriu
     struct LoadJob;
+    bool beginLoading (juce::String& error);   // o plugin abre numa thread; o temporizador termina (finishLoading)
+    void abandonLoading();
+    static std::mutex& jobsLock();
+    static std::vector<std::shared_ptr<LoadJob>>& jobs();   // toda thread de abertura viva: o app espera no fim
     void resetFifo();
     void fail (Health);
     void timerCallback() override;
@@ -154,6 +187,8 @@ private:
     double loadRate = 0;
     int loadBlock = 0;
     bool stateChangedWhileLoading = false;
+    bool editorWanted = false;   // pediram a janela enquanto abria: mostra quando abrir
+    bool openFailed = false;
 
     // thread de áudio: a de mensagem só pega a trava para trocar de processo ou de tamanho de bloco
     juce::SpinLock audioLock;

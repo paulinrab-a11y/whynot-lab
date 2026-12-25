@@ -10,6 +10,10 @@
 #include "../plugins/PluginCatalog.h"
 #include "../dsp/Master.h"
 #include "NanGuard.h"
+#include "PluginHost.h"
+#include "../plugins/IsolatedPlugin.h"
+
+#include <optional>
 
 #include <map>
 #include <set>
@@ -520,6 +524,13 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
 void Projector::sync (const Project& p, const juce::File& projectFolder, change::Mask what)
 {
     const juce::ScopedValueSetter<bool> applying (applyingParameters, true);   // gravar automação: não é a pessoa
+
+    // (25/12) Só o Edit que toca abre plugin isolado sem esperar; o render monta com ele já aberto
+    std::optional<IsolatedPluginInstance::OpenInBackground> background;
+
+    if (mode == Mode::followProject)
+        background.emplace();
+
     songMode = mode == Mode::song || (mode == Mode::followProject && p.songMode);
 
     lastSyncTimes.clear();
@@ -2395,7 +2406,8 @@ void Projector::syncFreeze (const Project& p)
 
         // samples-async: com sample ainda carregando, o render do congelamento gravaria silêncio. A trilha toca ao
         // vivo e entra na fila de congelar de novo: o isRefreezeDue() chama o sync até os samples chegarem.
-        if (pendingSampleLoads() > 0)
+        // (25/12) o mesmo com plugin isolado ainda abrindo (createLoading): o render congelaria o silêncio dele
+        if (pendingSampleLoads() > 0 || plugin_host::anyOpening (edit))
         {
             pendingFreezes[m.id] = { std::move (key), now };
 
@@ -2738,7 +2750,7 @@ void Projector::syncInsertList (MixerBinding& b, te::PluginList& list, const Mix
         const auto* ins = m.findInsert (it->id);
         const bool otherPlugin = ins != nullptr && ins->kind == "vst3"
                                   && (ins->plugin.identity() != it->identity
-                                      || (plugin_host::instanceOf (it->plugin.get()) == nullptr && it->triedVersion != catalogVersion));
+                                      || (! plugin_host::isOpen (it->plugin.get()) && it->triedVersion != catalogVersion));
 
         if (ins == nullptr || ins->kind != it->kind || ins->type != it->type || it->plugin == nullptr || otherPlugin)
         {

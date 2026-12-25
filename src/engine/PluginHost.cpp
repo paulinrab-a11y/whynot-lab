@@ -1,5 +1,6 @@
 #include "PluginHost.h"
 #include "../plugins/PluginCatalog.h"
+#include "../plugins/IsolatedPlugin.h"
 
 namespace whynot::plugin_host
 {
@@ -47,6 +48,53 @@ juce::AudioPluginInstance* instanceOf (te::Plugin* plugin)
     return nullptr;
 }
 
+bool isOpen (te::Plugin* plugin)
+{
+    auto* instance = instanceOf (plugin);
+    auto* isolated = dynamic_cast<IsolatedPluginInstance*> (instance);
+    return instance != nullptr && (isolated == nullptr || ! isolated->failedToOpen());
+}
+
+namespace
+{
+    template <typename Fn>
+    void forEachPlugin (te::Edit& edit, Fn&& fn)
+    {
+        for (auto* track : te::getAudioTracks (edit))
+            for (auto* plugin : track->pluginList)
+                fn (plugin);
+
+        for (auto* plugin : edit.getMasterPluginList())
+            fn (plugin);
+    }
+}
+
+bool anyOpening (te::Edit& edit)
+{
+    bool opening = false;
+    forEachPlugin (edit, [&] (te::Plugin* p)
+    {
+        if (auto* iso = dynamic_cast<IsolatedPluginInstance*> (instanceOf (p)))
+            opening = opening || iso->health() == IsolatedPluginInstance::Health::loading;
+    });
+    return opening;
+}
+
+juce::String firstIsolatedNotOpen (te::Edit& edit, const PluginCatalog* catalog)
+{
+    juce::String name;
+    forEachPlugin (edit, [&] (te::Plugin* p)
+    {
+        auto* ext = dynamic_cast<te::ExternalPlugin*> (p);
+        auto* iso = dynamic_cast<IsolatedPluginInstance*> (instanceOf (p));
+
+        if (name.isEmpty() && ext != nullptr && catalog != nullptr && catalog->isIsolated (ext->desc.fileOrIdentifier)
+            && (! isOpen (p) || (iso != nullptr && iso->health() == IsolatedPluginInstance::Health::loading)))
+            name = ext->desc.name;
+    });
+    return name;
+}
+
 juce::String readState (te::Plugin& plugin)
 {
     if (auto* ext = dynamic_cast<te::ExternalPlugin*> (&plugin); ext != nullptr && ext->getAudioPluginInstance() != nullptr)
@@ -60,7 +108,7 @@ juce::String readState (te::Plugin& plugin)
 
 juce::String problemFor (te::Plugin* plugin, const PluginRef& ref, const PluginCatalog* catalog)
 {
-    if (instanceOf (plugin) != nullptr)
+    if (isOpen (plugin))
         return {};
 
     auto* ext = dynamic_cast<te::ExternalPlugin*> (plugin);

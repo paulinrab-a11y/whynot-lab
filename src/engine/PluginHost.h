@@ -26,6 +26,16 @@ namespace plugin_host
     /** A instância carregada, ou nullptr (plugin ausente, bloqueado ou com erro). */
     juce::AudioPluginInstance* instanceOf (te::Plugin*);
 
+    /** (25/12) Tem instância e ela abriu: o plugin isolado que não abriu (createLoading que falhou) conta como sem
+        instância, para o Projector tentar de novo depois de um scan e a tela dizer por quê. */
+    bool isOpen (te::Plugin*);
+
+    /** (25/12) Algum plugin isolado deste Edit ainda está abrindo (o congelamento espera por ele). */
+    bool anyOpening (te::Edit&);
+
+    /** (25/12) O nome do primeiro plugin isolado do Edit que não abriu; vazio se todos abriram. */
+    juce::String firstIsolatedNotOpen (te::Edit&, const PluginCatalog*);
+
     /** Estado atual do plugin vivo, em base64; vazio se não carregou. */
     juce::String readState (te::Plugin&);
 

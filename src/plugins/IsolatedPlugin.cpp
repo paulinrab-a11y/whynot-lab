@@ -10,8 +10,10 @@
   #define NOMINMAX
  #endif
  #include <windows.h>
+ #include <tlhelp32.h>
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <condition_variable>
 #include <mutex>
@@ -168,6 +170,16 @@ struct IsolatedPluginInstance::Link final : public juce::ChildProcessCoordinator
             sendMessageToWorker (toBlock (message));
     }
 
+    /** (25/12) Quem espera resposta (a thread de abertura) desiste já, como se o filho tivesse caído. */
+    void abandon()
+    {
+        {
+            const std::lock_guard<std::mutex> l (lock);
+            lost = true;
+        }
+        replied.notify_all();
+    }
+
     bool processAlive() const   { return process == nullptr || WaitForSingleObject (process, 0) == WAIT_TIMEOUT; }
 
     void terminate()
@@ -233,12 +245,7 @@ namespace
             addAndMakeVisible (showButton);
             addAndMakeVisible (reloadButton);
             showButton.onClick = [this] { owner.showChildEditor(); };
-            reloadButton.onClick = [this]
-            {
-                juce::String error;
-                if (! owner.reload (error))
-                    text.setText (error, juce::dontSendNotification);
-            };
+            reloadButton.onClick = [this] { owner.reloadInBackground(); refresh(); };   // (25/12) sem a tela esperar
 
             setSize (440, 130);
             refresh();
@@ -264,7 +271,7 @@ namespace
                                     + "Latência extra: " + juce::String (extra) + " amostras (" + ms + " ms), compensada na mixagem."_t,
                           juce::dontSendNotification);
             showButton.setEnabled (problem.isEmpty());
-            reloadButton.setVisible (problem.isNotEmpty());
+            reloadButton.setVisible (problem.isNotEmpty() && owner.health() != IsolatedPluginInstance::Health::loading);
         }
 
         void resized() override
@@ -317,7 +324,63 @@ struct IsolatedPluginInstance::LoadJob
     juce::var reply;
     juce::String error;
     std::atomic<bool> done { false };
+    std::thread thread;   // jobs() guarda a tarefa até a thread acabar e ser esperada
 };
+
+std::mutex& IsolatedPluginInstance::jobsLock()
+{
+    static std::mutex m;
+    return m;
+}
+
+std::vector<std::shared_ptr<IsolatedPluginInstance::LoadJob>>& IsolatedPluginInstance::jobs()
+{
+    static std::vector<std::shared_ptr<LoadJob>> all;
+    return all;
+}
+
+void IsolatedPluginInstance::stopAllLoading()
+{
+    std::vector<std::shared_ptr<LoadJob>> all;
+    {
+        const std::lock_guard<std::mutex> l (jobsLock());
+        all.swap (jobs());
+    }
+
+    for (auto& job : all)
+    {
+        job->link->abandon();
+
+        if (job->thread.joinable())
+            job->thread.join();
+
+        job->link->killWorkerProcess();   // a instância pode ainda segurar a tarefa: o filho morre já
+    }
+}
+
+int IsolatedPluginInstance::childProcessesForTest()
+{
+    const auto snapshot = CreateToolhelp32Snapshot (TH32CS_SNAPPROCESS, 0);
+
+    if (snapshot == INVALID_HANDLE_VALUE)
+        return -1;
+
+    int n = 0;
+    PROCESSENTRY32W e {};
+    e.dwSize = sizeof (e);
+
+    for (BOOL ok = Process32FirstW (snapshot, &e); ok; ok = Process32NextW (snapshot, &e))
+        n += e.th32ParentProcessID == GetCurrentProcessId() ? 1 : 0;
+
+    CloseHandle (snapshot);
+    return n;
+}
+
+int IsolatedPluginInstance::loadingThreadsForTest()
+{
+    const std::lock_guard<std::mutex> l (jobsLock());
+    return (int) std::count_if (jobs().begin(), jobs().end(), [] (auto& j) { return ! j->done.load(); });
+}
 
 std::unique_ptr<IsolatedPluginInstance> IsolatedPluginInstance::createLoading (const juce::PluginDescription& d, double sampleRate,
                                                                                int block, juce::String& error)
@@ -327,33 +390,102 @@ std::unique_ptr<IsolatedPluginInstance> IsolatedPluginInstance::createLoading (c
     p->rate = sampleRate > 0.0 ? sampleRate : 48000.0;
     p->blockSize = juce::jlimit (16, maxBlock, block > 0 ? block : 512);
 
+    if (! p->beginLoading (error))
+        return {};
+
+    return p;
+}
+
+bool IsolatedPluginInstance::beginLoading (juce::String& error)
+{
     auto job = std::make_shared<LoadJob>();
     job->link = std::make_unique<Link>();
 
     if (! job->link->openShared())
     {
         error = "Não deu para criar a memória compartilhada do plugin isolado."_t;
-        return {};
+        return false;
     }
 
-    std::thread ([job, message = p->loadMessage (*job->link), exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile)]
     {
-        if (! job->link->launchWorkerProcess (exe, workerId, pingTimeoutMs))
-            job->error = "O processo do plugin isolado não abriu."_t;
-        else
-            job->reply = job->link->request (message, 30000);
+        const std::lock_guard<std::mutex> l (jobsLock());
 
-        job->done = true;
-    }).detach();
+        // as que já acabaram saem (a instância de cada uma pode ainda segurar a tarefa: a thread já foi esperada)
+        for (auto it = jobs().begin(); it != jobs().end();)
+        {
+            if ((*it)->done.load())
+            {
+                if ((*it)->thread.joinable())
+                    (*it)->thread.join();
 
-    p->loading = std::move (job);
-    p->loadRate = p->rate;
-    p->loadBlock = p->blockSize;
-    p->health_ = Health::loading;
-    p->fifoLatency = p->blockSize;   // o bloco do isolamento já se sabe; a latência do plugin chega quando ele abrir
-    p->setLatencySamples (p->fifoLatency);
-    p->startTimer (20);
-    return p;
+                it = jobs().erase (it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+
+        auto* raw = job.get();   // jobs() mantém a tarefa viva até esperar a thread
+        job->thread = std::thread ([raw, message = loadMessage (*job->link), exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile)]
+        {
+            if (! raw->link->launchWorkerProcess (exe, workerId, pingTimeoutMs))
+                raw->error = "O processo do plugin isolado não abriu."_t;
+            else
+                raw->reply = raw->link->request (message, 30000);
+
+            raw->done = true;
+        });
+
+        jobs().push_back (job);
+    }
+
+    loading = std::move (job);
+    loadRate = rate;
+    loadBlock = blockSize;
+    openFailed = false;
+    failureText.clear();
+    health_ = Health::loading;
+    fifoLatency = blockSize;   // o bloco do isolamento já se sabe; a latência do plugin chega quando ele abrir
+    setLatencySamples (fifoLatency + pluginLatency);
+    startTimer (20);
+    return true;
+}
+
+void IsolatedPluginInstance::abandonLoading()
+{
+    if (auto job = std::exchange (loading, nullptr))
+        job->link->abandon();   // a thread sai logo; jobs() a espera depois
+}
+
+void IsolatedPluginInstance::reloadInBackground()
+{
+    if (loading != nullptr)
+        return;   // já abrindo
+
+    {
+        const juce::SpinLock::ScopedLockType sl (audioLock);
+        running = false;
+    }
+
+    std::unique_ptr<Link> old;
+    {
+        const juce::SpinLock::ScopedLockType sl (audioLock);
+        old = std::move (link);
+    }
+    old.reset();   // o processo antigo já caiu ou foi parado (fail): fechar é rápido
+
+    juce::String error;
+
+    if (! beginLoading (error))
+    {
+        health_ = Health::crashed;
+        openFailed = true;
+        failureText = error;
+
+        if (onFailure)
+            onFailure (*this);
+    }
 }
 
 void IsolatedPluginInstance::finishLoading()
@@ -362,6 +494,16 @@ void IsolatedPluginInstance::finishLoading()
         return;   // ainda abrindo (a thread desiste sozinha: 30 s sem resposta)
 
     const auto job = std::move (loading);
+
+    {
+        const std::lock_guard<std::mutex> l (jobsLock());
+
+        if (job->thread.joinable())
+            job->thread.join();   // já acabou: volta na hora
+
+        std::erase (jobs(), job);
+    }
+
     juce::String error = job->error;
     const bool resized = loadRate != rate || loadBlock != blockSize;   // o motor preparou outro tamanho enquanto abria
 
@@ -373,11 +515,16 @@ void IsolatedPluginInstance::finishLoading()
         if (std::exchange (stateChangedWhileLoading, false))
             setStateInformation (lastState.getData(), (int) lastState.getSize());   // o projeto restaurou o estado enquanto abria
 
+        if (std::exchange (editorWanted, false))
+            showChildEditor();   // pediram a janela enquanto abria
+
         return;
     }
 
     stopTimer();
     health_ = Health::crashed;
+    openFailed = true;
+    editorWanted = false;
     failureText = error;
 
     if (onFailure)
@@ -394,6 +541,7 @@ IsolatedPluginInstance::~IsolatedPluginInstance()
 {
     liveInstances().erase (this);
     stopTimer();
+    abandonLoading();
     const juce::SpinLock::ScopedLockType sl (audioLock);
     running = false;
     link.reset();
@@ -466,6 +614,7 @@ bool IsolatedPluginInstance::adopt (std::unique_ptr<Link> next, const juce::var&
         failureText.clear();
     }
 
+    openFailed = false;
     setLatencySamples (fifoLatency + pluginLatency);
     startTimer (100);
     return true;
@@ -473,7 +622,7 @@ bool IsolatedPluginInstance::adopt (std::unique_ptr<Link> next, const juce::var&
 
 bool IsolatedPluginInstance::reload (juce::String& error)
 {
-    loading.reset();   // ainda abrindo (createLoading): este pedido manda mais
+    abandonLoading();   // ainda abrindo (createLoading): este pedido manda mais
 
     {
         const juce::SpinLock::ScopedLockType sl (audioLock);
@@ -823,7 +972,10 @@ juce::AudioProcessorEditor* IsolatedPluginInstance::createEditor()
 void IsolatedPluginInstance::showChildEditor()
 {
     if (link == nullptr || ! running.load())
+    {
+        editorWanted = loading != nullptr;   // (25/12) abrindo ainda: mostra quando abrir
         return;
+    }
 
     if (offscreenEditorForTest)
     {
@@ -837,6 +989,8 @@ void IsolatedPluginInstance::showChildEditor()
 
 void IsolatedPluginInstance::hideChildEditor()
 {
+    editorWanted = false;
+
     if (link != nullptr && running.load())
         link->post (object ({ { "cmd", "hideEditor" } }));
 }
@@ -1242,6 +1396,10 @@ void IsolatedPluginInstance::setStateInformation (const void*, int)             
 void IsolatedPluginInstance::showChildEditor()                                        {}
 void IsolatedPluginInstance::hideChildEditor()                                        {}
 void IsolatedPluginInstance::timerCallback()                                          {}
+void IsolatedPluginInstance::reloadInBackground()                                     {}
+void IsolatedPluginInstance::stopAllLoading()                                         {}
+int IsolatedPluginInstance::loadingThreadsForTest()                                   { return 0; }
+int IsolatedPluginInstance::childProcessesForTest()                                   { return 0; }
 
 std::unique_ptr<juce::ChildProcessWorker> startIsolatedPluginWorker (const juce::String&)
 {
@@ -1249,5 +1407,11 @@ std::unique_ptr<juce::ChildProcessWorker> startIsolatedPluginWorker (const juce:
 }
 
 #endif
+
+int& IsolatedPluginInstance::OpenInBackground::depth()
+{
+    thread_local int d = 0;   // por thread: o render pode montar noutra
+    return d;
+}
 
 } // namespace whynot

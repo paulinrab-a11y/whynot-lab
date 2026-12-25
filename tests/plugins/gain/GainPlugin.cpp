@@ -4,11 +4,13 @@
 // para sempre (autoteste do plugin isolado). Áudio de verdade nunca tem esses valores exatos.
 // Estresse (24/12), também só de propósito, por variáveis de ambiente lidas ao abrir (o estado do VST3 chega
 // embrulhado pelo host): WNL_TESTE_ABRIR_MS faz o plugin demorar isso para abrir; WNL_TESTE_NAN=1 faz a saída virar NaN e infinito
-// (o Tracktion já zera NaN depois de cada plugin, infinito não).
+// (o Tracktion já zera NaN depois de cada plugin, infinito não). WNL_TESTE_FALHAR_ABRIR=1 (25/12) fecha o processo
+// ao abrir: só com o plugin isolado, que é o processo filho que fecha.
 
 #include <JuceHeader.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <limits>
 #include <thread>
 
@@ -40,6 +42,9 @@ public:
             std::this_thread::sleep_for (std::chrono::milliseconds (juce::jmin (ms, 30000)));
 
         nanOut = juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_NAN", {}) == "1";
+
+        if (juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_FALHAR_ABRIR", {}) == "1")
+            std::_Exit (7);
     }
 
     const juce::String getName() const override   { return "WHYNOT Teste Ganho"; }

@@ -250,6 +250,8 @@ void runIsolatedSelfTest (SelfTestContext& ctx)
         if (reloadAction != nullptr)
             reloadAction();
 
+        // (25/12) o Recarregar abre sem a tela esperar: o plugin volta quando o processo novo abrir
+        pumpUntil ([&] { return inProject->health() != IsolatedPluginInstance::Health::loading; }, 30000);
         rep.check (inProject->health() == IsolatedPluginInstance::Health::running, "o Recarregar da barra volta o plugin"_t);
     }
 

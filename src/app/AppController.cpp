@@ -597,6 +597,7 @@ AppController::~AppController()
     soundInfos = nullptr;     // a leitura dos sons do navegador para, e o cache vai para o disco
     projectLibrary = nullptr;   // cancela a prévia renderizando e tira o deck da placa, antes do motor
     exportRunner = nullptr;   // cancela e espera o render em andamento, antes de o motor sair
+    IsolatedPluginInstance::stopAllLoading();   // (25/12) plugin isolado ainda abrindo: a thread sai e o processo dele morre
     deferredSync = nullptr;
     *alive = false;
     housekeeping = nullptr;
@@ -1580,7 +1581,9 @@ void AppController::installPluginLoader()
        #if JUCE_WINDOWS
         if (catalog->isIsolated (d.fileOrIdentifier))
         {
-            auto isolated = IsolatedPluginInstance::createLoading (d, rate, block, error);   // (24/12) sem esperar o plugin abrir
+            // (24/12) no Edit que toca, sem a tela esperar o plugin abrir; (25/12) no render, esperando: sem isso o som saía mudo
+            auto isolated = IsolatedPluginInstance::opensInBackground() ? IsolatedPluginInstance::createLoading (d, rate, block, error)
+                                                                        : IsolatedPluginInstance::create (d, rate, block, error);
 
             if (isolated != nullptr)
                 isolated->onFailure = [this] (IsolatedPluginInstance& p) { isolatedPluginFailed (p); };
@@ -1605,14 +1608,13 @@ void AppController::isolatedPluginFailed (IsolatedPluginInstance& p)
     auto* which = &p;
     auto reload = [this, which, serial = p.serialNumber()]
     {
-        juce::String error;
-
         if (! IsolatedPluginInstance::isAlive (which, serial))
             notice ("Esse plugin já saiu do projeto."_t, true);
-        else if (which->reload (error))
-            notice (which->getName() + " recarregado no processo isolado."_t);
         else
-            notice (error, true);
+        {
+            which->reloadInBackground();   // (25/12) sem a tela esperar; se não abrir, a barra avisa de novo
+            notice (which->getName() + " abrindo de novo no processo isolado."_t);
+        }
     };
 
     if (onPluginFailure)

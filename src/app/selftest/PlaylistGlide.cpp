@@ -503,6 +503,19 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         const int closer = blurred();
         rep.check (away == 0 && closer == 0, "com o zoom parado no meio, as imagens são iguais às notas uma a uma ("_t + juce::String (away) + " pixels diferentes ao afastar, "_t
                                                  + juce::String (closer) + " ao aproximar)"_t);
+        juce::StringArray stops;
+
+        for (const float way : { -1.0f, -1.0f, 1.0f, -1.0f, 1.0f, 1.0f, 1.0f, -1.0f })   // em cada parada, outros blocos cortados pela borda da tela
+        {
+            frames (60);
+            wheel (cut, way, ctrl);
+            live (4);
+            cut.mouseDown (mouseAt (cut, middle, middle, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier)));
+            frames (60);
+            stops.add (juce::String (blurred()));
+        }
+
+        rep.check (stops.joinIntoString ("").containsOnly ("0"), "parando o zoom em oito lugares, as imagens são iguais às notas uma a uma (pixels diferentes: "_t + stops.joinIntoString (", ") + ")");
 
         frames (60);
         cut.pictureLimit = cut.getPictureBytes() + 1;   // estoura ao refazer as primeiras, maiores

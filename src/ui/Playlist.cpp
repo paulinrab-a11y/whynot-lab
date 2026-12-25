@@ -2103,7 +2103,7 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
 
     {
         std::optional<juce::Graphics::ScopedSaveState> state;
-        auto clipToBody = [&] { state.emplace (g); g.reduceClipRegion (body.getIntersection (clip).toNearestInt()); };
+        auto clipToBody = [&] { state.emplace (g); g.reduceClipRegion (body.getIntersection (clip).toNearestIntEdges()); };   // pelas bordas: arredondar a largura à parte mudava a última coluna com o recorte
 
         if (b.audio)
             clipToBody();
@@ -2116,6 +2116,11 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
 
                 // o bloco cortado ou deslizado começa no meio do padrão (patternOffset)
                 const int offset = b.item.patternOffset;
+
+                const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+                const auto window = getTopLevelComponent()->getLocalPoint (this, juce::Point<float>());
+                // a borda no pixel inteiro, contada na tela: perto do meio de um pixel, a placa arredondava a imagem para um lado e o desenho direto para o outro
+                auto edge = [scale] (float at, float offset) { return std::ceil ((at + offset) * scale - 0.5f) / scale - offset; };
 
                 auto drawNotes = [&] (juce::Graphics& to, juce::Rectangle<float> dirty)
                 {
@@ -2151,9 +2156,8 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
 
                             if (x <= dirty.getRight() && x + w >= dirty.getX())
                             {
-                                // pela borda direita já arredondada: na imagem, que começa em outro x, ela cai no mesmo pixel
                                 const float y = body.getY() + m.y * body.getHeight(), h = juce::jmax (1.5f, m.h * body.getHeight() - 0.5f);
-                                marks.addWithoutMerging (juce::Rectangle<float>::leftTopRightBottom (x, y, x + w, y + h));
+                                marks.addWithoutMerging (juce::Rectangle<float>::leftTopRightBottom (edge (x, window.x), edge (y, window.y), edge (x + w, window.x), edge (y + h, window.y)));
                             }
                         }
                     }
@@ -2163,10 +2167,8 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
 
                 // Leva 53: as notas eram quase todo o quadro (32 mil retângulos com 340 blocos à vista). O miolo vira uma
                 // imagem, a mesma para os blocos iguais; no meio do zoom ela estica, e fica nítida de novo ao parar.
-                const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
                 // A imagem começa num pixel inteiro da tela: começando no meio de um, as notas borravam para os lados. Conta
                 // a partir da janela: a 125 %, a grade em y = 41 já começa no meio de um pixel.
-                const auto window = getTopLevelComponent()->getLocalPoint (this, juce::Point<float>());
                 auto wholePixel = [scale] (float at, float offset) { return std::floor ((at + offset) * scale) / scale - offset; };
                 const juce::Point<float> origin (wholePixel (body.getX(), window.x), wholePixel (body.getY(), window.y));
                 const int w = (int) std::ceil (body.getWidth() * scale) + 1, h = (int) std::ceil (body.getHeight() * scale) + 1;
@@ -2200,7 +2202,7 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                         {
                             juce::Graphics to (drawn);
                             to.addTransform (juce::AffineTransform::translation (-origin.x, -origin.y).scaled (scale));
-                            to.reduceClipRegion (body.toNearestInt());
+                            to.reduceClipRegion (body.toNearestIntEdges());
                             drawNotes (to, to.getClipBounds().toFloat());   // até o pixel inteiro, como direto: o body cortava a última coluna
                         }
                         pictureBytes -= pic.bytes();

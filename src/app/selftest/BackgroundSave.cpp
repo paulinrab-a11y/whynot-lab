@@ -361,8 +361,8 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
                    "Ctrl+S: o arquivo antigo saiu na troca e o projeto novo ficou ao lado, em \"Some (recuperado).wnl\""_t);
         rep.check (error.contains (kept.getFullPathName()) && model.dirty,
                    "o erro diz onde o projeto está e o asterisco fica ["_t + error + "]");
-        rep.check (folder.findChildFiles (juce::File::findFiles, false, "*(gravando)*").isEmpty(),
-                   "nenhum temporário \"(gravando)\" sobrou na pasta"_t);
+        rep.check (folder.findChildFiles (juce::File::findFiles, false, "*(gravando*").isEmpty(),
+                   "nenhum temporário \"(gravando ...)\" sobrou na pasta"_t);
         rep.check (app.run ("project.save").ok && stepInFile (f, ch, 3) && ! model.dirty,
                    "salvar de novo põe o projeto no lugar"_t);
 
@@ -375,12 +375,30 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
                    "salvar direto (autosave, modelo): o mesmo, num segundo \"recuperado\" ["_t + r.getErrorMessage() + "]");
 
         // o arquivo antigo no lugar (falha comum de troca): o temporário sai e nada de "recuperado" novo
+        rep.check (wnl::save (direct, f, false).wasOk(), "o arquivo volta com um salvar normal"_t);
         wnl::replaceForTest = [] (const juce::File&, const juce::File&) { return false; };
         const auto r2 = wnl::save (direct, f, false);
         wnl::replaceForTest = nullptr;
         rep.check (r2.failed() && recovered().size() == 2 && f.existsAsFile()
-                       && folder.findChildFiles (juce::File::findFiles, false, "*(gravando)*").isEmpty(),
+                       && folder.findChildFiles (juce::File::findFiles, false, "*(gravando*").isEmpty(),
                    "troca que falha com o antigo no lugar: ele fica, o temporário sai, nenhum \"recuperado\""_t);
+
+        // disco cheio no meio da gravação do temporário: nada vai para o lugar, o .wnl de antes fica byte a byte
+        juce::MemoryBlock before, after;   // o projeto aberto continua sendo o de f (o salvar direto gravou a mesma foto)
+        f.loadFileAsData (before);
+        setStep (ch, 11, true);
+        notices.clear();
+        wnl::stopWritingAtForTest = 100;
+        app.saveProjectInBackground();
+        app.waitForSaves();
+        wnl::stopWritingAtForTest = -1;
+        f.loadFileAsData (after);
+        const bool warned = std::any_of (notices.begin(), notices.end(), [] (auto& n) { return n.second; });
+        rep.check (after == before && model.dirty && warned,
+                   "disco cheio no meio: o projeto de antes fica byte a byte, o erro aparece e o asterisco fica"_t);
+        rep.check (folder.findChildFiles (juce::File::findFiles, false, "*(gravando*").isEmpty(),
+                   "disco cheio no meio: o temporário pela metade sai da pasta"_t);
+        rep.check (app.run ("project.save").ok && stepInFile (f, ch, 11) && ! model.dirty, "com espaço, salvar de novo grava"_t);
 
         for (auto& k : recovered())
             k.deleteFile();

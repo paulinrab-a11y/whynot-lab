@@ -3912,9 +3912,29 @@ juce::Result save (Project& p, const juce::File& file, bool collectSamples, cons
 
     // (25/12) Temporário com nome próprio, não o TemporaryFile do JUCE (que o apaga ao sair): o ReplaceFile sem cópia
     // pode falhar (erro 1176) depois de já ter tirado o arquivo antigo, e aí o temporário é o único projeto que sobra.
-    const auto temp = file.getSiblingFile (file.getFileNameWithoutExtension() + " (gravando).wnl").getNonexistentSibling (false);
+    // Um trecho aleatório no nome: duas janelas do app salvando o mesmo projeto não escolhem o mesmo temporário.
+    const auto temp = file.getSiblingFile (file.getFileNameWithoutExtension() + " (gravando " + juce::Uuid().toString().substring (0, 8)
+                                           + ").wnl").getNonexistentSibling (false);
 
-    if (! temp.replaceWithText (toJson (p), false, false, "\n"))
+    // (25/12) Grava pelo stream e confere tudo: o replaceWithText do JUCE ignora o erro da escrita (disco cheio) e só
+    // olha a troca, e um projeto pela metade tomava o lugar do bom, com o asterisco saindo.
+    bool wrote = false;
+    {
+        const auto json = toJson (p).replace ("\r\n", "\n");   // como o replaceWithText (..., "\\n") de antes: só LF
+        const auto* bytes = json.toRawUTF8();
+        const auto size = json.getNumBytesAsUTF8();
+        juce::FileOutputStream out (temp);
+
+        if (out.openedOk())
+        {
+            const bool cut = stopWritingAtForTest >= 0 && (size_t) stopWritingAtForTest < size;
+            wrote = out.write (bytes, cut ? (size_t) stopWritingAtForTest : size) && ! cut;
+            out.flush();
+            wrote = wrote && out.getStatus().wasOk();
+        }
+    }   // o stream fecha aqui, antes da troca
+
+    if (! wrote)
     {
         temp.deleteFile();
         return juce::Result::fail ("Não consegui gravar o projeto em "_t + folder.getFullPathName()

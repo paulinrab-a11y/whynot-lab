@@ -115,11 +115,14 @@ void normalise (Project&);
     referenciado onde está e sai no `report` (um .wnl de terceiros não leva documentos junto).
     A gravação é atômica: arquivo temporário e troca.
 */
+juce::Result save (Project&, const juce::File& file, bool collectSamples, const juce::File& previousFolder = {},
+                   SaveReport* report = nullptr, int insistMs = 0);   // insistMs: quanto insistir na troca se o arquivo estiver preso
+
 /** Só o autoteste: troca o "pôr o temporário no lugar do arquivo" (para simular o ReplaceFile que falha no meio). */
 inline std::function<bool (const juce::File& temp, const juce::File& target)> replaceForTest;
 
-juce::Result save (Project&, const juce::File& file, bool collectSamples, const juce::File& previousFolder = {},
-                   SaveReport* report = nullptr, int insistMs = 0);   // insistMs: quanto insistir na troca se o arquivo estiver preso
+/** Só o autoteste: com 0 ou mais, a gravação do temporário para nesse byte e falha (o disco cheio no meio). */
+inline int stopWritingAtForTest = -1;
 
 /** Antes de gravar por cima de um .wnl de esquema mais antigo, copia o original para
     `history/<nome> (esquema N).wnl` (uma vez por esquema): um app antigo não abre o convertido.

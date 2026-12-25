@@ -991,6 +991,48 @@ namespace
             MainComponent screen (app);
             host.addAndMakeVisible (screen);
             screen.setBounds (host.getLocalBounds());
+
+            // o que o app repinta de verdade: a tela fora da janela não tem peer, então um CachedComponentImage na
+            // janela anota as áreas que os repaint() dos filhos sobem até ela; só essas áreas são pintadas
+            struct DirtyRecorder : juce::CachedComponentImage
+            {
+                juce::RectangleList<int> dirty;
+                juce::Rectangle<int> whole;
+                void paint (juce::Graphics&) override {}
+                bool invalidateAll() override { dirty.add (whole); return true; }
+                bool invalidate (const juce::Rectangle<int>& r) override { dirty.add (r); return true; }
+                void releaseResources() override {}
+            };
+            auto* recorder = new DirtyRecorder();
+            recorder->whole = screen.getLocalBounds();
+            screen.setCachedComponentImage (recorder);   // a janela fica dona e apaga
+
+            // pinta a 150% só as áreas que o app sujou desde o último clear(); devolve a fração da janela
+            const auto paintDirty = [&]
+            {
+                auto dirty = recorder->dirty;
+                dirty.clipTo (screen.getLocalBounds());
+                juce::int64 area = 0;
+
+                for (auto r : dirty)
+                    area += (juce::int64) r.getWidth() * r.getHeight();
+
+                const int w = juce::roundToInt ((float) screen.getWidth() * scale), h = juce::roundToInt ((float) screen.getHeight() * scale);
+
+                if (canvas.getWidth() < w || canvas.getHeight() < h)
+                    canvas = juce::Image (juce::Image::ARGB, w, h, false, juce::SoftwareImageType());
+
+                if (! dirty.isEmpty())
+                {
+                    juce::Graphics g (canvas);
+                    g.addTransform (juce::AffineTransform::scale (scale));
+                    g.reduceClipRegion (dirty);
+                    screen.paintEntireComponent (g, true);
+                }
+
+                return (double) area / ((double) screen.getWidth() * screen.getHeight());
+            };
+            const auto pct = [] (double share) { return juce::String (juce::roundToInt (share * 100.0)) + "%"; };
             screen.flushPendingRefresh();
             pump (30);
             shot (screen);
@@ -1017,48 +1059,15 @@ namespace
             if (patterns.size() >= 2)
             {
                 const auto a = patterns[0].id, b = patterns[1].id;
-                // o que o app repinta de verdade: a tela fora da janela não tem peer, então um CachedComponentImage na
-                // janela anota as áreas que os repaint() dos filhos sobem até ela; só essas áreas são pintadas
-                struct DirtyRecorder : juce::CachedComponentImage
-                {
-                    juce::RectangleList<int> dirty;
-                    juce::Rectangle<int> whole;
-                    void paint (juce::Graphics&) override {}
-                    bool invalidateAll() override { dirty.add (whole); return true; }
-                    bool invalidate (const juce::Rectangle<int>& r) override { dirty.add (r); return true; }
-                    void releaseResources() override {}
-                };
-                auto* recorder = new DirtyRecorder();
-                recorder->whole = screen.getLocalBounds();
-                screen.setCachedComponentImage (recorder);   // a janela fica dona e apaga
                 double dirtyShare = 0;
                 add ("trocar de padrão (comando, telas e o que o app repinta)"_t, medianMs (5, [&] (int i)
                 {
                     recorder->dirty.clear();
                     app.run ("pattern.select", args ({ { "pattern", i % 2 == 0 ? b : a } }));
                     screen.flushPendingRefresh();
-                    auto dirty = recorder->dirty;
-                    dirty.clipTo (screen.getLocalBounds());
-                    juce::int64 area = 0;
-
-                    for (auto r : dirty)
-                        area += (juce::int64) r.getWidth() * r.getHeight();
-
-                    dirtyShare = (double) area / ((double) screen.getWidth() * screen.getHeight());
-                    const int w = juce::roundToInt ((float) screen.getWidth() * scale), h = juce::roundToInt ((float) screen.getHeight() * scale);
-
-                    if (canvas.getWidth() < w || canvas.getHeight() < h)
-                        canvas = juce::Image (juce::Image::ARGB, w, h, false, juce::SoftwareImageType());
-
-                    juce::Graphics g (canvas);
-                    g.addTransform (juce::AffineTransform::scale (scale));
-                    g.reduceClipRegion (dirty);
-
-                    if (! dirty.isEmpty())
-                        screen.paintEntireComponent (g, true);
+                    dirtyShare = paintDirty();
                 }), 50.0);
-                screen.setCachedComponentImage (nullptr);
-                rep.check (true, "trocar de padrão: o app repinta "_t + juce::String (juce::roundToInt (dirtyShare * 100.0)) + "% da janela");
+                rep.check (true, "trocar de padrão: o app repinta "_t + pct (dirtyShare) + " da janela");
 
                 // por etapa: o comando (com o que o projeto avisa na hora), as telas pendentes, a pintura, a fila de
                 // mensagens que sobra (o sync adiado do motor) e o sync inteiro do motor à parte
@@ -1131,6 +1140,71 @@ namespace
             }), 8.0);
             screen.setBounds (host.getLocalBounds());
 
+            // rolar a playlist na vertical e os medidores tocando: o que o app repinta por quadro, na janela inteira
+            {
+                screen.showView (View::playlist);
+                screen.flushPendingRefresh();
+                PlaylistGrid* grid = nullptr;
+                std::function<void (juce::Component&)> findGrid = [&] (juce::Component& c)
+                {
+                    for (auto* child : c.getChildren())
+                    {
+                        if (auto* g = dynamic_cast<PlaylistGrid*> (child))
+                            grid = g;
+
+                        findGrid (*child);
+                    }
+                };
+                findGrid (screen);
+
+                if (grid != nullptr)
+                {
+                    const juce::Point<float> middle ((float) grid->getWidth() * 0.5f, (float) grid->getHeight() * 0.5f);
+                    const auto now = juce::Time::getCurrentTime();
+                    const juce::MouseEvent e { juce::Desktop::getInstance().getMainMouseSource(), middle, juce::ModifierKeys(),
+                                               juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                               juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX,
+                                               juce::MouseInputSource::defaultTiltY, grid, grid, now, middle, now, 0, false };
+                    double share = 0;
+                    add ("rolar a playlist na vertical (um passo da rodinha, o que o app repinta)"_t, medianMs (9, [&] (int i)
+                    {
+                        recorder->dirty.clear();
+                        juce::MouseWheelDetails w {};
+                        w.deltaY = i % 2 == 0 ? -0.14f : 0.14f;
+                        grid->mouseWheelMove (e, w);
+                        share = paintDirty();
+                    }), 8.0);
+                    rep.check (true, "rolar a playlist: o app repinta "_t + pct (share) + " da janela por passo");
+                }
+
+                if (app.onTogglePanel)
+                    app.onTogglePanel ("mixer");
+
+                screen.flushPendingRefresh();
+                app.run ("transport.play", args ({}));
+                pump (100);
+                double share = 0;
+                std::vector<double> frameMs;
+
+                for (int i = 0; i < 12; ++i)   // a espera de 16 ms (os timers da agulha e dos medidores) fica fora da conta
+                {
+                    recorder->dirty.clear();
+                    pump (16);
+                    const double t0 = juce::Time::getMillisecondCounterHiRes();
+                    share = paintDirty();
+                    frameMs.push_back (juce::Time::getMillisecondCounterHiRes() - t0);
+                }
+
+                std::sort (frameMs.begin(), frameMs.end());
+                add ("tocando, com o mixer aberto (pintar o que agulha e medidores sujam num quadro)"_t, frameMs[frameMs.size() / 2], 8.0);
+                app.run ("transport.stop", args ({}));
+
+                if (app.onTogglePanel)
+                    app.onTogglePanel ("mixer");
+
+                rep.check (true, "tocando: o app repinta "_t + pct (share) + " da janela por quadro");
+            }
+
             // a divisória só aparece com o mixer aberto embaixo da tela de cima
             if (app.onTogglePanel)
                 app.onTogglePanel ("mixer");
@@ -1179,6 +1253,7 @@ namespace
             if (app.onTogglePanel)
                 app.onTogglePanel ("mixer");   // o mixer volta como estava
 
+            screen.setCachedComponentImage (nullptr);
             host.removeChildComponent (&screen);
         }
 

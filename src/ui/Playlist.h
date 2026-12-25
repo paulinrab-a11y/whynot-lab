@@ -11,6 +11,7 @@
 #include "../model/Project.h"
 
 #include <map>
+#include <optional>
 #include <set>
 
 namespace whynot
@@ -318,6 +319,8 @@ private:
     Tool tool = Tool::draw;
     juce::Rectangle<float> rubberBand;
     juce::Range<int> timeSelection;
+    // o projeto da última pintura (fluidez, 25/12): trocar só o padrão atual não muda nada da grade, só a barra
+    std::optional<Project> drawnFrom;
     int timeAnchor = 0;
     bool muteTarget = false;
     int sliceTick = 0;

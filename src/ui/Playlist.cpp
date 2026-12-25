@@ -147,6 +147,19 @@ PlaylistGrid::~PlaylistGrid()
 
 void PlaylistGrid::refresh (const Project& p)
 {
+    // o que a grade desenha vem do projeto e destes campos; trocar só o padrão atual (o pincel, que vai na barra)
+    // não muda nada disso. Na dúvida repinta: um arraste em curso, ou qualquer outra diferença
+    bool sameDrawing = false;
+
+    if (drawnFrom.has_value() && drag == Drag::none)
+    {
+        const auto keep = drawnFrom->currentPattern;
+        drawnFrom->currentPattern = p.currentPattern;
+        sameDrawing = *drawnFrom == p;
+        drawnFrom->currentPattern = keep;
+    }
+
+    const auto before = std::make_tuple (timeSelection, brushKind, brushRef, brushName, brushChannel, selectedItem, selection, openGroups, scrollY, scrollTicks);
     bpm = p.bpm;
     punchOn = p.punchOn;
     punchIn = p.punchIn;
@@ -362,7 +375,10 @@ void PlaylistGrid::refresh (const Project& p)
 
     clampScroll();
     updateScrollBars();
-    repaint();
+    drawnFrom = p;
+
+    if (! sameDrawing || before != std::make_tuple (timeSelection, brushKind, brushRef, brushName, brushChannel, selectedItem, selection, openGroups, scrollY, scrollTicks))
+        repaint();
 }
 
 PlaylistGrid::Preview PlaylistGrid::buildPreview (const Project& p, const Pattern& pat, const juce::String& onlyChannel) const

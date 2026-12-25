@@ -1613,9 +1613,19 @@ juce::Result AppController::queueSave (const juce::File& requested, bool backgro
     if (target == juce::File())
         return juce::Result::fail ("Escolha onde salvar o projeto.");
 
-    // nome reservado, caminho longo demais, pasta sem permissão ou .wnl só de leitura: o motivo, em português
-    if (auto writable = checkWritableTarget (target, true); writable.failed())
-        return writable;
+    // nome reservado, caminho longo demais, pasta sem permissão ou .wnl só de leitura: o motivo, em português.
+    // (25/12) Com uma gravação do mesmo arquivo na fila, a sonda da checagem (abrir o .wnl para escrever) cruzava
+    // com a troca dela: recusava este Ctrl+S na hora, ou prendia o arquivo no meio da troca. Aí só o "só leitura"
+    // recusa na hora; o resto decide a fila, que insiste.
+    const auto path = target.getFullPathName();
+    const bool sameQueued = savesQueuedTo.count (path) > 0;
+
+    if (sameQueued && target.existsAsFile() && ! target.hasWriteAccess())
+        return juce::Result::fail ("O arquivo "_t + path + " está marcado como só leitura (ou sem permissão)."_t);
+
+    if (! sameQueued)
+        if (auto writable = checkWritableTarget (target, true); writable.failed())
+            return writable;
 
     // a foto: o projeto e o estado dos plugins como estão agora, no Ctrl+S (os plugins só se leem na tela)
     capturePluginStates();
@@ -1631,12 +1641,18 @@ juce::Result AppController::queueSave (const juce::File& requested, bool backgro
     pluginsTouched = false;   // mexer num plugin depois da foto volta a marcar
     auto outcome = std::make_shared<juce::Result> (juce::Result::ok());
 
-    saveQueue->add ([copy, target, previousFolder, report]
+    ++savesQueuedTo[path];
+
+    // em segundo plano (Ctrl+S) a troca insiste até 2,5 s com o arquivo preso (antes dos 3 s do "Ainda salvando"); a sincrona, não
+    saveQueue->add ([copy, target, previousFolder, report, insistMs = background ? 2500 : 0]
                     {
-                        return wnl::save (*copy, target, true, previousFolder, report.get());
+                        return wnl::save (*copy, target, true, previousFolder, report.get(), insistMs);
                     },
-                    [this, copy, before, target, report, editsAtPhoto, background, outcome] (const juce::Result& result)
+                    [this, copy, before, target, report, editsAtPhoto, background, outcome, path] (const juce::Result& result)
                     {
+                        if (--savesQueuedTo[path] <= 0)
+                            savesQueuedTo.erase (path);
+
                         *outcome = result;
 
                         if (result.failed())

@@ -3816,7 +3816,7 @@ juce::File keepOlderSchema (const juce::File& file, juce::String* error)
     return file.copyFileTo (backup) ? backup : failed (backup);
 }
 
-juce::Result save (Project& p, const juce::File& file, bool collectSamples, const juce::File& previousFolder, SaveReport* report)
+juce::Result save (Project& p, const juce::File& file, bool collectSamples, const juce::File& previousFolder, SaveReport* report, int insistMs)
 {
     const auto folder = file.getParentDirectory();
 
@@ -3916,7 +3916,20 @@ juce::Result save (Project& p, const juce::File& file, bool collectSamples, cons
         return juce::Result::fail ("Não consegui gravar o projeto em "_t + folder.getFullPathName()
                                    + " (o disco pode estar cheio ou a pasta sem permissão)." + noPermissionHint (folder, "salve"));
 
-    if (! temp.overwriteTargetFileWithTemporary())
+    // (25/12) o JUCE tenta a troca 5 vezes em 0,5 s. Um antivírus ou indexador que abre o .wnl recém-gravado sem
+    // compartilhar a exclusão segura mais que isso às vezes: quem pede (o Ctrl+S em segundo plano) insiste até insistMs
+    // O prazo conta desde a primeira tentativa: com um só salvar na fila, o erro chega antes do "Ainda salvando" (3 s) do
+    // fechar; com dois ou mais empilhados, o "Ainda salvando" aparece antes (até 2,5 s por salvar).
+    const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) juce::jmax (0, insistMs);
+    bool replaced = temp.overwriteTargetFileWithTemporary();
+
+    for (; ! replaced && juce::Time::getMillisecondCounter() < deadline;)
+    {
+        juce::Thread::sleep (100);
+        replaced = temp.getFile().replaceFileIn (file);
+    }
+
+    if (! replaced)
         return juce::Result::fail ("Não consegui substituir "_t + file.getFullPathName()
                                    + ". Se ele estiver aberto em outro programa, feche e salve de novo." + noPermissionHint (folder, "salve"));
 

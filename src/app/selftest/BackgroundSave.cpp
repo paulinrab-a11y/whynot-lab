@@ -114,8 +114,8 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         setStep (channel, 9, true);
         notices.clear();
 
-        // arquivo que não aceita ser trocado: só leitura no Windows (um leitor aberto não basta, o JUCE copia por
-        // cima); fora dele, a troca é na pasta, então a pasta fica só leitura
+        // arquivo que não aceita ser trocado: só leitura no Windows (um leitor do JUCE abre com FILE_SHARE_DELETE e o
+        // ReplaceFile passa por cima dele); fora dele, a troca é na pasta, então a pasta fica só leitura
        #if JUCE_WINDOWS
         const auto locked = file;
        #else

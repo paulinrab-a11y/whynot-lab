@@ -306,8 +306,18 @@ void runLatencyAlignSelfTest (SelfTestContext& ctx)
             addInsert (mx, type);
             app.run ("channel.setFrozen", args ({ { "channel", kick }, { "on", false } }));
             app.run ("channel.setFrozen", args ({ { "channel", kick }, { "on", true } }));
-            const auto frozen = readWav (app.getProjector().freezeFileFor (mx));
-            const int at = frozen.valid ? onset (frozen.buffer, 0, 24000) : -1;
+            // o arquivo congelado é do formato próprio do Tracktion (.freeze), não WAV
+            const auto file = app.getProjector().freezeFileFor (mx);
+            int at = -1;
+
+            if (std::unique_ptr<juce::AudioFormatReader> reader (app.getEngine().getAudioFileFormatManager().getFrozenFileFormat()
+                                                                     ->createReaderFor (file.createInputStream().release(), true));
+                reader != nullptr && std::abs (reader->sampleRate - rate) < 1.0)
+            {
+                juce::AudioBuffer<float> frozen ((int) reader->numChannels, (int) juce::jmin<juce::int64> (24000, reader->lengthInSamples));
+                reader->read (&frozen, 0, frozen.getNumSamples(), 0, true, true);
+                at = onset (frozen, 0, frozen.getNumSamples());
+            }
             ok = ok && at >= 0 && at - kickRaw == 0;
             text << (text.isEmpty() ? "" : ", ") << "com " << type << " " << juce::String (at - kickRaw);
         }

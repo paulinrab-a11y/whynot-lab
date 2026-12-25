@@ -214,6 +214,7 @@ private:
 
     View view = View::channelRack;
     bool showUpper = true, showMixer = true, showBrowser = false, showSounds = false;
+    bool firstPaintDone = false;   // (fluidez, 25/12) a primeira fecha a medida do tempo de abrir
     bool mixerAutoHidden = false;   // escondido para dar espaço ao piano roll/playlist em tela baixa
     int lastRackHeight = -1;
     juce::String selectedChannel;

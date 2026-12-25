@@ -1017,12 +1017,48 @@ namespace
             if (patterns.size() >= 2)
             {
                 const auto a = patterns[0].id, b = patterns[1].id;
-                add ("trocar de padrão (comando, telas e a janela pintada)"_t, medianMs (5, [&] (int i)
+                // o que o app repinta de verdade: a tela fora da janela não tem peer, então um CachedComponentImage na
+                // janela anota as áreas que os repaint() dos filhos sobem até ela; só essas áreas são pintadas
+                struct DirtyRecorder : juce::CachedComponentImage
                 {
+                    juce::RectangleList<int> dirty;
+                    juce::Rectangle<int> whole;
+                    void paint (juce::Graphics&) override {}
+                    bool invalidateAll() override { dirty.add (whole); return true; }
+                    bool invalidate (const juce::Rectangle<int>& r) override { dirty.add (r); return true; }
+                    void releaseResources() override {}
+                };
+                auto* recorder = new DirtyRecorder();
+                recorder->whole = screen.getLocalBounds();
+                screen.setCachedComponentImage (recorder);   // a janela fica dona e apaga
+                double dirtyShare = 0;
+                add ("trocar de padrão (comando, telas e o que o app repinta)"_t, medianMs (5, [&] (int i)
+                {
+                    recorder->dirty.clear();
                     app.run ("pattern.select", args ({ { "pattern", i % 2 == 0 ? b : a } }));
                     screen.flushPendingRefresh();
-                    shot (screen);
+                    auto dirty = recorder->dirty;
+                    dirty.clipTo (screen.getLocalBounds());
+                    juce::int64 area = 0;
+
+                    for (auto r : dirty)
+                        area += (juce::int64) r.getWidth() * r.getHeight();
+
+                    dirtyShare = (double) area / ((double) screen.getWidth() * screen.getHeight());
+                    const int w = juce::roundToInt ((float) screen.getWidth() * scale), h = juce::roundToInt ((float) screen.getHeight() * scale);
+
+                    if (canvas.getWidth() < w || canvas.getHeight() < h)
+                        canvas = juce::Image (juce::Image::ARGB, w, h, false, juce::SoftwareImageType());
+
+                    juce::Graphics g (canvas);
+                    g.addTransform (juce::AffineTransform::scale (scale));
+                    g.reduceClipRegion (dirty);
+
+                    if (! dirty.isEmpty())
+                        screen.paintEntireComponent (g, true);
                 }), 50.0);
+                screen.setCachedComponentImage (nullptr);
+                rep.check (true, "trocar de padrão: o app repinta "_t + juce::String (juce::roundToInt (dirtyShare * 100.0)) + "% da janela");
 
                 // por etapa: o comando (com o que o projeto avisa na hora), as telas pendentes, a pintura, a fila de
                 // mensagens que sobra (o sync adiado do motor) e o sync inteiro do motor à parte

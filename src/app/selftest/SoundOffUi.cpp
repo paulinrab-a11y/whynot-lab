@@ -3,6 +3,7 @@
 // num Ctrl+Z só, e que o soltar pelo rack já vai pelo fundo. Meta: 50 ms.
 
 #include "SelfTestKit.h"
+#include "../../common/ScreenWork.h"
 #include "../../ui/ChannelRack.h"
 #include "../../ui/NoteNames.h"
 #include "../../ui/Theme.h"
@@ -16,6 +17,15 @@ namespace whynot::selftest
 namespace
 {
     constexpr double screenBudgetMs = 50.0;
+
+    // (25/12) no Windows o relógio continua reprovando também (sem trabalho a volta é ~1 ms): pega o que a régua do
+    // trabalho do app não vê (timers, layout, trabalho fora da entrega). No Mac do CI a máquina sozinha passa de 80 ms,
+    // então lá o relógio só vai ao relatório.
+#if JUCE_WINDOWS
+    constexpr bool clockFails = true;
+#else
+    constexpr bool clockFails = false;
+#endif
 
     double nowMs()   { return juce::Time::getMillisecondCounterHiRes(); }
     juce::String ms (double v)   { return juce::String (v, 1) + " ms"; }
@@ -38,19 +48,45 @@ namespace
         return w != nullptr && w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
     }
 
-    bool waitFor (const std::function<bool()>& done, int timeoutMs, double& longest)
+    /** `longest` = a maior volta no relógio (com a máquina junto); `ours` = a maior soma, numa volta, do trabalho do
+        app na tela (screenwork, a mesma régua do kit). */
+    bool waitFor (const std::function<bool()>& done, int timeoutMs, double& longest, double* ours = nullptr)
     {
         const auto until = nowMs() + timeoutMs;
         longest = 0.0;
+        screenwork::take();
+
+        if (ours != nullptr)
+            *ours = 0.0;
 
         while (! done() && nowMs() < until)
         {
             const auto t0 = nowMs();
             juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
             longest = juce::jmax (longest, nowMs() - t0 - 10.0);
+            const auto work = screenwork::take();
+
+            if (ours != nullptr)
+                *ours = juce::jmax (*ours, work);
         }
 
         return done();
+    }
+
+    /** A referência do mesmo run: 50 voltas de 10 ms sem trabalho (a máquina sozinha). Vai ao relatório, não reprova. */
+    juce::String idleReference()
+    {
+        std::vector<double> v;
+
+        for (int i = 0; i < 50; ++i)
+        {
+            const auto t0 = nowMs();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            v.push_back (nowMs() - t0 - 10.0);
+        }
+
+        std::sort (v.begin(), v.end());
+        return "sem trabalho, 50 voltas: mediana "_t + ms (v[25]) + ", pior " + ms (v.back());
     }
 
     /** O que a análise decide no canal: nome, nota, papel (mono, one shot, ataque, corte). */
@@ -106,20 +142,24 @@ void runSoundOffUiSelfTest (SelfTestContext& ctx)
                               + (cents != 0 ? (cents > 0 ? " +" : " ") + juce::String (cents) + " cents" : juce::String());
 
     app.run ("project.new");
+    const auto idle = idleReference();
     t0 = nowMs();
     const auto pending = app.run ("channel.addSampler", args ({ { "path", b.getFullPathName() }, { "background", true } }));
     const double frozen = nowMs() - t0;
-    double longest = 0.0;
-    const bool arrived = waitFor ([&] { return model.get().channels.size() > before; }, 30000, longest);
+    double longest = 0.0, ours = 0.0;
+    const bool arrived = waitFor ([&] { return model.get().channels.size() > before; }, 30000, longest, &ours);
     app.onNotice = keepNotice;
     rep.check ((bool) sync.value["rootDetected"] && notice.contains (expectedNote),
                "o aviso do som lido no fundo traz a nota: \""_t + notice + "\"");
 
+    // (25/12) a régua do kit: os 50 ms valem para o trabalho do app em cada volta; o relógio vai ao relatório
     rep.lines.add ("  som avulso: tela parada do jeito antigo "_t + ms (syncMs) + "; em segundo plano " + ms (frozen)
-                   + " no comando e " + ms (longest) + " na maior espera");
+                   + " no comando e " + ms (ours) + " de trabalho do app na pior volta; no relógio " + ms (longest)
+                   + " na maior espera (referência " + idle + ")");
     rep.check (pending.ok && (bool) pending.value["pending"], "com background o comando volta na hora (pending)"_t);
-    rep.check (frozen < screenBudgetMs && longest < screenBudgetMs,
-               "em segundo plano a tela para menos de 50 ms ("_t + ms (juce::jmax (frozen, longest)) + "; do jeito antigo " + ms (syncMs) + ")");
+    rep.check (frozen < screenBudgetMs && ours < screenBudgetMs && (! clockFails || longest < screenBudgetMs),
+               "em segundo plano o app ocupa a tela menos de 50 ms por volta (comando "_t + ms (frozen) + ", pior volta " + ms (ours)
+                   + (clockFails ? ", relógio "_t + ms (longest) : juce::String()) + "; do jeito antigo " + ms (syncMs) + ")");
     rep.check (arrived && lastChannel (model.get()) == expected, "o canal entra igual ao do jeito antigo ("_t + lastChannel (model.get()) + ")");
     app.run ("edit.undo");
     rep.check (model.get().channels.size() == before, "um Ctrl+Z tira o canal que entrou"_t);
@@ -138,10 +178,18 @@ void runSoundOffUiSelfTest (SelfTestContext& ctx)
         t0 = nowMs();
         rack.filesDropped (juce::StringArray { c.getFullPathName() }, 600, 1990);   // embaixo de todos os canais
         const double dropMs = nowMs() - t0;
-        const bool dropped = waitFor ([&] { return model.get().channels.size() > before; }, 30000, longest);
+        double dropOurs = 0.0;
+        const bool dropped = waitFor ([&] { return model.get().channels.size() > before; }, 30000, longest, &dropOurs);
+        t0 = nowMs();
+        rack.createComponentSnapshot (rack.getLocalBounds());   // a pintura do rack com o canal novo
+        const double paintMs = nowMs() - t0;
 
-        rep.check (dropped && dropMs < screenBudgetMs && longest < screenBudgetMs && lastChannel (model.get()) == expected,
-                   "soltar o arquivo no rack: a tela para "_t + ms (juce::jmax (dropMs, longest)) + " (meta 50 ms) e o canal entra igual");
+        rep.lines.add ("  soltar o arquivo no rack: "_t + ms (dropMs) + " no soltar, " + ms (dropOurs) + " de trabalho do app na pior volta, pintar o rack "
+                       + ms (paintMs) + "; no relógio " + ms (longest) + " na maior espera");
+        rep.check (dropped && dropMs < screenBudgetMs && dropOurs < screenBudgetMs && paintMs < screenBudgetMs
+                       && (! clockFails || longest < screenBudgetMs) && lastChannel (model.get()) == expected,
+                   "soltar o arquivo no rack: o app ocupa a tela "_t + ms (juce::jmax (dropMs, dropOurs, paintMs))
+                       + (clockFails ? ", relógio "_t + ms (longest) : juce::String()) + " (meta 50 ms) e o canal entra igual");
 
         host.removeChildComponent (&rack);
         host.setLookAndFeel (nullptr);
@@ -191,13 +239,16 @@ void runSoundOffUiSelfTest (SelfTestContext& ctx)
         const auto swap = app.run ("channel.setSample", args ({ { "channel", id }, { "path", e.getFullPathName() }, { "background", true } }));
         const double swapFrozen = nowMs() - t0;
         const auto ePath = e.getFullPathName().replaceCharacter ('\\', '/');
-        const bool swapped = waitFor ([&] { return channelOf() != nullptr && channelOf()->samplePath == ePath; }, 30000, longest);
+        double swapOurs = 0.0;
+        const bool swapped = waitFor ([&] { return channelOf() != nullptr && channelOf()->samplePath == ePath; }, 30000, longest, &swapOurs);
 
         rep.lines.add ("  trocar sample: tela parada do jeito antigo "_t + ms (syncTimes[2]) + " (mediana de 5); em segundo plano "
-                       + ms (swapFrozen) + " no comando e " + ms (longest) + " na maior espera");
-        rep.check (swap.ok && (bool) swap.value["pending"] && swapFrozen < screenBudgetMs && longest < screenBudgetMs,
-                   "trocar sample em segundo plano: a tela para menos de 50 ms ("_t + ms (juce::jmax (swapFrozen, longest)) + "; do jeito antigo "
-                       + ms (syncTimes[2]) + ")");
+                       + ms (swapFrozen) + " no comando e " + ms (swapOurs) + " de trabalho do app na pior volta; no relógio "
+                       + ms (longest) + " na maior espera");
+        rep.check (swap.ok && (bool) swap.value["pending"] && swapFrozen < screenBudgetMs && swapOurs < screenBudgetMs
+                       && (! clockFails || longest < screenBudgetMs),
+                   "trocar sample em segundo plano: o app ocupa a tela menos de 50 ms por volta (comando "_t + ms (swapFrozen) + ", pior volta "
+                       + ms (swapOurs) + (clockFails ? ", relógio "_t + ms (longest) : juce::String()) + "; do jeito antigo " + ms (syncTimes[2]) + ")");
         rep.check (swapped && channelOf()->rootKey == syncKey && channelOf()->rootCents == syncCents && swapNotice.contains ("Sample trocado"),
                    "a troca entra com a mesma nota do jeito antigo ("_t + juce::String (syncKey) + ") e o aviso sai na barra: \"" + swapNotice + "\"");
         app.run ("edit.undo");

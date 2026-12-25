@@ -1,4 +1,5 @@
 #include "Projector.h"
+#include "../common/ScreenWork.h"
 #include "../record/Takes.h"
 #include "../record/ReversedAudio.h"
 #include "../record/BlockFile.h"
@@ -790,6 +791,7 @@ struct Projector::SampleLoads
 
                 if (auto done = alive->batches.deliver (channelId, generation, i, Item { std::move (data), error }))
                 {
+                    const screenwork::Scope work;   // o sample que chegou entra na tela: trabalho nosso (a régua do autoteste)
                     publish (owner, channelId, *shared, std::move (*done));
 
                     if (owner.onSampleLoadsChanged)

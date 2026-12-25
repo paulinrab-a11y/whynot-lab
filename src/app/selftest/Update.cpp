@@ -169,7 +169,6 @@ struct OtherWindow
     juce::ChildProcess process;
     bool locked = false;
 };
-};
 
 /** A noite de 24/12: a atualização não pode deixar ninguém sem app. Cada bloco é um conserto, e falha sem ele. */
 void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::File& appDir, const juce::File& release)

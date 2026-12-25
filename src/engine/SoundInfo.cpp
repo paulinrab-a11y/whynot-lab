@@ -888,15 +888,9 @@ void SoundInfoCache::requestMany (const std::vector<juce::File>& files)
     wake.signal();
 }
 
-std::vector<SoundInfoCache::Status> SoundInfoCache::statusOf (const juce::Array<juce::File>& files) const
+std::vector<SoundInfoCache::Status> SoundInfoCache::statusOf (const std::vector<juce::String>& keys) const
 {
-    std::vector<juce::String> keys;
-    keys.reserve ((size_t) files.size());
-
-    for (auto& f : files)
-        keys.push_back (keyOf (f));   // fora da trava
-
-    std::vector<Status> out ((size_t) files.size());
+    std::vector<Status> out (keys.size());
     const juce::ScopedLock sl (lock);
 
     for (size_t i = 0; i < keys.size(); ++i)
@@ -993,19 +987,25 @@ void SoundInfoCache::run()
         bool drained = false, saveNow = false;
 
         {
+            const juce::ScopedLock one (saveLock);   // o known não muda no meio de uma gravação (ela lê sem copiar)
             const juce::ScopedLock sl (lock);
             queued.erase (k);
             settled.insert (k);
 
             if (! fresh && ! cloud && ((int) known.size() < maxEntries || known.count (k) > 0))
             {
+                if (known.count (k) > 0)
+                    ++rereads;   // o som mudou no disco: o filtro do navegador pergunta tudo de novo
+
                 known[k] = info;
                 paths[k] = next.getFullPathName();
                 ++unsaved;
             }
 
             drained = queue.empty();
-            saveNow = unsaved >= 50 || (drained && unsaved > 0);
+            // a cada 50 leituras, ou a cada 10% do cache numa biblioteca grande (24/12): cada gravação escreve o cache
+            // inteiro, e com 50 mil sons gravar a cada 50 deixava a leitura da biblioteca quadrática
+            saveNow = unsaved >= juce::jmax (50, (int) known.size() / 10) || (drained && unsaved > 0);
         }
 
         if (saveNow)
@@ -1025,9 +1025,10 @@ void SoundInfoCache::handleAsyncUpdate()
 
 void SoundInfoCache::save()
 {
+    // (24/12, achado N9) antes, as até 100 mil entradas eram copiadas segurando o lock, e a lista do navegador, que
+    // pega o lock a cada linha pintada, soluçava na rolagem enquanto a leitura gravava. Quem muda o known segura o
+    // saveLock: com ele aqui, o known fica parado e é lido no lugar; as consultas da tela não esperam.
     const juce::ScopedLock one (saveLock);
-    std::map<juce::String, SoundInfo> copy;
-    std::map<juce::String, juce::String> copyPaths;
 
     {
         const juce::ScopedLock sl (lock);
@@ -1035,21 +1036,20 @@ void SoundInfoCache::save()
         if (unsaved == 0 && file.existsAsFile())
             return;
 
-        copy = known;   // a cópia sai rápido; o texto é montado fora da trava
-        copyPaths = paths;
         unsaved = 0;
     }
 
     juce::Array<juce::var> sounds;
 
     {
-        for (auto& [k, info] : copy)
+        for (auto& [k, info] : known)
         {
             if (! info.analysed)
                 continue;
 
             auto* o = new juce::DynamicObject();
-            o->setProperty ("path", copyPaths.count (k) > 0 ? copyPaths.at (k) : k);
+            const auto path = paths.find (k);
+            o->setProperty ("path", path != paths.end() ? path->second : k);
             o->setProperty ("stamp", info.stamp);
             o->setProperty ("readable", info.readable);
             o->setProperty ("seconds", info.seconds);
@@ -1106,6 +1106,7 @@ void SoundInfoCache::load()
 
     if (auto* sounds = json["sounds"].getArray())
     {
+        const juce::ScopedLock one (saveLock);
         const juce::ScopedLock sl (lock);
 
         for (auto& s : *sounds)

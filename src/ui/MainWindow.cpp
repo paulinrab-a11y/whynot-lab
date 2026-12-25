@@ -37,8 +37,43 @@ void MainWindow::closeButtonPressed()
     juce::JUCEApplication::getInstance()->systemRequestedQuit();
 }
 
+/** (fluidez N3, 23/12) Espera o salvar que está na fila (pendrive ou nuvem lenta). Passados alguns segundos pergunta se
+    continua esperando; "Não fechar" devolve false. Nunca segue sem a gravação ter terminado. */
+static bool waitForSavesOrAsk (AppController& app, MainComponent& content, juce::Component* parent)
+{
+    if (app.isSaving())   // a pausa tem motivo na tela; sem nada na fila, fechar segue na hora
+    {
+        app.notice ("Salvando..."_t);   // o onNotice da tela mostra no pé
+
+        if (auto* peer = content.getPeer())
+            peer->performAnyPendingRepaintsNow();
+    }
+
+    for (;;)
+    {
+        const auto deadline = juce::Time::getMillisecondCounter() + 3000;
+
+        while (app.isSaving() && juce::Time::getMillisecondCounter() < deadline)
+            juce::Thread::sleep (20);
+
+        if (! app.isSaving())
+        {
+            app.waitForSaves();   // aplica as voltas aqui mesmo: o asterisco e o erro já valem na volta
+            return true;
+        }
+
+        if (! juce::NativeMessageBox::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Ainda salvando"_t,
+                                                       "O projeto ainda está sendo gravado no disco (pendrive ou pasta na nuvem lenta?). OK continua esperando; Cancelar volta sem fechar."_t,
+                                                       parent, nullptr))
+            return false;   // "Não fechar": nada é descartado
+    }
+}
+
 bool MainWindow::confirmDiscardChanges()
 {
+    if (! waitForSavesOrAsk (app, *content, this))   // um Ctrl+S de logo antes termina aqui: o asterisco já sai
+        return false;
+
     app.capturePluginStates();   // mexer num plugin também é alteração não salva
 
     if (! app.getModel().dirty)
@@ -51,8 +86,13 @@ bool MainWindow::confirmDiscardChanges()
     if (choice == 0)   // cancelar
         return false;
 
-    if (choice == 1)   // sim
-        return content->saveProject (false);
+    if (choice == 1)   // sim: espera gravar; com erro, não fecha (o aviso diz o motivo)
+    {
+        if (! content->saveProject (false))
+            return false;
+
+        return waitForSavesOrAsk (app, *content, this) && ! app.getModel().dirty;
+    }
 
     return true;       // não: descarta
 }

@@ -95,12 +95,17 @@ namespace
             sinceFft += dt;
             const auto written = tap.read (data.data(), size);
 
-            // (25/12) parado, a placa continua escrevendo zeros: silêncio não precisa de FFT, só da queda
+            // (25/12) parado, a placa continua escrevendo zeros: silêncio não precisa de FFT, conta como sem áudio novo
             if (written != lastWritten
                 && std::all_of (data.begin(), data.begin() + size, [] (float x) { return std::abs (x) < 1.0e-7f; }))
                 lastWritten = written;
 
-            if (written == lastWritten)
+            const bool fresh = written != lastWritten;
+
+            if (! audioGap.idle (fresh, dt) && ! fresh)
+                return false;   // (25/12) entre um bloco e outro: o desenho fica, não treme
+
+            if (! fresh)
             {
                 // Sem áudio novo: o desenho cai devagar até sumir.
                 const float fall = (float) (45.0 * dt);
@@ -173,6 +178,7 @@ namespace
         std::array<float, size / 2> smoothed {};
         std::uint32_t lastWritten = 0;
         double sinceFft = 1.0;
+        AudioGap audioGap;   // cai só depois de 0,2 s sem bloco novo (blocos de até 93 ms)
     };
 
     //==========================================================================
@@ -611,23 +617,24 @@ namespace
             historyClock += dt;
             tunerClock += dt;
             scopeClock += dt;
-            sinceMeasured += dt;
 
-            // (24/12) o histórico anda com o medidor, não com a tela: o momentâneo muda a cada bloco de 100 ms medido.
-            // Em silêncio digital, ou sem áudio passando, ele fica igual e o gráfico para (nada a redesenhar)
-            if (const float mom = m->momentary(); mom != lastMomentary)
-            {
-                lastMomentary = mom;
-                sinceMeasured = 0.0;
-            }
+            // (24/12) o histórico anda com o medidor, não com a tela: o momentâneo e o curto prazo mudam a cada bloco de
+            // 100 ms medido. (25/12) Os dois contam: depois de um corte para silêncio digital o momentâneo prende em -100
+            // em 0,4 s, mas o curto prazo ainda desce por 3 s e a curva tem de descer junto. Com os dois parados (silêncio
+            // assentado, ou sem áudio passando), o gráfico para e não há nada a redesenhar.
+            const float mom = m->momentary(), st = m->shortTerm();
+            const bool measured = mom != lastMomentary || st != lastShortTerm;
+            lastMomentary = mom;
+            lastShortTerm = st;
+            const bool live = ! historyGap.idle (measured, dt);
 
             if (historyClock >= 0.1)
             {
                 historyClock = juce::jmin (historyClock - 0.1, 0.1);
 
-                if (sinceMeasured < 0.25)
+                if (live)
                 {
-                    history[(size_t) historyPos] = m->shortTerm();
+                    history[(size_t) historyPos] = st;
                     historyPos = (historyPos + 1) % (int) history.size();
                     changed = true;
                 }
@@ -818,9 +825,9 @@ namespace
         dsp::MeterProcessor* meterProc = nullptr;
         std::array<float, 300> history {};   // 30 s a 10 Hz
         int historyPos = 0;
-        float lastMomentary = dsp::LoudnessMeter::silence;
-        double sinceMeasured = 1.0;
         bool tunerStale = true;   // o sinal mudou desde a última medida do afinador
+        float lastMomentary = dsp::LoudnessMeter::silence, lastShortTerm = dsp::LoudnessMeter::silence;
+        AudioGap historyGap { 0.25 };   // o momentâneo muda a cada 100 ms; com blocos de 93 ms, até ~190 ms entre mudanças
         double historyClock = 0.0, tunerClock = 1.0, scopeClock = 1.0;
         std::array<int, 4> readings {};
         juce::TextButton resetButton { "Zerar" }, matchButton { "Igualar alvo" };

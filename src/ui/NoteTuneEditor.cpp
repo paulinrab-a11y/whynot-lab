@@ -796,7 +796,9 @@ void NoteTuneEditor::paint (juce::Graphics& g)
             }
 
             g.setColour (colourToUse);
-            g.strokePath (path, juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            // junta chanfrada e ponta reta (24/12): a junta curva punha um arco em cada um dos ~2000 pontos da curva fina, e
+            // com a linha densa as duas ficam iguais na tela
+            g.strokePath (path, juce::PathStrokeType (thickness, juce::PathStrokeType::beveled, juce::PathStrokeType::butt));
         };
 
         drawCurve (curve.midi, colour::textFaint.withAlpha (0.7f), 1.0f, true);
@@ -852,6 +854,12 @@ void NoteTuneEditor::paint (juce::Graphics& g)
         const float mid = (float) wave.getCentreY(), half = (float) wave.getHeight() * 0.45f;
 
         const auto shown = g.getClipBounds().getIntersection (wave);
+        // as notas escolhidas em ordem de tempo, percorridas junto com o x (antes: todas a cada coluna de pixel)
+        // shortcut: supõe notas sem sobreposição (como a análise entrega); com sobreposição, uma coluna pode sair sem a cor
+        std::vector<std::pair<double, double>> chosen;
+        for (int i : selected) chosen.emplace_back (notes[(size_t) i].start, notes[(size_t) i].end);
+        std::sort (chosen.begin(), chosen.end());
+        size_t next = 0;
 
         for (int x = shown.getX(); x < shown.getRight(); ++x)
         {
@@ -863,10 +871,14 @@ void NoteTuneEditor::paint (juce::Graphics& g)
             for (size_t i = ia; i < ib; ++i)
                 v = juce::jmax (v, peaks[i]);
 
-            const bool inSelected = std::any_of (selected.begin(), selected.end(), [&] (int i)
-                                                 { return a < notes[(size_t) i].end && b > notes[(size_t) i].start; });
+            while (next < chosen.size() && chosen[next].second <= a)
+                ++next;
+
+            const bool inSelected = next < chosen.size() && chosen[next].first < b;
             g.setColour (inSelected ? colour::signal.withAlpha (0.8f) : colour::textFaint);
-            g.fillRect ((float) x, mid - v * half, 1.0f, juce::jmax (1.0f, 2.0f * v * half));
+            // pixel inteiro: o retângulo fracionado ia pelo caminho lento do JUCE, uma vez por coluna
+            const int y0 = juce::roundToInt (mid - v * half);
+            g.fillRect (x, y0, 1, juce::jmax (1, juce::roundToInt (mid + v * half) - y0));
         }
     }
 

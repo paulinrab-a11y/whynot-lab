@@ -440,6 +440,24 @@ void runAudioOffUiSelfTest (SelfTestContext& ctx)
                        "soltar, cancelar e soltar o mesmo beat: o segundo bloco recebe a análise: \""_t + lastNotice + "\"");
         }
 
+        // 4.10) (leitura final da #253) o consolidar de esperar a resposta (IA, MCP) também reserva o nome, e a reserva
+        // vazia sai se ele não renderiza (aqui: recusado porque o de fundo está rodando)
+        {
+            app.run ("project.new");
+            const auto pieces = threePieces();
+            const auto pending = app.run ("audio.consolidate", args ({ { "items", pieces }, { "background", true } }));
+            const auto where = juce::File (pending.value["path"].toString()).getParentDirectory();
+            const auto wavsBefore = where.findChildFiles (juce::File::findFiles, false, "*_consolidado*.wav").size();
+            const auto refused = app.run ("audio.consolidate", args ({ { "items", pieces } }));
+            const auto wavsAfter = where.findChildFiles (juce::File::findFiles, false, "*_consolidado*.wav").size();
+            app.run ("audio.cancelBackground");
+            waitFor ([&] { return ! app.isRenderingRange(); }, 30000);
+            pump (300);
+            rep.check (pending.ok && ! refused.ok && wavsAfter == wavsBefore,
+                       "consolidar na hora com o de fundo rodando: recusado, e a reserva do nome não fica ("_t
+                           + juce::String (wavsBefore) + " e " + juce::String (wavsAfter) + " WAVs)");
+        }
+
         app.onNotice = keepNotice;
     }
 

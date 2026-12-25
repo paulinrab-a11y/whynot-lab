@@ -83,12 +83,17 @@ bool MainWindow::confirmDiscardChanges()
 
     app.capturePluginStates();   // mexer num plugin também é alteração não salva
 
+    // (revisão da #253) trocar de projeto ou fechar descarta o consolidar de fundo: a pergunta diz isso
+    const auto consolidating = app.isRenderingRange() ? juce::String (" O consolidar em andamento será descartado."_t) : juce::String();
+
     if (! app.getModel().dirty)
-        return true;
+        return consolidating.isEmpty()
+            || juce::NativeMessageBox::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Consolidar em andamento"_t,
+                                                        consolidating.trimStart(), this, nullptr);
 
     const int choice = juce::NativeMessageBox::showYesNoCancelBox (juce::MessageBoxIconType::QuestionIcon,
                                                                    "Salvar alterações?"_t,
-                                                                   "O projeto tem alterações que ainda não foram salvas."_t,
+                                                                   "O projeto tem alterações que ainda não foram salvas."_t + consolidating,
                                                                    this, nullptr);
     if (choice == 0)   // cancelar
         return false;

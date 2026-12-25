@@ -46,6 +46,27 @@ ChannelRack::~ChannelRack()
 
 ChannelRack::ChannelRack (AppController& a) : app (a)
 {
+    // (N6, 24/12) o beat fatiado em segundo plano: o canal novo fica selecionado quando chega, como no fatiar na hora
+    app.addBackgroundListener ([safe = juce::Component::SafePointer<ChannelRack> (this)] (const juce::String& command, const juce::var& value)
+    {
+        const auto channel = value["channel"].toString();
+
+        if (safe != nullptr && command == "channel.addSlicer" && channel.isNotEmpty())
+        {
+            // (revisão da #247) a pessoa escolheu outro canal enquanto lia: a escolha dela fica
+            const bool moved = safe->sliceAsked && safe->selectedChannel != safe->selectionAtSlice;
+            safe->sliceAsked = false;
+
+            if (moved)
+                return;
+
+            safe->setSelectedChannel (channel);
+
+            if (safe->onChannelSelected)
+                safe->onChannelSelected (channel);
+        }
+    });
+
     setOpaque (true);   // pinta o fundo inteiro: a agulha repinta só as colunas dela (fluidez, 21/10)
     setRepaintsOnMouseActivity (false);
 
@@ -1724,30 +1745,40 @@ void ChannelRack::chooseBeatToSlice()
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
                           {
-                              const auto file = fc.getResult();
-
-                              if (! file.existsAsFile())
-                                  return;
-
-                              const auto result = app.run ("channel.addSlicer", args ({ { "path", file.getFullPathName() } }));
-
-                              if (! result.ok)
-                              {
-                                  if (onStatus) onStatus (result.error, true);
-                                  return;
-                              }
-
-                              const auto channel = result.value["channel"].toString();
-                              setSelectedChannel (channel);
-
-                              if (onChannelSelected) onChannelSelected (channel);
-
-                              if (onStatus)
-                                  onStatus (juce::String ((int) result.value["slices"]) + " fatias nas teclas "_t
-                                                + Project::keyName ((int) result.value["firstKey"]) + " a " + Project::keyName ((int) result.value["lastKey"])
-                                                + ", a " + juce::String ((double) result.value["bpm"], 0) + " BPM. As notas estão no piano roll (F7)."_t,
-                                            false);
+                              if (const auto file = fc.getResult(); file.existsAsFile())
+                                  sliceInBackground (file);
                           });
+}
+
+void ChannelRack::sliceInBackground (const juce::File& file)
+{
+    const auto result = app.run ("channel.addSlicer", args ({ { "path", file.getFullPathName() }, { "background", true } }));
+
+    if (! result.ok)
+    {
+        if (onStatus) onStatus (result.error, true);
+        return;
+    }
+
+    if ((bool) result.value["pending"])   // (N6) lido numa thread; o fim avisa na barra
+    {
+        sliceAsked = true;
+        selectionAtSlice = selectedChannel;
+
+        if (onStatus) onStatus ("Fatiando "_t + file.getFileNameWithoutExtension() + "...", false);
+        return;
+    }
+
+    const auto channel = result.value["channel"].toString();
+    setSelectedChannel (channel);
+
+    if (onChannelSelected) onChannelSelected (channel);
+
+    if (onStatus)
+        onStatus (juce::String ((int) result.value["slices"]) + " fatias nas teclas "_t
+                      + Project::keyName ((int) result.value["firstKey"]) + " a " + Project::keyName ((int) result.value["lastKey"])
+                      + ", a " + juce::String ((double) result.value["bpm"], 0) + " BPM. As notas estão no piano roll (F7)."_t,
+                  false);
 }
 
 void ChannelRack::slice (const juce::String& channel, const juce::var& how)
@@ -1912,11 +1943,17 @@ void ChannelRack::filesDropped (const juce::StringArray& files, int x, int y)
         if (! juce::File (f).isDirectory())
             continue;
 
-        const auto kit = app.run ("channel.addKit", args ({ { "folder", f } }));
+        const auto kit = app.run ("channel.addKit", args ({ { "folder", f }, { "background", true } }));
 
         if (! kit.ok)
         {
             if (onStatus) onStatus (kit.error, true);
+            continue;
+        }
+
+        if ((bool) kit.value["pending"])   // (N6) os sons são lidos numa thread; o fim avisa na barra
+        {
+            if (onStatus) onStatus ("Lendo o kit "_t + juce::File (f).getFileName() + "...", false);
             continue;
         }
 

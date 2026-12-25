@@ -298,6 +298,7 @@ void runMeterTunerSelfTest (SelfTestContext&);  // afinador no Medidor (leva 47,
 void runAutomationCaptureSelfTest (SelfTestContext&);   // capturar automação sem o AUTO (leva 48, pesquisa FL/Ableton)
 void runThreadStopSelfTest (SelfTestContext&);           // parar threads sem matar: o loader lock (leva 50b)
 void runAudioOffUiSelfTest (SelfTestContext&);     // fluidez (23/12): soltar beat, consolidar e abrir áudio sem parar a tela (Fluidez do áudio)
+void runKitOffUiSelfTest (SelfTestContext&);       // fluidez N6 (24/12): kit e beat para fatiar no rack sem parar a tela (Fluidez do áudio)
 void runTrackOrderSelfTest (SelfTestContext&);           // trilha já na ordem do Tracktion: SONG com muitos blocos (24/12)
 void runFluidMixerSelfTest (SelfTestContext&);     // (23/12) fluidez do mixer e das janelas de efeito: custo do quadro, parado sem redesenho, medidores no relógio
 void runInsertABSelfTest (SelfTestContext&);            // A/B de ajustes do efeito (leva 51, pesquisa FL/Ableton)

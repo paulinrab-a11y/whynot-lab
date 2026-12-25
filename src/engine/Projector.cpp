@@ -1366,12 +1366,10 @@ static te::Clip* placeByStart (te::ClipTrack& track, te::Clip& clip)
     auto v = clip.state;
     const int from = state.indexOf (v);
     const double start = v[te::IDs::start];
-    int to = 0;
+    int to = 0;   // o lugar na trilha sem o clipe; serve também para o clipe que andou para a frente
 
-    for (; to < state.getNumChildren(); ++to)
+    for (const auto& c : state)
     {
-        const auto c = state.getChild (to);
-
         if (c == v)
             continue;
 
@@ -1380,10 +1378,12 @@ static te::Clip* placeByStart (te::ClipTrack& track, te::Clip& clip)
         if (te::Clip::isClipState (c) ? (double) c[te::IDs::start] > start
                                       : t == te::IDs::PLUGIN || t == te::IDs::OUTPUTDEVICES || t == te::IDs::LFOS)
             break;
+
+        ++to;
     }
 
-    if (from < 0 || to >= from)
-        return &clip;   // já está no lugar (o fim é o lugar dele)
+    if (from < 0 || to == from)
+        return &clip;   // já está no lugar
 
     // sem desfazer, como o resto da montagem: o Ctrl+Z é o do registry, e o histórico do Edit não guarda isso
     state.removeChild (from, nullptr);
@@ -1487,6 +1487,12 @@ void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::
             {
                 writeMidi (*clip, midi[j]);
                 midiClips[j] = b.midiClips[nextOld];
+
+                // o clipe que mudou de começo vai direto para o lugar dele: deixado para o sortClips do Tracktion, ele anda
+                // um vizinho por vez, e cada passo reordena a lista inteira de clipes da trilha (240 por passo com 800 blocos)
+                if (placeMovedClips)
+                    midiClips[j] = placeByStart (*b.track, *clip);
+
                 continue;
             }
 

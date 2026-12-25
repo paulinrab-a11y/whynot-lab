@@ -629,6 +629,7 @@ void runLibrarySelfTest (SelfTestContext& ctx)
 
         // outra biblioteca na mesma pasta de dados lê o mesmo biblioteca.json
         {
+            lib->flushIndex();   // a gravação normal sai em thread, logo depois
             library::ProjectLibrary other ({ app.getEngine(), app.getSampleCache(), &app.getPluginCatalog(), ctx.data, {}, {}, {}, nullptr });
             const auto m = other.metaOf (fileA);
             rep.check (m.favorite && m.status == S::mix && m.tags.contains ("808") && m.colour == "#FF751F",

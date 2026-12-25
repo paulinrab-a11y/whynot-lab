@@ -220,7 +220,19 @@ Write-Host ''
 #------------------------------------------------------------------------------
 Write-Host '== Conferências' -ForegroundColor Cyan
 $null = Git-Exigir $principal @('rev-parse', '--verify', '--quiet', "refs/heads/$Ramo") "o branch $Ramo não existe"
-$fora = @(Git-Exigir $principal @('branch', '--no-merged', $Ramo, '--format=%(refname:short)') 'não deu para listar os branches' | Where-Object { $_ })
+
+# No -SoApp vale o commit de onde o exe saiu: o exe pode vir de outro worktree, com o $Ramo local parado no tempo.
+$commit = $Ramo
+if ($SoApp -and (Test-Path -LiteralPath $Exe)) {
+    $ErrorActionPreference = 'Continue'
+    $cabeca = & git.exe -C (Split-Path $Exe) rev-parse --verify --quiet HEAD 2>$null
+    $ErrorActionPreference = 'Stop'
+    if ($cabeca) { $commit = $cabeca }
+    else { Aviso "o exe não está num repositório git: o versao.txt leva o commit do $Ramo" }
+}
+$commitCurto = Git-Exigir $principal @('log', '-1', '--format=%h', $commit) 'não deu para ler o commit'
+
+$fora = @(Git-Exigir $principal @('branch', '--no-merged', $commit, '--format=%(refname:short)') 'não deu para listar os branches' | Where-Object { $_ })
 if ($fora.Count -eq 0) { Ok "todos os branches já estão no $Ramo" }
 else { Problema "$($fora.Count) branch(es) ainda fora do ${Ramo}: $($fora -join ', ')" }
 
@@ -234,7 +246,7 @@ if (-not (Test-Path -LiteralPath $Exe)) {
     Problema "não achei o app em $Exe. Compile o $Ramo antes"
 }
 else {
-    $quandoCommit = [DateTimeOffset]::FromUnixTimeSeconds([long] (Git-Exigir $principal @('log', '-1', '--format=%ct', $Ramo) 'não deu para ler a data do commit')).UtcDateTime
+    $quandoCommit = [DateTimeOffset]::FromUnixTimeSeconds([long] (Git-Exigir $principal @('log', '-1', '--format=%ct', $commit) 'não deu para ler a data do commit')).UtcDateTime
     $quandoExe = (Get-Item -Force -LiteralPath $Exe).LastWriteTimeUtc
     if ($quandoExe -lt $quandoCommit) { Problema "o exe ($($quandoExe.ToLocalTime().ToString('dd/MM HH:mm'))) é mais velho que o último commit do $Ramo ($($quandoCommit.ToLocalTime().ToString('dd/MM HH:mm'))). Compile o $Ramo de novo" }
     else { Ok "exe compilado depois do último commit do $Ramo" }
@@ -243,6 +255,8 @@ else {
     $textoExe = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Exe))
     if ($textoExe.Contains('LAME3.100')) { Ok 'o exe tem o LAME (exporta MP3)' }
     else { Problema 'o exe foi compilado sem o LAME: o MP3 fica desligado. Ponha o external\lame-3.100 e compile de novo' }
+    # o CMake grava o commit no exe (WHYNOT_COMMIT, em Main.cpp)
+    if ($SoApp -and -not $textoExe.Contains("$commitCurto)")) { Problema "o exe não foi compilado do ${commitCurto}: rode o cmake de novo e compile" }
     $textoExe = $null
 }
 
@@ -489,7 +503,7 @@ if ($Tag) {
 }
 elseif ($ManifestoAnterior -or $ArquivosDaRelease) { Parar '-ManifestoAnterior e -ArquivosDaRelease precisam de -Tag' }
 
-$assunto = Git-Exigir $principal @('log', '-1', '--format=%h (%cd)', '--date=format:%d/%m/%Y %H:%M', $Ramo) 'não deu para ler o commit'
+$assunto = Git-Exigir $principal @('log', '-1', '--format=%h (%cd)', '--date=format:%d/%m/%Y %H:%M', $commit) 'não deu para ler o commit'
 $versao = @(
     'WHYNOT LAB: pacote portátil',
     # no -SoApp (público), sem a pasta de quem montou: ela leva o usuário do Windows
@@ -535,8 +549,7 @@ if ($Zip) {
     Ok "$arquivoZip ($(Tamanho-Mb $arquivoZip) MB)"
 
     if ($CopiarPara) {
-        $curto = Git-Exigir $principal @('rev-parse', '--short', $Ramo) 'não deu para ler o commit'
-        $copia = Join-Path $CopiarPara ('WHYNOT-LAB-{0}_{1}_{2}.zip' -f $(if ($SoApp) { 'app' } else { 'portatil' }), (Get-Date -Format 'yyyy-MM-dd_HHmm'), $curto)
+        $copia = Join-Path $CopiarPara ('WHYNOT-LAB-{0}_{1}_{2}.zip' -f $(if ($SoApp) { 'app' } else { 'portatil' }), (Get-Date -Format 'yyyy-MM-dd_HHmm'), $commitCurto)
         if (Test-Path -LiteralPath $copia) { Aviso "$copia já existe: não copiei" }
         else {
             Copy-Item -LiteralPath $arquivoZip -Destination $copia

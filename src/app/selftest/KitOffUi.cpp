@@ -5,6 +5,8 @@
 
 #include "SelfTestKit.h"
 #include "../../commands/BackgroundRerun.h"
+#include "../../common/ScreenWork.h"
+#include <algorithm>
 #include <set>
 #include "../../ui/ChannelRack.h"
 #include "../../ui/Theme.h"
@@ -73,20 +75,65 @@ namespace
         return writeWav (file, b, rate);
     }
 
-    /** Gira a fila de mensagens até a condição valer ou o prazo acabar; `longest` = a maior volta (a tela parada). */
-    bool waitFor (const std::function<bool()>& done, int timeoutMs, double& longest)
+    /** Gira a fila de mensagens até a condição valer ou o prazo acabar; `longest` = a maior volta no relógio (a tela
+        parada, com a máquina junto); `ours` = a maior soma, numa volta, do trabalho do app na tela (screenwork). */
+    bool waitFor (const std::function<bool()>& done, int timeoutMs, double& longest, double* ours = nullptr)
     {
         const auto until = nowMs() + timeoutMs;
         longest = 0.0;
+        screenwork::take();
+
+        if (ours != nullptr)
+            *ours = 0.0;
 
         while (! done() && nowMs() < until)
         {
             const auto t0 = nowMs();
             juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
             longest = juce::jmax (longest, nowMs() - t0 - 10.0);
+            const auto work = screenwork::take();
+
+            if (ours != nullptr)
+                *ours = juce::jmax (*ours, work);
         }
 
         return done();
+    }
+
+    /** A referência do mesmo run: 50 voltas de 10 ms sem trabalho nenhum (a máquina sozinha). Vai ao relatório, não reprova. */
+    juce::String idleReference()
+    {
+        std::vector<double> v;
+
+        for (int i = 0; i < 50; ++i)
+        {
+            const auto t0 = nowMs();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            v.push_back (nowMs() - t0 - 10.0);
+        }
+
+        std::sort (v.begin(), v.end());
+        return "sem trabalho, 50 voltas: mediana "_t + ms (v[25]) + ", pior " + ms (v.back());
+    }
+
+    /** A pintura e o layout do channel rack com o que está no projeto agora (um rack fora da tela, inteiro). */
+    std::pair<double, double> rackPaintAndLayout (AppController& app)
+    {
+        theme::LookAndFeel laf;
+        juce::Component host;   // fora da área de trabalho: não rouba o foco de ninguém
+        host.setLookAndFeel (&laf);
+        host.setSize (1200, 2000);
+        auto t0 = nowMs();
+        ChannelRack rack (app);
+        host.addAndMakeVisible (rack);
+        rack.setBounds (host.getLocalBounds());
+        const double layout = nowMs() - t0;
+        t0 = nowMs();
+        rack.createComponentSnapshot (rack.getLocalBounds());
+        const double paint = nowMs() - t0;
+        host.removeChildComponent (&rack);
+        host.setLookAndFeel (nullptr);
+        return { paint, layout };
     }
 
     /** O retrato dos canais (nome, nota, mono, fatias), para comparar o jeito antigo com o de fundo. */
@@ -119,17 +166,24 @@ namespace
         rep.check (sync.ok && (int) added >= expectAtLeast, what + ": do jeito antigo entram "_t + juce::String ((int) added) + " canais");
 
         app.run ("project.new");
+        const auto idle = idleReference();
         t0 = nowMs();
         const auto pending = app.run (command, args ({ { key, bgPath.getFullPathName() }, { "background", true } }));
         const double frozen = nowMs() - t0;
-        double longest = 0.0;
-        const bool arrived = waitFor ([&] { return model.get().channels.size() >= before + added; }, 60000, longest);
+        double longest = 0.0, ours = 0.0;
+        const bool arrived = waitFor ([&] { return model.get().channels.size() >= before + added; }, 60000, longest, &ours);
+        const auto [paint, layout] = rackPaintAndLayout (app);
 
+        // (25/12) a régua dos 50 ms vale para o trabalho do app em cada volta (o comando, os lotes, o projetor, o
+        // aviso, o sample que chega) e para pintar o rack com o que entrou. A maior espera no relógio vai ao relatório,
+        // ao lado da referência sem trabalho do mesmo run, mas não reprova: no Mac do CI a máquina sozinha passa de 80 ms.
         rep.lines.add ("  "_t + what + ": tela parada do jeito antigo " + ms (syncMs) + "; em segundo plano " + ms (frozen)
-                       + " no comando e " + ms (longest) + " na maior espera");
+                       + " no comando, " + ms (ours) + " de trabalho do app na pior volta, pintar o rack " + ms (paint) + " (montar "
+                       + ms (layout) + "); no relógio " + ms (longest) + " na maior espera (referência " + idle + ")");
         rep.check (pending.ok && (bool) pending.value["pending"], what + ": com background o comando volta na hora (pending)"_t);
-        rep.check (frozen < screenBudgetMs && longest < screenBudgetMs,
-                   what + ": em segundo plano a tela para menos de 50 ms ("_t + ms (juce::jmax (frozen, longest)) + ")");
+        rep.check (frozen < screenBudgetMs && ours < screenBudgetMs && paint < screenBudgetMs,
+                   what + ": em segundo plano o app ocupa a tela menos de 50 ms por volta (comando "_t + ms (frozen) + ", pior volta "
+                       + ms (ours) + ", pintar o rack " + ms (paint) + ")");
         rep.check (arrived && channelsOf (model.get()) == expected, what + ": os canais entram iguais aos do jeito antigo"_t);
 
         app.run ("edit.undo");
@@ -165,6 +219,24 @@ void runKitOffUiSelfTest (SelfTestContext& ctx)
     app.getProjector().setAsyncSampleLoads (true);
 
     measure (ctx, "Kit"_t, "channel.addKit", "folder", kit, kitCopy, kitSounds);
+
+    // (25/12) a régua pega o problema: o kit inteiro (ler os sons e pôr os 24) numa volta da tela, como era antes do
+    // fundo, tem de passar de 50 ms de trabalho do app (no Windows e no Mac)
+    {
+        const auto whole = folder.getChildFile ("regua").getChildFile ("kit sem nomes");
+        kit.copyDirectoryTo (whole);
+        app.run ("project.new");
+        const auto before = model.get().channels.size();
+        bool ran = false;
+
+        app.onScreenSoon ([&] { app.run ("channel.addKit", args ({ { "folder", whole.getFullPathName() } })); ran = true; });
+
+        double longest = 0.0, ours = 0.0;
+        waitFor ([&] { return ran; }, 60000, longest, &ours);
+        rep.check (ran && model.get().channels.size() == before + (size_t) kitSounds && ours >= screenBudgetMs,
+                   "a régua pega o jeito antigo: o kit inteiro numa volta conta "_t + ms (ours) + " de trabalho do app (acima de 50 ms reprova)");
+        app.run ("edit.undo");
+    }
     measure (ctx, "Beat para fatiar"_t, "channel.addSlicer", "path", beat, beatCopy, 1);
 
     // (fluidez no Mac, 25/12) o kit que volta do fundo entra em lotes de 4, uma volta da tela por lote, e é um passo só

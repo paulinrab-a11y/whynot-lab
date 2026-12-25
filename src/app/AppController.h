@@ -498,7 +498,9 @@ private:
     std::unique_ptr<ExportRunner> rangeRunner;
     juce::File rangeTarget;   // o WAV que o rangeRunner grava (apagado se o app fechar no meio)
     std::atomic<int> backgroundGeneration { 0 };
-    void deliverBackground (int generation, std::function<void()> deliver);
+    /** `dropped` roda (em vez de `deliver`) quando o resultado não entra: o app fechou, o projeto trocou ou cancelaram. */
+    void deliverBackground (int generation, std::function<void()> deliver, std::function<void()> dropped = {});
+    bool isRenderingRange() const   { return rangeRunner != nullptr && rangeRunner->isRunning(); }
     std::unique_ptr<DeferredSync> deferredSync;     // remontagem do motor agrupada durante um arraste
     std::unique_ptr<library::ProjectLibrary> projectLibrary;   // tela Projetos: prévias e deck; sai primeiro no destrutor
     std::unique_ptr<piano::Prefetch> pianoPrefetch; // carga do WHYNOT Piano ao abrir (só com janela)

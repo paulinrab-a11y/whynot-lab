@@ -639,7 +639,7 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     projectLibrary = std::make_unique<library::ProjectLibrary> (library::ProjectLibrary::Host {
         engine, cache, catalog.get(), dataFolder,
         [this] { return isPlaying(); },
-        [this] { return isExportingInBackground(); },
+        [this] { return isExportingInBackground() || isRenderingRange(); },   // a prévia espera o consolidar também
         [this] { stop(); },
         headless ? nullptr : &engine.getDeviceManager().deviceManager });
     projectLibrary->renderOnSave = ! headless;
@@ -1633,6 +1633,9 @@ juce::Result AppController::saveProject (const juce::File& requested)
 
 juce::Result AppController::renderRange (const Project& p, int fromTicks, int toTicks, const juce::File& out, double* startLead)
 {
+    if (isRenderingRange())   // (revisão 24/12) dois renders do trecho ao mesmo tempo no motor: um de cada vez
+        return juce::Result::fail ("Espere o consolidar em segundo plano acabar."_t);
+
     // consolidar (gravar voz, fatia 4): o projeto montado pelo comando, só o trecho, em 32 bits float
     RenderJob::Settings settings;
     settings.sampleRate = 48000.0;
@@ -2853,13 +2856,13 @@ bool AppController::renderRangeInBackground (const Project& p, int fromTicks, in
 {
     const int generation = backgroundGeneration.load();
 
-    // um de cada vez: o pedido que chega com outro rodando volta como falha, depois, como o resultado de um render
-    if (rangeRunner != nullptr && rangeRunner->isRunning())
+    // um de cada vez (e não junto com a exportação): o pedido que chega com outro rodando volta como falha, depois,
+    // como o resultado de um render
+    if (isRenderingRange() || isExportingInBackground())
     {
-        deliverBackground (generation, [done, what]
-        {
-            done (juce::Result::fail ("Espere o outro trabalho de fundo acabar ("_t + what + ")."), 0.0);
-        });
+        const auto why = isExportingInBackground() ? "Espere a exportação acabar ("_t + what + ")."
+                                                   : "Espere o outro trabalho de fundo acabar ("_t + what + ").";
+        deliverBackground (generation, [done, why] { done (juce::Result::fail (why), 0.0); });
         return true;
     }
 
@@ -2903,7 +2906,8 @@ bool AppController::renderRangeInBackground (const Project& p, int fromTicks, in
         if (r.failed())
             out.deleteFile();   // cancelado ou falhou: não fica WAV pela metade
 
-        deliverBackground (generation, [done, r, lead] { done (r, *lead); });
+        // (revisão 24/12) pronto mas descartado (projeto trocado, cancelado): o WAV também não fica
+        deliverBackground (generation, [done, r, lead] { done (r, *lead); }, [out] { out.deleteFile(); });
     };
 
     notice (what + " em segundo plano: dá para continuar usando o app."_t);
@@ -2919,17 +2923,28 @@ void AppController::cancelBackgroundWork()
         rangeRunner->cancel();
 }
 
-void AppController::deliverBackground (int generation, std::function<void()> deliver)
+void AppController::deliverBackground (int generation, std::function<void()> deliver, std::function<void()> dropped)
 {
     // sempre depois, pela fila de mensagens: o comando que começou o trabalho já terminou quando o fim chega
-    juce::MessageManager::callAsync ([alive = alive, this, generation, deliver]
+    juce::MessageManager::callAsync ([alive = alive, this, generation, deliver, dropped]
     {
         if (! *alive || generation != backgroundGeneration.load())
-            return;   // o app fechou, o projeto trocou ou cancelaram
+        {
+            if (dropped)
+                dropped();   // o app fechou, o projeto trocou ou cancelaram (dropped não usa o this)
+
+            return;
+        }
 
         // um arraste ou um lote aberto: o passo do trabalho espera ele acabar
         if (registry.isInGesture() || registry.isInBatch())
-            return juce::Timer::callAfterDelay (50, [alive, this, generation, deliver] { if (*alive) deliverBackground (generation, deliver); });
+            return juce::Timer::callAfterDelay (50, [alive, this, generation, deliver, dropped]
+                                                {
+                                                    if (*alive)
+                                                        deliverBackground (generation, deliver, dropped);
+                                                    else if (dropped)
+                                                        dropped();
+                                                });
 
         deliver();
     });
@@ -2939,6 +2954,9 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
 {
     if (isExportingInBackground())
         return juce::Result::fail ("Já tem uma exportação em andamento."_t);
+
+    if (isRenderingRange())   // (revisão 24/12) o consolidar em segundo plano também renderiza no motor
+        return juce::Result::fail ("Espere o consolidar em segundo plano acabar para exportar."_t);
 
     if (request.target == juce::File())
         return juce::Result::fail (request.kind == "stems" ? "Escolha a pasta dos stems."_t : "Escolha onde salvar o arquivo."_t);
@@ -3565,6 +3583,7 @@ juce::Result AppController::recoverProject (const Session::Recovery& r)
     newerAppFile = juce::File();
     model.file = r.original;   // "Salvar" grava no projeto de onde o autosave veio
     pluginBaselinePending = true;
+    cancelBackgroundWork();    // (revisão 24/12) o kit, o beat ou o consolidado do projeto de antes não entram no recuperado
     model.replace (std::move (loaded));
     registry.clearHistory();
     model.dirty = true;        // o que foi recuperado ainda não está salvo no projeto

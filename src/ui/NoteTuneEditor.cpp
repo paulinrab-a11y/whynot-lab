@@ -738,24 +738,39 @@ void NoteTuneEditor::paint (juce::Graphics& g)
 
     // as notas, em retângulos inteiros com o canto cortado em 1 px (24/12): o retângulo redondo (um caminho cheio e
     // dois contornos por nota) custava ~35 µs cada, 2,3 ms com 67 notas arrastadas
-    const auto fillNote = [&g] (juce::Rectangle<int> r)
+    // cada nota é uma lista de retângulos preenchida de uma vez: com a tela em 125% ou 150% as bordas caem no meio do
+    // pixel, e as peças pintadas uma a uma deixariam uma emenda fina entre o miolo e as laterais
+    const auto fillPieces = [&g] (std::initializer_list<juce::Rectangle<int>> pieces)
+    {
+        juce::RectangleList<float> list;
+
+        for (auto& piece : pieces)
+            if (! piece.isEmpty())
+                list.addWithoutMerging (piece.toFloat());
+
+        g.fillRectList (list);
+    };
+    const auto fillNote = [&g, &fillPieces] (juce::Rectangle<int> r)
     {
         if (r.getWidth() < 3 || r.getHeight() < 3)
             return g.fillRect (r);
 
-        g.fillRect (r.reduced (1, 0));
-        g.fillRect (r.getX(), r.getY() + 1, 1, r.getHeight() - 2);
-        g.fillRect (r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2);
+        fillPieces ({ r.reduced (1, 0), { r.getX(), r.getY() + 1, 1, r.getHeight() - 2 }, { r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2 } });
     };
-    const auto outlineNote = [&g, &fillNote] (juce::Rectangle<int> r)
+    const auto outlineNote = [&g, &fillPieces] (juce::Rectangle<int> r)
     {
         if (r.getWidth() < 3 || r.getHeight() < 3)
-            return fillNote (r);
+            return g.fillRect (r);
 
-        g.fillRect (r.getX() + 1, r.getY(), r.getWidth() - 2, 1);
-        g.fillRect (r.getX() + 1, r.getBottom() - 1, r.getWidth() - 2, 1);
-        g.fillRect (r.getX(), r.getY() + 1, 1, r.getHeight() - 2);
-        g.fillRect (r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2);
+        fillPieces ({ { r.getX() + 1, r.getY(), r.getWidth() - 2, 1 }, { r.getX() + 1, r.getBottom() - 1, r.getWidth() - 2, 1 },
+                      { r.getX(), r.getY() + 1, 1, r.getHeight() - 2 }, { r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2 } });
+    };
+
+    // as bordas arredondadas, e a largura da diferença: notas coladas emendam sem fresta nem sobra em qualquer zoom
+    const auto snap = [] (juce::Rectangle<float> r)
+    {
+        return juce::Rectangle<int>::leftTopRightBottom (juce::roundToInt (r.getX()), juce::roundToInt (r.getY()),
+                                                         juce::roundToInt (r.getRight()), juce::roundToInt (r.getBottom()));
     };
 
     for (int i = 0; i < (int) notes.size(); ++i)
@@ -773,10 +788,10 @@ void NoteTuneEditor::paint (juce::Graphics& g)
         {
             const auto was = r.withY (yFor (n.sourceMidi) - r.getHeight() * 0.5f);
             g.setColour (colour::textFaint.withAlpha (0.6f));
-            outlineNote (was.toNearestInt());
+            outlineNote (snap (was));
         }
 
-        const auto box = r.toNearestInt();
+        const auto box = snap (r);
         g.setColour (isSelected ? colour::signal : n.edited() ? colour::signalTint.withAlpha (0.55f) : colour::raisedHigh);
         fillNote (box);
         g.setColour (isSelected ? colour::signal : n.edited() ? colour::signal : (i == hoverNote ? colour::textDim : colour::floatingEdge));
@@ -910,7 +925,6 @@ void NoteTuneEditor::paint (juce::Graphics& g)
 
         const auto shown = g.getClipBounds().getIntersection (wave);
         // as notas escolhidas em ordem de tempo, percorridas junto com o x (antes: todas a cada coluna de pixel)
-        // shortcut: supõe notas sem sobreposição (como a análise entrega); com sobreposição, uma coluna pode sair sem a cor
         std::vector<std::pair<double, double>> chosen;
         for (int i : selected) chosen.emplace_back (notes[(size_t) i].start, notes[(size_t) i].end);
         std::sort (chosen.begin(), chosen.end());

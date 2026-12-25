@@ -13,7 +13,6 @@
 #include <map>
 #include <optional>
 #include <set>
-#include <tuple>
 
 namespace whynot
 {
@@ -38,6 +37,8 @@ public:
     juce::TimeSliceThread& thumbThreadForTest() noexcept   { return thumbCache.getTimeSliceThread(); }
 
     void refresh (const Project&);
+    /** A entrada de gravação (no cabeçalho da raia armada) não está no projeto: o timer da janela pergunta aqui. */
+    void checkRecordInput();
     /** Ticks fixos (1 = sem grade) ou timegrid::snapAuto, snapBeat e snapBar. */
     void setSnap (int setting);
     /** O encaixe agora, em ticks (na grade automática, depende do zoom). */
@@ -56,10 +57,11 @@ public:
         janela escondida) tudo vai direto ao alvo, como antes. */
     void animate (double dt);
 
+    bool pressedForTest = false;   // o autoteste não tem mouse de verdade: a mão na grade ou numa barra de rolagem
+
     /** Leva 53: a memória das imagens dos blocos iguais. */
     size_t getPictureBytes() const noexcept   { return pictureBytes; }
-    int getNamesWritten() const noexcept   { return namesWritten; }   // quantas vezes o nome de um bloco foi escrito (as outras reusam a imagem)
-    size_t pictureLimit = 64 * 1024 * 1024;   // passou disto, o quadro seguinte recomeça só com os blocos à vista
+    size_t pictureLimit = 64 * 1024 * 1024;   // na placa, e o JUCE guarda outro tanto na memória; passou disto, saem as dos blocos fora da vista, e o que ainda não couber sai nota por nota
     int getPicturesMade() const noexcept      { return picturesMade; }
     int widestPicture = 4096;   // px da tela: mais largo que isto desenha nota por nota (0 = sempre, para o autoteste comparar)
 
@@ -99,6 +101,10 @@ public:
     /** Blocos selecionados (Ctrl+arrastar ou a ferramenta Selecionar faz a caixa; Shift soma). */
     const std::set<juce::String>& getSelection() const noexcept   { return selection; }
     void selectAll();
+
+    /** "Consolidar num WAV" do menu do bloco `item` (fluidez, 24/12): o comp do grupo de takes, ou o bloco e os outros
+        selecionados, viram um WAV numa thread (a tela não para); quando ele chega, o bloco novo fica selecionado. */
+    void consolidate (const juce::String& item);
 
     /** Bloco por canal (16/11): o bloco de padrão que toca um canal só (PlaylistItem::channel). O menu do bloco de
         padrão (a setinha do cabeçalho; o botão direito na grade apaga) tem "Tocar só o canal" e "Separar por canal".
@@ -183,7 +189,12 @@ private:
                       stretchEnd, stretchStart, fadeIn, fadeOut, gain, marker, zoomBox, curvePoint };
 
     /** Miniatura de um padrão: posição em ticks e faixa vertical (0..1) de cada nota ou passo. */
-    struct Mark { int start, length; float y, h; };
+    struct Mark
+    {
+        int start, length;
+        float y, h;
+        bool operator== (const Mark&) const = default;
+    };
     // o miolo de um bloco já desenhado, com o que obriga a refazer: tamanho, escala do monitor e cores do tema
     struct Picture
     {
@@ -195,15 +206,18 @@ private:
         size_t bytes() const   { return (size_t) image.getWidth() * (size_t) image.getHeight() * 4; }
     };
     static constexpr int picturesPerPaint = 8;   // cada uma custa ~0,3 ms: 360 de uma vez travavam a tela
-    static constexpr int namesPerPaint = 4;       // direto na placa, pela letra igual à do resto da tela: ~0,5 ms cada
-    int picturesMade = 0, picturesLeft = 0, namesLeft = 0;
+    int picturesMade = 0, picturesLeft = 0;
     bool picturesPending = false;                 // faltou refazer: o quadro seguinte continua
     size_t pictureBytes = 0;   // de todas as imagens guardadas
+    bool hiddenDropped = false;                   // uma vez por pintura basta
+    float pictureScale = 1.0f;                    // da pintura em curso: a escala do monitor e onde a grade está na janela
+    juce::Point<float> pictureWindow;
+    void dropHiddenPictures();
     struct Preview
     {
         int lengthTicks = ticksPerBar4;
         std::vector<Mark> marks;
-        std::map<std::pair<int, int>, Picture> pictures;   // por corte e duração do bloco
+        std::map<std::pair<int, int>, std::map<std::pair<int, int>, Picture>> pictures;   // por corte e duração do bloco, e dentro por fase (PictureSpot)
     };
 
     struct Block
@@ -217,6 +231,12 @@ private:
         juce::Colour stripe;
         float slideX = 0.0f, slideY = 0.0f, slideW = 0.0f;   // leva 53: quanto falta (px) para o desenho chegar no lugar novo
     };
+
+    /** Onde o miolo do bloco cai na tela: o pixel inteiro em que a imagem começa e a fase, quanto o miolo começa depois
+        dele, em 1/64 de pixel. As notas saem só da fase e do tamanho: mesma fase, mesma imagem, pixel por pixel. */
+    struct PictureSpot { juce::Point<float> origin, size; std::pair<int, int> phase; };
+    static juce::Rectangle<float> noteArea (juce::Rectangle<float> block, float headH)   { return block.withTrimmedTop (headH).reduced (3.0f, 3.0f); }
+    PictureSpot pictureSpot (juce::Rectangle<float> notes) const;
 
     struct Thumb
     {
@@ -260,15 +280,12 @@ private:
     bool showDragged (const PlaylistItem&, int start, int track, int length);
     void slideDragged();   // leva os blocos ao lugar do dragShown, deslizando de onde o desenho está
     void commitDrag();
+    void settleDrag();     // antes de a vista mudar: a posição do mouse só vale na vista em que ele estava
 
-    // o texto é caro: a largura é medida uma vez, e o nome do bloco é escrito uma vez numa imagem
-    std::map<std::pair<int, juce::String>, float> textWidths;   // por altura da fonte e texto
-    float textWidthOf (const juce::String&, const juce::Font&);
-    struct NameImage { juce::Image image; float scale = 0.0f, height = 0.0f; juce::Colour ink; };
-    std::map<std::tuple<juce::String, int, int>, NameImage> nameImages;   // por nome, largura e altura (o take na sub-raia é mais baixo)
-    int namesWritten = 0;
-    juce::Point<float> wholePixel (juce::Point<float>, float scale) const;   // o começo do pixel da tela onde o ponto cai, contado da janela
-    void drawName (juce::Graphics&, const juce::String&, const juce::Font&, juce::Rectangle<float> space);
+    // leva 53: nomes já medidos e montados (montar o texto era a maior parte do quadro no zoom)
+    struct Label { juce::GlyphArrangement glyphs; float width = 0.0f; };
+    std::map<juce::String, Label> blockLabels, barLabels;
+    const Label& labelFor (std::map<juce::String, Label>&, const juce::String&, const juce::Font&);
     std::vector<juce::String> laneSilences;   // o laneSilence de cada raia, uma vez por paint
 
     juce::Rectangle<int> gridArea() const;
@@ -387,6 +404,10 @@ private:
     Tool tool = Tool::draw;
     juce::Rectangle<float> rubberBand;
     juce::Range<int> timeSelection;
+    // o projeto da última pintura (fluidez, 25/12): trocar só o padrão atual não muda nada da grade, só a barra
+    std::optional<Project> drawnFrom;
+    std::pair<int, bool> drawnInput { -1, false };   // a entrada de gravação que o cabeçalho da raia armada mostra
+    std::pair<int, bool> recordInput() const;
     int timeAnchor = 0;
     bool muteTarget = false;
     int sliceTick = 0;
@@ -493,6 +514,7 @@ public:
     explicit Playlist (AppController&);
 
     void refresh (const Project&);
+    void checkRecordInput()   { grid.checkRecordInput(); }
     void setPlayhead (double ticks)   { grid.setPlayhead (ticks); lanes.setPlayhead (ticks); }
     void setNeedle (int ticks)        { grid.setNeedle (ticks); }
     void animate (double dt)          { grid.animate (dt); }

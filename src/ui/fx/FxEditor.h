@@ -4,6 +4,7 @@
 
 #include "FxVisuals.h"
 #include "FxWidgets.h"
+#include "../Fluid.h"
 #include "../../model/ProjectModel.h"
 
 namespace whynot
@@ -35,7 +36,9 @@ private:
     };
 
     void projectChanged (const ProjectModel&) override;
+    void projectChangedMasked (const ProjectModel&, change::Mask) override;
     void timerCallback() override;
+    void animate (double dt);
 
     const Insert* currentInsert() const;
     void refresh();
@@ -67,6 +70,11 @@ private:
     juce::String trackName, presetName;
     bool bypassed = false;
     int gestureDepth = 0;
+    double lastTimerMs = -1.0;
+
+    // (23/12, fluidez) o visual anda no quadro da tela (VBlank: 60, 120 ou 144 Hz), não mais num Timer de 30 Hz que no
+    // Windows chega de 31 em 31 ou de 47 em 47 ms. Sem VBlank (janela escondida, área de trabalho remota) o Timer segue.
+    fluid::FrameClock frames { *this, [this] (double, double dt) { animate (dt); } };
 
     static constexpr int headerHeight = 56, groupTitle = 20;
 };

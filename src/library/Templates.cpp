@@ -1,4 +1,5 @@
 #include "Templates.h"
+#include "../common/FileWrite.h"
 
 #include "TemplateCore.h"
 #include "../commands/CommandRegistry.h"
@@ -196,7 +197,7 @@ juce::Result setDefault (const juce::String& requested)
     else
         return juce::Result::fail ("Template não encontrado: "_t + name + " (veja o template.list)."_t);
 
-    if (! file.getParentDirectory().createDirectory() || ! file.replaceWithText (canonical + "\n", false, false, "\n"))
+    if (! file.getParentDirectory().createDirectory() || ! writeTextFile (file, canonical + "\n"))
         return juce::Result::fail ("Não consegui gravar "_t + file.getFullPathName());
 
     return juce::Result::ok();

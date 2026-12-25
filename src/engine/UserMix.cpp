@@ -1,4 +1,5 @@
 #include "UserMix.h"
+#include "../common/FileWrite.h"
 
 #include "../common/SafeJson.h"
 #include "../common/Text.h"
@@ -45,9 +46,10 @@ namespace
         if (! file.getParentDirectory().createDirectory())
             return juce::Result::fail ("Não consegui criar a pasta "_t + file.getParentDirectory().getFullPathName());
 
-        juce::TemporaryFile temp (file);
-
-        if (! temp.getFile().replaceWithText (text, false, false, "\n") || ! temp.overwriteTargetFileWithTemporary())
+        // (25/12) a gravação conferida: disco cheio no meio não troca o arquivo bom por um pela metade; troca recusada
+        // grava no lugar (os presets não podem ficar só num "(recuperado)" que ninguém lê). Só LF, como antes; o
+        // removeCharacters é linear (o replace do juce::String é quadrático e o JSON vem com CRLF)
+        if (! writeTextFile (file, text.removeCharacters ("\r")))
             return juce::Result::fail ("Não consegui gravar "_t + file.getFullPathName());
 
         return juce::Result::ok();
@@ -191,7 +193,8 @@ juce::StringArray chainNames()
     juce::StringArray names;
 
     for (auto& f : chainsFolder().findChildFiles (juce::File::findFiles, false, "*.wnl"))
-        names.add (f.getFileNameWithoutExtension());
+        if (! isWriteLeftover (f))   // (25/12) sobra de uma gravação interrompida: não é uma cadeia
+            names.add (f.getFileNameWithoutExtension());
 
     names.sortNatural();
     return names;

@@ -19,7 +19,10 @@ WhynotSynthPlugin::~WhynotSynthPlugin()
 
 void WhynotSynthPlugin::applyChannel (const Channel& c, double projectBpm)
 {
-    engine.setAll (synthstate::valuesFor (c, projectBpm));
+    // a memória do delay e do reverb que vão ligar fica pronta antes de a thread de áudio ver o "ligado"
+    const auto values = synthstate::valuesFor (c, projectBpm);
+    engine.prepareEffectsFor (values);
+    engine.setAll (values);
 }
 
 double WhynotSynthPlugin::getLatencySeconds()

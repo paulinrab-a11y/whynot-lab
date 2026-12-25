@@ -7,6 +7,7 @@
 
 #include "AutosavePolicy.h"
 #include "KeyMap.h"
+#include "SaveQueue.h"
 #include "Session.h"
 #include "../commands/CommandRegistry.h"
 #include "../engine/BeatKey.h"
@@ -92,7 +93,39 @@ public:
     int countInBeatsLeft() const;
     juce::Result newProject() override;
     juce::Result openProject (const juce::File&) override;
-    juce::Result saveProject (const juce::File&) override;
+    juce::Result saveProject (const juce::File&) override;   // espera gravar (o comando project.save)
+
+    /** O Ctrl+S da tela (fluidez N3, 23/12): tira a foto do projeto, entrega a gravação à fila e volta na hora.
+        O "Salvo" ou o erro chegam pelo notice; o asterisco só sai quando o arquivo foi gravado. */
+    juce::Result saveProjectInBackground (const juce::File& = {});
+
+    /** Abrir pela tela (fluidez N5, 24/12): ler o .wnl e procurar os samples sumidos vão para a fila do disco (depois
+        de um Ctrl+S pendente), fora da tela; só a troca do projeto e os plugins rodam na tela, antes do `done`. Um pedido
+        mais novo (outro abrir, novo, recuperar, fechar o app) passa na frente: este não troca e o `done` recebe falha. */
+    void openProjectInBackground (const juce::File&, std::function<void (const juce::Result&)> done = {});
+    /** Desiste do abrir em andamento (fechar o app, "Salvar como"): a volta não troca o projeto e mostra `reason`. */
+    void cancelOpening (const juce::String& reason);
+    void throwInNextOpenForTest() noexcept   { throwInNextRead = true; }
+    /** Na fila só há a leitura de um abrir (nada de salvar): a espera do fechar diz "abrindo", não "salvando". */
+    bool isOnlyOpening() const;
+
+    /** Há salvamento, autosave ou leitura de projeto na fila do disco. */
+    bool isSaving() const;
+
+    /** Espera os salvamentos pendentes e aplica as voltas deles (fechar, abrir outro, "Salvar alterações?"). */
+    void waitForSaves();
+
+    /** Trocar de projeto (novo, abrir, recuperar) espera o salvar do anterior até este prazo; passado ele, não troca
+        e devolve erro (disco travado pela ponte de IA não prende a tela para sempre). */
+    int switchProjectWaitMs = 10000;
+
+    /** Autoteste: segura a fila de salvar por `ms` (um disco lento de mentira). */
+    void delaySavesForTest (int ms);
+
+    /** Autoteste (25/12): uma marca de sessão neste app, que sem janela não tem (File() tira); e o que roda na thread que
+        grava, entre a anotação do salvar e a gravação (vale para os salvares postos na fila depois). */
+    Session* attachSessionForTest (const juce::File& markerFolder);
+    std::function<void()> duringSaveForTest;
     juce::Result exportWav (const juce::File&, int loops, bool song) override;
     juce::String takeExportWarning() override   { return std::exchange (exportWarning, {}); }
     double fileDurationSeconds (const juce::File&) const override;
@@ -122,6 +155,15 @@ public:
     juce::var backgroundExportStatus() const override;
     void cancelBackgroundExport() override;
     bool isExportingInBackground() const;
+    bool isRenderingRange() const;
+    juce::Result backgroundRenderBusy() const;   // falha com o motivo se a exportação ou o consolidar de fundo está rodando
+
+    // Fluidez (23/12): o trabalho pesado dos comandos fora da thread da tela (ver AppServices)
+    bool inBackground (std::function<juce::var (const std::function<bool()>& stop)> work, std::function<void (const juce::var&)> done) override;
+    bool renderRangeInBackground (const Project&, int fromTicks, int toTicks, const juce::File&, const juce::String& what,
+                                  std::function<void (const juce::Result&, double startLead)> done) override;
+    void cancelBackgroundWork() override;
+    CommandRegistry* commandRegistry() override   { return &registry; }
     juce::Result saveNewVersion() override;
     juce::File autosaveNow() override;
     juce::var audioDeviceInfo() const override;
@@ -251,7 +293,18 @@ public:
 
     /** Um aviso para o pé da janela: o MIDI learn (aprendendo, ligado, parado), a automação criada pelo botão direito. */
     std::function<void (const juce::String& text, bool isError)> onNotice;
-    void notice (const juce::String& text, bool isError = false)   { if (onNotice) onNotice (text, isError); }
+    void notice (const juce::String& text, bool isError = false) override   { if (onNotice) onNotice (text, isError); }
+
+    /** Quem quer saber do fim de um trabalho de fundo (a playlist seleciona o bloco consolidado, o rack o canal
+        fatiado). Thread da tela. Quem se inscreve leva um SafePointer: a inscrição fica, o componente morto é pulado. */
+    using BackgroundListener = std::function<void (const juce::String& command, const juce::var& value)>;
+    void addBackgroundListener (BackgroundListener f)   { backgroundListeners.push_back (std::move (f)); }
+    void backgroundDone (const juce::String& command, const juce::var& value) override
+    {
+        for (auto& f : std::vector<BackgroundListener> (backgroundListeners))
+            f (command, value);
+    }
+    std::vector<BackgroundListener> backgroundListeners;
 
     /** Uma análise de beat terminou (thread de mensagem): a tela mostra o aviso e as dicas do piano roll. */
     std::function<void (const juce::File&)> onBeatKey;
@@ -310,7 +363,7 @@ public:
         Vencidos os 2 minutos, espera o gesto, a gravação e o export acabarem (autosave::Schedule) e lê só o
         estado dos plugins que podem ter mudado. Devolve o arquivo gravado, ou File() se não gravou agora.
         O project.autosave (autosaveNow) não passa por aqui: grava na hora e lê todos os plugins. */
-    juce::File serviceAutosave();
+    juce::File serviceAutosave (bool background = false);   // background: o timer; o disco vai para a fila
     void makeAutosaveDue() noexcept             { autosaveSchedule.makeDue(); }
     int autosaveDeferrals() const noexcept      { return autosaveSchedule.deferrals; }
     bool autosaveSeesPlaying = false;           // autoteste: sem placa, o transporte do Tracktion não toca de verdade
@@ -326,6 +379,9 @@ public:
         último salvar, ou parâmetro mudado por comando): alguns plugins devolvem bytes diferentes
         para o mesmo som, e comparar o estado sozinho acusaria alteração à toa. */
     bool capturePluginStates()   { return capturePluginStates (false); }
+    /** (24/12) A janela de um plugin fechou: pode ter havido ajuste nela depois do último salvar (que zera o
+        pluginsTouched). Lê os plugins e marca o asterisco se o estado mudou. */
+    void pluginWindowClosed();
 
     //--------------------------------------------------------------------------
     // Suspeitos de uma queda fora do carregamento (o carregando-plugin.txt só cobre o createPluginInstance).
@@ -395,7 +451,9 @@ private:
     void notePluginWindowOpening (te::Plugin&);
     void noteInsertedPlugins();
     bool capturePluginStates (bool onlyDirty);
-    juce::File writeAutosave (bool pluginsChanged);
+    juce::File writeAutosave (bool pluginsChanged, bool background = false);
+    juce::Result queueSave (const juce::File& requested, bool background);
+    void finishSave (const juce::File& target, const Project& before, const Project& saved, const wnl::SaveReport&, bool untouched);
     bool autosaveFailWarned = false;
     void offerRecoveredTakes (int howMany);
     void collectOrphanTakes (const juce::File& folder);
@@ -426,6 +484,19 @@ private:
     te::Engine engine;
     SampleCache cache;
     ProjectModel model;
+    std::map<juce::String, int> savesQueuedTo;   // (25/12) salvamentos na fila por arquivo: a checagem na hora não sonda esses
+    std::unique_ptr<SaveQueue> saveQueue = std::make_unique<SaveQueue> (model);   // salvar e autosave fora da tela (23/12)
+
+    // abrir fora da tela (N5): o que a leitura deixa pronto para a troca na tela, e o número do pedido mais novo
+    juce::String openCancelReason;   // o motivo do cancelOpening, para a volta do abrir mostrar
+    bool throwInNextRead = false;     // autoteste: a próxima leitura lança
+    int readsOutstanding = 0;         // leituras de abrir na fila, ainda sem volta (o autosave de rotina espera)
+    std::set<std::string> restlessPlugins;   // plugins cujo estado muda sozinho (LFO, hora): a volta do abrir não conta
+    bool skipRestlessPlugins = false;
+    void findRestlessPlugins();
+    struct OpenedFile { juce::Result result = juce::Result::ok(); Project loaded; wnl::LoadReport report; };
+    juce::Result applyOpenedProject (const juce::File&, OpenedFile&);
+    std::uint64_t openRequest = 0;
     record::MasterLog masterLogger;   // antes do edit e do projector: vive mais que o plugin que escreve nele
     std::unique_ptr<te::Edit> edit;
     std::unique_ptr<Projector> projector;
@@ -445,6 +516,7 @@ private:
     PreviewPlayer preview;
     std::unique_ptr<Housekeeping> housekeeping;     // prévia, entradas MIDI e autosave
     int editsSinceAutosave = 0;
+    bool autosaveQueued = false;   // um autosave na fila do disco (o timer não empilha outro)
     autosave::Schedule autosaveSchedule { autosaveMinutes * 60 * 10, autosaveRetrySeconds * 10, autosaveMaxDeferrals };
     autosave::DirtyPlugins dirtyPlugins;            // os VST3 cujo estado pode ter mudado desde a última leitura
     autosave::SuspectLog suspects;                  // janelas de plugin abertas e últimos plugins adicionados (desta sessão)
@@ -473,6 +545,15 @@ private:
     perf::PerformanceMonitor performanceMonitor;    // desempenho (3.5)
     juce::String exportWarning;   // (31/12) o aviso do último export direto, para o comando devolver
     std::unique_ptr<ExportRunner> exportRunner;     // exportação em segundo plano; sai primeiro no destrutor
+    // Fluidez (23/12): a análise do beat e o render do consolidar, fora da tela. A geração muda ao abrir ou criar projeto e
+    // no cancelar: o que terminou de uma geração velha não entra no projeto.
+    class BackgroundWork;
+    std::unique_ptr<BackgroundWork> backgroundWork;
+    std::unique_ptr<ExportRunner> rangeRunner;
+    juce::File rangeTarget;   // o WAV que o rangeRunner grava (apagado se o app fechar no meio)
+    std::atomic<int> backgroundGeneration { 0 };
+    /** `dropped` roda (em vez de `deliver`) quando o resultado não entra: o app fechou, o projeto trocou ou cancelaram. */
+    void deliverBackground (int generation, std::function<void()> deliver, std::function<void()> dropped = {});
     std::unique_ptr<DeferredSync> deferredSync;     // remontagem do motor agrupada durante um arraste
     std::unique_ptr<library::ProjectLibrary> projectLibrary;   // tela Projetos: prévias e deck; sai primeiro no destrutor
     std::unique_ptr<piano::Prefetch> pianoPrefetch; // carga do WHYNOT Piano ao abrir (só com janela)

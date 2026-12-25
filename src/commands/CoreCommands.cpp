@@ -1,13 +1,26 @@
 #include "CommandRegistry.h"
+#include "BackgroundRerun.h"
 #include "../model/WnlFormat.h"
 #include "../model/StepTools.h"
 #include "../engine/SampleAnalysis.h"
+#include "../ui/NoteNames.h"
 
 namespace whynot
 {
 
 namespace
 {
+    /** ". Nota do sample: Fá#1 +12 cents" do resultado de um comando que achou a nota (rootDetected), ou vazio. */
+    juce::String sampleNoteText (const juce::var& v)
+    {
+        if (! (bool) v["rootDetected"])
+            return {};
+
+        const int cents = juce::roundToInt ((double) v["rootCents"]);
+        return ". Nota do sample: "_t + noteNamePt ((int) v["rootKey"])
+               + (cents != 0 ? (cents > 0 ? " +" : " ") + juce::String (cents) + " cents" : juce::String());
+    }
+
     using params::schema;
 
     // Resolve o padrão alvo: o informado, ou o atual.
@@ -326,7 +339,9 @@ void registerCoreCommands (CommandRegistry& r)
                        { "oneShot", "boolean", false, "Toca o sample inteiro (padrão true; false no 808)"_t },
                        { "cutItself", "boolean", false, "Nota nova corta a anterior do mesmo canal (padrão false)"_t },
                        { "mono", "boolean", false, "Uma nota por vez; notas com slide deslizam (padrão false; true no 808)"_t },
-                       { "detectRole", "boolean", false, "Pelo nome e pelo som, o 808 e o baixo nascem mono, com glide e respeitando a duração da nota (padrão true)"_t } }), true,
+                       { "detectRole", "boolean", false, "Pelo nome e pelo som, o 808 e o baixo nascem mono, com glide e respeitando a duração da nota (padrão true)"_t },
+                       { "background", "boolean", false, "true = a leitura do som (nota e papel) roda numa thread e o comando volta na hora (pending); o "
+                                                         "canal entra quando ela acaba, num passo de desfazer. O audio.cancelBackground cancela"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  const juce::File file (params::string (a, "path"));
@@ -343,10 +358,31 @@ void registerCoreCommands (CommandRegistry& r)
                  ch.rootKey = juce::jlimit (0, 127, (int) params::number (a, "rootKey", 60));
                  bool rootDetected = false;
 
-                 // Uma leitura só do arquivo serve à nota e ao papel (808 ou não).
+                 // Uma leitura só do arquivo serve à nota e ao papel (808 ou não), guardada por arquivo (N6): a leitura feita no fundo serve aqui
                  const bool wantRoot = ! params::has (a, "rootKey") && params::boolean (a, "detectRoot", true);
                  const bool wantRole = params::boolean (a, "detectRole", true);
-                 const auto profile = wantRoot || wantRole ? analyseSample (file) : SampleProfile {};
+
+                 // Fluidez (25/12): soltar um som no rack lia e analisava o arquivo na tela (51 de 52 ms no CI). Em segundo
+                 // plano, a thread lê e guarda a análise; no fim, o mesmo comando roda de novo na tela, sem ler o disco.
+                 if ((wantRoot || wantRole) && params::boolean (a, "background", false))
+                 {
+                     const auto name = ch.name;
+
+                     if (rerunCommandInBackground (c, "channel.addSampler", a, "Adicionar canal"_t,
+                                                   [file] (const std::function<bool()>&) { (void) cachedSampleProfile (file); },
+                                                   [name] (const CommandResult& r)
+                                                   {
+                                                       // a nota achada, como o soltar na hora dizia na barra
+                                                       const auto note = sampleNoteText (r.value);
+                                                       return name + (r.value["role"].toString() == "808"
+                                                                          ? " no channel rack como 808: mono, com glide e respeitando a nota"_t
+                                                                          : " no channel rack"_t)
+                                                              + note;
+                                                   }))
+                         return backgroundPendingResult();
+                 }
+
+                 const auto profile = wantRoot || wantRole ? cachedSampleProfile (file) : SampleProfile {};
 
                  if (wantRoot && rootIsReliable (profile.pitch))
                  {
@@ -553,17 +589,33 @@ void registerCoreCommands (CommandRegistry& r)
 
     r.add ({ "channel.setSample", "Trocar sample",
              schema ({ { "channel", "string", true, "Id do canal" }, { "path", "string", true, "Arquivo de áudio"_t },
-                       { "detectRoot", "boolean", false, "Achar a nota do sample novo sozinho (padrão true)"_t } }), true,
+                       { "detectRoot", "boolean", false, "Achar a nota do sample novo sozinho (padrão true)"_t },
+                       { "background", "boolean", false, "true = a nota do sample novo é achada numa thread e o comando volta na hora (pending); a "
+                                                         "troca entra quando ela acaba, num passo de desfazer. O audio.cancelBackground cancela"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  auto* ch = c.model.data().findChannel (params::string (a, "channel"));
                  const juce::File file (params::string (a, "path"));
 
                  if (ch == nullptr)
-                     return CommandResult::fail ("Canal não encontrado."_t);
+                     return CommandResult::fail (isBackgroundRerun() ? "O canal foi apagado enquanto o sample era lido: nada mudou."_t
+                                                                               : "Canal não encontrado."_t);
 
                  if (! file.existsAsFile())
                      return CommandResult::fail ("Arquivo não encontrado: "_t + file.getFullPathName());
+
+                 // Fluidez (25/12): achar a nota do sample novo levava ~70 ms na tela (som de 4 s, CI). Em segundo plano, a
+                 // thread lê e guarda a análise; no fim, o mesmo comando roda de novo na tela, sem ler o disco. Se o canal
+                 // sumir no meio, a volta falha com o aviso acima e nada muda.
+                 if (params::boolean (a, "detectRoot", true) && params::boolean (a, "background", false))
+                 {
+                     const auto name = file.getFileNameWithoutExtension();
+
+                     if (rerunCommandInBackground (c, "channel.setSample", a, "Trocar sample"_t,
+                                                   [file] (const std::function<bool()>&) { (void) cachedSampleProfile (file); },
+                                                   [name] (const CommandResult& r) { return "Sample trocado para "_t + name + sampleNoteText (r.value); }))
+                         return backgroundPendingResult();
+                 }
 
                  ch->samplePath = file.getFullPathName().replaceCharacter ('\\', '/');
                  ch->originalPath = {};
@@ -580,7 +632,7 @@ void registerCoreCommands (CommandRegistry& r)
 
                  if (params::boolean (a, "detectRoot", true))
                  {
-                     if (const auto e = detectRootOf (file); rootIsReliable (e))
+                     if (const auto e = cachedSampleProfile (file).pitch; rootIsReliable (e))   // a mesma nota do detectRootOf, guardada por arquivo
                      {
                          ch->rootKey = e.key;
                          ch->rootCents = (float) e.cents;

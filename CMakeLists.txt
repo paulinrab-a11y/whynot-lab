@@ -32,6 +32,7 @@ option(WHYNOT_TESTS_ONLY "Configura só os testes sem JUCE (tests/); não precis
 option(WHYNOT_WERROR "Aviso vira erro (/WX) nos fontes da WHYNOT e nos testes; o JUCE e o Tracktion ficam de fora" OFF)
 option(WHYNOT_ASAN "AddressSanitizer (/fsanitize=address) em tudo o que este build compila" OFF)
 option(WHYNOT_GUARD_CF "Control Flow Guard (/guard:cf) no compilador e no linker" OFF)
+option(WHYNOT_TEST_HOOKS "Ganchos só da prova de queda (pausa ao gravar, confirmação pelo cliente com janela); nunca no pacote" OFF)
 
 if(WHYNOT_ASAN)
     if(MSVC)
@@ -62,6 +63,9 @@ if(WHYNOT_TESTS_ONLY)
     add_subdirectory(tests)
     return()
 endif()
+
+# Correções no Tracktion, aplicadas aqui (o submódulo fica o mesmo): ver o arquivo.
+include(cmake/TracktionPatches.cmake)
 
 # JUCE 8.0.13, na versão exata que o Tracktion Engine fixa como submódulo.
 add_subdirectory(external/tracktion_engine/modules/juce EXCLUDE_FROM_ALL)
@@ -204,12 +208,14 @@ set(WHYNOT_SOURCES
     src/app/CrashReport.cpp
     src/app/Favorites.cpp
     src/app/KeyMap.cpp
+    src/app/SaveQueue.cpp
     src/app/Session.cpp
     src/app/SelfTest.cpp
     src/app/Updater.cpp
     src/app/WindowsPower.cpp
     src/app/selftest/Arpeggio.cpp
     src/app/selftest/AudioLogger.cpp
+    src/app/selftest/AudioOffUi.cpp
     src/app/selftest/Automation.cpp
     src/app/selftest/AutomationRecord.cpp
     src/app/selftest/AutosaveGuard.cpp
@@ -217,6 +223,8 @@ set(WHYNOT_SOURCES
     src/app/selftest/AutomationClips.cpp
     src/app/selftest/AutomationShapes.cpp
     src/app/selftest/GuidedTour.cpp
+    src/app/selftest/Maratona.cpp
+    src/app/selftest/ProcessCounters.cpp
     src/app/selftest/MeterScope.cpp
     src/app/selftest/MasterLogger.cpp
     src/app/selftest/TransientSplit.cpp
@@ -286,6 +294,9 @@ set(WHYNOT_SOURCES
     src/app/selftest/TransposeEdge.cpp
     src/app/selftest/Mixer128.cpp
     src/app/selftest/TempoSplit.cpp
+    src/app/selftest/BackgroundSave.cpp
+    src/app/selftest/BeatInteiro.cpp
+    src/app/selftest/DesfazerEdit.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp
@@ -306,6 +317,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Favorites.cpp
     src/app/selftest/Finishing.cpp
     src/app/selftest/FlacExport.cpp
+    src/app/selftest/FluidMixer.cpp
     src/app/selftest/Fluidity.cpp
     src/app/selftest/FollowRhythm.cpp
     src/app/selftest/GainReduction.cpp
@@ -315,10 +327,14 @@ set(WHYNOT_SOURCES
     src/app/selftest/Ideas.cpp
     src/app/selftest/ItemChannel.cpp
     src/app/selftest/Isolated.cpp
+    src/app/selftest/KitOffUi.cpp
+    src/app/selftest/SoundOffUi.cpp
+    src/app/selftest/LatencyAlign.cpp
     src/app/selftest/Library.cpp
     src/app/selftest/Load.cpp
     src/app/selftest/MidiChannel.cpp
     src/app/selftest/Mixing.cpp
+    src/app/selftest/NanGuardTrack.cpp
     src/app/selftest/NoteChop.cpp
     src/app/selftest/NoteFlip.cpp
     src/app/selftest/NoteLengths.cpp
@@ -339,6 +355,8 @@ set(WHYNOT_SOURCES
     src/app/selftest/PlaylistBlocks.cpp
     src/app/selftest/PluginGlide.cpp
     src/app/selftest/Plugins.cpp
+    src/app/selftest/PluginStress.cpp
+    src/app/selftest/PluginWindowSave.cpp
     src/app/selftest/PortaGlide.cpp
     src/app/selftest/Producer.cpp
     src/app/selftest/ProducerPiano.cpp
@@ -369,9 +387,11 @@ set(WHYNOT_SOURCES
     src/app/selftest/SamplerLfo.cpp
     src/app/selftest/SamplerLfoSync.cpp
     src/app/selftest/Slicing.cpp
+    src/app/selftest/Startup.cpp
     src/app/selftest/Stems.cpp
     src/app/selftest/StepFill.cpp
     src/app/selftest/StepFine.cpp
+    src/app/selftest/SynthFxOnDemand.cpp
     src/app/selftest/StepGate.cpp
     src/app/selftest/StepHumanize.cpp
     src/app/selftest/StepMod.cpp
@@ -413,6 +433,8 @@ set(WHYNOT_SOURCES
     src/app/selftest/ThreadStop.cpp
     src/app/selftest/PlaylistGlide.cpp
     src/app/selftest/InsertAB.cpp
+    src/app/selftest/TrackOrder.cpp
+    src/app/selftest/SettingsProjectsDisk.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp
@@ -613,6 +635,11 @@ endif()
 
 # Esticar o áudio no tempo sem mudar o tom (pedidos de 21/10): o signalsmith-stretch (MIT) já vem no Tracktion.
 target_compile_definitions(whynot_lab PRIVATE TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH=1)
+
+# a prova de queda (mcp/test/queda.test.ts): só o CI liga; o tools/portatil/montar-pacote.ps1 recusa um exe com os ganchos
+if(WHYNOT_TEST_HOOKS)
+    target_compile_definitions(whynot_lab PRIVATE WHYNOT_TEST_HOOKS=1)
+endif()
 
 # O commit no registro de queda (src/app/Main.cpp, item 7): lido no configure; sem git, "sem-commit".
 execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}

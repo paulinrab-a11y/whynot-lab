@@ -165,6 +165,7 @@ private:
     void openAutosave();
     void importMidi();             // Arquivo > Importar MIDI: no piano roll do canal escolhido
     void openProjectFile (const juce::File&);   // da tela Projetos: pergunta se salva o atual
+    void openInBackground (const juce::File&, bool showWork);   // abrir fora da tela (N5): "Abrindo..." e a troca no fim
     void saveNewVersion();
     void checkMix();               // Arquivo > Checar a mix: volume contra -14 LUFS e mono, em palavras (12/12)
     void cleanupProject();         // Arquivo > Limpar o projeto: mostra o que sai e pede ok (07/12)
@@ -213,6 +214,7 @@ private:
 
     View view = View::channelRack;
     bool showUpper = true, showMixer = true, showBrowser = false, showSounds = false;
+    bool firstPaintDone = false;   // (fluidez, 25/12) a primeira fecha a medida do tempo de abrir
     bool mixerAutoHidden = false;   // escondido para dar espaço ao piano roll/playlist em tela baixa
     int lastRackHeight = -1;
     juce::String selectedChannel;

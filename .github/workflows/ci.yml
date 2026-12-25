@@ -49,10 +49,27 @@ jobs:
       - name: ctest
         run: ctest --test-dir build-testes --output-on-failure --timeout 600
 
+      # a próxima release se monta com o manifesto da publicada como anterior; a 24b não tem "ordem" (25/12)
+      - name: manifesto.ps1 com o manifesto de verdade da beta-2026-12-24b como anterior
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download beta-2026-12-24b --repo $env:GITHUB_REPOSITORY --pattern manifesto.json --dir "$env:RUNNER_TEMP\m24b"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $app = "$env:RUNNER_TEMP\m24b-app"
+          New-Item -ItemType Directory -Force $app | Out-Null
+          Set-Content "$app\WHYNOT LAB.exe" 'exe'
+          ./tools/portatil/manifesto.ps1 -PastaApp $app -Versao teste -Anterior "$env:RUNNER_TEMP\m24b\manifesto.json"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $m = Get-Content -Raw "$app\manifesto.json" | ConvertFrom-Json
+          if (-not ($m.ordem -gt 0)) { Write-Host 'o manifesto novo saiu sem ordem'; exit 1 }
+          Write-Host "ok: com a 24b (sem ordem) como anterior, o manifesto novo sai com ordem $($m.ordem)"
+
   #----------------------------------------------------------------------------
-  # O app inteiro: build Release, ctest, autoteste e os testes do MCP contra o app sem janela.
+  # O app inteiro: build Release, ctest e os testes do MCP contra o app sem janela. O autoteste roda nos jobs
+  # "autoteste" (3 máquinas ao mesmo tempo, com o exe deste job) e o job "resultado" soma as partes.
   app:
-    name: App, autoteste e MCP com o app
+    name: App, ctest e MCP com o app
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
@@ -100,27 +117,40 @@ jobs:
         run: ./tools/ci/datas-do-cache.ps1 -Acao Restaurar
 
       # Se a pasta do cache não configurar (imagem do runner mudou por baixo), joga fora e configura do zero.
+      # WHYNOT_TEST_HOOKS: os ganchos da prova de queda (este exe nunca vai para o pacote; o montar-pacote.ps1 recusa um exe com eles)
       - name: Configurar (Release, aviso vira erro nos fontes da WHYNOT)
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_WERROR=ON
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_WERROR=ON -DWHYNOT_TEST_HOOKS=ON
           if ($LASTEXITCODE -ne 0) {
             Write-Host 'A pasta build do cache não serviu: configurando do zero.'
             Remove-Item -Recurse -Force build
-            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_WERROR=ON
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_WERROR=ON -DWHYNOT_TEST_HOOKS=ON
           }
           exit $LASTEXITCODE
 
       # Sem --target: o app, os quatro plugins de teste e todos os alvos de teste (o que o ctest precisa).
+      # Guarda quantos passos o ninja fez (o maior N de "[i/N]"; o ninja -n conta menos): com poucos, a main não
+      # grava cache novo (abaixo).
       - name: Compilar
-        run: cmake --build build -j 4 -- -k 0
+        id: plano
+        run: |
+          cmake --build build -j 4 -- -k 0 | Tee-Object -FilePath "$env:RUNNER_TEMP\compilar.log"
+          $codigo = $LASTEXITCODE
+          $n = (Select-String -LiteralPath "$env:RUNNER_TEMP\compilar.log" -Pattern '^\[\d+/(\d+)\]' |
+                ForEach-Object { [int] $_.Matches[0].Groups[1].Value } | Measure-Object -Maximum).Maximum
+          "passos=$([int] $n)" >> $env:GITHUB_OUTPUT
+          Write-Host "O ninja fez $([int] $n) passos."
+          exit $codigo
 
       - name: Guardar as datas dos fontes deste build
         if: github.ref_name == github.event.repository.default_branch
         run: ./tools/ci/datas-do-cache.ps1 -Acao Guardar
 
       # Só o branch principal grava cache (os PRs leem o dele); grava antes dos testes, para o que eles criam não entrar.
+      # Cada cache tem 1,3 GB e o repositório tem 10 GB. Com menos de 60 passos (uns 4 min de build), o cache que
+      # este run restaurou ainda serve: não grava outro. A diferença acumula até passar de 60 e aí grava.
       - name: Cache da pasta build (guardar)
-        if: github.ref_name == github.event.repository.default_branch && steps.cache.outputs.cache-hit != 'true'
+        if: github.ref_name == github.event.repository.default_branch && steps.cache.outputs.cache-hit != 'true' && fromJSON(steps.plano.outputs.passos) >= 60
         uses: actions/cache/save@v4
         with:
           path: build
@@ -129,23 +159,21 @@ jobs:
       - name: ctest
         run: ctest --test-dir build --output-on-failure --timeout 600
 
-      # O autoteste roda sem janela e sem placa de som: o app abre em modo headless (não inicia o aparelho de
-      # áudio; a prévia é testada chamando o callback à mão) e as telas são desenhadas fora da área de trabalho.
-      # Precisa dos plugins de build\test_plugins (compilados acima). Sem o Salamander, a parte do piano que
-      # depende da biblioteca se pula sozinha.
-      # ATENÇÃO, não verificado num runner: as áreas Fluidity, Performance e HeavyProject medem tempo de desenho
-      # e de render; numa máquina virtual sem GPU elas podem passar do limite. Se for esse o caso, o relatório
-      # (artifact abaixo) diz qual linha falhou.
-      - name: Autoteste (--self-test)
-        run: ./tools/ci/autoteste.ps1 -Relatorio build\selftest\relatorio.txt
-
-      - name: Publicar o relatório do autoteste
-        if: always()
+      # O exe e os plugins de teste (build/test_plugins) para os jobs do autoteste; o caminho relativo entre os
+      # dois é o mesmo da pasta build, que o PluginDuplicateState e o catálogo de teste usam.
+      - name: Guardar o app para o autoteste
         uses: actions/upload-artifact@v4
         with:
-          name: autoteste-relatorio
-          path: build/selftest/relatorio.txt
-          if-no-files-found: warn
+          name: autoteste-entrada
+          path: |
+            build/whynot_lab_artefacts/Release
+            build/test_plugins
+          if-no-files-found: error
+          retention-days: 3
+
+      # a troca num disco sem hard link (pendrive exFAT): um VHD exFAT de verdade, criado e apagado aqui (25/12)
+      - name: Atualização num disco exFAT
+        run: ./tools/ci/exfat.ps1 -ExeNovo "build\whynot_lab_artefacts\Release\WHYNOT LAB.exe"
 
       # Os testes de integração do mcp/ abrem o app com --headless e uma pasta de dados temporária.
       - uses: actions/setup-node@v4
@@ -154,14 +182,113 @@ jobs:
           cache: npm
           cache-dependency-path: mcp/package-lock.json
 
+      # o inverso do tools/portatil/montar-pacote.ps1: este exe tem os ganchos, e a mesma busca acha o nome deles
+      - name: Ganchos de teste no exe do CI
+        run: |
+          $texto = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("build\whynot_lab_artefacts\Release\WHYNOT LAB.exe"))
+          foreach ($chave in 'WHYNOT_TESTE_CONFIRMA_NO_CLIENTE', 'WHYNOT_TESTE_PAUSA_GRAVAR') {
+            if (-not $texto.Contains($chave)) { Write-Error "A busca não achou $chave no exe com WHYNOT_TEST_HOOKS: a conferência do montar-pacote.ps1 não provaria nada"; exit 1 }
+          }
+
       - name: MCP com o app (testes de integração)
         working-directory: mcp
+        timeout-minutes: 45   # a prova de queda abre e mata apps com janela; nada de prender a máquina
         env:
           WHYNOT_EXE: ${{ github.workspace }}\build\whynot_lab_artefacts\Release\WHYNOT LAB.exe
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           npm ci
           npm test
+
+      # a tabela da prova de queda (mcp/test/queda.test.ts): o que a pessoa vive depois de o app cair
+      - name: Tabela da prova de queda
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prova-de-queda
+          path: build/whynot_lab_artefacts/Release/queda-relatorio.md
+          if-no-files-found: warn
+          retention-days: 7
+
+  #----------------------------------------------------------------------------
+  # O autoteste em 3 partes ao mesmo tempo, com o app compilado no job "app" (--parte k/n, ver src/app/SelfTest.cpp).
+  # A parte 3 leva só as áreas que julgam tempo medido (TIMED), numa máquina só delas; as partes 1 e 2 dividem o resto
+  # pelo tempo medido (o `cut` do SelfTest.cpp).
+  # O autoteste roda sem janela e sem placa de som: o app abre em modo headless (não inicia o aparelho de
+  # áudio; a prévia é testada chamando o callback à mão) e as telas são desenhadas fora da área de trabalho.
+  # Sem o Salamander, a parte do piano que depende da biblioteca se pula sozinha.
+  autoteste:
+    name: Autoteste, parte ${{ matrix.parte }} de 3
+    needs: app
+    runs-on: windows-2022
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: autoteste-entrada
+          path: build
+
+      - name: Autoteste (--self-test --parte ${{ matrix.parte }}/3)
+        run: ./tools/ci/autoteste.ps1 -Parte ${{ matrix.parte }}/3 -Relatorio build\selftest\relatorio-${{ matrix.parte }}.txt
+
+      - name: Publicar o relatório da parte
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autoteste-parte-${{ matrix.parte }}
+          path: build/selftest/relatorio-${{ matrix.parte }}.txt
+          if-no-files-found: warn
+
+  #----------------------------------------------------------------------------
+  # O resultado único com o nome de antes: verde só se o app compilou, o ctest e o MCP passaram e as 3 partes,
+  # somadas, rodaram todas as áreas (cada uma uma vez, nenhuma com zero checagens) sem falha.
+  resultado:
+    name: App, autoteste e MCP com o app
+    needs: [app, autoteste]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # toda área na tabela do SelfTest.cpp e nenhuma chamada solta: senão uma parte roda tudo ou uma área some
+      - name: Conferir as áreas do autoteste
+        if: always()
+        run: ./tools/ci/conferir-areas.ps1
+
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          pattern: autoteste-parte-*
+          merge-multiple: true
+          path: partes
+
+      - name: Somar as partes
+        if: always()
+        run: ./tools/ci/somar-partes.ps1 -Pasta partes -Partes 3 -Saida relatorio.txt -PodemTerZero Robustness
+
+      - name: Publicar o relatório do autoteste (as 3 partes juntas)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autoteste-relatorio
+          path: relatorio.txt
+          if-no-files-found: warn
+
+      - name: O job do app passou
+        if: always()
+        run: |
+          if ('${{ needs.app.result }}' -ne 'success') { Write-Host "O job do app terminou em ${{ needs.app.result }}."; exit 1 }
 
   #----------------------------------------------------------------------------
   # O servidor MCP sozinho: rápido, sem o app. Os testes de integração (mcp/test/integracao.test.ts) se pulam

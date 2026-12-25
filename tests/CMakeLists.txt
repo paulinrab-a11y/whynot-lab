@@ -482,3 +482,37 @@ else()
 endif()
 
 add_test(NAME selftest_pointers COMMAND whynot_selftest_pointers_tests)
+# Delay e reverb do WHYNOT Synth com memória só quando ligados (25/12): o som sai igual ao de antes amostra por
+# amostra (ligar, desligar, trocar de preset, trocar a taxa) e o process não aloca (operator new contado). Sem JUCE.
+add_executable(whynot_synth_effects_tests
+    synth/test_synth_effects.cpp
+    ../src/synth/Presets3Osc.cpp
+    ../src/synth/Presets808Bass.cpp
+    ../src/synth/PresetsKeys.cpp
+    ../src/synth/PresetsFinal.cpp
+    ../src/synth/PresetsGenres.cpp
+    ../src/synth/PresetsLeads.cpp
+    ../src/synth/PresetsMore.cpp
+    ../src/synth/PresetsNewGenres.cpp
+    ../src/synth/PresetsPads.cpp
+    ../src/synth/Synth.cpp
+    ../src/synth/SynthMeasure.cpp
+    ../src/synth/SynthParams.cpp
+    ../src/synth/SynthPresets.cpp
+    ../src/synth/Wavetables.cpp
+    ../src/dsp/Color.cpp
+    ../src/dsp/EqProcessor.cpp
+    ../src/dsp/FxHost.cpp
+    ../src/dsp/LoudnessMeter.cpp
+    ../src/dsp/Master.cpp
+    ../src/dsp/Space.cpp)
+target_compile_features(whynot_synth_effects_tests PRIVATE cxx_std_20)
+target_link_libraries(whynot_synth_effects_tests PRIVATE Threads::Threads)   # o caso de duas threads
+
+if(MSVC)
+    target_compile_options(whynot_synth_effects_tests PRIVATE /W4 /utf-8 /O2)
+else()
+    target_compile_options(whynot_synth_effects_tests PRIVATE -Wall -Wextra -O2)
+endif()
+
+add_test(NAME synth_effects COMMAND whynot_synth_effects_tests)

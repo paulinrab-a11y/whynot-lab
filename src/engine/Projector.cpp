@@ -9,6 +9,11 @@
 #include "../model/WnlFormat.h"
 #include "../plugins/PluginCatalog.h"
 #include "../dsp/Master.h"
+#include "NanGuard.h"
+#include "PluginHost.h"
+#include "../plugins/IsolatedPlugin.h"
+
+#include <optional>
 
 #include <map>
 #include <set>
@@ -519,6 +524,13 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
 void Projector::sync (const Project& p, const juce::File& projectFolder, change::Mask what)
 {
     const juce::ScopedValueSetter<bool> applying (applyingParameters, true);   // gravar automação: não é a pessoa
+
+    // (25/12) Só o Edit que toca abre plugin isolado sem esperar; o render monta com ele já aberto
+    std::optional<IsolatedPluginInstance::OpenInBackground> background;
+
+    if (mode == Mode::followProject)
+        background.emplace();
+
     songMode = mode == Mode::song || (mode == Mode::followProject && p.songMode);
 
     lastSyncTimes.clear();
@@ -1246,7 +1258,7 @@ void Projector::syncInstrument (ChannelBinding& b, const Channel& c)
     // Só refaz se for outro plugin, ou se não abriu e o catálogo mudou (scan novo, desbloqueio).
     const auto identity = c.plugin.identity();
     const int catalogVersion = catalog != nullptr ? catalog->getVersion() : 0;
-    const bool loaded = plugin_host::instanceOf (b.instrument.get()) != nullptr;
+    const bool loaded = plugin_host::isOpen (b.instrument.get());   // (25/12) a procuradora isolada que não abriu conta como não aberto
 
     if (identity != b.pluginIdentity || (! loaded && catalogVersion != b.pluginTriedVersion))
     {
@@ -1262,6 +1274,19 @@ void Projector::syncInstrument (ChannelBinding& b, const Channel& c)
             b.track->pluginList.insertPlugin (plugin, 0, nullptr);
             b.instrument = plugin;
         }
+    }
+
+    // (25/12) a guarda de NaN logo depois do instrumento VST3: o canal sem trilha de mixer sai direto no master, e o
+    // infinito dele picotava a mixagem inteira. Ela nasce e morre com o instrumento; os nossos instrumentos não precisam.
+    if (b.instrument != nullptr && b.instrumentGuard == nullptr)
+    {
+        if ((b.instrumentGuard = edit.getPluginCache().createNewPlugin (NanGuardPlugin::xmlTypeName, {})) != nullptr)
+            b.track->pluginList.insertPlugin (b.instrumentGuard, b.track->pluginList.indexOf (b.instrument.get()) + 1, nullptr);
+    }
+    else if (b.instrument == nullptr)
+    {
+        if (auto guard = std::exchange (b.instrumentGuard, nullptr))
+            guard->deleteFromParent();
     }
 
     if (const auto problem = plugin_host::problemFor (b.instrument.get(), c.plugin, catalog); problem.isNotEmpty())
@@ -1280,6 +1305,103 @@ void Projector::syncInstrument (ChannelBinding& b, const Channel& c)
     disparava de novo o 808 e os pads a cada passo. Agora (10/11) o clipe MIDI fica (o mesmo id) e só ganha a
     posição nova; os de áudio continuam sendo refeitos, porque o corte, os fades e o esticar deles são em
     segundos e o Tracktion os ajusta ao tamanho do clipe na hora em que são postos. */
+// O Tracktion põe cada clipe novo no fim da trilha, depois dos plugins e das saídas, e o ClipList ordena a trilha
+// depois (clipes antes de plugins, saídas e LFOs). Essa ordem move um clipe de cada vez, e cada movimento reordena a
+// lista de clipes inteira: com 800 clipes numa trilha, a primeira tela do SONG levava 89 s; com 2000, mais de 10 min
+// (24/12, seção do arrasto). Levar ao fim os poucos nós que vêm depois dos clipes deixa a trilha já na ordem dele.
+static void keepClipsBeforePlugins (te::Track& track)
+{
+    auto& state = track.state;
+    const auto rank = [] (const juce::ValueTree& v)
+    {
+        const auto t = v.getType();
+        return t == te::IDs::PLUGIN ? 2 : t == te::IDs::OUTPUTDEVICES ? 3 : t == te::IDs::LFOS ? 4 : 0;
+    };
+
+    int lastClip = -1;
+
+    for (int i = 0; i < state.getNumChildren(); ++i)
+        if (te::Clip::isClipState (state.getChild (i)))
+            lastClip = i;
+
+    std::vector<juce::ValueTree> late;   // todos os que vão depois dos clipes, para ficarem entre si na ordem dele
+    bool beforeAClip = false;
+
+    for (int i = 0; i < state.getNumChildren(); ++i)
+        if (rank (state.getChild (i)) > 0)
+        {
+            late.push_back (state.getChild (i));
+            beforeAClip = beforeAClip || i < lastClip;
+        }
+
+    if (! beforeAClip)
+        return;
+
+    // Move o lado menor (revisão, 25/12): pintar um bloco a mais no SONG montado põe um clipe depois dos 4 ou 5 nós;
+    // subir esse clipe é um movimento só. Os nós de rank 0 depois do primeiro dos de fim (clipes e outros) sobem, na
+    // ordem, para antes dele, e a trilha fica igual à de levar os do fim para o fim. Vale quando os do fim já estão na
+    // ordem do rank; senão, eles vão para o fim, na ordem em que estavam (o Tracktion ordena esses entre si pelo rank,
+    // e a ordem estável fica).
+    const bool lateInOrder = std::is_sorted (late.begin(), late.end(), [&] (const juce::ValueTree& x, const juce::ValueTree& y) { return rank (x) < rank (y); });
+    const int firstLate = state.indexOf (late.front());
+    std::vector<juce::ValueTree> stray;
+
+    for (int i = firstLate + 1; i < state.getNumChildren(); ++i)
+        if (rank (state.getChild (i)) == 0)
+            stray.push_back (state.getChild (i));
+
+    if (lateInOrder && stray.size() < late.size())
+    {
+        int at = firstLate;
+
+        for (auto& v : stray)
+            state.moveChild (state.indexOf (v), at++, nullptr);
+
+        return;
+    }
+
+    std::stable_sort (late.begin(), late.end(), [&] (const juce::ValueTree& x, const juce::ValueTree& y) { return rank (x) < rank (y); });
+
+    for (auto& v : late)
+        state.moveChild (state.indexOf (v), state.getNumChildren() - 1, nullptr);
+}
+
+// Clipe novo já no lugar (25/12, fluido-pintar-lugar): o Tracktion o põe no fim da trilha, e cada mudança de lugar
+// depois (a de keepClipsBeforePlugins e a do sortClips, pelo começo) faz o ClipList reordenar a lista inteira de clipes
+// (std::sort com indexOf): uns 40 ms com 800 clipes na trilha. Tirar e repor o nó no lugar não reordena nada (o ClipList
+// insere o clipe novo por busca binária). O lugar é o que o sortClips daria: depois dos clipes de começo menor ou igual
+// e antes dos plugins, saídas e LFOs. Se a trilha ainda não estiver em ordem, o sortClips acerta depois, como antes.
+static te::Clip* placeByStart (te::ClipTrack& track, te::Clip& clip)
+{
+    auto& state = track.state;
+    auto v = clip.state;
+    const int from = state.indexOf (v);
+    const double start = v[te::IDs::start];
+    int to = 0;
+
+    for (; to < state.getNumChildren(); ++to)
+    {
+        const auto c = state.getChild (to);
+
+        if (c == v)
+            continue;
+
+        const auto t = c.getType();
+
+        if (te::Clip::isClipState (c) ? (double) c[te::IDs::start] > start
+                                      : t == te::IDs::PLUGIN || t == te::IDs::OUTPUTDEVICES || t == te::IDs::LFOS)
+            break;
+    }
+
+    if (from < 0 || to >= from)
+        return &clip;   // já está no lugar (o fim é o lugar dele)
+
+    // sem desfazer, como o resto da montagem: o Ctrl+Z é o do registry, e o histórico do Edit não guarda isso
+    state.removeChild (from, nullptr);
+    state.addChild (v, to, nullptr);
+    return te::findClipForState (track, v);
+}
+
 void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::vector<MidiSpec> midi,
                               std::vector<AudioSpec> audio, bool everything)
 {
@@ -1337,14 +1459,25 @@ void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::
     std::vector<te::Clip::Ptr> midiClips (midi.size());
     std::vector<bool> usedMidi (b.midi.size(), false);
 
+    // pelo começo, sem varrer todos os clipes velhos para cada novo (2000 blocos num canal: 4 milhões de comparações por
+    // passo de arrasto); entre os de mesmo começo, o primeiro livre, como antes
+    std::multimap<int, size_t> oldByStart;
+
+    for (size_t i = 0; i < b.midi.size(); ++i)
+        oldByStart.emplace (b.midi[i].start, i);
+
     for (size_t j = 0; j < midi.size(); ++j)
-        for (size_t i = 0; i < b.midi.size(); ++i)
-            if (! usedMidi[i] && b.midi[i].start == midi[j].start && b.midi[i] == midi[j])
+    {
+        auto [from, to] = oldByStart.equal_range (midi[j].start);
+
+        for (auto it = from; it != to; ++it)
+            if (const auto i = it->second; ! usedMidi[i] && b.midi[i] == midi[j])
             {
                 midiClips[j] = b.midiClips[i];
                 usedMidi[i] = true;
                 break;
             }
+    }
 
     // 2) o resto reaproveita os clipes que sobraram, na ordem, reescritos no lugar; 3) faltou clipe: cria
     size_t nextOld = 0;
@@ -1433,7 +1566,10 @@ void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::
         const double before = juce::jmin (spec.fadeIn, spec.offsetSeconds * spec.stretch);
         const te::ClipPosition position { { toTime (spec.start) - te::TimeDuration::fromSeconds (before), toTime (spec.start + spec.length) },
                                           te::TimeDuration::fromSeconds (offset - before) };
-        auto clip = b.track->insertWaveClip (name, juce::File (spec.file), position, false);
+        te::WaveAudioClip::Ptr clip = b.track->insertWaveClip (name, juce::File (spec.file), position, false);
+
+        if (clip != nullptr && placeNewClips)
+            clip = dynamic_cast<te::WaveAudioClip*> (placeByStart (*b.track, *clip));
 
         if (clip == nullptr)
             continue;   // fica nullptr em audioClips: a próxima mudança refaz tudo
@@ -1516,6 +1652,9 @@ void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::
 
         b.audioClips[j] = clip;
     }
+
+    if (keepTrackOrder)
+        keepClipsBeforePlugins (*b.track);
 }
 
 void Projector::playFileAsIs (te::WaveAudioClip& clip, const te::ClipPosition& position)
@@ -1535,7 +1674,10 @@ void Projector::playFileAsIs (te::WaveAudioClip& clip, const te::ClipPosition& p
 
 te::Clip::Ptr Projector::insertMidiClip (te::AudioTrack& track, const juce::String& name, const MidiSpec& spec)
 {
-    auto clip = track.insertMIDIClip (name, { toTime (spec.start), toTime (spec.start + spec.length) }, nullptr);
+    te::MidiClip::Ptr clip = track.insertMIDIClip (name, { toTime (spec.start), toTime (spec.start + spec.length) }, nullptr);
+
+    if (clip != nullptr && placeNewClips)
+        clip = dynamic_cast<te::MidiClip*> (placeByStart (track, *clip));
 
     if (clip == nullptr)
         return {};
@@ -2394,7 +2536,8 @@ void Projector::syncFreeze (const Project& p)
 
         // samples-async: com sample ainda carregando, o render do congelamento gravaria silêncio. A trilha toca ao
         // vivo e entra na fila de congelar de novo: o isRefreezeDue() chama o sync até os samples chegarem.
-        if (pendingSampleLoads() > 0)
+        // (25/12) o mesmo com plugin isolado ainda abrindo (createLoading): o render congelaria o silêncio dele
+        if (pendingSampleLoads() > 0 || plugin_host::anyOpening (edit))
         {
             pendingFreezes[m.id] = { std::move (key), now };
 
@@ -2405,6 +2548,54 @@ void Projector::syncFreeze (const Project& p)
             }
 
             frozenSignatures.erase (m.id);
+            continue;
+        }
+
+        // (25/12) plugin isolado parado (não abriu, caiu, travou) no que esta trilha toca: o render gravaria o silêncio
+        // dele e a assinatura prenderia esse silêncio depois do Recarregar. Ela segue ao vivo até ele voltar.
+        // (25/12) de novo depois do render: o plugin pode cair durante ele, ou já ter caído sem o temporizador ver
+        auto stoppedOnPath = [&]
+        {
+            juce::String name;
+            auto findStopped = [&name] (te::AudioTrack* t)
+            {
+                if (t != nullptr && name.isEmpty())
+                    for (auto* plugin : t->pluginList)
+                        if (auto* iso = dynamic_cast<IsolatedPluginInstance*> (plugin_host::instanceOf (plugin)); iso != nullptr && plugin->isEnabled()
+                            && iso->stopped())
+                            name = iso->getName();
+            };
+            findStopped (&track);
+
+            for (auto& x : p.mixer)
+                if (x.id != m.id && outputsInto (x.id))
+                    if (auto f = mixer.find (x.id); f != mixer.end())
+                        findStopped (f->second.track.get());
+
+            for (auto& c : p.channels)
+                if (outputsInto (p.resolveOutput (c.output)))
+                    if (auto f = channels.find (c.id); f != channels.end())
+                        findStopped (f->second.track.get());
+
+            return name;
+        };
+        auto stoppedText = [] (const juce::String& name)
+        {
+            return "O plugin "_t + name + " está parado no processo isolado: congelada, a trilha gravaria o silêncio dele. "
+                       "Ela segue tocando ao vivo; recarregue o plugin para congelar."_t;
+        };
+        const auto stopped = stoppedOnPath();
+
+        if (stopped.isNotEmpty())
+        {
+            freezeIssues.set (m.id, stoppedText (stopped));
+            switchOnInputs (m.id);
+
+            if (frozenNow)
+                (void) track.setFrozen (false, te::Track::individualFreeze);
+
+            frozenSignatures.erase (m.id);
+            pendingFreezes.erase (m.id);
             continue;
         }
 
@@ -2455,6 +2646,15 @@ void Projector::syncFreeze (const Project& p)
                                     : error.contains ("can't be frozen") ? "Um efeito desta trilha manda som para outra trilha: congelada, ela cortaria essa ligação. Ela segue tocando ao vivo."_t
                                                                          : error);
             frozenSignatures.erase (m.id);
+        }
+        else if (const auto fell = stoppedOnPath(); fell.isNotEmpty())
+        {
+            // (25/12) caiu ou travou durante o render: o arquivo tem o silêncio dele. A trilha segue ao vivo, sem a
+            // assinatura, e congela de novo quando o plugin voltar (Recarregar).
+            (void) track.setFrozen (false, te::Track::individualFreeze);
+            freezeIssues.set (m.id, stoppedText (fell));
+            frozenSignatures.erase (m.id);
+            pendingFreezes.erase (m.id);
         }
         else
         {
@@ -2737,7 +2937,7 @@ void Projector::syncInsertList (MixerBinding& b, te::PluginList& list, const Mix
         const auto* ins = m.findInsert (it->id);
         const bool otherPlugin = ins != nullptr && ins->kind == "vst3"
                                   && (ins->plugin.identity() != it->identity
-                                      || (plugin_host::instanceOf (it->plugin.get()) == nullptr && it->triedVersion != catalogVersion));
+                                      || (! plugin_host::isOpen (it->plugin.get()) && it->triedVersion != catalogVersion));
 
         if (ins == nullptr || ins->kind != it->kind || ins->type != it->type || it->plugin == nullptr || otherPlugin)
         {
@@ -2793,6 +2993,17 @@ void Projector::syncInsertList (MixerBinding& b, te::PluginList& list, const Mix
 
     for (auto& ib : b.inserts)
         desired.push_back (ib.plugin);
+
+    // (24/12) a guarda de NaN fecha os efeitos da trilha: um VST3 (efeito ou instrumento) que devolve NaN cala só
+    // esta trilha, não o master inteiro. No master não: o NaN ali já é a mixagem toda.
+    if (&b != &masterBinding)
+    {
+        if (b.nanGuard == nullptr)
+            b.nanGuard = edit.getPluginCache().createNewPlugin (NanGuardPlugin::xmlTypeName, {});
+
+        if (b.nanGuard != nullptr)
+            desired.push_back (b.nanGuard);
+    }
 
     bool inPlace = list.size() >= (int) desired.size() + (anchor != nullptr ? 1 : 0);
 

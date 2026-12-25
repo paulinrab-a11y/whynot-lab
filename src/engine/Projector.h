@@ -279,6 +279,7 @@ private:
         std::vector<InsertBinding> inserts;
         te::Plugin::Ptr auxReturn;
         std::map<juce::String, te::Plugin::Ptr> sends;   // por id da trilha de destino
+        te::Plugin::Ptr nanGuard;                        // (24/12) NanGuard.h, depois dos inserts
     };
 
     te::AudioTrack::Ptr newTrack (const juce::String& name);

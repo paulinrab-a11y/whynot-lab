@@ -1,4 +1,5 @@
 #include "SoundTags.h"
+#include "../common/FileWrite.h"
 
 #include "../common/SafeJson.h"
 #include "../common/Text.h"
@@ -168,12 +169,8 @@ bool Store::save()
 
     // atômico: escreve ao lado e troca
     storeFile.getParentDirectory().createDirectory();
-    juce::TemporaryFile temp (storeFile);
-
-    if (! temp.getFile().replaceWithText (juce::JSON::toString (juce::var (root))))
-        return false;
-
-    return temp.overwriteTargetFileWithTemporary();
+    // (25/12) a gravação conferida: disco cheio no meio não troca as etiquetas por um arquivo pela metade
+    return writeTextChecked (storeFile, juce::JSON::toString (juce::var (root))).wasOk();
 }
 
 } // namespace whynot::soundtags

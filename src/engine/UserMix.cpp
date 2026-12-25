@@ -1,4 +1,5 @@
 #include "UserMix.h"
+#include "../common/FileWrite.h"
 
 #include "../common/SafeJson.h"
 #include "../common/Text.h"
@@ -45,9 +46,8 @@ namespace
         if (! file.getParentDirectory().createDirectory())
             return juce::Result::fail ("Não consegui criar a pasta "_t + file.getParentDirectory().getFullPathName());
 
-        juce::TemporaryFile temp (file);
-
-        if (! temp.getFile().replaceWithText (text, false, false, "\n") || ! temp.overwriteTargetFileWithTemporary())
+        // (25/12) a gravação conferida: disco cheio no meio não troca o arquivo bom por um pela metade
+        if (! writeTextChecked (file, text.replace ("\r\n", "\n")).wasOk())
             return juce::Result::fail ("Não consegui gravar "_t + file.getFullPathName());
 
         return juce::Result::ok();

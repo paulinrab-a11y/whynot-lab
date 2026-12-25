@@ -2,17 +2,115 @@
 
 #include <juce_core/juce_core.h>
 
+#include <functional>
+
 namespace whynot
 {
 
-/** (31/12) Grava o texto inteiro no arquivo, sem deixar o que já estava lá: num temporário trocado de nome (quem lê
-    nunca pega pela metade) e, se a troca falhar, no próprio arquivo. A troca falha quando outro programa está com o
-    arquivo aberto sem liberar a troca (o antivírus lendo, um editor): o JUCE tenta por 0,5 s e desiste calado, e o
-    disco ficava com o texto velho. Devolve se o texto chegou ao arquivo. */
+/** Só o autoteste: troca o "pôr o temporário no lugar do arquivo" (para simular o ReplaceFile que falha no meio). */
+inline std::function<bool (const juce::File& temp, const juce::File& target)> replaceForTest;
+
+/** Só o autoteste: com 0 ou mais, a gravação do temporário para nesse byte e falha (o disco cheio no meio). */
+inline int stopWritingAtForTest = -1;
+
+/** Como terminou uma gravação conferida. */
+struct CheckedWrite
+{
+    enum Outcome
+    {
+        ok,
+        writeFailed,     // o temporário não foi gravado inteiro (disco cheio, pasta sem permissão): o arquivo de antes ficou
+        replaceFailed,   // gravado, mas a troca não passou (outro programa com o arquivo aberto): o arquivo de antes ficou
+        recovered        // a troca falhou no meio e o arquivo de antes saiu do lugar: o novo está em recoveredAt
+    };
+
+    Outcome outcome = ok;
+    juce::File recoveredAt;
+
+    bool wasOk() const { return outcome == ok; }
+};
+
+/** (25/12) Grava os bytes no arquivo sem nunca deixar no lugar dele um pela metade:
+    - num temporário ao lado ("<nome> (gravando XXXXXXXX).<ext>", com um trecho aleatório para duas janelas não
+      escolherem o mesmo), conferindo abrir, escrever, flush e o estado do stream, fechado antes da troca. O
+      replaceWithText do JUCE ignora o erro da escrita (disco cheio) e trocava o arquivo bom por um pela metade;
+    - troca de nome tentada por 0,5 s (como o JUCE), ou até insistMs;
+    - o ReplaceFile sem cópia pode falhar (erro 1176) depois de já ter tirado o arquivo antigo: aí o temporário é o
+      único que sobra, e fica como "<nome> (recuperado).<ext>" (ou como está, se nem isso der). Nunca é apagado. */
+inline CheckedWrite writeFileChecked (const juce::File& file, const void* data, size_t size, int insistMs = 0)
+{
+    CheckedWrite result;
+    const auto temp = file.getSiblingFile (file.getFileNameWithoutExtension() + " (gravando "
+                                           + juce::Uuid().toString().substring (0, 8) + ")" + file.getFileExtension())
+                          .getNonexistentSibling (false);
+    bool wrote = false;
+
+    {
+        juce::FileOutputStream out (temp);
+
+        if (out.openedOk())
+        {
+            const bool cut = stopWritingAtForTest >= 0 && (size_t) stopWritingAtForTest < size;
+            wrote = out.write (data, cut ? (size_t) stopWritingAtForTest : size) && ! cut;
+            out.flush();
+            wrote = wrote && out.getStatus().wasOk();
+        }
+    }   // o stream fecha aqui, antes da troca
+
+    if (! wrote)
+    {
+        temp.deleteFile();
+        result.outcome = CheckedWrite::writeFailed;
+        return result;
+    }
+
+    const bool hadFile = file.existsAsFile();
+    const auto put = [&temp, &file] { return replaceForTest ? replaceForTest (temp, file) : temp.replaceFileIn (file); };
+    const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) juce::jmax (500, insistMs);   // o JUCE: 5 x 100 ms
+    bool replaced = put();
+
+    for (; ! replaced && juce::Time::getMillisecondCounter() < deadline;)
+    {
+        juce::Thread::sleep (100);
+        replaced = put();
+    }
+
+    if (replaced)
+        return result;
+
+    if (hadFile && ! file.exists() && temp.existsAsFile())
+    {
+        const auto kept = file.getSiblingFile (file.getFileNameWithoutExtension() + " (recuperado)" + file.getFileExtension())
+                              .getNonexistentSibling (false);
+        result.outcome = CheckedWrite::recovered;
+        result.recoveredAt = temp.moveFileTo (kept) ? kept : temp;
+        return result;
+    }
+
+    temp.deleteFile();   // o arquivo de antes continua no lugar (ou não havia): o temporário é só sobra
+    result.outcome = CheckedWrite::replaceFailed;
+    return result;
+}
+
+/** O texto em UTF-8, sem BOM e sem mexer nas quebras de linha. */
+inline CheckedWrite writeTextChecked (const juce::File& file, const juce::String& text, int insistMs = 0)
+{
+    return writeFileChecked (file, text.toRawUTF8(), text.getNumBytesAsUTF8(), insistMs);
+}
+
+/** (31/12) Grava o texto inteiro no arquivo, sem deixar o que já estava lá: pela gravação conferida e, se a troca
+    falhar, no próprio arquivo. A troca falha quando outro programa está com o arquivo aberto sem liberar a troca (o
+    antivírus lendo, um editor): o JUCE tenta por 0,5 s e desiste calado, e o disco ficava com o texto velho.
+    (25/12) Disco cheio no temporário não grava no lugar: o arquivo de antes fica. Devolve se o texto chegou ao arquivo. */
 inline bool writeTextFile (const juce::File& file, const juce::String& text)
 {
-    if (file.replaceWithText (text, false, false, nullptr))
+    const auto checked = writeTextChecked (file, text);
+
+    if (checked.wasOk())
         return true;
+
+    if (checked.outcome == CheckedWrite::writeFailed)
+        return false;
 
     juce::FileOutputStream out (file);
 
@@ -20,7 +118,14 @@ inline bool writeTextFile (const juce::File& file, const juce::String& text)
         return false;
 
     out.flush();
-    return out.getStatus().wasOk();
+
+    if (! out.getStatus().wasOk())
+        return false;
+
+    if (checked.outcome == CheckedWrite::recovered)
+        checked.recoveredAt.deleteFile();   // o texto já está no lugar: a cópia ao lado é só sobra
+
+    return true;
 }
 
 } // namespace whynot

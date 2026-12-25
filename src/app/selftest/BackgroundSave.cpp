@@ -4,6 +4,7 @@
 // (só a foto), no projeto grande da seção de fluidez.
 
 #include "SelfTestKit.h"
+#include "../../common/FileWrite.h"
 #include "../../model/WnlFormat.h"
 #include "../../record/RecordEngine.h"
 
@@ -334,6 +335,63 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
     }
 
     //--------------------------------------------------------------------------
+    rep.section ("Gravação conferida (common/FileWrite.h): disco cheio e troca que falha"_t);
+    {
+        const auto f = folder.getChildFile ("conferido.json");
+        const auto leftovers = [&folder] { return folder.findChildFiles (juce::File::findFiles, false, "conferido (*").size(); };
+        const juce::String oldText ("{\"antes\": 1}"), newText (juce::String::repeatedString ("{\"depois\": 2}\n", 50));
+        f.replaceWithText (oldText, false, false, nullptr);
+        juce::MemoryBlock before, now;
+        f.loadFileAsData (before);
+
+        // disco cheio no meio: o arquivo de antes fica byte a byte, nada sobra (o caminho de todos)
+        stopWritingAtForTest = 100;
+        const auto cut = writeTextChecked (f, newText);
+        stopWritingAtForTest = -1;
+        f.loadFileAsData (now);
+        rep.check (cut.outcome == CheckedWrite::writeFailed && now == before && leftovers() == 0,
+                   "escrita cortada: avisa, o arquivo de antes fica byte a byte e o parcial sai"_t);
+
+        // writeTextFile (favoritos, atalhos, índice, combos, cache de sons, configurações): com o disco cheio não grava
+        // no lugar, que deixaria o arquivo pela metade
+        stopWritingAtForTest = 100;
+        const bool wroteCut = writeTextFile (f, newText);
+        stopWritingAtForTest = -1;
+        f.loadFileAsData (now);
+        rep.check (! wroteCut && now == before && leftovers() == 0,
+                   "writeTextFile com a escrita cortada: devolve falso e o arquivo de antes fica byte a byte"_t);
+
+        // troca recusada (arquivo aberto sem liberar a troca): writeTextFile grava no lugar, como antes
+        replaceForTest = [] (const juce::File&, const juce::File&) { return false; };
+        const bool wroteLocked = writeTextFile (f, newText);
+        replaceForTest = nullptr;
+        rep.check (wroteLocked && f.loadFileAsString() == newText && leftovers() == 0,
+                   "writeTextFile com a troca recusada: grava no lugar e não deixa sobra"_t);
+
+        // a troca falha no meio (1176): writeFileChecked deixa o novo em "(recuperado)"; writeTextFile põe no lugar
+        f.replaceWithText (oldText, false, false, nullptr);
+        replaceForTest = [] (const juce::File&, const juce::File& target) { target.deleteFile(); return false; };
+        const auto lost = writeTextChecked (f, newText);
+        replaceForTest = nullptr;
+        rep.check (lost.outcome == CheckedWrite::recovered && lost.recoveredAt.getFileName() == "conferido (recuperado).json"
+                       && lost.recoveredAt.loadFileAsString() == newText,
+                   "a troca falha no meio: o novo fica em \"(recuperado)\", nunca apagado"_t);
+        lost.recoveredAt.deleteFile();
+
+        f.replaceWithText (oldText, false, false, nullptr);
+        replaceForTest = [] (const juce::File&, const juce::File& target) { target.deleteFile(); return false; };
+        const bool wroteLost = writeTextFile (f, newText);
+        replaceForTest = nullptr;
+        rep.check (wroteLost && f.loadFileAsString() == newText && leftovers() == 0,
+                   "writeTextFile com a troca falhando no meio: o texto vai para o lugar e a cópia ao lado sai"_t);
+
+        // sem nada no caminho: grava, sem sobra
+        const auto fine = writeTextChecked (f, oldText);
+        rep.check (fine.wasOk() && f.loadFileAsString() == oldText && leftovers() == 0, "sem problema: grava e não deixa sobra"_t);
+        f.deleteFile();
+    }
+
+    //--------------------------------------------------------------------------
     rep.section ("Salvar: a troca falha no meio com o arquivo antigo já fora (ReplaceFile, erro 1176)"_t);
     {
         // o que o ReplaceFile sem cópia faz no erro 1176: tira o arquivo antigo e não põe o novo no lugar
@@ -346,10 +404,10 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
 
         setStep (ch, 3, true);
         notices.clear();
-        wnl::replaceForTest = lostInSwap;
+        replaceForTest = lostInSwap;
         app.saveProjectInBackground();
         app.waitForSaves();
-        wnl::replaceForTest = nullptr;
+        replaceForTest = nullptr;
 
         juce::String error;
         for (auto& n : notices)
@@ -368,17 +426,17 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
 
         // o salvar direto, sem insistir: o mesmo caminho do autosave e de salvar como modelo
         Project direct = model.get();
-        wnl::replaceForTest = lostInSwap;
+        replaceForTest = lostInSwap;
         const auto r = wnl::save (direct, f, false);
-        wnl::replaceForTest = nullptr;
+        replaceForTest = nullptr;
         rep.check (r.failed() && recovered().size() == 2 && r.getErrorMessage().contains ("recuperado"_t),
                    "salvar direto (autosave, modelo): o mesmo, num segundo \"recuperado\" ["_t + r.getErrorMessage() + "]");
 
         // o arquivo antigo no lugar (falha comum de troca): o temporário sai e nada de "recuperado" novo
         rep.check (wnl::save (direct, f, false).wasOk(), "o arquivo volta com um salvar normal"_t);
-        wnl::replaceForTest = [] (const juce::File&, const juce::File&) { return false; };
+        replaceForTest = [] (const juce::File&, const juce::File&) { return false; };
         const auto r2 = wnl::save (direct, f, false);
-        wnl::replaceForTest = nullptr;
+        replaceForTest = nullptr;
         rep.check (r2.failed() && recovered().size() == 2 && f.existsAsFile()
                        && folder.findChildFiles (juce::File::findFiles, false, "*(gravando*").isEmpty(),
                    "troca que falha com o antigo no lugar: ele fica, o temporário sai, nenhum \"recuperado\""_t);
@@ -388,10 +446,10 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         f.loadFileAsData (before);
         setStep (ch, 11, true);
         notices.clear();
-        wnl::stopWritingAtForTest = 100;
+        stopWritingAtForTest = 100;
         app.saveProjectInBackground();
         app.waitForSaves();
-        wnl::stopWritingAtForTest = -1;
+        stopWritingAtForTest = -1;
         f.loadFileAsData (after);
         const bool warned = std::any_of (notices.begin(), notices.end(), [] (auto& n) { return n.second; });
         rep.check (after == before && model.dirty && warned,

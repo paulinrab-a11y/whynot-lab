@@ -901,6 +901,13 @@ namespace
             {
                 paintAt (s, grid.getLocalBounds());
                 const double whole = medianMs (5, [&] (int) { paintAt (s, grid.getLocalBounds()); });
+                {
+                    // onde vai o tempo nesta escala (as 2048 selecionadas): notas, força, teclado e régua
+                    const int w = grid.getWidth(), h = grid.getHeight(), lane = h - 96 - 12;
+                    const auto part = [&] (juce::Rectangle<int> r) { return ms (medianMs (5, [&] (int) { paintAt (s, r); })); };
+                    rows.add (juce::String (juce::roundToInt (s * 100.0f)) + "% por parte: notas " + part ({ 72, 28, w - 72, lane - 28 }) + ", força "
+                              + part ({ 72, lane, w - 72, 96 }) + ", teclado " + part ({ 0, 28, 72, lane - 28 }) + ", régua " + part ({ 72, 0, w - 72, 28 }));
+                }
                 const double sc = stepAt (s, 10, [&] (int i) { grid.mouseWheelMove (mouseAt (middle), wheel (i % 2 == 0 ? -0.14f : 0.14f)); });
                 const double zm = stepAt (s, 10, [&] (int i) { grid.mouseWheelMove (mouseAt (middle, juce::ModifierKeys::ctrlModifier), wheel (i % 2 == 0 ? 0.14f : -0.14f)); });
                 const auto grabNow = [&]

@@ -1054,6 +1054,20 @@ namespace
 
         paint();   // aquece as fontes
         const auto full = frames (9, [] (int) {});
+        // onde vai o tempo (24/12): a pintura por faixa de 100 px de altura, com os controles por cima
+        auto bands = [&]
+        {
+            juce::StringArray parts;
+
+            for (int y = 0; y < editor.getHeight(); y += 100)
+            {
+                const juce::Rectangle<int> band (0, y, editor.getWidth(), 100);
+                parts.add (juce::String (y) + " " + ms (medianMs (5, [&] (int) { juce::Graphics g (canvas); g.reduceClipRegion (band); editor.paintEntireComponent (g, true); })));
+            }
+
+            return parts.joinIntoString (", ");
+        };
+        const auto bandsIdle = bands();
 
         std::set<int> all;
         for (int i = 0; i < count; ++i) all.insert (i);
@@ -1062,6 +1076,8 @@ namespace
         const float row = editor.noteBounds (count / 2).getHeight() / 0.78f;
         editor.mouseDown (mouseAt (grab));
         const auto drag = frames (12, [&] (int i) { editor.mouseDrag (mouseAt (grab + juce::Point<float> (0.0f, -row * (float) (i % 3 + 1)))); });
+        const auto bandsDrag = bands();
+        const double dragWork = medianMs (9, [&] (int i) { editor.mouseDrag (mouseAt (grab + juce::Point<float> (0.0f, -row * (float) (i % 3 + 1)))); });
         editor.mouseUp (mouseAt (grab));
         app.run ("edit.undo");
 
@@ -1074,6 +1090,7 @@ namespace
         };
 
         rep.check (true, line ("pintar o editor inteiro:", full));
+        rep.check (true, "pintura por faixa de 100 px: parado "_t + bandsIdle + "; arrastando " + bandsDrag + "; o gesto sem pintar " + ms (dragWork));
         rep.check (drag.cpu <= budget, line ("arrastar as notas todas:", drag));
         rep.check (scroll.cpu <= budget, line ("rolar:", scroll));
         editor.setLookAndFeel (nullptr);

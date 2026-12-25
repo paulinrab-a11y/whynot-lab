@@ -100,6 +100,11 @@ namespace
 
         for (auto* t : te::getAudioTracks (edit))
         {
+            // a trilha escondida do sidechain do solo (main, 25/12) nasce no Edit vivo na 1ª vez que um solo cala uma fonte de
+            // sidechain e fica nele, muda e sem clipes; o montado do zero não passou por solo
+            if (t->getName() == "(sidechain do solo)")
+                continue;
+
             // Os clipes seguem a ordem da árvore, que tem de ser a do tempo (começo nunca decrescente; senão a
             // assinatura ganha "!fora-de-ordem" e a conferência falha). Só o empate de começo é ordenado: o Tracktion
             // ordena pelo começo, e entre dois de mesmo começo (blocos de raias diferentes) a ordem não muda o som.

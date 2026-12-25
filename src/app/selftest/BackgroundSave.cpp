@@ -143,12 +143,14 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         }
 
         locked.setReadOnly (true, false);
-        rep.check (app.saveProjectInBackground().wasOk(), "Ctrl+S com o arquivo preso volta na hora"_t);
+        // o arquivo só leitura a checagem de destino já pega antes da fila: o erro volta na hora e a tela mostra;
+        // o erro que só aparece no meio da gravação (a fila avisa depois) é o do disco cheio, mais abaixo
+        const auto started = app.saveProjectInBackground();
         app.waitForSaves();
         locked.setReadOnly (false, false);
 
         const bool warned = std::any_of (notices.begin(), notices.end(), [] (auto& n) { return n.second; });
-        rep.check (warned, "o erro de disco aparece como aviso de erro"_t);
+        rep.check (started.failed() || warned, "o erro de disco aparece (na volta do Ctrl+S ou como aviso de erro)"_t);
         rep.check (model.dirty, "com erro o asterisco fica"_t);
         rep.check (file.loadFileAsString() == before, "o arquivo de antes ficou inteiro"_t);
 

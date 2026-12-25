@@ -128,6 +128,22 @@ private:
     std::array<float, length> l {}, r {};
 };
 
+/** (25/12) Quanto tempo a tela está sem áudio novo. A placa entrega em blocos (4096 amostras a 44,1 kHz = 93 ms)
+    e a tela anda a 60 ou 144 Hz: entre um bloco e outro há quadros sem nada novo, que não são silêncio. Os medidores
+    só caem ou param depois de `hold` segundos sem bloco. */
+struct AudioGap
+{
+    double hold = 0.2;
+    double since = 1.0;
+
+    /** fresh = chegou áudio novo desde o quadro anterior. Devolve se já passou o tempo de espera. */
+    bool idle (bool fresh, double dt) noexcept
+    {
+        since = fresh ? 0.0 : since + dt;
+        return since >= hold;
+    }
+};
+
 /** Barra vertical de redução de ganho (de cima para baixo, laranja), com escala em dB. */
 class ReductionMeter : public juce::Component
 {

@@ -98,6 +98,111 @@ void runFluidMixerSelfTest (SelfTestContext& ctx)
         rep.check (same, "medidor de redução: o mesmo tempo de pico e de queda em qualquer taxa de quadros ("_t + line.trimEnd() + ")");
     }
 
+    // (25/12) Blocos da placa contra quadros da tela: o espectro não pode cair entre um bloco e outro (tremia), e cai
+    // depois de um corte. Blocos de 1024 e 2048 a 48 kHz e de 4096 a 44,1 kHz (93 ms), a 60 e 144 quadros por segundo:
+    // 2 s tocando, 1 s de corte, e a volta.
+    {
+        juce::String line;
+        bool ok = true;
+
+        for (auto [block, rate] : { std::pair { 1024, 48000.0 }, std::pair { 2048, 48000.0 }, std::pair { 4096, 44100.0 } })
+            for (double hz : { 60.0, 144.0 })
+            {
+                AudioGap gap;
+                const double blockDur = block / rate, frameDur = 1.0 / hz;
+                long lastBlock = -1;
+                int fallsPlaying = 0, framesToFall = -1, fallsAfterReturn = 0;
+
+                for (int f = 1; f * frameDur < 4.0; ++f)
+                {
+                    const double t = f * frameDur;
+                    const bool playing = t < 2.0 || t >= 3.0;
+                    const long blockNow = playing ? (long) std::floor (t / blockDur) : lastBlock;
+                    const bool fresh = blockNow != lastBlock;
+                    lastBlock = blockNow;
+                    const bool falls = gap.idle (fresh, frameDur);
+
+                    if (t >= 0.2 && t < 2.0 && falls)
+                        ++fallsPlaying;
+
+                    if (t >= 2.0 && t < 3.0 && falls && framesToFall < 0)
+                        framesToFall = juce::roundToInt ((t - 2.0) / frameDur);
+
+                    if (t >= 3.0 + blockDur && falls)
+                        ++fallsAfterReturn;
+                }
+
+                const double fallAfter = framesToFall * frameDur;
+                ok = ok && fallsPlaying == 0 && framesToFall >= 0 && fallAfter <= 0.35 && fallsAfterReturn == 0;
+                line << block << "@" << juce::String ((int) rate) << " a " << juce::String ((int) hz) << " Hz: " << fallsPlaying
+                     << " quedas tocando, cai " << juce::roundToInt (fallAfter * 1000.0) << " ms depois do corte; ";
+            }
+
+        rep.check (ok, "espectro entre blocos da placa: parado só depois do corte, nunca entre um bloco e outro ("_t + line.trimEnd() + ")");
+    }
+
+    // (25/12) O histórico do loudness depois de um corte para silêncio digital: o momentâneo prende em -100 em 0,4 s,
+    // o curto prazo ainda desce por 3 s. O histórico segue até o curto prazo assentar, para, e volta com o som.
+    // O medidor atualiza a cada 100 ms de áudio, entregue em blocos de 4096 a 44,1 kHz (93 ms), a 60 quadros por segundo.
+    {
+        AudioGap gap { 0.25 };
+        float lastMom = -100.0f, lastSt = -100.0f;
+        double lastPush = -1.0, firstPushAfterReturn = -1.0;
+        int pushesWhileSettled = 0;
+        bool reachedSettle = false;   // o curto prazo assenta em 3 + 3 = 6 s (de áudio): o histórico precisa ter andado até lá
+        double clock = 0.0;
+        const double frameDur = 1.0 / 60.0, blockDur = 4096.0 / 44100.0;
+
+        auto meterAt = [] (double audioTime)   // o que o medidor mostra com áudio processado até audioTime
+        {
+            const double hop = std::floor (audioTime * 10.0) / 10.0;   // atualiza a cada 100 ms
+            const double sinceCut = hop - 3.0;
+
+            if (hop < 3.0 || hop >= 8.0)
+                return std::pair { -14.0f + 0.3f * (float) std::sin (hop * 7.0), -14.0f + 0.1f * (float) std::sin (hop * 3.0) };
+
+            const float mom = sinceCut >= 0.4 ? -100.0f : -14.0f - 30.0f * (float) sinceCut;
+            const float st = sinceCut >= 3.0 ? -100.0f : -14.0f - 12.0f * (float) sinceCut;
+            return std::pair { mom, st };
+        };
+
+        for (int f = 1; f * frameDur < 10.0; ++f)
+        {
+            const double t = f * frameDur;
+            const double processed = std::floor (t / blockDur) * blockDur;   // a placa entrega bloco a bloco
+            const auto [mom, st] = meterAt (processed);
+            const bool measured = mom != lastMom || st != lastSt;
+            lastMom = mom;
+            lastSt = st;
+            const bool live = ! gap.idle (measured, frameDur);
+            clock += frameDur;
+
+            if (clock >= 0.1)
+            {
+                clock = juce::jmin (clock - 0.1, 0.1);
+
+                if (live)
+                {
+                    lastPush = t;
+                    reachedSettle |= t >= 5.9 && t < 6.6;
+
+                    if (t >= 6.6 && t < 8.0)
+                        ++pushesWhileSettled;
+
+                    if (t >= 8.0 && firstPushAfterReturn < 0.0)
+                        firstPushAfterReturn = t;
+                }
+            }
+        }
+
+
+        rep.check (reachedSettle && pushesWhileSettled == 0 && firstPushAfterReturn >= 8.0 && firstPushAfterReturn < 8.4,
+                   "histórico do loudness depois de um corte: segue enquanto o curto prazo desce (até 6 s: "_t
+                       + (reachedSettle ? "sim" : "não") + "), para com tudo assentado (" + juce::String (pushesWhileSettled)
+                       + " pontos entre 6,6 e 8 s) e volta com o som (primeiro ponto em " + juce::String (firstPushAfterReturn, 2) + " s)");
+        juce::ignoreUnused (lastPush);
+    }
+
     // O projeto: o Demo 3.2 (tem som) com EQ e compressor em cada trilha, e 40 trilhas vazias
     const bool demo = ctx.demoProject.existsAsFile() && app.run ("project.open", args ({ { "path", ctx.demoProject.getFullPathName() } })).ok;
 

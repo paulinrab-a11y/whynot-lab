@@ -383,7 +383,9 @@ public:
             splash = SplashWindow::showNow();
 
         startup::mark ("logo");
-        controller = std::make_unique<AppController> (false);
+        // --data: a pasta de dados de um teste (a prova de queda abre o app com janela numa pasta temporária)
+        const auto windowData = flag ("--data");
+        controller = std::make_unique<AppController> (false, windowData.isEmpty() ? juce::File() : juce::File (windowData));
         logAudioDevice();
         startup::mark ("placa de som no registro");
 
@@ -418,7 +420,15 @@ public:
             control::ControlServer::Options options;
             options.port = portText.getIntValue();
 
+            if (const auto controlFileText = flag ("--control-file"); controlFileText.isNotEmpty())
+                options.controlFile = juce::File (controlFileText);   // a prova de queda: o arquivo de controle numa pasta dela
+
             // a confirmação aparece nesta janela (seção 5.5); a ponte fecha a pergunta no prazo ou se a IA sair
+            // a prova de queda (CI, sem ninguém para clicar): a confirmação vai ao cliente, por ticket, como sem janela
+            // só existe no build de teste (WHYNOT_TEST_HOOKS): no app que a pessoa baixa, quem diz sim é sempre ela, na janela
+           #ifdef WHYNOT_TEST_HOOKS
+            if (juce::SystemStats::getEnvironmentVariable ("WHYNOT_TESTE_CONFIRMA_NO_CLIENTE", {}) != "1")
+           #endif
             options.askUser = [this] (const control::Confirmation& c, std::function<void (bool)> answer)
             {
                 if (mainWindow == nullptr)
@@ -563,7 +573,7 @@ private:
     void startCrashReport (const juce::StringArray& args, const juce::String& dataArg)
     {
         const auto mode = args[0];
-        const auto data = mode == "--headless" && dataArg.isNotEmpty()
+        const auto data = (mode == "--headless" || mode == "--control") && dataArg.isNotEmpty()
                             ? juce::File (dataArg)
                             : juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("WHYNOT LAB");
         auto crashes = data.getChildFile ("quedas");

@@ -1985,6 +1985,7 @@ void MainComponent::offerRecovery()
         later.crashReport = juce::File();   // a recuperação do autosave vem depois, com o mesmo Recovery
         juce::Component::SafePointer<MainComponent> safe (this);
 
+        whynot::log ("Ao abrir, aviso de queda: sessão anterior "_t + recovery.crash);   // a prova de queda lê o que a pessoa viu
         juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "A WHYNOT LAB fechou sozinha da última vez"_t,
                                             "A sessão anterior "_t + recovery.crash + ".\n\nFicou um relatório (um .txt e um .dmp) na pasta "_t
                                               + recovery.crashReport.getParentDirectory().getFullPathName()
@@ -2017,6 +2018,7 @@ void MainComponent::offerAutosave (const Session::Recovery& recovery)
                       + recovery.when.formatted ("%d/%m %H:%M") + ".\n\nAbrir o autosave agora? Se escolher \"Agora não\", ele continua guardado:"_t
                       + " abra depois em Arquivo > Abrir um autosave."_t;
     juce::Component::SafePointer<MainComponent> safe (this);
+    whynot::log ("Ao abrir, ofereci recuperar: "_t + recovery.autosave.getFullPathName() + " | "_t + text.replace ("\n", " "));
 
     juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Recuperar projeto", text,
                                         "Abrir o autosave", "Agora não"_t, this,

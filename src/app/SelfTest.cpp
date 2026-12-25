@@ -346,6 +346,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder, int
         AREA (SynthFxOnDemand),
         AREA (LatencyAlign),
         AREA (PluginStress),
+        TIMED (PlaylistGlide),
         AREA (InvalidFiles),
     };
 #undef AREA

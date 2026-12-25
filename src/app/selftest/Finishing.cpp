@@ -12,6 +12,9 @@
 namespace whynot::selftest
 {
 
+void* openWithoutShareDelete (const wchar_t* path) noexcept;   // OpenWithoutDelete.cpp
+void closeOpenedFile (void* handle) noexcept;
+
 void runFinishingSelfTest (SelfTestContext& ctx)
 {
     auto& rep = ctx.rep;
@@ -441,6 +444,84 @@ void runFinishingSelfTest (SelfTestContext& ctx)
         const auto recovered = app.recoverProject (recovery);
         rep.check (recovered.wasOk() && model.file == versionFile && model.dirty,
                    "abre o autosave; salvar volta para o projeto de onde ele veio"_t);
+
+        // (25/12, a prova de queda) o salvar que a queda cortou: só aparece se for verdade, e na dúvida fica calado
+        const auto marks = sessionData.getChildFile ("sessoes");
+        const auto at = [] (const juce::File& f, juce::int64 ms) { f.replaceWithText ("{}"); f.setLastModificationTime (juce::Time (ms)); return ms; };
+        const auto now = juce::Time::currentTimeMillis() / 2000 * 2000;
+        const auto cut = workFolder.getChildFile ("queda-cortado.wnl"), landed = workFolder.getChildFile ("queda-chegou.wnl");
+        const auto fat = workFolder.getChildFile ("queda-fat.wnl");
+        const auto cutTime = at (cut, now - 60000 + 1234);   // uma data que não é redonda em 2 s
+        const auto landedTime = at (landed, now - 30000 + 777);
+        at (fat, now - 20000);                                 // redonda em 2 s: pode ser FAT, na dúvida calado
+        const auto line = [] (const juce::File& f, juce::int64 before) { return "salvando\t" + f.getFullPathName() + "\t" + juce::String (before) + "\n"; };
+        marks.getChildFile ("sessao-999999.txt").replaceWithText (
+            "\n\n" + line (cut, cutTime)
+            // depois, para que um engano passasse por cima do certo: o que chegou ao fim (o arquivo mudou), o FAT, o
+            // pendrive que não está aqui e o caminho de rede
+            + line (landed, landedTime - 60000) + line (fat, now - 20000)
+            + line (juce::File ("Q:\\nao-existe-whynot\\Beat.wnl"), -1) + line (workFolder.getChildFile ("sumiu").getChildFile ("Beat.wnl"), -1)
+            + line (juce::File ("\\\\servidor-que-nao-existe\\musica\\Beat.wnl"), cutTime));
+        {
+            const auto started = juce::Time::getMillisecondCounterHiRes();
+            Session session (sessionData);
+            const auto openMs = juce::Time::getMillisecondCounterHiRes() - started;
+            const auto r = session.takeRecovery();
+            rep.check (r.unfinishedSave == cut && r.unfinishedSaveExisted && r.unfinishedSaveAsOf.toMilliseconds() == cutTime,
+                       "salvar cortado pela queda: aparece, com a data do arquivo como ficou; o que chegou ao fim, o FAT, o pendrive "
+                       "ausente e a rede ficam calados ("_t + r.unfinishedSave.getFileName() + ")");
+            rep.check (openMs < 2000.0, "a marca com caminho de rede não atrasa a abertura ("_t + juce::String (openMs, 0) + " ms)");
+        }
+
+        // o salvar de verdade (a fila do Ctrl+S), com a marca da sessão neste app: anota na thread que grava, com a data do
+        // arquivo depois do salvar anterior (dois Ctrl+S seguidos: o segundo cortado diria a data do primeiro), e tira no fim
+        {
+            const auto data = workFolder.getChildFile ("sessao-fila");
+            data.deleteRecursively();
+            auto* queueMarks = app.attachSessionForTest (data);
+            const auto mine = data.getChildFile ("sessoes").getChildFile ("sessao-" + juce::String (Session::currentPid()) + ".txt");
+            const auto target = workFolder.getChildFile ("queda-fila.wnl");
+            target.deleteFile();
+            const bool first = app.saveProject (target).wasOk();
+            const auto afterFirst = target.getLastModificationTime().toMilliseconds();
+            juce::String during;
+            bool onSaveThread = false;
+            app.duringSaveForTest = [&] { during = mine.loadFileAsString(); onSaveThread = ! juce::MessageManager::getInstance()->isThisTheMessageThread(); };
+            const bool second = app.saveProject (target).wasOk();
+            app.duringSaveForTest = nullptr;
+            const auto after = mine.loadFileAsString();
+
+            rep.check (first && second && onSaveThread && during.contains ("salvando\t" + target.getFullPathName() + "\t" + juce::String (afterFirst))
+                           && ! after.contains ("salvando"),
+                       "Ctrl+S de verdade: a marca anota o salvar na thread que grava, com a data de depois do anterior, e tira no fim"_t);
+
+            // o Ctrl+S da tela e o autosave, com a marca presa por outro programa (no Windows): nenhuma anotação sai da
+            // thread da tela (lá, a insistência de 0,5 s pararia a tela), e o autosave fica anotado para a próxima abertura
+            void* held = nullptr;
+           #if JUCE_WINDOWS
+            held = openWithoutShareDelete (mine.getFullPathName().toWideCharPointer());
+           #endif
+            app.saveProjectInBackground (target);
+            const auto bpmBefore = model.get().bpm;
+            app.run ("transport.setBpm", args ({ { "bpm", 123.0 } }));   // uma mudança, para o autosave ter o que gravar
+            app.run ("project.autosave");
+            app.waitForSaves();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);   // as voltas da fila, na thread da tela
+
+            if (held != nullptr)
+                closeOpenedFile (held);
+
+            const juce::File noted (mine.loadFileAsString().upToFirstOccurrenceOf ("\n", false, false).trim());
+            rep.check (queueMarks != nullptr && ! queueMarks->markerWrittenOnMessageThread(),
+                       "Ctrl+S e autosave: nenhuma anotação da marca sai da thread da tela"_t);
+            rep.check (noted.getFileName().contains (" - autosave ") && noted.existsAsFile(),
+                       "o autosave fica anotado na marca, pela thread que grava ("_t + noted.getFileName() + ")");
+
+            // o BPM sai do histórico: o "Desfazer" adiante começa, como antes, com o histórico vazio do recoverProject
+            rep.check (app.run ("edit.undo").ok && model.get().bpm == bpmBefore, "o BPM do teste do autosave sai do histórico"_t);
+
+            app.attachSessionForTest ({});   // o projeto aberto fica sendo o queda-fila.wnl, que fica no disco
+        }
     }
 
     //--------------------------------------------------------------------------

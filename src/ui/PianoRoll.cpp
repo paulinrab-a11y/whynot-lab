@@ -960,37 +960,13 @@ void PianoRollGrid::paintNotes (juce::Graphics& g, juce::Rectangle<int> area)
     // Glide (canal mono): a curva sai da altura da nota que estava soando e chega na nota
     // com slide no tempo do glide. É exatamente o que o sampler faz. Sem nenhuma nota com slide não há curva: pula a
     // cópia e a ordenação de todas as notas, que rodavam a cada quadro da agulha (desempenho, 29/10).
-    auto hasSlide = [] (const std::vector<Note>& list) { return std::any_of (list.begin(), list.end(), [] (const Note& n) { return n.slide; }); };
-
-    if (channelMono && ! clip.isEmpty() && (hasSlide (notes) || hasSlide (stepNotes)))
-    {
-        std::vector<Note> all (notes);
-        all.insert (all.end(), stepNotes.begin(), stepNotes.end());
-        std::stable_sort (all.begin(), all.end(), [] (const Note& a, const Note& b) { return a.start < b.start; });
-
-        for (size_t i = 1; i < all.size(); ++i)
+    if (! clip.isEmpty())
+        for (const auto& line : glideLines())
         {
-            const auto& cur = all[i];
-
-            if (! cur.slide)
-                continue;
-
-            const Note* prev = nullptr;
-
-            for (size_t j = i; j-- > 0;)
-                if (all[j].start < cur.start) { prev = &all[j]; break; }
-
-            if (prev == nullptr || prev->key == cur.key)
-                continue;
-
-            const float x0 = tickToX (cur.start);
-            const float x1 = tickToX (cur.start + juce::jmax (glideTicks, 20.0));
+            const float x0 = line.getStartX(), x1 = line.getEndX(), y0 = line.getStartY(), y1 = line.getEndY();
 
             if (x1 + 4.0f < clip.getX() || x0 - 4.0f > clip.getRight())
                 continue;
-
-            const float y0 = keyToY (prev->key) + rowHeight * 0.5f;
-            const float y1 = keyToY (cur.key) + rowHeight * 0.5f;
 
             juce::Path curve;
             curve.startNewSubPath (x0, y0);
@@ -1000,7 +976,6 @@ void PianoRollGrid::paintNotes (juce::Graphics& g, juce::Rectangle<int> area)
             g.setColour (colour::text);
             g.strokePath (curve, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
-    }
 
     if (drag == Drag::select && ! rubberBand.isEmpty())
     {
@@ -1141,7 +1116,7 @@ void PianoRollGrid::refreshLitKeys()
     if (const auto now = litKeys(); now != litShown)
     {
         litShown = now;
-        repaint (keyboardArea());
+        repaintPart (keyboardArea());
     }
 }
 
@@ -1547,7 +1522,7 @@ void PianoRollGrid::preview (int key, int velocity, bool highlightKey)
     if (highlightKey)
     {
         previewKey = key;
-        repaint (keyboardArea());
+        repaintPart (keyboardArea());   // pelo repaintPart: a parte suja do quadro conta a tecla acesa (25/12)
     }
 }
 
@@ -1772,20 +1747,74 @@ void PianoRollGrid::updateNotes (const std::vector<Note>& changed)
         onStatus (result.error, true);
 }
 
+std::vector<juce::Line<float>> PianoRollGrid::glideLines() const
+{
+    // Glide (canal mono): a curva sai da altura da nota que estava soando e chega na nota
+    // com slide no tempo do glide. É exatamente o que o sampler faz. Sem nenhuma nota com slide não há curva: pula a
+    // cópia e a ordenação de todas as notas, que rodavam a cada quadro da agulha (desempenho, 29/10).
+    auto hasSlide = [] (const std::vector<Note>& list) { return std::any_of (list.begin(), list.end(), [] (const Note& n) { return n.slide; }); };
+    std::vector<juce::Line<float>> lines;
+
+    if (! channelMono || ! (hasSlide (notes) || hasSlide (stepNotes)))
+        return lines;
+
+    std::vector<Note> all (notes);
+    all.insert (all.end(), stepNotes.begin(), stepNotes.end());
+    std::stable_sort (all.begin(), all.end(), [] (const Note& a, const Note& b) { return a.start < b.start; });
+
+    for (size_t i = 1; i < all.size(); ++i)
+    {
+        const auto& cur = all[i];
+
+        if (! cur.slide)
+            continue;
+
+        const Note* prev = nullptr;
+
+        for (size_t j = i; j-- > 0;)
+            if (all[j].start < cur.start) { prev = &all[j]; break; }
+
+        if (prev == nullptr || prev->key == cur.key)
+            continue;
+
+        lines.push_back ({ tickToX (cur.start), keyToY (prev->key) + rowHeight * 0.5f,
+                           tickToX (cur.start + juce::jmax (glideTicks, 20.0)), keyToY (cur.key) + rowHeight * 0.5f });
+    }
+
+    return lines;
+}
+
 void PianoRollGrid::previewNotes (const std::vector<Note>& changed)
 {
     if (changed.empty())
         return;
 
     // a nota antes e depois, na grade e na raia de baixo (a força, o pan e as curvas ficam na coluna da nota)
+    // (25/12) a nota só na grade (as notas são recortadas nela; as de fora da vista não sujam a raia nem a régua), e a
+    // coluna da raia só quando ela muda: na raia Força, trocar só a altura da nota não mexe na haste
     juce::Rectangle<float> dirty;
-    const auto add = [&] (const Note& n)
+    const auto join = [&] (juce::Rectangle<float> r)
     {
-        const auto r = noteBounds (n).expanded (6.0f, 3.0f);
-        dirty = dirty.isEmpty() ? r : dirty.getUnion (r);
-        const float x = tickToX (n.start);
-        dirty = dirty.getUnion ({ x - 6.0f, (float) velocityArea().getY(), juce::jmax (12.0f, tickToX (n.end()) - x + 12.0f), (float) velocityHeight });
+        if (! r.isEmpty())
+            dirty = dirty.isEmpty() ? r : dirty.getUnion (r);
     };
+    const auto add = [&] (const Note& n, bool lane)
+    {
+        join (noteBounds (n).expanded (6.0f, 3.0f).getIntersection (gridArea().expanded (1).toFloat()));   // 1 px a mais: a 125/150% a linha de pixels da emenda é das duas partes
+        const float x = tickToX (n.start);
+
+        if (lane)
+            join (juce::Rectangle<float> (x - 6.0f, (float) velocityArea().getY(), juce::jmax (12.0f, tickToX (n.end()) - x + 12.0f), (float) velocityHeight)
+                      .getIntersection (velocityArea().expanded (1).toFloat()));   // as abas da raia, à esquerda, não mudam
+    };
+
+    // (25/12, revisão da #297) a curva de glide depende da nota anterior e da com slide: a antiga e a nova (traço de 4 px)
+    const auto addGlides = [&]
+    {
+        for (const auto& line : glideLines())
+            join (juce::Rectangle<float> (line.getStart(), line.getEnd()).expanded (4.0f).getIntersection (gridArea().expanded (1).toFloat()));
+    };
+    addGlides();
 
     if (pending.empty())
     {
@@ -1803,12 +1832,17 @@ void PianoRollGrid::previewNotes (const std::vector<Note>& changed)
     {
         if (auto it = byId.find (n.id); it != byId.end())
         {
-            add (n);
+            auto keyOnly = n;
+            keyOnly.key = it->second->key;
+            const bool lane = laneMode != LaneMode::velocity || ! (keyOnly == *it->second);
+            add (n, lane);
             n = *it->second;
-            add (n);
+            add (n, lane);
             pending[n.id] = n;
         }
     }
+
+    addGlides();
 
     repaintPart (dirty.getSmallestIntegerContainer().getIntersection (getLocalBounds()));
 
@@ -2720,6 +2754,8 @@ void PianoRollGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
         return;
     }
 
+    const auto ticksBefore = scrollTicks;
+
     if (e.mods.isAltDown())
     {
         const double anchorRow = (e.position.y - (float) rulerHeight) / rowHeight + scrollRows;
@@ -2737,7 +2773,8 @@ void PianoRollGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
 
     clampScroll();
     updateScrollBars();
-    repaintPart (getLocalBounds());
+    // (25/12) na vertical (rolar ou a altura das linhas) a régua e a raia de baixo não mudam: só as teclas e a grade
+    repaintPart (scrollTicks == ticksBefore ? gridArea().getUnion (keyboardArea()).expanded (0, 1) : getLocalBounds());   // a emenda com a régua e a raia (125/150%)
 }
 
 bool PianoRollGrid::keyPressed (const juce::KeyPress& key)

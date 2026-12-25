@@ -13,6 +13,7 @@ extern "C"
     __declspec (dllimport) int __stdcall CloseHandle (void* handle);
     __declspec (dllimport) unsigned long __stdcall GetCurrentProcessId();
     __declspec (dllimport) int __stdcall QueryFullProcessImageNameW (void* process, unsigned long flags, wchar_t* name, unsigned long* size);
+    __declspec (dllimport) unsigned int __stdcall GetDriveTypeW (const wchar_t* root);
 }
 #elif JUCE_MAC
  #include <cerrno>
@@ -23,6 +24,31 @@ extern "C"
 
 namespace whynot
 {
+
+namespace
+{
+    /** Na dúvida, calado (25/12): um caminho de rede pode demorar a responder (a abertura não espera por ele), e o
+        FAT32 guarda a data em passos de 2 s (um salvar que chegou ao fim no mesmo passo parece não ter mudado nada). */
+    bool unsureAbout (const juce::File& file, juce::int64 before)
+    {
+        const auto path = file.getFullPathName();
+
+        if (path.startsWith ("\\\\") || path.startsWith ("//"))
+            return true;
+
+       #if JUCE_WINDOWS
+        // letra de rede (4) ou drive que nem existe mais (1): perguntar ao arquivo pode demorar, ou não diz nada.
+        // (O File::isOnRemovableDrive do JUCE conta a rede como removível; aqui o pendrive precisa passar.)
+        if (const auto type = GetDriveTypeW (path.substring (0, 3).toWideCharPointer()); type == 4 || type == 1)
+            return true;
+       #endif
+
+        if (! file.getParentDirectory().isDirectory())
+            return true;   // o pendrive (ou a pasta) não está aqui: não dá para dizer nada do arquivo
+
+        return before >= 0 && before % 2000 == 0;   // data redonda em 2 s: pode ser FAT32 (o exFAT anda de 10 em 10 ms)
+    }
+}
 
 int Session::currentPid()
 {
@@ -129,6 +155,31 @@ Session::Session (const juce::File& dataFolder)
             recovery.when = autosave.getLastModificationTime();
         }
 
+        // (25/12) o salvar que estava gravando quando ela morreu: "salvando<TAB>arquivo<TAB>data dele antes (ms; -1 = não
+        // existia)". Só vale se o arquivo ainda está como antes: se mudou, a troca chegou a acontecer.
+        for (int i = 2; i < lines.size(); ++i)
+        {
+            const auto parts = juce::StringArray::fromTokens (lines[i], "\t", {});
+
+            if (parts.size() < 3 || parts[0] != "salvando" || ! juce::File::isAbsolutePath (parts[1]))
+                continue;
+
+            const juce::File file (parts[1]);
+            const auto before = parts[2].getLargeIntValue();
+
+            if (unsureAbout (file, before))
+                continue;
+
+            const bool same = before < 0 ? ! file.exists() : file.existsAsFile() && file.getLastModificationTime().toMilliseconds() == before;
+
+            if (same)
+            {
+                recovery.unfinishedSave = file;
+                recovery.unfinishedSaveExisted = before >= 0;
+                recovery.unfinishedSaveAsOf = juce::Time (before >= 0 ? before : 0);
+            }
+        }
+
         f.deleteFile();
     }
 
@@ -148,6 +199,9 @@ Session::Session (const juce::File& dataFolder)
     if (recovery.autosave != juce::File())
         whynot::log ("Sessão anterior não fechou direito; autosave a oferecer: "_t + recovery.autosave.getFullPathName());
 
+    if (recovery.unfinishedSave != juce::File())
+        whynot::log ("Sessão anterior morreu no meio de salvar "_t + recovery.unfinishedSave.getFullPathName());
+
     marker = folder.getChildFile ("sessao-" + juce::String (currentPid()) + ".txt");
     marker.replaceWithText ({});
 }
@@ -157,12 +211,44 @@ Session::~Session()
     marker.deleteFile();   // fechou direito: nada a recuperar
 }
 
-void Session::noteAutosave (const juce::File& autosave, const juce::File& original)
+void Session::writeMarker()
 {
+    auto text = lastAutosave.getFullPathName() + "\n" + lastOriginal.getFullPathName() + "\n";
+
+    if (auto* mm = juce::MessageManager::getInstanceWithoutCreating(); mm != nullptr && mm->isThisTheMessageThread())
+        wroteOnMessageThread = true;
+
+    for (auto& [path, before] : saving)
+        text << "salvando\t" << path << "\t" << before << "\n";
+
     // (31/12) por cima da marca: com ela aberta em outro programa a troca falhava calada, e uma queda depois oferecia
     // o autosave velho (ou nenhum)
-    if (! writeTextFile (marker, autosave.getFullPathName() + "\n" + original.getFullPathName() + "\n"))
-        whynot::log ("Não consegui anotar o autosave na marca da sessão: "_t + marker.getFullPathName());
+    if (! writeTextFile (marker, text))
+        whynot::log ("Não consegui anotar na marca da sessão: "_t + marker.getFullPathName());
+}
+
+void Session::noteSaving (const juce::File& target, bool started)
+{
+    const juce::ScopedLock sl (lock);
+    const auto path = target.getFullPathName();
+
+    // a fila grava um de cada vez: a data é a do arquivo agora, depois do salvar anterior
+    if (started)
+        saving[path] = target.existsAsFile() ? target.getLastModificationTime().toMilliseconds() : (juce::int64) -1;
+    else
+        saving.erase (path);
+
+    writeMarker();
+}
+
+void Session::noteAutosave (const juce::File& autosave, const juce::File& original)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        lastAutosave = autosave;
+        lastOriginal = original;
+        writeMarker();
+    }
 
     whynot::log ("Autosave: "_t + autosave.getFullPathName());
 }

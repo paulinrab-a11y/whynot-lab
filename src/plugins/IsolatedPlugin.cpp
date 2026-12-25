@@ -700,6 +700,9 @@ void IsolatedPluginInstance::resetFifo()
     inFlight = inFlightStale = false;
     inFlightSamples = 0;
     lateMs = 0;   // sentSeq só sobe: o filho ignora um seq igual ao último que fez
+    // (25/12) a rampa do bloco atrasado parte de zero no processo novo, não da última amostra do que caiu
+    std::fill (lastPushed.begin(), lastPushed.end(), 0.0f);
+    fadeOutPos = 0;
 }
 
 bool IsolatedPluginInstance::stopped() const

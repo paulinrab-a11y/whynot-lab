@@ -305,6 +305,11 @@ struct AppServices
     virtual bool inBackground (std::function<juce::var (const std::function<bool()>& stop)> /*work*/,
                                std::function<void (const juce::var&)> /*done*/)   { return false; }
 
+    /** O `done` do inBackground sem passar pela thread de fundo: roda na thread da tela uma volta depois (a tela pinta
+        antes), com as mesmas esperas (gesto ou lote aberto, projeto sendo lido) e o mesmo cancelamento. Para o passo seguinte de um trabalho que já
+        voltou (o próximo lote do kit) não esperar na fila atrás da leitura de outro. false = faça na hora. */
+    virtual bool onScreenSoon (std::function<void()> /*done*/)   { return false; }
+
     /** O renderRange sem parar a tela: prepara aqui, renderiza numa thread (o andamento sai em avisos com `what`) e
         chama `done` na thread da tela com o resultado e o começo (startLead). Cancelado como o inBackground.
         false = não há thread aqui: use o renderRange. */

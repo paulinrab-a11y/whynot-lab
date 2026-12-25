@@ -9,6 +9,9 @@ on:
       minutos:
         description: Quanto tempo a sessão roda (minutos)
         default: '25'
+      blocos:
+        description: '1 = modo blocos (qual atividade e qual tipo de projeto fazem o abrir subir), ~10 min'
+        default: ''
   push:
     branches: [maratona]
 
@@ -90,6 +93,8 @@ jobs:
       - name: Maratona
         env:
           WHYNOT_MARATONA: ${{ github.event.inputs.minutos || '25' }}
+          # shortcut: no push da branch maratona roda o modo blocos (a caçada de 25/12); volte para '' quando acabar
+          WHYNOT_MARATONA_BLOCOS: ${{ github.event.inputs.blocos || (github.event_name == 'push' && '1' || '') }}
         run: ./tools/ci/autoteste.ps1 -Relatorio build\maratona\relatorio.txt -MinutosNoMaximo 60
 
       - name: Publicar o relatório e a tabela

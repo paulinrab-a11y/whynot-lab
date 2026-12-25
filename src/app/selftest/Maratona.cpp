@@ -180,6 +180,119 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
     const auto working = folder.getChildFile ("sessao-trabalho.wnl");
     int changedOpens = 0;
 
+    // (25/12) Modo blocos (WHYNOT_MARATONA_BLOCOS=1): qual atividade e qual tipo de projeto fazem o abrir ficar lento.
+    // Cada bloco repete abrir + uma atividade + projeto novo; a inclinação do tempo de abrir dentro do bloco diz se
+    // aquela atividade acumula alguma coisa (o acumulado dos blocos de antes só desloca o nível, não a inclinação).
+    if (juce::SystemStats::getEnvironmentVariable ("WHYNOT_MARATONA_BLOCOS", {}).isNotEmpty())
+    {
+        // os projetos de um tipo só, a partir do novo sem nenhum canal
+        auto emptyProject = [&]
+        {
+            app.run ("project.new");
+
+            while (! model.get().channels.empty())
+                if (! app.run ("channel.remove", args ({ { "channel", model.get().channels.front().id } })).ok)
+                    break;
+        };
+        auto saveAs = [&] (const char* name) { const auto f = folder.getChildFile (name); app.run ("project.save", args ({ { "path", f.getFullPathName() } })); return f; };
+
+        emptyProject();
+        const auto onlyEmpty = saveAs ("so-vazio.wnl");
+        app.run ("project.new");
+        const auto onlySampler = saveAs ("so-sampler.wnl");
+        emptyProject();
+        if (synthId.isNotEmpty()) app.run ("channel.addPlugin", args ({ { "plugin", synthId } }));
+        const auto onlyVst = saveAs ("so-vst3.wnl");
+        emptyProject();
+        app.run ("playlist.addItem", args ({ { "track", 1 }, { "start", 0 }, { "unit", "bars" }, { "path", clip.getFullPathName() } }));
+        const auto onlyAudio = saveAs ("so-audio.wnl");
+
+        auto openMs = [&] (const juce::File& f)
+        {
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            app.run ("project.open", args ({ { "path", f.getFullPathName() } }));
+            return msSince (t0);
+        };
+
+        auto block = [&] (const juce::String& name, const juce::File& opened, int count, std::function<void (int)> activity)
+        {
+            std::vector<double> times;
+            const auto nodes0 = [&] { std::map<juce::String, int> m; countNodes (app.getEdit().state, m); return total (m); }();
+            const double mb0 = processCounters().privateMB;
+
+            for (int i = 0; i < count; ++i)
+            {
+                times.push_back (openMs (opened));
+                activity (i);
+                app.run ("project.new");
+                pump (20);
+            }
+
+            // as 10 primeiras voltas aquecem; a inclinação das outras, em ms por 100 voltas
+            const std::vector<double> rest (times.begin() + juce::jmin (10, count / 2), times.end());
+            const double per100 = slope (rest) * 100.0;
+            std::map<juce::String, int> m;
+            countNodes (app.getEdit().state, m);
+            rep.lines.add ("  bloco " + name + ": " + juce::String (count) + " voltas, abrir de " + juce::String (median (std::vector<double> (rest.begin(), rest.begin() + 5)), 1)
+                           + " a " + juce::String (median (std::vector<double> (rest.end() - 5, rest.end())), 1) + " ms (" + juce::String (per100, 2) + " ms por 100 voltas), memória "_t
+                           + juce::String (processCounters().privateMB - mb0, 1) + " MB, nós do Edit "_t + juce::String (nodes0) + " -> " + juce::String (total (m)));
+            rep.flush();
+            return per100;
+        };
+
+        juce::StringArray growing;
+        auto note = [&] (const juce::String& name, double per100) { if (per100 > 1.0) growing.add (name + " (+" + juce::String (per100, 1) + " ms/100)"); };
+
+        // por atividade, todas abrindo o projeto da sessão
+        note ("só abrir e novo"_t, block ("só abrir e novo"_t, project, 100, [] (int) {}));
+        note ("telas"_t, block ("telas"_t, project, 100, [&] (int)
+        {
+            MainComponent screen (app);
+            screen.setSize (1440, 900);
+
+            for (auto v : { View::playlist, View::channelRack, View::pianoRoll, View::projects })
+            {
+                screen.showView (v);
+                pump (10);
+            }
+        }));
+        note ("pôr e tirar o VST3"_t, block ("pôr e tirar o VST3"_t, project, 100, [&] (int i)
+        {
+            const auto ch = app.run ("channel.addPlugin", args ({ { "plugin", synthId } })).value["channel"].toString();
+            app.run ("plugin.setParameter", args ({ { "channel", ch }, { "parameter", "Volume" }, { "value", 0.2 + 0.01 * (i % 50) } }));
+            app.run ("channel.remove", args ({ { "channel", ch } }));
+        }));
+        note ("editar e desfazer"_t, block ("editar e desfazer"_t, project, 100, [&] (int i)
+        {
+            addNotes (app, channelId (model.get(), "808"), { noteVar (2 + (i % 4) * 0.25, 0.25, 36 + i % 7, i % 2 == 0) });
+            app.run ("mixer.addInsert", args ({ { "track", masterTrackId }, { "type", i % 2 == 0 ? "delay" : "eq" } }));
+            app.run ("edit.undo");
+            app.run ("edit.undo");
+        }));
+        note ("salvar e autosave"_t, block ("salvar e autosave"_t, project, 100, [&] (int)
+        {
+            app.makeAutosaveDue();
+            app.serviceAutosave();
+            app.run ("project.save", args ({ { "path", working.getFullPathName() } }));
+        }));
+        note ("tocar"_t, block ("tocar"_t, project, 60, [&] (int) { app.run ("transport.play"); pump (200); app.run ("transport.stop"); }));
+        note ("exportar"_t, block ("exportar"_t, project, 40, [&] (int)
+        {
+            app.run ("project.exportWav", args ({ { "path", folder.getChildFile ("bloco.wav").getFullPathName() } }));
+        }));
+
+        // por tipo de projeto, só abrir e novo
+        note ("projeto vazio"_t, block ("projeto vazio"_t, onlyEmpty, 100, [] (int) {}));
+        note ("só sampler"_t, block ("só sampler"_t, onlySampler, 100, [] (int) {}));
+        note ("só VST3"_t, block ("só VST3"_t, onlyVst, 100, [] (int) {}));
+        note ("só áudio"_t, block ("só áudio"_t, onlyAudio, 100, [] (int) {}));
+
+        rep.check (growing.isEmpty(), "nenhum bloco faz o abrir subir mais de 1 ms por 100 voltas"_t
+                                          + (growing.isEmpty() ? juce::String() : ": " + growing.joinIntoString (", ")));
+        app.run ("project.new");
+        return;
+    }
+
     // a janela de cada volta: pinta numa imagem de software do tamanho dela (o trabalho de CPU do paint, como no Fluidity)
     juce::Image canvas;
     auto paintMs = [&canvas] (juce::Component& c)

@@ -431,7 +431,16 @@ void runMixer128SelfTest (SelfTestContext& ctx)
                                + detail);
             };
 
-            // (25/12) uma trilha só, a do 1º canal, que tem de estar neutra: 0 dB, centro, sem efeito, sem envio, sem saída própria
+            // (25/12) uma trilha só, a do 1º canal, que tem de estar neutra: 0 dB, centro, sem efeito, sem envio, sem saída própria.
+            // A trilha nova do canal nasce em -6 dB (folga para o master): ela vai a 0 dB e o render com isso vira a nova base.
+            app.run ("mixer.setVolume", args ({ { "track", tracks[0] }, { "db", 0.0 } }));
+            {
+                const auto wav = ctx.work.getNonexistentChildFile ("mixer128-base", ".wav", false);
+                const bool based = renderTake (wav, {}).ok && readWav (wav, ref);
+                wav.deleteFile();
+                rep.lines.add (based ? "  custo: nova base com a trilha do 1º canal em 0 dB"_t : "  custo: a nova base não saiu; a comparação abaixo usa a de antes"_t);
+            }
+
             if (const auto* first = model.get().findMixer (tracks[0]))
                 rep.lines.add ("  custo: a trilha tirada sozinha: "_t + juce::String (first->volumeDb, 1) + " dB, pan " + juce::String (first->pan, 2) + ", "
                                + juce::String ((int) first->inserts.size()) + " efeito(s), " + juce::String ((int) first->sends.size())

@@ -339,6 +339,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/PlaylistBlocks.cpp
     src/app/selftest/PluginGlide.cpp
     src/app/selftest/Plugins.cpp
+    src/app/selftest/PluginWindowSave.cpp
     src/app/selftest/PortaGlide.cpp
     src/app/selftest/Producer.cpp
     src/app/selftest/ProducerPiano.cpp

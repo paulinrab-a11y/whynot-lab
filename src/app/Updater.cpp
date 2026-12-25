@@ -732,6 +732,10 @@ juce::Result installStaged (const juce::File& appFolder)
     if (! lock.locked())
         return juce::Result::fail (otherWindowMessage());
 
+    // com uma troca pela metade, o manifesto local pode já dizer a versão nova: o diário vem antes de comparar
+    if (journalFile (appFolder).exists())
+        return juce::Result::fail ("uma atualização anterior parou no meio e ainda não foi desfeita. Feche e abra o app (a partida desfaz) e tente de novo"_t);
+
     auto r = readLocal (appFolder, local);
 
     if (r.wasOk())

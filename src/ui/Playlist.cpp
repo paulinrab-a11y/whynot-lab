@@ -4438,6 +4438,7 @@ void PlaylistGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseW
     {
         trackHeight = juce::jlimit (30, 120, trackHeight + juce::roundToInt (notches * 4.0f));
         layoutRows();
+        repaint();   // as raias mudaram de altura; rolar já repinta só o que anda (viewMoved)
     }
     else if (e.mods.isShiftDown() || w.deltaX != 0.0f)
     {
@@ -4449,7 +4450,6 @@ void PlaylistGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseW
     }
 
     glideTo (to);
-    repaint();
 }
 
 bool PlaylistGrid::keyPressed (const juce::KeyPress& key)

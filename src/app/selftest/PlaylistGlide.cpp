@@ -568,17 +568,24 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         only ("limpar a seleção de tempo"_t, 0.45, [&] { grid.setTimeSelection ({}); });
 
         const auto toolBefore = grid.getTool();
-        const juce::Point<float> corner { 300.0f, 100.0f };
-
         for (const auto tool : { PlaylistGrid::Tool::zoom, PlaylistGrid::Tool::select })
         {
-            const auto mods = tool == PlaylistGrid::Tool::select ? button.withFlags (juce::ModifierKeys::commandModifier) : button;
+            const bool selecting = tool == PlaylistGrid::Tool::select;
             grid.setTool (tool);
-            grid.mouseDown (mouseAt (grid, corner, corner, mods));
-            grid.mouseDrag (mouseAt (grid, { 500.0f, 200.0f }, corner, mods));
-            only (tool == PlaylistGrid::Tool::zoom ? "a caixa do zoom"_t : "a caixa de seleção"_t, 0.15,
-                  [&] { grid.mouseDrag (mouseAt (grid, { 420.0f, 260.0f }, corner, mods)); });
-            grid.mouseUp (mouseAt (grid, { 420.0f, 260.0f }, corner, mods));
+
+            if (selecting)   // a caixa só começa no vazio: depois do compasso 20 não há blocos, e ela volta por cima deles
+            {
+                grid.zoomToRange (8 * ticksPerBar4, 24 * ticksPerBar4);
+                settle();
+            }
+
+            const juce::Point<float> corner { selecting ? xOf (20.5 * ticksPerBar4) : 300.0f, 100.0f };
+            const juce::Point<float> first { selecting ? xOf (18.5 * ticksPerBar4) : 500.0f, 200.0f }, second { selecting ? xOf (19.5 * ticksPerBar4) : 420.0f, 260.0f };
+            grid.mouseDown (mouseAt (grid, corner, corner, button));
+            grid.mouseDrag (mouseAt (grid, first, corner, button));
+            only (selecting ? "a caixa de seleção"_t : "a caixa do zoom"_t, 0.15,
+                  [&] { grid.mouseDrag (mouseAt (grid, second, corner, button)); });
+            grid.mouseUp (mouseAt (grid, second, corner, button));
             grid.zoomToRange (0, 16 * ticksPerBar4);
             settle();
         }

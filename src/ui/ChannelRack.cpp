@@ -46,6 +46,20 @@ ChannelRack::~ChannelRack()
 
 ChannelRack::ChannelRack (AppController& a) : app (a)
 {
+    // (N6, 24/12) o beat fatiado em segundo plano: o canal novo fica selecionado quando chega, como no fatiar na hora
+    app.addBackgroundListener ([safe = juce::Component::SafePointer<ChannelRack> (this)] (const juce::String& command, const juce::var& value)
+    {
+        const auto channel = value["channel"].toString();
+
+        if (safe != nullptr && command == "channel.addSlicer" && channel.isNotEmpty())
+        {
+            safe->setSelectedChannel (channel);
+
+            if (safe->onChannelSelected)
+                safe->onChannelSelected (channel);
+        }
+    });
+
     setOpaque (true);   // pinta o fundo inteiro: a agulha repinta só as colunas dela (fluidez, 21/10)
     setRepaintsOnMouseActivity (false);
 

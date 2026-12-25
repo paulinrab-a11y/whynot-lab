@@ -4,6 +4,8 @@
 // Dono: frente Fluidez do áudio (fluido-kit-fora-da-tela).
 
 #include "SelfTestKit.h"
+#include "../../ui/ChannelRack.h"
+#include "../../ui/Theme.h"
 
 namespace whynot::selftest
 {
@@ -159,6 +161,31 @@ void runKitOffUiSelfTest (SelfTestContext& ctx)
 
     measure (ctx, "Kit"_t, "channel.addKit", "folder", kit, kitCopy, kitSounds);
     measure (ctx, "Beat para fatiar"_t, "channel.addSlicer", "path", beat, beatCopy, 1);
+
+    // o fatiador pelo rack, em segundo plano: o canal novo fica selecionado quando chega, como no fatiar na hora
+    {
+        const auto beatLate = folder.getChildFile ("d").getChildFile ("beat para fatiar.wav");
+        beatLate.getParentDirectory().createDirectory();
+        beat.copyFileTo (beatLate);
+        theme::LookAndFeel laf;
+        juce::Component host;   // fora da área de trabalho: não rouba o foco de ninguém
+        host.setLookAndFeel (&laf);
+        host.setSize (1200, 500);
+        ChannelRack rack (app);
+        host.addAndMakeVisible (rack);
+        rack.setBounds (host.getLocalBounds());
+
+        app.run ("project.new");
+        const auto count = model.get().channels.size();
+        app.run ("channel.addSlicer", args ({ { "path", beatLate.getFullPathName() }, { "background", true } }));
+        double longest = 0.0;
+        const bool arrived = waitFor ([&] { return model.get().channels.size() > count; }, 60000, longest);
+        rep.check (arrived && rack.getSelectedChannel() == model.get().channels.back().id,
+                   "fatiar em segundo plano: o canal novo fica selecionado no rack quando chega"_t);
+
+        host.removeChildComponent (&rack);
+        host.setLookAndFeel (nullptr);
+    }
 
     // abrir outro projeto durante a leitura: o kit não entra no projeto novo
     app.run ("project.new");

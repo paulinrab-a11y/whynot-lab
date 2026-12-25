@@ -87,6 +87,9 @@ namespace
                                      CommandResult result;
                                      registry->runAsStep (-1, title, [&] { result = registry->run (command, again); return result; });
                                      app.notice (result.ok ? told (result) : result.error, ! result.ok);
+
+                                     if (result.ok)
+                                         app.backgroundDone (command, result.value);   // a tela seleciona o que chegou
                                  });
     }
 

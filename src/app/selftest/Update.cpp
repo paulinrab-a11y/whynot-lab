@@ -556,6 +556,7 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
             const int code = runFromFolder (rel, app);
             swapStepHookForTest() = nullptr;
             const bool stillRunning = p.isRunning();
+            const auto why = runningFromPlace ? installStaged (app).getErrorMessage() : juce::String();   // a outra janela ainda aberta
             const auto saved = app.getChildFile (".atualizacao").findChildFiles (juce::File::findFiles, true, "WHYNOT LAB.exe");
             bool oldKept = false;
 
@@ -569,7 +570,6 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
             if (runningFromPlace)
             {
                 // outra janela aberta com o exe da pasta: a troca é recusada, com o motivo, e nada muda
-                const auto why = installStaged (app).getErrorMessage();
                 rep.check (started && stillRunning && code == 2 && sha256Of (exe) == sha256Of (self) && why.contains ("outra janela"),
                            "com outra janela aberta nesta pasta, a troca é recusada e o exe fica: "_t + why);
                 rep.check (runFromFolder (rel, app) == 0 && exe.loadFileAsString() == "exe v2", "fechada a outra janela, a v2 entra"_t);

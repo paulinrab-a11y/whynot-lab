@@ -3,7 +3,8 @@
 // menos de propósito: uma amostra igual a crashSample derruba o processo e hangSample trava o áudio
 // para sempre (autoteste do plugin isolado). Áudio de verdade nunca tem esses valores exatos.
 // Estresse (24/12), também só de propósito, por variáveis de ambiente lidas ao abrir (o estado do VST3 chega
-// embrulhado pelo host): WNL_TESTE_ABRIR_MS faz o plugin demorar isso para abrir; WNL_TESTE_NAN=1 faz a saída virar NaN.
+// embrulhado pelo host): WNL_TESTE_ABRIR_MS faz o plugin demorar isso para abrir; WNL_TESTE_NAN=1 faz a saída virar NaN e infinito
+// (o Tracktion já zera NaN depois de cada plugin, infinito não).
 
 #include <JuceHeader.h>
 
@@ -83,7 +84,7 @@ public:
             const float g = smoothed.getNextValue();
 
             for (int ch = 0; ch < numChannels; ++ch)
-                buffer.getWritePointer (ch)[i] = nanOut ? std::numeric_limits<float>::quiet_NaN() : buffer.getWritePointer (ch)[i] * g;
+                buffer.getWritePointer (ch)[i] = nanOut ? bad[i % 3] : buffer.getWritePointer (ch)[i] * g;
         }
     }
 
@@ -117,6 +118,8 @@ private:
     std::atomic<float>* gainDb = nullptr;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> smoothed;
     bool nanOut = false;
+    static constexpr float bad[3] = { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
+                                      -std::numeric_limits<float>::infinity() };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WhynotTestGain)
 };

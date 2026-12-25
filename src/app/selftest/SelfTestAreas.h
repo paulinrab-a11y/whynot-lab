@@ -226,6 +226,8 @@ void runPluginWindowSaveSelfTest (SelfTestContext&);  // fluido-janela (24/12): 
 void runBackgroundSaveSelfTest (SelfTestContext&);  // fluido-salvar (23/12): Ctrl+S e autosave fora da tela
 void runNanGuardTrackSelfTest (SelfTestContext&); // VST3 que devolve NaN e infinito numa trilha (25/12, guarda-nan)
 void runMixerMedidaSelfTest (SelfTestContext&);   // (25/12) medida: fluidez do mixer com 64 canais, a 100% e 150%, área repintada
+void runDesfazerEditSelfTest (SelfTestContext&);  // (25/12, maratona) o desfazer do Edit do Tracktion não acumula ao trocar de projeto
+void runSynthFxOnDemandSelfTest (SelfTestContext&); // delay e reverb do synth com memória só quando ligados (25/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

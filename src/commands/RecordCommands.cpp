@@ -1,6 +1,7 @@
 // Comandos da gravação (entrega 3.5): armar, REC, punch, latência, notas com tempo e o take.
 
 #include "../automation/AutomationTarget.h"
+#include "BackgroundRerun.h"
 #include "CommandRegistry.h"
 
 #include <map>
@@ -1352,8 +1353,12 @@ void registerRecordCommands (CommandRegistry& r)
     r.add ({ "audio.cancelBackground", "Cancelar o trabalho de fundo"_t, schema ({}), false,
              [] (CommandContext& c, const juce::var&)
              {
+                 // (revisão da #289) um kit que já pôs parte dos sons conta quantos entraram (e eles ficam, num passo de desfazer)
+                 const bool kitStopped = stopKitInLots();
                  c.app.cancelBackgroundWork();
-                 c.app.notice ("Trabalho de fundo cancelado: nada mudou no projeto."_t);   // (revisão 24/12) a barra não fica em "Consolidando 40%"
+
+                 if (! kitStopped)
+                     c.app.notice ("Trabalho de fundo cancelado: nada mudou no projeto."_t);   // (revisão 24/12) a barra não fica em "Consolidando 40%"
                  return CommandResult::success();
              } });
 

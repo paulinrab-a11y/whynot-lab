@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <set>
+#include <tuple>
 
 namespace whynot::selftest
 {
@@ -342,6 +343,68 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
                    "e o som também, amostra por amostra (diferença "_t + juce::String (live.valid && zero.valid ? maxDiff (live, zero) : -1.0f) + ")");
     }
 
+    // 5) clipe novo já no lugar (25/12, fluido-pintar-lugar): pintar um bloco no meio do projeto com efeitos, como antes
+    // e no lugar, e desfazer e refazer. Cada cenário abre o projeto salvo e renderiza o Edit vivo uma vez só: o segundo
+    // render do mesmo Edit vivo não repete o primeiro (o efeito guarda a cauda; medido 25/12: até 0,03 entre dois
+    // seguidos, até depois do Ctrl+Z, sem clipe novo). A régua é o mesmo projeto montado do zero, com e sem o clipe no
+    // lugar: a trilha (clipes antes dos efeitos) e o WAV, amostra por amostra.
+    {
+        const auto seconds = juce::jmax (1.0, app.getProjector().lengthSeconds()) + 2.0;
+        const auto base = folder.getChildFile ("pintar-base.wnl");
+        const bool savedBase = app.run ("project.save", args ({ { "path", base.getFullPathName() } })).ok;
+        int n = 0;
+
+        auto scenario = [&] (const juce::String& what, bool place, int undos, int redos)
+        {
+            const auto tag = juce::String (++n);
+            bool ok = savedBase && app.run ("project.open", args ({ { "path", base.getFullPathName() } })).ok;
+            pump (200);
+            const auto opened = model.get().playlistItems.size();
+            Projector::placeNewClips = place;
+            ok = ok && app.run ("playlist.addItem", args ({ { "kind", "pattern" }, { "track", 1 }, { "start", 2 * ticksPerBar4 + ticksPerBar4 / 2 } })).ok;
+            pump (300);
+
+            for (int k = 0; k < undos; ++k)
+                ok = ok && app.run ("edit.undo").ok;
+
+            for (int k = 0; k < redos; ++k)
+                ok = ok && app.run ("edit.redo").ok;
+
+            pump (300);
+            Projector::placeNewClips = true;
+
+            const auto liveFile = folder.getChildFile ("pintar-vivo-" + tag + ".wav");
+            renderEdit (app.getEdit(), seconds, liveFile);
+            const auto live = readWav (liveFile);
+            const auto liveSig = signature (app.getEdit());
+            ok = ok && live.valid && peakDb (live) > -30.0f && model.get().playlistItems.size() == opened + (undos > redos ? 0u : 1u);
+            juce::String detail;
+
+            for (const bool zeroPlace : { false, true })
+            {
+                Projector::placeNewClips = zeroPlace;
+                auto fresh = buildFresh (app, model.get(), model.projectFolder());
+                Projector::placeNewClips = true;
+                const auto f = folder.getChildFile ("pintar-zero-" + tag + (zeroPlace ? "-no-lugar.wav" : "-como-antes.wav"));
+                renderEdit (*fresh.edit, seconds, f);
+                const auto zero = readWav (f);
+                const auto zeroSig = signature (*fresh.edit);
+                ok = ok && zero.valid && live.buffer.getNumSamples() == zero.buffer.getNumSamples() && maxDiff (live, zero) == 0.0f
+                     && sameTracks (liveSig, zeroSig);
+                detail << (zeroPlace ? ", no lugar " : " (diferença para o do zero como antes ")
+                       << (zero.valid && live.valid ? juce::String (maxDiff (live, zero)) : juce::String ("sem WAV"))
+                       << firstDifference (liveSig, zeroSig);
+            }
+
+            rep.check (ok, what + detail + ")");
+        };
+
+        scenario ("pintar um bloco no meio do projeto com efeitos, como antes: trilha e som do montado do zero"_t, false, 0, 0);
+        scenario ("e com o clipe novo já no lugar: os mesmos"_t, true, 0, 0);
+        scenario ("e depois do Ctrl+Z"_t, true, 1, 0);
+        scenario ("e depois do Ctrl+Z e do Ctrl+Y"_t, true, 1, 1);
+    }
+
     //--------------------------------------------------------------------------
     // 4) a curva: ligar o SONG e a primeira volta da fila com 200, 800 e 2000 blocos
     {
@@ -421,6 +484,58 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
                    "pintar mais um bloco com "_t + juce::String ((int) model.get().playlistItems.size() - 6) + " já montados: "
                        + ms (newMs) + " com a arrumação, " + ms (oldMs) + " sem (mediana de "
                        + juce::String ((int) now.size()) + " e de " + juce::String ((int) before.size()) + ", alternados; no máximo 25% + 2 ms acima)");
+    }
+
+    // pintar no meio do SONG com 800 blocos (25/12, fluido-pintar-lugar): o clipe novo já nasce no lugar, sem nenhuma
+    // mudança de lugar nas trilhas (cada uma reordenava a lista inteira de clipes). A prova é a contagem; o tempo vai junto.
+    {
+        struct OrderCount : juce::ValueTree::Listener
+        {
+            int moves = 0;
+            void valueTreeChildOrderChanged (juce::ValueTree& parent, int, int) override   { moves += parent.hasType (te::IDs::TRACK) ? 1 : 0; }
+        };
+
+        app.run ("project.new");
+        fillKit (app);
+        fillPlaylist (app, 40, 20);
+        app.run ("transport.setSongMode", args ({ { "on", true } }));
+        pump (50);
+
+        auto paint = [&] (bool place, int k)
+        {
+            Projector::placeNewClips = place;
+            OrderCount count;
+            auto root = app.getEdit().state;
+            root.addListener (&count);
+            const auto t0 = nowMs();
+            const bool ok = app.run ("playlist.addItem", args ({ { "kind", "pattern" }, { "track", 1 + k },
+                                                                  { "start", (2 + k) * ticksPerBar4 + ticksPerBar4 / 2 } })).ok;
+            pump (5);   // o sortClips que o Tracktion deixa para a fila de mensagens entra na conta
+            const auto t = nowMs() - t0;
+            root.removeListener (&count);
+            Projector::placeNewClips = true;
+            return std::tuple<bool, int, double> { ok, count.moves, t };
+        };
+
+        const auto [oldOk, oldMoves, oldMs] = paint (false, 0);
+        std::vector<double> times;
+        int moves = 0;
+        bool ok = oldOk;
+
+        for (int k = 1; k <= 5; ++k)
+        {
+            const auto [o, m, t] = paint (true, k);
+            ok = ok && o;
+            moves += m;
+            times.push_back (t);
+        }
+
+        std::sort (times.begin(), times.end());
+        rep.check (ok && oldMoves > 0 && moves == 0,
+                   "pintar no meio do SONG com 800 blocos: "_t + juce::String (moves) + " mudanças de lugar nas trilhas em 5 blocos com o clipe novo no lugar, "
+                       + juce::String (oldMoves) + " em 1 como antes");
+        rep.check (times[times.size() / 2] < 50.0,
+                   "e o tempo de pintar: "_t + ms (times[times.size() / 2]) + " (mediana de 5; como antes " + ms (oldMs) + "; meta 50 ms)");
     }
 
     // pintar com o transporte tocando: no fim, o som é o de um projeto montado do zero

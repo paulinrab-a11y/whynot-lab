@@ -155,7 +155,7 @@ void PlaylistGrid::refresh (const Project& p)
     // não muda nada disso. Na dúvida repinta: um arraste em curso, ou qualquer outra diferença
     bool sameDrawing = false;
 
-    if (drawnFrom.has_value() && drag == Drag::none)
+    if (drawnFrom.has_value() && drag == Drag::none && ! sliding && dragShown.empty())
     {
         const auto keep = drawnFrom->currentPattern;
         drawnFrom->currentPattern = p.currentPattern;
@@ -255,8 +255,9 @@ void PlaylistGrid::refresh (const Project& p)
         if (const auto it = oldPreviews.find (key); it != oldPreviews.end() && it->second.lengthTicks == made.lengthTicks && it->second.marks == made.marks)
             made.pictures = it->second.pictures;
 
-        for (auto& [cut, picture] : made.pictures)
-            pictureBytes += picture.bytes();
+        for (auto& [cut, phases] : made.pictures)
+            for (auto& [phase, picture] : phases)
+                pictureBytes += picture.bytes();
 
         previews[key] = std::move (made);
     };
@@ -874,6 +875,7 @@ PlaylistGrid::Goal PlaylistGrid::clamped (Goal v) const
 
 void PlaylistGrid::glideTo (Goal to)
 {
+    settleDrag();
     to = clamped (to);
     // rolar na vertical com a página virando não desliga o seguir: a linha do tempo continua indo para o mesmo lugar
     followGlide = gliding && followGlide && juce::exactlyEqual (to.scroll, goal.scroll) && juce::exactlyEqual (to.px, goal.px);
@@ -901,8 +903,8 @@ void PlaylistGrid::animate (double dt)
 {
     lastFrameMs = juce::Time::getMillisecondCounterHiRes();
 
-    // as imagens que faltaram; acima do teto de memória não insiste, senão a tela parada se repintaria sem fim
-    if (std::exchange (picturesPending, false) && pictureBytes <= pictureLimit)
+    // as imagens que faltaram
+    if (std::exchange (picturesPending, false))
         repaint (gridArea());
 
     if (dragWaiting)
@@ -938,6 +940,8 @@ void PlaylistGrid::animate (double dt)
 
     if (! gliding || dt <= 0.0)
         return;
+
+    settleDrag();
 
     // A rolagem é reta em 1/zoom em volta do ponto parado (o mouse): andando os dois na mesma fração, o que está
     // debaixo do mouse não sai do lugar durante o zoom.
@@ -1008,6 +1012,15 @@ void PlaylistGrid::commitDrag()
     const juce::ScopedValueSetter<bool> guard (committing, true);
     applyDrag (*dragEvent);
     refresh (app.getModel().get());   // se o comando recusou, o bloco volta para onde o modelo diz
+}
+
+void PlaylistGrid::settleDrag()
+{
+    if (std::exchange (dragWaiting, false))
+        applyDrag (*dragEvent);
+
+    if (! dragShown.empty())
+        commitDrag();
 }
 
 const PlaylistGrid::Label& PlaylistGrid::labelFor (std::map<juce::String, Label>& cache, const juce::String& text, const juce::Font& font)
@@ -1577,6 +1590,7 @@ void PlaylistGrid::scrollBarMoved (juce::ScrollBar* bar, double start)
     if (updatingScrollBars)
         return;
 
+    settleDrag();
     gliding = followGlide = false;   // a barra na mão manda
 
     if (bar == &vScroll) scrollY = start;
@@ -1608,14 +1622,9 @@ void PlaylistGrid::paint (juce::Graphics& g)
     laneSilences.assign (tracks.size(), {});
 
     picturesLeft = picturesPerPaint;
-
-    if (pictureBytes > pictureLimit)
-    {
-        for (auto& [key, preview] : previews)
-            preview.pictures.clear();
-
-        pictureBytes = 0;
-    }
+    hiddenDropped = false;
+    pictureScale = g.getInternalContext().getPhysicalPixelScaleFactor();
+    pictureWindow = getTopLevelComponent()->getLocalPoint (this, juce::Point<float>());
 
     for (int i = firstRow; i <= lastRow && i < (int) tracks.size(); ++i)
         laneSilences[(size_t) i] = laneSilence (tracks[(size_t) i].id);
@@ -2030,12 +2039,65 @@ void PlaylistGrid::paint (juce::Graphics& g)
     }
 }
 
+PlaylistGrid::PictureSpot PlaylistGrid::pictureSpot (juce::Rectangle<float> notes) const
+{
+    // A imagem começa num pixel inteiro da tela: começando no meio de um, as notas borravam para os lados. Conta a
+    // partir da janela: a 125 %, a grade em y = 41 já começa no meio de um pixel.
+    PictureSpot spot;
+    auto split = [this] (float at, float window, float& origin, int& phase)
+    {
+        const double px = std::round ((at + window) * (double) pictureScale * 64.0) / 64.0, whole = std::floor (px);
+        origin = (float) (whole / pictureScale - window);
+        phase = juce::roundToInt ((px - whole) * 64.0);
+    };
+    split (notes.getX(), pictureWindow.x, spot.origin.x, spot.phase.first);
+    split (notes.getY(), pictureWindow.y, spot.origin.y, spot.phase.second);
+    spot.size = { std::round (notes.getWidth() * 64.0f) / 64.0f, std::round (notes.getHeight() * 64.0f) / 64.0f };
+    return spot;
+}
+
+void PlaylistGrid::dropHiddenPictures()
+{
+    if (std::exchange (hiddenDropped, true))
+        return;
+
+    std::set<const Picture*> shown;
+
+    for (auto& b : blocks)
+    {
+        const auto r = blockBounds (b);
+
+        if (b.audio || b.takeRow || ! r.intersects (gridArea().toFloat()))
+            continue;
+
+        if (const auto pv = previews.find (previewKeyOf (b.item)); pv != previews.end())
+            if (const auto cut = pv->second.pictures.find ({ b.item.patternOffset, b.item.length }); cut != pv->second.pictures.end())
+                if (const auto it = cut->second.find (pictureSpot (noteArea (r.reduced (0.5f, 0.0f), juce::jmin (17.0f, r.getHeight() * 0.4f))).phase); it != cut->second.end())
+                    shown.insert (&it->second);
+    }
+
+    for (auto& [key, preview] : previews)
+        for (auto& [cut, phases] : preview.pictures)
+            for (auto it = phases.begin(); it != phases.end();)
+            {
+                if (shown.count (&it->second) != 0)
+                {
+                    ++it;
+                    continue;
+                }
+
+                pictureBytes -= it->second.bytes();
+                it = phases.erase (it);
+            }
+}
+
 void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangle<float> clip)
 {
     using namespace theme;
     const auto r = blockBounds (b).reduced (0.5f, 0.0f);
     const bool isSelected = selection.count (b.item.id) != 0;
     const bool live = liveItems.contains (b.item.id);
+    const bool moving = gliding || b.slideX != 0.0f || b.slideY != 0.0f || b.slideW != 0.0f;   // só no caminho vale a folga; parado sai exato
 
     g.setColour (b.audio ? colour::panel : colour::raised);
     g.fillRoundedRectangle (r, 3.0f);
@@ -2051,11 +2113,7 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
 
     if (const auto menuButton = menuButtonBounds (b); ! menuButton.isEmpty())
     {
-        // o chevronDown do Icons em duas linhas: um traçado por bloco era caro (centenas de blocos por quadro)
-        const auto c = menuButton.getCentre();
-        g.setColour (colour::textDim);
-        g.drawLine (c.x - 2.1f, c.y - 1.05f, c.x + 0.25f, c.y + 1.3f, 1.1f);
-        g.drawLine (c.x + 2.1f, c.y - 1.05f, c.x - 0.25f, c.y + 1.3f, 1.1f);
+        icons::draw (g, Icon::chevronDown, menuButton.withSizeKeepingCentre (10.0f, 10.0f), colour::textDim);
         nameArea.setLeft (menuButton.getRight() + 2.0f);
     }
 
@@ -2127,9 +2185,9 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
         }
         else
         {
-            // cortado com reticências: a largura anda de 6 em 6 px, para o zoom não montar o texto de novo a cada quadro
+            // cortado com reticências: no zoom a largura anda de 6 em 6 px, para não montar o texto de novo a cada quadro
             g.setFont (nameFont);
-            g.drawText (b.name, space.withWidth (std::floor (space.getWidth() / 6.0f) * 6.0f), juce::Justification::centredLeft, true);
+            g.drawText (b.name, moving ? space.withWidth (std::floor (space.getWidth() / 6.0f) * 6.0f) : space, juce::Justification::centredLeft, true);
         }
     }
 
@@ -2140,14 +2198,16 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
         g.drawText (stretchText, nameArea.getIntersection (clip), juce::Justification::centredRight, false);
     }
 
-    const auto body = r.withTrimmedTop (headH).reduced (3.0f, 3.0f);
+    const auto body = noteArea (r, headH);
 
     {
         std::optional<juce::Graphics::ScopedSaveState> state;
-        auto clipToBody = [&] { state.emplace (g); g.reduceClipRegion (body.getIntersection (clip).toNearestIntEdges()); };   // pelas bordas: arredondar a largura à parte mudava a última coluna com o recorte
 
         if (b.audio)
-            clipToBody();
+        {
+            state.emplace (g);
+            g.reduceClipRegion (body.getIntersection (clip).toNearestInt());
+        }
 
         if (! b.audio)
         {
@@ -2158,10 +2218,16 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                 // o bloco cortado ou deslizado começa no meio do padrão (patternOffset)
                 const int offset = b.item.patternOffset;
 
-                const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
-                const auto window = getTopLevelComponent()->getLocalPoint (this, juce::Point<float>());
-                // a borda no pixel inteiro, contada na tela: perto do meio de um pixel, a placa arredondava a imagem para um lado e o desenho direto para o outro
-                auto edge = [scale] (float at, float offset) { return std::ceil ((at + offset) * scale - 0.5f) / scale - offset; };
+                const auto spot = pictureSpot (body);
+                const auto origin = spot.origin, size = spot.size;
+                const double scale = pictureScale, phaseX = spot.phase.first / 64.0, phaseY = spot.phase.second / 64.0;
+
+                // A borda no pixel inteiro, contada do canto do miolo: a conta pela posição na tela arredondava blocos iguais
+                // para lados diferentes. O miolo também corta aqui, e não no recorte da placa, que arredonda à parte.
+                auto edgeX = [&] (double local) { return (float) (origin.x + std::ceil (phaseX + local * scale - 0.5) / scale); };
+                auto edgeY = [&] (double local) { return (float) (origin.y + std::ceil (phaseY + local * scale - 0.5) / scale); };
+                const auto inside = juce::Rectangle<float>::leftTopRightBottom (edgeX (0.0), edgeY (0.0), edgeX (size.x), edgeY (size.y));
+                auto localX = [&] (int tick) { return (tick - b.item.start) * (double) pxPerTick - 3.5; };   // o miolo começa 3,5 px depois do bloco
 
                 auto drawNotes = [&] (juce::Graphics& to, juce::Rectangle<float> dirty)
                 {
@@ -2172,16 +2238,16 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                     {
                         const int base = b.item.start - offset + rep * pv.lengthTicks;
 
-                        if (tickToX (base) + b.slideX > dirty.getRight())
+                        if (edgeX (localX (base)) > dirty.getRight())
                             break;
 
-                        if (tickToX (base + pv.lengthTicks) + b.slideX < dirty.getX())
+                        if (edgeX (localX (base + pv.lengthTicks)) < dirty.getX())
                             continue;
 
                         if (base > b.item.start)
                         {
                             to.setColour (colour::shade.withAlpha (0.6f));
-                            to.fillRect (tickToX (base) + b.slideX, body.getY(), 1.0f, body.getHeight());
+                            to.fillRect (juce::Rectangle<float> ((float) (origin.x + phaseX / scale + localX (base)), inside.getY(), 1.0f, inside.getHeight()).getIntersection (inside));
                             to.setColour (colour::textDim.withAlpha (0.85f));
                         }
 
@@ -2192,14 +2258,12 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                             if (t < b.item.start || t >= b.item.end())
                                 continue;
 
-                            const float x = tickToX (t) + b.slideX;
-                            const float w = juce::jmax (1.5f, (float) m.length * pxPerTick);
+                            const double x = localX (t), y = m.y * (double) size.y;
+                            const double w = juce::jmax (1.5, m.length * (double) pxPerTick), h = juce::jmax (1.5, m.h * (double) size.y - 0.5);
+                            const auto note = juce::Rectangle<float>::leftTopRightBottom (edgeX (x), edgeY (y), edgeX (x + w), edgeY (y + h)).getIntersection (inside);
 
-                            if (x <= dirty.getRight() && x + w >= dirty.getX())
-                            {
-                                const float y = body.getY() + m.y * body.getHeight(), h = juce::jmax (1.5f, m.h * body.getHeight() - 0.5f);
-                                marks.addWithoutMerging (juce::Rectangle<float>::leftTopRightBottom (edge (x, window.x), edge (y, window.y), edge (x + w, window.x), edge (y + h, window.y)));
-                            }
+                            if (! note.isEmpty() && note.getX() <= dirty.getRight() && note.getRight() >= dirty.getX())
+                                marks.addWithoutMerging (note);
                         }
                     }
 
@@ -2207,68 +2271,100 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                 };
 
                 // Leva 53: as notas eram quase todo o quadro (32 mil retângulos com 340 blocos à vista). O miolo vira uma
-                // imagem, a mesma para os blocos iguais; no meio do zoom ela estica, e fica nítida de novo ao parar.
-                // A imagem começa num pixel inteiro da tela: começando no meio de um, as notas borravam para os lados. Conta
-                // a partir da janela: a 125 %, a grade em y = 41 já começa no meio de um pixel.
-                auto wholePixel = [scale] (float at, float offset) { return std::floor ((at + offset) * scale) / scale - offset; };
-                const juce::Point<float> origin (wholePixel (body.getX(), window.x), wholePixel (body.getY(), window.y));
-                const int w = (int) std::ceil (body.getWidth() * scale) + 1, h = (int) std::ceil (body.getHeight() * scale) + 1;
+                // imagem, a mesma para os blocos iguais na mesma fase; no movimento serve a de outra fase ou de outro zoom,
+                // esticada, e ao parar cada bloco volta a ter a exata.
+                const int w = (int) std::ceil (size.x * scale) + 1, h = (int) std::ceil (size.y * scale) + 1;
 
                 // numa tela por software (uma foto da janela), cada imagem voltaria da placa: o zoom saía pior que nota por nota
                 const bool software = dynamic_cast<juce::LowLevelGraphicsSoftwareRenderer*> (&g.getInternalContext()) != nullptr;
 
                 if (software || w > widestPicture)   // shortcut: bloco mais largo que duas telas desenha nota por nota; dividir em pedaços se pesar
                 {
-                    clipToBody();
                     drawNotes (g, g.getClipBounds().toFloat());
                 }
                 else if (! body.isEmpty())
                 {
-                    auto& pic = pv.pictures[{ offset, b.item.length }];
-                    const float stretch = pic.image.isValid() ? body.getWidth() / pic.size.x : 0.0f;
-                    // sem a cópia na memória (abaixo), a placa que caiu leva a imagem junto: refaz
-                    const auto* backup = pic.image.isValid() ? pic.image.getPixelData()->getBackupExtensions() : nullptr;
-                    const bool lost = backup != nullptr && backup->needsBackup() && ! backup->canBackup();
-                    const bool same = pic.image.isValid() && ! lost && juce::approximatelyEqual (pic.scale, scale) && std::abs (body.getHeight() - pic.size.y) <= 0.05f
-                                      && pic.ink == colour::textDim && pic.seam == colour::shade;
-                    const bool sharp = same && std::abs (body.getWidth() - pic.size.x) < 0.05f;
-                    const bool stretches = same && stretch > 0.5f && stretch < 2.0f;
-                    bool usable = sharp || ((gliding || b.slideW != 0.0f) && stretches);   // no meio do zoom ou do bloco mudando de tamanho
+                    auto& phases = pv.pictures[{ offset, b.item.length }];
+                    auto fits = [&] (const Picture& p)
+                    {
+                        // sem a cópia na memória (abaixo), a placa que caiu leva a imagem junto: refaz
+                        const auto* backup = p.image.getPixelData()->getBackupExtensions();
+                        const bool lost = backup != nullptr && backup->needsBackup() && ! backup->canBackup();
+                        return ! lost && juce::approximatelyEqual (p.scale, pictureScale) && juce::exactlyEqual (p.size.y, size.y)
+                               && p.ink == colour::textDim && p.seam == colour::shade;
+                    };
+                    const auto own = phases.find (spot.phase);
+                    const bool sharp = own != phases.end() && fits (own->second) && juce::exactlyEqual (own->second.size.x, size.x);
+                    const Picture* pic = own != phases.end() ? &own->second : phases.empty() ? nullptr : &phases.begin()->second;
+                    const float stretch = pic != nullptr ? size.x / pic->size.x : 0.0f;
+                    bool usable = sharp || (pic != nullptr && fits (*pic) && stretch > 0.5f && stretch < 2.0f);
 
-                    if (! usable && picturesLeft > 0)
+                    if (! sharp && ! (moving && usable))
                     {
-                        --picturesLeft;
-                        ++picturesMade;
-                        // Sem a cópia de volta para a memória, que espera a placa a cada imagem. Na placa, e não na memória:
-                        // o desenho por software sai diferente das notas uma a uma, e trocar um pelo outro piscaria
-                        juce::Image drawn (juce::Image::ARGB, w, h, true, juce::NativeImageType());
-                        drawn.setBackupEnabled (false);
+                        const size_t needed = (size_t) w * (size_t) h * 4;
+                        const size_t replaced = own != phases.end() ? own->second.bytes() : 0;
+                        auto room = [&] { return pictureBytes - replaced + needed <= pictureLimit; };
+
+                        if (! room())
                         {
-                            juce::Graphics to (drawn);
-                            to.addTransform (juce::AffineTransform::translation (-origin.x, -origin.y).scaled (scale));
-                            to.reduceClipRegion (body.toNearestIntEdges());
-                            drawNotes (to, to.getClipBounds().toFloat());   // até o pixel inteiro, como direto: o body cortava a última coluna
+                            dropHiddenPictures();   // a deste bloco, à vista, fica
+                            pic = own != phases.end() ? &own->second : nullptr;
+                            usable = false;
                         }
-                        pictureBytes -= pic.bytes();
-                        pic = { drawn, { body.getWidth(), body.getHeight() }, scale, colour::textDim, colour::shade };
-                        pictureBytes += pic.bytes();
-                        usable = true;
-                    }
-                    else if (! usable)
-                    {
-                        picturesPending = true;
-                        usable = stretches && pictureBytes <= pictureLimit;   // a de antes, esticada, até chegar a vez dela; acima do teto não chega
+
+                        if (! room())
+                        {
+                            if (own != phases.end())   // não cabe: sai nota por nota, e a velha dá lugar às outras
+                            {
+                                pictureBytes -= replaced;
+                                phases.erase (own);
+                            }
+                        }
+                        else if (picturesLeft > 0)
+                        {
+                            --picturesLeft;
+                            ++picturesMade;
+                            // Sem a cópia de volta para a memória, que espera a placa a cada imagem. Na placa, e não na memória:
+                            // o desenho por software sai diferente das notas uma a uma, e trocar um pelo outro piscaria
+                            Picture made { juce::Image (juce::Image::ARGB, w, h, true, juce::NativeImageType()), size, pictureScale, colour::textDim, colour::shade };
+                            made.image.setBackupEnabled (false);
+                            {
+                                juce::Graphics to (made.image);
+                                to.addTransform (juce::AffineTransform::translation (-origin.x, -origin.y).scaled (pictureScale));
+                                drawNotes (to, to.getClipBounds().toFloat());
+                            }
+
+                            // as de outro zoom, outro tema ou outra escala não servem mais a ninguém
+                            for (auto it = phases.begin(); it != phases.end();)
+                            {
+                                if (it->first != spot.phase && fits (it->second) && juce::exactlyEqual (it->second.size.x, size.x))
+                                {
+                                    ++it;
+                                    continue;
+                                }
+
+                                pictureBytes -= it->second.bytes();
+                                it = phases.erase (it);
+                            }
+
+                            pictureBytes += needed;
+                            pic = &(phases[spot.phase] = std::move (made));
+                            usable = true;
+                        }
+                        else
+                        {
+                            picturesPending = true;   // a que houver, esticada, até chegar a vez dela
+                        }
                     }
 
                     if (usable)
                     {
                         g.setOpacity (1.0f);
-                        g.drawImageTransformed (pic.image, juce::AffineTransform::scale (body.getWidth() / pic.size.x / scale, 1.0f / scale)
+                        g.drawImageTransformed (pic->image, juce::AffineTransform::scale (size.x / pic->size.x / pictureScale, 1.0f / pictureScale)
                                                                .translated (origin.x, origin.y));
                     }
                     else
                     {
-                        clipToBody();
                         drawNotes (g, g.getClipBounds().toFloat());
                     }
                 }
@@ -3971,14 +4067,7 @@ void PlaylistGrid::mouseUp (const juce::MouseEvent&)
         return;
     }
 
-    if (dragWaiting)
-        applyDrag (*dragEvent);   // o último movimento, que ainda esperava o quadro
-
-    dragWaiting = false;
-
-    if (! dragShown.empty())
-        commitDrag();
-
+    settleDrag();   // com o último movimento, que ainda esperava o quadro
     drag = Drag::none;
     rubberBand = {};
     originals.clear();
@@ -4490,6 +4579,7 @@ void PlaylistGrid::lockedNotice()
 
 void PlaylistGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
+    settleDrag();   // aqui também: o Alt muda a altura da raia antes do glideTo
     const float delta = w.deltaY != 0.0f ? w.deltaY : w.deltaX;
     const float notches = delta / 0.14f;
 

@@ -59,7 +59,7 @@ public:
 
     /** Leva 53: a memória das imagens dos blocos iguais. */
     size_t getPictureBytes() const noexcept   { return pictureBytes; }
-    size_t pictureLimit = 64 * 1024 * 1024;   // na placa, e o JUCE guarda outro tanto na memória; passou disto, o quadro seguinte recomeça só com os blocos à vista
+    size_t pictureLimit = 64 * 1024 * 1024;   // na placa, e o JUCE guarda outro tanto na memória; passou disto, saem as dos blocos fora da vista, e o que ainda não couber sai nota por nota
     int getPicturesMade() const noexcept      { return picturesMade; }
     int widestPicture = 4096;   // px da tela: mais largo que isto desenha nota por nota (0 = sempre, para o autoteste comparar)
 
@@ -207,11 +207,15 @@ private:
     int picturesMade = 0, picturesLeft = 0;
     bool picturesPending = false;                 // faltou refazer: o quadro seguinte continua
     size_t pictureBytes = 0;   // de todas as imagens guardadas
+    bool hiddenDropped = false;                   // uma vez por pintura basta
+    float pictureScale = 1.0f;                    // da pintura em curso: a escala do monitor e onde a grade está na janela
+    juce::Point<float> pictureWindow;
+    void dropHiddenPictures();
     struct Preview
     {
         int lengthTicks = ticksPerBar4;
         std::vector<Mark> marks;
-        std::map<std::pair<int, int>, Picture> pictures;   // por corte e duração do bloco
+        std::map<std::pair<int, int>, std::map<std::pair<int, int>, Picture>> pictures;   // por corte e duração do bloco, e dentro por fase (PictureSpot)
     };
 
     struct Block
@@ -225,6 +229,12 @@ private:
         juce::Colour stripe;
         float slideX = 0.0f, slideY = 0.0f, slideW = 0.0f;   // leva 53: quanto falta (px) para o desenho chegar no lugar novo
     };
+
+    /** Onde o miolo do bloco cai na tela: o pixel inteiro em que a imagem começa e a fase, quanto o miolo começa depois
+        dele, em 1/64 de pixel. As notas saem só da fase e do tamanho: mesma fase, mesma imagem, pixel por pixel. */
+    struct PictureSpot { juce::Point<float> origin, size; std::pair<int, int> phase; };
+    static juce::Rectangle<float> noteArea (juce::Rectangle<float> block, float headH)   { return block.withTrimmedTop (headH).reduced (3.0f, 3.0f); }
+    PictureSpot pictureSpot (juce::Rectangle<float> notes) const;
 
     struct Thumb
     {
@@ -263,6 +273,7 @@ private:
     bool showDragged (const PlaylistItem&, int start, int track, int length);
     void slideDragged();   // leva os blocos ao lugar do dragShown, deslizando de onde o desenho está
     void commitDrag();
+    void settleDrag();     // antes de a vista mudar: a posição do mouse só vale na vista em que ele estava
 
     // leva 53: nomes já medidos e montados (montar o texto era a maior parte do quadro no zoom)
     struct Label { juce::GlyphArrangement glyphs; float width = 0.0f; };

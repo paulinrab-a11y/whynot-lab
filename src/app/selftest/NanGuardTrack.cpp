@@ -1,5 +1,6 @@
 // Autoteste (25/12): um VST3 numa trilha devolve NaN e infinito. O Tracktion já zera o NaN depois de cada plugin,
-// o infinito não: ele somava no master e a mixagem inteira ficava muda (o master limpa virando zero). Com a guarda
+// o infinito não: ele soma no master, e o medidor do master (FxHost) troca cada amostra infinita por zero. O pico
+// segue o mesmo, mas a mixagem sai picotada (muda onde o plugin deu infinito; toda muda se ele dá infinito sempre). Com a guarda
 // (engine/NanGuard.h) no fim dos efeitos de cada trilha, só essa trilha fica muda e o resto toca.
 // O WHYNOT Teste Ganho faz o plugin ruim com WNL_TESTE_NAN=1 no ambiente na hora de abrir (GainPlugin.cpp).
 
@@ -29,6 +30,20 @@ namespace
                     return false;
 
         return true;
+    }
+
+    /** O pico da diferença entre dois WAV, em dB (-200: iguais). */
+    float diffDb (const Audio& a, const Audio& b)
+    {
+        float worst = 0.0f;
+        const int chans = juce::jmin (a.buffer.getNumChannels(), b.buffer.getNumChannels());
+        const int n = juce::jmin (a.buffer.getNumSamples(), b.buffer.getNumSamples());
+
+        for (int c = 0; c < chans; ++c)
+            for (int i = 0; i < n; ++i)
+                worst = juce::jmax (worst, std::abs (a.buffer.getSample (c, i) - b.buffer.getSample (c, i)));
+
+        return worst > 0.0f ? juce::Decibels::gainToDecibels (worst, -200.0f) : -200.0f;
     }
 }
 
@@ -76,9 +91,11 @@ void runNanGuardTrackSelfTest (SelfTestContext& ctx)
 
     const auto bad = render ("nan");
     const float refDb = without.valid ? peakDb (without) : -200.0f, badDb = bad.valid ? peakDb (bad) : -200.0f;
-    rep.check (added.ok && bad.valid && finite (bad) && refDb > -60.0f && badDb > refDb - 3.0f,
-               "um VST3 que devolve NaN e infinito na trilha Bell: o export sai limpo e o resto da mixagem toca (pico "_t
-                   + juce::String (badDb, 1) + " dB; sem o Bell " + juce::String (refDb, 1) + " dB)"
+    // a trilha com o plugin ruim fica muda e o resto sai intacto: igual ao export com o Bell no mudo
+    const float offDb = bad.valid && without.valid ? diffDb (bad, without) : 0.0f;
+    rep.check (added.ok && bad.valid && finite (bad) && refDb > -60.0f && badDb > refDb - 3.0f && offDb < refDb - 40.0f,
+               "um VST3 que devolve NaN e infinito na trilha Bell: o export sai igual ao do Bell mudo (diferença "_t
+                   + juce::String (offDb, 1) + " dB; pico " + juce::String (badDb, 1) + " dB, sem o Bell " + juce::String (refDb, 1) + " dB)"
                    + (added.ok ? juce::String() : ": " + added.error));
 
     const auto file = ctx.work.getChildFile ("guarda_nan.wnl");

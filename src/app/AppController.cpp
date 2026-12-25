@@ -5,6 +5,7 @@
 #include "../automation/Macros.h"
 #include "../common/FileWrite.h"
 #include "../common/SettingsFolder.h"
+#include "../common/StartupTimes.h"
 #include "../common/Log.h"
 #include "../dsp/FxCatalog.h"
 #include "../dsp/Master.h"
@@ -132,6 +133,7 @@ namespace
     {
         auto c = std::make_unique<PluginCatalog> (folder.getChildFile ("plugins.xml"));
         c->load();
+        startup::mark ("pasta de dados e catálogo");
         return c;
     }
 }
@@ -500,6 +502,8 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
       headless (isHeadless),
       keys (dataFolder.getChildFile ("atalhos.json"))
 {
+    startup::mark ("motor (Tracktion)");
+
     if (requestedDataFolder != juce::File())
         settingsFolderOverride() = dataFolder.getFullPathName();
 
@@ -515,6 +519,7 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     usermix::setDataFolder (dataFolder);   // cadeias e presets do artista (Mixagem, 21/10)
     templates::setDataFolder (dataFolder);   // <dados>/Templates (16/11)
     soundtags::Store::get().setFolder (dataFolder);   // <dados>/tags-sons.json (16/11)
+    startup::mark ("atalhos, tipos de plugin e pastas");
 
     if (! headless)
         pianoPrefetch = std::make_unique<piano::Prefetch>();
@@ -524,6 +529,7 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     collectCrashSuspects();
     catalog->fillKnownList (engine.getPluginManager().knownPluginList);
     installPluginLoader();
+    startup::mark ("catálogo de plugins");
 
     edit = te::Edit::createSingleTrackEdit (engine);
     projector = std::make_unique<Projector> (*edit, cache, Projector::Mode::followProject, 1, catalog.get());
@@ -548,6 +554,7 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     if (! headless)
         edit->getTransport().ensureContextAllocated();
 
+    startup::mark ("edit e projetor");
     recording = std::make_unique<RecordEngine> (engine, *edit, dataFolder, headless);
 
     // Capture MIDI (bloco 3): as notas do controlador também ficam guardadas, com a hora em que chegaram
@@ -573,6 +580,7 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     stemSeparator = std::make_unique<StemSeparator> (dataFolder.getChildFile ("Modelos").getChildFile ("ggml-model-htdemucs-4s-f16.bin"));
     stemSeparator->onFinished = [this] (const StemSeparator::Status& s) { deliverStems (s); };
 
+    startup::mark ("gravação, análises e stems");
     registerCoreCommands (registry);
     registerCompositionCommands (registry);
     registerPluginCommands (registry);
@@ -624,8 +632,10 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     registry.add ({ "browser.stopPreview", "Parar prévia"_t, params::schema ({}), false,
                     [this] (CommandContext&, const juce::var&) { stopPreview(); return CommandResult::success(); } });
 
+    startup::mark ("comandos");
     model.addListener (this);
     newProject();
+    startup::mark ("projeto novo");
 
     // (avisos-tela) o projeto que nunca foi salvo grava em <dados>/Gravacoes: o take que uma queda deixou lá sem
     // fechar só é achado aqui, na partida (o openProject varre a gravacoes/ do projeto aberto).
@@ -655,6 +665,7 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     automationRecording = std::make_unique<AutomationRecording> (*this);
     registry.beforeCommand = [this] (const juce::String& id) { if (automationRecording != nullptr) automationRecording->beforeCommand (id); };
     registry.beforeGestureBegins = [this] { if (automationRecording != nullptr) automationRecording->beforeGesture(); };
+    startup::mark ("sessão, faxina e biblioteca");
 }
 
 void AppController::setAutomationRecording (bool on)
@@ -3838,10 +3849,18 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
 
                         // guarda só os mais novos deste projeto
                         auto old = saved->getParentDirectory().findChildFiles (juce::File::findFiles, false, base + " - autosave *.wnl");
+                        old.removeIf ([] (const juce::File& f) { return isWriteLeftover (f); });   // (25/12) a sobra nunca sai no rodízio
                         std::sort (old.begin(), old.end(), [] (const juce::File& x, const juce::File& y) { return x.getFileName() > y.getFileName(); });
+
+                        const auto newestWhole = old.isEmpty() ? juce::Time() : old.getFirst().getLastModificationTime();
 
                         for (int i = keep; i < old.size(); ++i)
                             old.getReference (i).deleteFile();
+
+                        // (25/12) as sobras de um autosave interrompido têm rodízio próprio: as 5 mais novas ficam, e uma
+                        // mais velha só sai com um autosave inteiro mais novo deste projeto
+                        pruneWriteLeftovers (saved->getParentDirectory().findChildFiles (juce::File::findFiles, false, base + " - autosave *"),
+                                             newestWhole);
 
                         return juce::Result::ok();
                     },
@@ -3930,7 +3949,10 @@ juce::File AppController::autosaveBrowseFolder() const
 
 void AppController::shortcutsChanged()
 {
-    keys.save();
+    // (25/12) a falha ao gravar os atalhos era calada: a pessoa só descobria ao reabrir o app
+    if (keys.getFile() != juce::File() && ! keys.save())
+        notice ("Não consegui gravar os atalhos em "_t + keys.getFile().getFullPathName()
+                + ". Eles valem até fechar o app; confira o espaço no disco e salve de novo."_t, true);
 
     if (onShortcutsChanged)
         onShortcutsChanged();

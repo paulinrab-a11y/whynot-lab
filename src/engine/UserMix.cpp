@@ -193,7 +193,8 @@ juce::StringArray chainNames()
     juce::StringArray names;
 
     for (auto& f : chainsFolder().findChildFiles (juce::File::findFiles, false, "*.wnl"))
-        names.add (f.getFileNameWithoutExtension());
+        if (! isWriteLeftover (f))   // (25/12) sobra de uma gravação interrompida: não é uma cadeia
+            names.add (f.getFileNameWithoutExtension());
 
     names.sortNatural();
     return names;

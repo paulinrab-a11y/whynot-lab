@@ -49,6 +49,7 @@ public:
 
     void load();
     bool save() const;
+    juce::File getFile() const   { return file; }
 
     /** Os contextos dos editores (o do app inteiro é a string vazia). */
     static constexpr const char* playlistContext = "playlist";

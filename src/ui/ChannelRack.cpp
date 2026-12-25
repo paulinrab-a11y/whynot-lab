@@ -1612,7 +1612,7 @@ void ChannelRack::chooseSamples (int row)
         {
             const auto result = channel.isEmpty()
                 ? app.run ("channel.addSampler", args ({ { "path", f.getFullPathName() }, { "background", true } }))   // fluidez (25/12)
-                : app.run ("channel.setSample", args ({ { "channel", channel }, { "path", f.getFullPathName() } }));
+                : app.run ("channel.setSample", args ({ { "channel", channel }, { "path", f.getFullPathName() }, { "background", true } }));
 
             if (! result.ok && onStatus)
                 onStatus (result.error, true);
@@ -1928,7 +1928,14 @@ void ChannelRack::filesDropped (const juce::StringArray& files, int x, int y)
     // soltar sobre o nome de um canal troca o sample dele; em qualquer outro lugar, cria canais
     if (h.kind == Hit::Kind::tape && files.size() == 1)
     {
-        app.run ("channel.setSample", args ({ { "channel", rows[(size_t) h.row].id }, { "path", files[0] } }));
+        // (fluidez, 25/12) a nota do sample novo é achada numa thread; a troca entra quando ela acaba
+        const auto swap = app.run ("channel.setSample", args ({ { "channel", rows[(size_t) h.row].id }, { "path", files[0] }, { "background", true } }));
+
+        if (onStatus && swap.ok && (bool) swap.value["pending"])
+            onStatus ("Lendo "_t + juce::File (files[0]).getFileName() + "...", false);
+        else if (onStatus && ! swap.ok)
+            onStatus (swap.error, true);
+
         repaint();
         return;
     }

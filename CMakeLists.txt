@@ -380,6 +380,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/SamplerLfo.cpp
     src/app/selftest/SamplerLfoSync.cpp
     src/app/selftest/Slicing.cpp
+    src/app/selftest/Startup.cpp
     src/app/selftest/Stems.cpp
     src/app/selftest/StepFill.cpp
     src/app/selftest/StepFine.cpp

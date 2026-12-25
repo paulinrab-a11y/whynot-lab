@@ -4,7 +4,11 @@
 
 #include "SelfTestKit.h"
 #include "../../ui/ChannelRack.h"
+#include "../../ui/NoteNames.h"
 #include "../../ui/Theme.h"
+
+#include <algorithm>
+#include <vector>
 
 namespace whynot::selftest
 {
@@ -93,12 +97,23 @@ void runSoundOffUiSelfTest (SelfTestContext& ctx)
     rep.check (sync.ok && model.get().channels.size() == before + 1, "do jeito antigo o canal entra: "_t + expected);
 
     // com background: o comando volta na hora e o canal entra quando a leitura acaba
+    // o aviso da barra traz a nota achada, como o soltar na hora dizia
+    juce::String notice;
+    const auto keepNotice = app.onNotice;
+    app.onNotice = [&notice] (const juce::String& text, bool) { notice << text << " | "; };   // todos os avisos do trecho
+    const int cents = juce::roundToInt ((double) sync.value["rootCents"]);
+    const auto expectedNote = "Nota do sample: "_t + noteNamePt ((int) sync.value["rootKey"])
+                              + (cents != 0 ? (cents > 0 ? " +" : " ") + juce::String (cents) + " cents" : juce::String());
+
     app.run ("project.new");
     t0 = nowMs();
     const auto pending = app.run ("channel.addSampler", args ({ { "path", b.getFullPathName() }, { "background", true } }));
     const double frozen = nowMs() - t0;
     double longest = 0.0;
     const bool arrived = waitFor ([&] { return model.get().channels.size() > before; }, 30000, longest);
+    app.onNotice = keepNotice;
+    rep.check ((bool) sync.value["rootDetected"] && notice.contains (expectedNote),
+               "o aviso do som lido no fundo traz a nota: \""_t + notice + "\"");
 
     rep.lines.add ("  som avulso: tela parada do jeito antigo "_t + ms (syncMs) + "; em segundo plano " + ms (frozen)
                    + " no comando e " + ms (longest) + " na maior espera");
@@ -130,6 +145,78 @@ void runSoundOffUiSelfTest (SelfTestContext& ctx)
 
         host.removeChildComponent (&rack);
         host.setLookAndFeel (nullptr);
+    }
+
+    // trocar o sample soltando sobre o nome do canal (channel.setSample): achar a nota do som novo levava ~70 ms na tela
+    {
+        // cada troca num caminho novo: o que uma leitura guardou não vale para a seguinte
+        auto copyOf = [&] (const juce::String& sub)
+        {
+            const auto f = folder.getChildFile (sub).getChildFile ("som grave.wav");
+            f.getParentDirectory().createDirectory();
+            a.copyFileTo (f);
+            return f;
+        };
+
+        app.run ("project.new");
+        app.run ("channel.addSampler", args ({ { "path", a.getFullPathName() }, { "detectRoot", false }, { "detectRole", false } }));
+        const auto id = model.get().channels.back().id;
+        const auto oldPath = model.get().channels.back().samplePath;
+        auto channelOf = [&]() -> const Channel* { return model.get().findChannel (id); };
+
+        // do jeito antigo (o comando na hora), mediana de 5
+        std::vector<double> syncTimes;
+        int syncKey = -1;
+        float syncCents = 0.0f;
+
+        for (int i = 0; i < 5; ++i)
+        {
+            const auto f = copyOf ("troca-" + juce::String (i));
+            t0 = nowMs();
+            app.run ("channel.setSample", args ({ { "channel", id }, { "path", f.getFullPathName() } }));
+            syncTimes.push_back (nowMs() - t0);
+            syncKey = channelOf()->rootKey;
+            syncCents = channelOf()->rootCents;
+            app.run ("edit.undo");
+        }
+
+        std::sort (syncTimes.begin(), syncTimes.end());
+
+        // com background: volta na hora, a troca entra com a mesma nota, num Ctrl+Z
+        const auto e = copyOf ("troca-fundo");
+        juce::String swapNotice;
+        const auto keep = app.onNotice;
+        app.onNotice = [&swapNotice] (const juce::String& text, bool) { swapNotice << text << " | "; };
+        t0 = nowMs();
+        const auto swap = app.run ("channel.setSample", args ({ { "channel", id }, { "path", e.getFullPathName() }, { "background", true } }));
+        const double swapFrozen = nowMs() - t0;
+        const auto ePath = e.getFullPathName().replaceCharacter ('\\', '/');
+        const bool swapped = waitFor ([&] { return channelOf() != nullptr && channelOf()->samplePath == ePath; }, 30000, longest);
+
+        rep.lines.add ("  trocar sample: tela parada do jeito antigo "_t + ms (syncTimes[2]) + " (mediana de 5); em segundo plano "
+                       + ms (swapFrozen) + " no comando e " + ms (longest) + " na maior espera");
+        rep.check (swap.ok && (bool) swap.value["pending"] && swapFrozen < screenBudgetMs && longest < screenBudgetMs,
+                   "trocar sample em segundo plano: a tela para menos de 50 ms ("_t + ms (juce::jmax (swapFrozen, longest)) + "; do jeito antigo "
+                       + ms (syncTimes[2]) + ")");
+        rep.check (swapped && channelOf()->rootKey == syncKey && channelOf()->rootCents == syncCents && swapNotice.contains ("Sample trocado"),
+                   "a troca entra com a mesma nota do jeito antigo ("_t + juce::String (syncKey) + ") e o aviso sai na barra: \"" + swapNotice + "\"");
+        app.run ("edit.undo");
+        rep.check (channelOf() != nullptr && channelOf()->samplePath == oldPath, "um Ctrl+Z volta o sample de antes"_t);
+
+        // o canal apagado durante a leitura: avisa e não faz nada
+        const auto g = copyOf ("troca-apagado");
+        swapNotice.clear();
+        const auto count = model.get().channels.size();
+        app.run ("channel.setSample", args ({ { "channel", id }, { "path", g.getFullPathName() }, { "background", true } }));
+        app.run ("channel.remove", args ({ { "channel", id } }));
+        waitFor ([&] { return swapNotice.contains ("apagado"); }, 30000, longest);
+        app.onNotice = keep;
+        const auto gPath = g.getFullPathName().replaceCharacter ('\\', '/');
+        const bool untouched = model.get().channels.size() == count - 1
+                               && std::none_of (model.get().channels.begin(), model.get().channels.end(),
+                                                [&] (const Channel& ch) { return ch.samplePath == gPath; });
+        rep.check (untouched && swapNotice.contains ("nada mudou"),
+                   "o canal apagado durante a leitura: nada muda e a barra avisa (\""_t + swapNotice + "\")");
     }
 
     app.run ("project.new");

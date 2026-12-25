@@ -1,5 +1,7 @@
 #include "MainComponent.h"
+#include "../common/Log.h"
 #include "../common/SettingsFolder.h"
+#include "../common/StartupTimes.h"
 #include "DeviceSettings.h"
 #include "DeviceWatch.h"
 #include "NoteNames.h"
@@ -91,6 +93,7 @@ namespace
 MainComponent::MainComponent (AppController& a)
     : app (a), transport (a), browser (a), sounds (a), playlist (a), rack (a), pianoRoll (a), projects (a.library()), mixer (a)
 {
+    startup::mark ("painéis da tela");
     juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
     setLookAndFeel (&lookAndFeel);
 
@@ -212,6 +215,7 @@ MainComponent::MainComponent (AppController& a)
         showStatus (d.name + ": para usar este efeito, abra o mixer (F9) e clique em \"Adicionar efeito\" numa trilha."_t, false);
     };
     browser.refresh();
+    startup::mark ("navegador");
 
     // o canal escolhido no rack é o que o piano roll edita
     rack.onChannelSelected = [this] (const juce::String& id) { selectChannel (id); };
@@ -363,7 +367,9 @@ MainComponent::MainComponent (AppController& a)
     addMouseListener (this, true);
 
     app.getModel().addListener (this);
+    startup::mark ("ações e ligações da tela");
     refreshAll();
+    startup::mark ("tela com o projeto");
 
     // a placa de som é ouvida o tempo todo, não só com a janela de Áudio e MIDI aberta (ui-atualizacao, 10/11)
     if (! app.isHeadless())
@@ -1145,6 +1151,16 @@ void MainComponent::paint (juce::Graphics& g)
 {
     using namespace theme;
     g.fillAll (colour::background);
+
+    // (fluidez, 25/12) a primeira pintura fecha a conta do tempo de abrir, no registro da sessão
+    if (! firstPaintDone)
+    {
+        firstPaintDone = true;
+        startup::mark ("primeira pintura");
+
+        if (const auto times = startup::finish(); times.isNotEmpty() && sessionlog::isOpen())
+            whynot::log ("Abertura: "_t + times);
+    }
 
     // o pé (mensagem, erro, teclado-piano e escala) é a StatusBar
 }

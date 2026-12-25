@@ -736,8 +736,8 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     g.saveState();
     g.reduceClipRegion (grid);
 
-    // as notas, em retângulos inteiros com o canto cortado em 1 px (24/12): o retângulo redondo (um caminho cheio e
-    // dois contornos por nota) custava ~35 µs cada, 2,3 ms com 67 notas arrastadas
+    // as notas, em retângulos inteiros (24/12): o retângulo redondo (um caminho cheio e dois contornos por nota) custava
+    // ~35 µs cada, 2,3 ms com 67 notas arrastadas
     // com a tela em 125% ou 150% as bordas caem no meio do pixel, e as peças pintadas uma a uma deixariam uma emenda fina
     // entre o miolo e as laterais: lá a nota é uma lista de retângulos preenchida de uma vez. Em 100% as peças emendam
     // no pixel inteiro, e uma a uma vão pelo caminho rápido (a lista custava ~0,9 ms no arrasto das 67)
@@ -760,20 +760,69 @@ void NoteTuneEditor::paint (juce::Graphics& g)
 
         g.fillRectList (list);
     };
-    const auto fillNote = [&g, &fillPieces] (juce::Rectangle<int> r)
+    // o canto redondo de antes (raio metric::radiusSmall) volta nas notas com altura e largura para ele aparecer: os quatro
+    // cantos são máscaras pintadas uma vez (cheio e contorno), postas na nota com a cor do momento; o resto são
+    // retângulos inteiros. O caminho redondo por nota custava ~35 µs; nas notas pequenas fica o corte de 1 px
+    struct Corners { juce::Image fill[4], ring[4]; };
+    static const Corners corners = []
     {
+        const int r = (int) metric::radiusSmall, side = 2 * r + 2;
+        juce::Image fill (juce::Image::SingleChannel, side, side, true), ring (juce::Image::SingleChannel, side, side, true);
+        {
+            juce::Graphics f (fill);
+            f.setColour (juce::Colours::white);
+            f.fillRoundedRectangle (0.0f, 0.0f, (float) side, (float) side, metric::radiusSmall);
+            juce::Graphics o (ring);
+            o.setColour (juce::Colours::white);
+            o.drawRoundedRectangle (juce::Rectangle<float> (0.0f, 0.0f, (float) side, (float) side).reduced (0.5f), metric::radiusSmall, 1.0f);
+        }
+        Corners c;
+        const juce::Rectangle<int> at[] = { { 0, 0, r, r }, { side - r, 0, r, r }, { 0, side - r, r, r }, { side - r, side - r, r, r } };
+
+        for (int k = 0; k < 4; ++k)
+        {
+            c.fill[k] = fill.getClippedImage (at[k]).createCopy();
+            c.ring[k] = ring.getClippedImage (at[k]).createCopy();
+        }
+
+        return c;
+    }();
+    const int cr = (int) metric::radiusSmall;
+    const auto putCorners = [&g, cr] (juce::Rectangle<int> r, const juce::Image (&mask)[4])
+    {
+        g.drawImageAt (mask[0], r.getX(), r.getY(), true);
+        g.drawImageAt (mask[1], r.getRight() - cr, r.getY(), true);
+        g.drawImageAt (mask[2], r.getX(), r.getBottom() - cr, true);
+        g.drawImageAt (mask[3], r.getRight() - cr, r.getBottom() - cr, true);
+    };
+    const auto rounded = [cr] (juce::Rectangle<int> r) { return r.getWidth() > 2 * cr && r.getHeight() > 2 * cr; };
+
+    const auto fillNote = [&g, &fillPieces, &putCorners, &rounded, cr] (juce::Rectangle<int> r)
+    {
+        if (rounded (r))
+        {
+            fillPieces ({ r.reduced (cr, 0), { r.getX(), r.getY() + cr, cr, r.getHeight() - 2 * cr },
+                          { r.getRight() - cr, r.getY() + cr, cr, r.getHeight() - 2 * cr } });
+            return putCorners (r, corners.fill);
+        }
+
         if (r.getWidth() < 3 || r.getHeight() < 3)
             return g.fillRect (r);
 
         fillPieces ({ r.reduced (1, 0), { r.getX(), r.getY() + 1, 1, r.getHeight() - 2 }, { r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2 } });
     };
-    const auto outlineNote = [&g, &fillPieces] (juce::Rectangle<int> r)
+    const auto outlineNote = [&g, &fillPieces, &putCorners, &rounded, cr] (juce::Rectangle<int> r)
     {
-        if (r.getWidth() < 3 || r.getHeight() < 3)
+        const int c = rounded (r) ? cr : 1;
+
+        if (c == 1 && (r.getWidth() < 3 || r.getHeight() < 3))
             return g.fillRect (r);
 
-        fillPieces ({ { r.getX() + 1, r.getY(), r.getWidth() - 2, 1 }, { r.getX() + 1, r.getBottom() - 1, r.getWidth() - 2, 1 },
-                      { r.getX(), r.getY() + 1, 1, r.getHeight() - 2 }, { r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2 } });
+        fillPieces ({ { r.getX() + c, r.getY(), r.getWidth() - 2 * c, 1 }, { r.getX() + c, r.getBottom() - 1, r.getWidth() - 2 * c, 1 },
+                      { r.getX(), r.getY() + c, 1, r.getHeight() - 2 * c }, { r.getRight() - 1, r.getY() + c, 1, r.getHeight() - 2 * c } });
+
+        if (c != 1)
+            putCorners (r, corners.ring);
     };
 
     // as bordas arredondadas, e a largura da diferença: notas coladas emendam sem fresta nem sobra em qualquer zoom

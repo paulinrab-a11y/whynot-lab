@@ -1431,6 +1431,22 @@ namespace
 
         juce::Image canvas (juce::Image::ARGB, editor.getWidth(), editor.getHeight(), true, juce::SoftwareImageType());
         auto paint = [&] { juce::Graphics g (canvas); editor.paintEntireComponent (g, true); };
+
+        // o canto redondo de antes nas notas grandes (25/12): o pixel junto ao canto fica com a cor do fundo da linha,
+        // não com a da nota (o corte de 1 px pintava ali)
+        {
+            paint();
+            const auto b = editor.noteBounds (count / 2);
+            const int x = juce::roundToInt (b.getX()), y = juce::roundToInt (b.getY());
+            const auto near = [] (juce::Colour p, juce::Colour q)
+            {
+                return std::abs (p.getRed() - q.getRed()) + std::abs (p.getGreen() - q.getGreen()) + std::abs (p.getBlue() - q.getBlue()) < 24;
+            };
+            const auto bg = canvas.getPixelAt (x - 3, y + 1), at = canvas.getPixelAt (x + 1, y + 1), edge = canvas.getPixelAt (x + 8, y);
+            rep.check (b.getHeight() > 12.0f && near (at, bg) && ! near (edge, bg),
+                       "as notas grandes com o canto redondo: altura "_t + juce::String (b.getHeight(), 1) + " px, junto ao canto "
+                           + at.toDisplayString (false) + " (fundo " + bg.toDisplayString (false) + ", borda " + edge.toDisplayString (false) + ")");
+        }
         auto mouseAt = [&editor] (juce::Point<float> p, int mods = 0)
         {
             const auto now = juce::Time::getCurrentTime();

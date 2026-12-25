@@ -125,8 +125,8 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         setStep (channel, 9, true);
         notices.clear();
 
-        // arquivo que não aceita ser trocado: só leitura no Windows (um leitor aberto não basta, o JUCE copia por
-        // cima); fora dele, a troca é na pasta, então a pasta fica só leitura
+        // arquivo que não aceita ser trocado: só leitura no Windows (um leitor do JUCE abre com FILE_SHARE_DELETE e o
+        // ReplaceFile passa por cima dele); fora dele, a troca é na pasta, então a pasta fica só leitura
        #if JUCE_WINDOWS
         const auto locked = file;
        #else
@@ -154,12 +154,14 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         }
 
         locked.setReadOnly (true, false);
-        rep.check (app.saveProjectInBackground().wasOk(), "Ctrl+S com o arquivo preso volta na hora"_t);
+        // o arquivo só leitura a checagem de destino já pega antes da fila: o erro volta na hora e a tela mostra;
+        // o erro que só aparece no meio da gravação (a fila avisa depois) é o do disco cheio, mais abaixo
+        const auto started = app.saveProjectInBackground();
         app.waitForSaves();
         locked.setReadOnly (false, false);
 
         const bool warned = std::any_of (notices.begin(), notices.end(), [] (auto& n) { return n.second; });
-        rep.check (warned, "o erro de disco aparece como aviso de erro"_t);
+        rep.check (started.failed() || warned, "o erro de disco aparece (na volta do Ctrl+S ou como aviso de erro)"_t);
         rep.check (model.dirty, "com erro o asterisco fica"_t);
         rep.check (file.loadFileAsString() == before, "o arquivo de antes ficou inteiro"_t);
 

@@ -3,6 +3,7 @@
 #include "../model/WnlFormat.h"
 #include "../model/StepTools.h"
 #include "../engine/SampleAnalysis.h"
+#include "../ui/NoteNames.h"
 
 namespace whynot
 {
@@ -360,9 +361,16 @@ void registerCoreCommands (CommandRegistry& r)
                                                    [file] (const std::function<bool()>&) { (void) cachedSampleProfile (file); },
                                                    [name] (const CommandResult& r)
                                                    {
+                                                       // a nota achada, como o soltar na hora dizia na barra ("Nota do sample: Fá#1 +12 cents")
+                                                       const int cents = juce::roundToInt ((double) r.value["rootCents"]);
+                                                       const auto note = (bool) r.value["rootDetected"]
+                                                           ? ". Nota do sample: "_t + noteNamePt ((int) r.value["rootKey"])
+                                                                 + (cents != 0 ? (cents > 0 ? " +" : " ") + juce::String (cents) + " cents" : juce::String())
+                                                           : juce::String();
                                                        return name + (r.value["role"].toString() == "808"
                                                                           ? " no channel rack como 808: mono, com glide e respeitando a nota"_t
-                                                                          : " no channel rack"_t);
+                                                                          : " no channel rack"_t)
+                                                              + note;
                                                    }))
                          return backgroundPendingResult();
                  }

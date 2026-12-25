@@ -4,7 +4,11 @@
 
 #include "SelfTestKit.h"
 #include "../../ui/ChannelRack.h"
+#include "../../ui/NoteNames.h"
 #include "../../ui/Theme.h"
+
+#include <algorithm>
+#include <vector>
 
 namespace whynot::selftest
 {
@@ -93,12 +97,23 @@ void runSoundOffUiSelfTest (SelfTestContext& ctx)
     rep.check (sync.ok && model.get().channels.size() == before + 1, "do jeito antigo o canal entra: "_t + expected);
 
     // com background: o comando volta na hora e o canal entra quando a leitura acaba
+    // o aviso da barra traz a nota achada, como o soltar na hora dizia
+    juce::String notice;
+    const auto keepNotice = app.onNotice;
+    app.onNotice = [&notice] (const juce::String& text, bool) { notice << text << " | "; };   // todos os avisos do trecho
+    const int cents = juce::roundToInt ((double) sync.value["rootCents"]);
+    const auto expectedNote = "Nota do sample: "_t + noteNamePt ((int) sync.value["rootKey"])
+                              + (cents != 0 ? (cents > 0 ? " +" : " ") + juce::String (cents) + " cents" : juce::String());
+
     app.run ("project.new");
     t0 = nowMs();
     const auto pending = app.run ("channel.addSampler", args ({ { "path", b.getFullPathName() }, { "background", true } }));
     const double frozen = nowMs() - t0;
     double longest = 0.0;
     const bool arrived = waitFor ([&] { return model.get().channels.size() > before; }, 30000, longest);
+    app.onNotice = keepNotice;
+    rep.check ((bool) sync.value["rootDetected"] && notice.contains (expectedNote),
+               "o aviso do som lido no fundo traz a nota: \""_t + notice + "\"");
 
     rep.lines.add ("  som avulso: tela parada do jeito antigo "_t + ms (syncMs) + "; em segundo plano " + ms (frozen)
                    + " no comando e " + ms (longest) + " na maior espera");
@@ -130,6 +145,34 @@ void runSoundOffUiSelfTest (SelfTestContext& ctx)
 
         host.removeChildComponent (&rack);
         host.setLookAndFeel (nullptr);
+    }
+
+    // medida, sem meta (25/12): trocar o sample soltando sobre o nome do canal (channel.setSample) acha a nota na tela
+    {
+        const auto d = folder.getChildFile ("d").getChildFile ("som grave.wav");
+        d.getParentDirectory().createDirectory();
+        a.copyFileTo (d);
+        app.run ("project.new");
+        app.run ("channel.addSampler", args ({ { "path", a.getFullPathName() }, { "detectRoot", false }, { "detectRole", false } }));
+        const auto id = model.get().channels.back().id;
+        std::vector<double> withNote, without;
+
+        for (int i = 0; i < 5; ++i)
+        {
+            t0 = nowMs();
+            app.run ("channel.setSample", args ({ { "channel", id }, { "path", d.getFullPathName() } }));
+            withNote.push_back (nowMs() - t0);
+            app.run ("edit.undo");
+            t0 = nowMs();
+            app.run ("channel.setSample", args ({ { "channel", id }, { "path", d.getFullPathName() }, { "detectRoot", false } }));
+            without.push_back (nowMs() - t0);
+            app.run ("edit.undo");
+        }
+
+        std::sort (withNote.begin(), withNote.end());
+        std::sort (without.begin(), without.end());
+        rep.check (true, "medida: trocar o sample de um canal (som de 4 s) para a tela "_t + ms (withNote[2]) + " achando a nota e "
+                             + ms (without[2]) + " sem achar (mediana de 5)");
     }
 
     app.run ("project.new");

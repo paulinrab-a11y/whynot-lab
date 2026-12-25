@@ -831,7 +831,6 @@ void NoteTuneEditor::paint (juce::Graphics& g)
 
         if (k != 1)
         {
-            g.setOpacity (1.0f);   // o drawImageAt multiplica pela opacidade da cor atual: o canto já vem com o alfa dele
             putCorners (r, cornersFor (fill, edge));
         }
     };

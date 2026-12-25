@@ -86,6 +86,14 @@ public:
     void showOnlyFolderForTest (const juce::File&);
     juce::ListBox& getList() noexcept        { return list; }
 
+    /** Para o autoteste (24/12): o índice lido em segundo plano como o de verdade, mas desta lista (sem ler pastas). */
+    void startIndexingForTest (juce::Array<juce::File> files);
+    bool isIndexingForTest() const noexcept   { return indexing; }
+    int indexSizeForTest() const noexcept     { return index.size(); }
+    /** Para o autoteste: abrir ou fechar esta pasta da árvore, como o clique, e quantas vezes os ajustes foram ao disco. */
+    void toggleFolderForTest (const juce::File&);
+    int settingsWritesForTest() const noexcept   { return settingsWrites; }
+
 private:
     enum class Kind { root, folder, file, hint, caption };
 
@@ -106,6 +114,16 @@ private:
     };
 
     class Indexer;
+
+    /** O índice pronto para a busca e o filtro, montado na thread do Indexer (24/12, N7 e N8): o nome, a chave do
+        cache de BPM e tom e o tipo de cada som. A tela só troca. */
+    struct IndexData
+    {
+        juce::Array<juce::File> files;
+        juce::StringArray names;
+        std::vector<juce::String> keys;
+        std::vector<soundtags::Tags> tags;
+    };
     class Lister;
     class PreviewLoader;
 
@@ -131,6 +149,7 @@ private:
 
     void loadSettings();
     void saveSettings();
+    void saveSettingsSoon();   // abrir e fechar pastas: no máximo uma gravação por segundo, fora do clique (24/12, N2)
     void rebuildRoots();
     void rebuildRows();
     void appendChildren (const juce::File& folder, int depth);
@@ -146,9 +165,10 @@ private:
     void addKitToRack (const juce::File& folder);
     void showRowMenu (int row);
     void chooseFolderToAdd();
-    void startIndexing();
-    void indexReady (juce::Array<juce::File>, std::vector<soundtags::Tags>);
-    static std::vector<soundtags::Tags> autoTagsFor (const juce::Array<juce::File>&);   // pelas regras, sem o usuário
+    void startIndexing (juce::Array<juce::File> presetFiles = {}, bool preset = false);
+    void retireIndexer();   // manda parar e não espera: o resultado dele não entra mais
+    void indexReady (int generation, IndexData);
+    static IndexData indexDataFor (juce::Array<juce::File>);   // as tags pelas regras, sem o usuário; para no pedido de parada
     bool tagPasses (int indexPos, const juce::StringArray& labels) const;
     static void splitSearch (const juce::String& text, juce::StringArray& words, juce::StringArray& labels);
     juce::String typeCaption() const;
@@ -179,12 +199,20 @@ private:
 
     juce::Array<juce::File> index;
     juce::StringArray indexNames;               // o nome de cada som do índice, sem a extensão (a busca não recalcula a cada tecla)
+    std::vector<juce::String> indexKeys;        // a chave de cada som no cache de BPM e tom (N7: nada de minúsculas a cada tecla)
+    std::vector<std::optional<SoundInfo>> indexInfo;   // o que o cache já leu de cada som: o filtro só pergunta pelos outros (N8)
+    std::vector<char> indexSettled;             // e se o cache já conferiu o som nesta sessão
+    int seenRereads = -1;                       // o rereadCount do cache da última consulta: mudou, pergunta tudo de novo
     int searchGeneration = 0;                   // a busca espera a digitação parar numa biblioteca grande
     std::vector<soundtags::Tags> indexTags;     // o tipo, o BPM e o tom de cada som do índice, pelo nome e pela pasta
     soundtags::Mask typeFilter = 0;             // 0 = qualquer tipo
     std::unique_ptr<juce::AlertWindow> tagDialog;
     std::unique_ptr<Indexer> indexer;
+    std::vector<std::unique_ptr<Indexer>> retiredIndexers;   // os que foram mandados parar: a tela não espera (N10)
+    int indexGeneration = 0;                    // só o índice do pedido mais novo entra
     bool indexing = false;
+    bool settingsDirty = false;
+    int settingsWrites = 0;
 
     juce::String previewPath;
     bool previewing = false;

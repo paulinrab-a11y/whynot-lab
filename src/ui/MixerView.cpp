@@ -61,13 +61,19 @@ float MixerStrip::reductionOf (const juce::String& fxType, const dsp::Processor&
 
 float MixerStrip::heardVolumeDb() const
 {
+    // (23/12, fluidez) roda a cada quadro em cada faixa: sem automação ativa no volume, nem procura a curva (o laneFor
+    // monta a chave em String para cada curva do projeto)
     const auto& p = app.getModel().get();
     const auto* m = p.findMixer (trackId);
-    const auto* lane = p.laneFor ({ "mixer", trackId, {}, {}, "volume" });
     auto* vol = app.getProjector().volumeFor (trackId);
 
-    if (m == nullptr || lane == nullptr || vol == nullptr || ! vol->volParam->isAutomationActive())
+    if (m == nullptr || vol == nullptr || ! vol->volParam->isAutomationActive())
         return m != nullptr ? m->volumeDb : volumeDb;
+
+    const auto* lane = p.laneFor ({ "mixer", trackId, {}, {}, "volume" });
+
+    if (lane == nullptr)
+        return m->volumeDb;
 
     const auto range = automation::rangeFor (p, lane->target);
     return range ? automation::valueAt (automation::pointsOf (*lane), *range, app.positionInSteps() * ticksPerStep, m->volumeDb) : m->volumeDb;
@@ -873,15 +879,20 @@ void MixerView::tick()
     auto* rec = app.recorder();
     const bool recording = rec != nullptr && rec->isRecording();
 
+    // (23/12, fluidez) com o mixer escondido as faixas não andam (medidores, volume da curva, redução): o pico que
+    // juntar enquanto isso aparece no primeiro quadro em que o mixer volta
     for (auto* s : strips)
     {
+        if (! isVisible())
+            break;
+
         if (s->isArmed())
             s->setRecordState (rec != nullptr ? rec->takeInputPeak() : 0.0f, recording);
 
         s->tick();
     }
 
-    if (masterStrip != nullptr)
+    if (masterStrip != nullptr && isVisible())
         masterStrip->tick();
 
     // a comparação desliga sozinha (exportar, salvar, trocar de projeto, mexer no mixer): o botão acompanha

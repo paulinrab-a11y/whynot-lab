@@ -1156,13 +1156,8 @@ void NoteTuneEditor::mouseDrag (const juce::MouseEvent& e)
             {
                 grow (xFor ((double) k * analysis->curve.hopSeconds - analysis->curve.hopSeconds),
                       xFor ((double) k * analysis->curve.hopSeconds + analysis->curve.hopSeconds));
-                // num salto de tom o traço até o vizinho passa por linhas fora do ponto: o vizinho entra também (revisão da #306)
-                for (size_t j = k == 0 ? 0 : k - 1; j <= k + 1 && j < corrected.size(); ++j)
-                {
-                    growY (corrected[j]);
-                    growY (curveBefore[j]);
-                }
-
+                growY (corrected[k]);
+                growY (curveBefore[k]);
                 growY (k < analysis->curve.midi.size() ? analysis->curve.midi[k] : 0.0f);   // a cinza aparece ou some ali
             }
 

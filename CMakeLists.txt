@@ -204,6 +204,7 @@ set(WHYNOT_SOURCES
     src/app/CrashReport.cpp
     src/app/Favorites.cpp
     src/app/KeyMap.cpp
+    src/app/SaveQueue.cpp
     src/app/Session.cpp
     src/app/SelfTest.cpp
     src/app/Updater.cpp
@@ -287,6 +288,8 @@ set(WHYNOT_SOURCES
     src/app/selftest/TransposeEdge.cpp
     src/app/selftest/Mixer128.cpp
     src/app/selftest/TempoSplit.cpp
+    src/app/selftest/BackgroundSave.cpp
+    src/app/selftest/BeatInteiro.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp
@@ -307,6 +310,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Favorites.cpp
     src/app/selftest/Finishing.cpp
     src/app/selftest/FlacExport.cpp
+    src/app/selftest/FluidMixer.cpp
     src/app/selftest/Fluidity.cpp
     src/app/selftest/FollowRhythm.cpp
     src/app/selftest/GainReduction.cpp
@@ -321,6 +325,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Load.cpp
     src/app/selftest/MidiChannel.cpp
     src/app/selftest/Mixing.cpp
+    src/app/selftest/NanGuardTrack.cpp
     src/app/selftest/NoteChop.cpp
     src/app/selftest/NoteFlip.cpp
     src/app/selftest/NoteLengths.cpp
@@ -341,6 +346,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/PlaylistBlocks.cpp
     src/app/selftest/PluginGlide.cpp
     src/app/selftest/Plugins.cpp
+    src/app/selftest/PluginWindowSave.cpp
     src/app/selftest/PortaGlide.cpp
     src/app/selftest/Producer.cpp
     src/app/selftest/ProducerPiano.cpp
@@ -414,6 +420,8 @@ set(WHYNOT_SOURCES
     src/app/selftest/AutomationCapture.cpp
     src/app/selftest/ThreadStop.cpp
     src/app/selftest/InsertAB.cpp
+    src/app/selftest/TrackOrder.cpp
+    src/app/selftest/SettingsProjectsDisk.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp

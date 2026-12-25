@@ -268,7 +268,14 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runThreadStopSelfTest (ctx);
     runAudioOffUiSelfTest (ctx);
     runKitOffUiSelfTest (ctx);
+    runFluidMixerSelfTest (ctx);
     runInsertABSelfTest (ctx);
+    runTrackOrderSelfTest (ctx);
+    runBeatInteiroSelfTest (ctx);
+    runSettingsProjectsDiskSelfTest (ctx);
+    runPluginWindowSaveSelfTest (ctx);
+    runBackgroundSaveSelfTest (ctx);
+    runNanGuardTrackSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
 
     rep.lines.add ({});

@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <vector>
 
 #if JUCE_WINDOWS
  #ifndef WIN32_LEAN_AND_MEAN
@@ -51,7 +52,8 @@ struct ExclusiveOpen
 /** Um processo aberto pelo teste, com o PID à mão (o juce::ChildProcess não dá o PID). */
 struct Spawned
 {
-    explicit Spawned (const juce::StringArray& args, bool inheritHandles = false)
+    /** `inherit`: o único handle que passa para o processo, como CrashReport::startWatcher faz com o vigia. */
+    explicit Spawned (const juce::StringArray& args, HANDLE inherit = nullptr)
     {
         juce::StringArray quoted;
 
@@ -59,9 +61,20 @@ struct Spawned
             quoted.add (a.quoted());
 
         std::wstring line (quoted.joinIntoString (" ").toWideCharPointer());   // o CreateProcessW pode mexer no texto
-        STARTUPINFOW si {};
-        si.cb = sizeof (si);
-        ok = CreateProcessW (nullptr, line.data(), nullptr, nullptr, inheritHandles ? TRUE : FALSE, 0, nullptr, nullptr, &si, &pi) != 0;
+        STARTUPINFOEXW si {};
+        si.StartupInfo.cb = sizeof (si);
+        SIZE_T size = 0;
+        InitializeProcThreadAttributeList (nullptr, 1, 0, &size);
+        std::vector<char> buffer (size);
+        si.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST> (buffer.data());
+        const bool list = inherit != nullptr && InitializeProcThreadAttributeList (si.lpAttributeList, 1, 0, &size)
+                          && UpdateProcThreadAttribute (si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &inherit, sizeof (HANDLE), nullptr, nullptr);
+        ok = (inherit == nullptr || list)
+             && CreateProcessW (nullptr, line.data(), nullptr, nullptr, list ? TRUE : FALSE, list ? EXTENDED_STARTUPINFO_PRESENT : 0, nullptr, nullptr,
+                                &si.StartupInfo, &pi) != 0;
+
+        if (list)
+            DeleteProcThreadAttributeList (si.lpAttributeList);
     }
 
     ~Spawned()
@@ -643,7 +656,7 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
             HANDLE inherited = nullptr;
             DuplicateHandle (GetCurrentProcess(), windowProcess.pi.hProcess, GetCurrentProcess(), &inherited, SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, TRUE, 0);
             Spawned watcher ({ exe.getFullPathName(), "--vigiar-queda", juce::String ((juce::uint64) reinterpret_cast<std::uintptr_t> (inherited)),
-                               juce::String (windowProcess.pid()), dir.getChildFile ("quedas").getFullPathName(), "v1" }, true);
+                               juce::String (windowProcess.pid()), dir.getChildFile ("quedas").getFullPathName(), "v1" }, inherited);
             const auto handleText = juce::String ((juce::uint64) reinterpret_cast<std::uintptr_t> (inherited));
             CloseHandle (inherited);
             juce::Thread::sleep (1500);

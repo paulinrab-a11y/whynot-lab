@@ -2,10 +2,13 @@
 // Um parâmetro (Ganho, em dB), estado salvo, editor genérico. Nada de alocação ou trava no processBlock,
 // menos de propósito: uma amostra igual a crashSample derruba o processo e hangSample trava o áudio
 // para sempre (autoteste do plugin isolado). Áudio de verdade nunca tem esses valores exatos.
+// Estresse (24/12), também só de propósito, por variáveis de ambiente lidas ao abrir (o estado do VST3 chega
+// embrulhado pelo host): WNL_TESTE_ABRIR_MS faz o plugin demorar isso para abrir; WNL_TESTE_NAN=1 faz a saída virar NaN.
 
 #include <JuceHeader.h>
 
 #include <chrono>
+#include <limits>
 #include <thread>
 
 namespace
@@ -31,6 +34,11 @@ public:
           state (*this, nullptr, "WHYNOT_TEST_GAIN", makeLayout())
     {
         gainDb = state.getRawParameterValue ("gain");
+
+        if (const int ms = juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_ABRIR_MS", {}).getIntValue(); ms > 0)
+            std::this_thread::sleep_for (std::chrono::milliseconds (juce::jmin (ms, 30000)));
+
+        nanOut = juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_NAN", {}) == "1";
     }
 
     const juce::String getName() const override   { return "WHYNOT Teste Ganho"; }
@@ -75,7 +83,7 @@ public:
             const float g = smoothed.getNextValue();
 
             for (int ch = 0; ch < numChannels; ++ch)
-                buffer.getWritePointer (ch)[i] *= g;
+                buffer.getWritePointer (ch)[i] = nanOut ? std::numeric_limits<float>::quiet_NaN() : buffer.getWritePointer (ch)[i] * g;
         }
     }
 
@@ -108,6 +116,7 @@ private:
     juce::AudioProcessorValueTreeState state;
     std::atomic<float>* gainDb = nullptr;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> smoothed;
+    bool nanOut = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WhynotTestGain)
 };

@@ -298,6 +298,7 @@ void runMeterTunerSelfTest (SelfTestContext&);  // afinador no Medidor (leva 47,
 void runAutomationCaptureSelfTest (SelfTestContext&);   // capturar automação sem o AUTO (leva 48, pesquisa FL/Ableton)
 void runThreadStopSelfTest (SelfTestContext&);           // parar threads sem matar: o loader lock (leva 50b)
 void runInsertABSelfTest (SelfTestContext&);            // A/B de ajustes do efeito (leva 51, pesquisa FL/Ableton)
+void runPluginStressSelfTest (SelfTestContext&);  // VST3 que devolve NaN ou demora a abrir (24/12, plugin-estresse)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

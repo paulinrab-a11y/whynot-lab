@@ -57,6 +57,7 @@ public:
 
     /** Leva 53: a memória das imagens dos blocos iguais. */
     size_t getPictureBytes() const noexcept   { return pictureBytes; }
+    int getNamesWritten() const noexcept   { return namesWritten; }   // quantas vezes o nome de um bloco foi escrito (as outras reusam a imagem)
     size_t pictureLimit = 64 * 1024 * 1024;   // passou disto, o quadro seguinte recomeça só com os blocos à vista
     int widestPicture = 4096;   // px da tela: mais largo que isto desenha nota por nota (0 = sempre, para o autoteste comparar)
 
@@ -237,6 +238,11 @@ private:
     Goal clamped (Goal) const;
     void glideTo (Goal);
     void viewMoved();
+    void repaintView();                          // a grade e a régua; o cabeçalho das raias só se a rolagem vertical mudou
+    double headerScrollY = -1.0;                 // a rolagem vertical com que o cabeçalho foi pintado
+    void repaintSpan (int from, int to);         // só as colunas entre dois ticks, com a régua
+    void repaintRange (juce::Range<int> before, juce::Range<int> after);
+    void moveRubberBand (juce::Point<float>);
 
     // leva 53: arrastar mexe só no desenho; o comando (que refaz o grafo do motor) roda ao soltar ou ao parar o mouse
     struct Shown { int start, track, length; };
@@ -249,10 +255,13 @@ private:
     void slideDragged();   // leva os blocos ao lugar do dragShown, deslizando de onde o desenho está
     void commitDrag();
 
-    // leva 53: nomes já medidos e montados (montar o texto era a maior parte do quadro no zoom)
-    struct Label { juce::GlyphArrangement glyphs; float width = 0.0f; };
-    std::map<juce::String, Label> blockLabels, barLabels;
-    const Label& labelFor (std::map<juce::String, Label>&, const juce::String&, const juce::Font&);
+    // o texto é caro: a largura é medida uma vez, e o nome do bloco é escrito uma vez numa imagem
+    std::map<std::pair<int, juce::String>, float> textWidths;   // por altura da fonte e texto
+    float textWidthOf (const juce::String&, const juce::Font&);
+    struct NameImage { juce::Image image; float scale = 0.0f, height = 0.0f; juce::Colour ink; };
+    std::map<std::pair<juce::String, int>, NameImage> nameImages;   // por nome e largura
+    int namesWritten = 0;
+    void drawName (juce::Graphics&, const juce::String&, const juce::Font&, juce::Rectangle<float> space);
     std::vector<juce::String> laneSilences;   // o laneSilence de cada raia, uma vez por paint
 
     juce::Rectangle<int> gridArea() const;
@@ -316,7 +325,6 @@ private:
     float laneSpan (int index) const;
     double contentHeight() const;
     juce::Rectangle<float> pillBounds (const Block&) const;
-    const PlaylistItem* hoveredTakePiece() const;
 
     // edição do clipe (gravar voz, fatia 4): as alças de fade nos cantos de cima e a de ganho embaixo, no meio
     struct Handles { juce::Rectangle<float> fadeIn, fadeOut, gain; };
@@ -419,7 +427,6 @@ private:
     std::vector<int> laneDepth;
     bool hiddenLane (int index) const   { return juce::isPositiveAndBelow (index, (int) laneHidden.size()) && laneHidden[(size_t) index] != 0; }
     juce::Rectangle<float> laneFold (int index) const;   // a seta da pasta, depois do número da raia
-    juce::String hoverTake;                // o pedaço de take (ou a pílula) com o mouse em cima
     juce::StringArray liveItems;
 
     bool punchOn = false;

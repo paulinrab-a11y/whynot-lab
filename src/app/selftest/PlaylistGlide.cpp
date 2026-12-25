@@ -130,6 +130,33 @@ namespace
         return { costs.front(), costs[costs.size() / 2] };
     }
 
+    /** Anota o que a grade mandou repintar, sem janela. */
+    struct DirtyAreas final : juce::CachedComponentImage
+    {
+        DirtyAreas (juce::Component& c, juce::RectangleList<int>& l) : owner (c), list (l) {}
+        void paint (juce::Graphics& g) override                       { owner.paintEntireComponent (g, true); }
+        bool invalidateAll() override                                 { list.add (owner.getLocalBounds()); return true; }
+        bool invalidate (const juce::Rectangle<int>& area) override   { list.add (area); return true; }
+        void releaseResources() override {}
+
+        juce::Component& owner;
+        juce::RectangleList<int>& list;
+    };
+
+    /** Pixels diferentes entre duas telas do mesmo tamanho. */
+    int differentPixels (const juce::Image& x, const juce::Image& y)
+    {
+        const juce::Image::BitmapData a (x, juce::Image::BitmapData::readOnly), b (y, juce::Image::BitmapData::readOnly);
+        int n = 0;
+
+        for (int row = 0; row < a.height; ++row)
+            if (std::memcmp (a.getLinePointer (row), b.getLinePointer (row), (size_t) (a.width * a.pixelStride)) != 0)
+                for (int col = 0; col < a.width; ++col)
+                    n += a.getPixelColour (col, row) != b.getPixelColour (col, row) ? 1 : 0;
+
+        return n;
+    }
+
     double measureCyclesPerMs()
     {
         double best = 0.0;
@@ -434,6 +461,104 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
                        + " (pedido 17,0), e o seguir desliga"_t);
         view->setPlayhead (-1.0);
         view->setFollowing (wasFollowing);
+    }
+
+    // ---- cada gesto repinta só o que mudou, e a tela fica igual à pintada inteira
+    grid.zoomToRange (0, 16 * ticksPerBar4);
+    settle();
+    {
+        juce::RectangleList<int> dirty;
+        grid.setCachedComponentImage (new DirtyAreas (grid, dirty));
+        const juce::Image full (juce::Image::ARGB, 1920, 1080, true, juce::NativeImageType());
+        const juce::ModifierKeys button (juce::ModifierKeys::leftButtonModifier);
+        auto xOf = [&] (double tick) { return 150.0f + (float) ((tick - grid.getScrollTicks()) * grid.getPxPerTick()); };
+
+        auto only = [&] (const juce::String& what, double limit, auto&& gesture)
+        {
+            paint (all);
+            dirty.clear();
+            gesture();
+            double area = 0.0;
+            bool names = false;
+
+            for (auto& r : dirty)
+            {
+                paint (r);
+                area += (double) r.getWidth() * r.getHeight();
+                names = names || r.getX() < 140;
+            }
+
+            const double part = area / ((double) all.getWidth() * all.getHeight());
+            {
+                juce::Graphics g (full);
+                grid.paintEntireComponent (g, true);
+            }
+            const int wrong = differentPixels (screen, full);
+            rep.check (part > 0.0 && part < limit && ! names && wrong == 0,
+                       what + " repinta "_t + juce::String (part * 100.0, 1) + " % da tela (limite "_t + juce::String (limit * 100.0, 0)
+                           + " %), sem os nomes das raias, e nada fica velho: "_t + juce::String (wrong) + " pixels diferentes"_t);
+        };
+
+        only ("rolar na horizontal"_t, 0.95, [&] { wheel (grid, -2.0f, shift); grid.animate (frame60); });
+        settle();
+        only ("o zoom"_t, 0.95, [&] { wheel (grid, 1.0f, ctrl); grid.animate (frame60); });
+        settle();
+        grid.zoomToRange (0, 16 * ticksPerBar4);
+        settle();
+
+        const juce::Point<float> onAudio { xOf (7.5 * ticksPerBar4), 28.0f + 40.0f }, onPattern { xOf (3.5 * ticksPerBar4), 28.0f + 40.0f };
+        grid.mouseMove (mouseAt (grid, onPattern, onPattern, none));
+        only ("passar o mouse num bloco de áudio"_t, 0.05, [&] { grid.mouseMove (mouseAt (grid, onAudio, onAudio, none)); });
+        only ("sair dele"_t, 0.05, [&] { grid.mouseMove (mouseAt (grid, onPattern, onPattern, none)); });
+
+        app.run ("record.setPunch", args ({ { "start", 2 * ticksPerBar4 }, { "end", 6 * ticksPerBar4 }, { "on", true } }));
+        grid.refresh (model.get());
+        const juce::Point<float> punchEnd { xOf (6 * ticksPerBar4), 10.0f };
+        grid.mouseDown (mouseAt (grid, punchEnd, punchEnd, button));
+        only ("arrastar a ponta do punch"_t, 0.15, [&] { grid.mouseDrag (mouseAt (grid, { xOf (7 * ticksPerBar4), 10.0f }, punchEnd, button)); });
+        grid.mouseUp (mouseAt (grid, { xOf (7 * ticksPerBar4), 10.0f }, punchEnd, button));
+        app.run ("record.setPunch", args ({ { "on", false } }));
+        grid.refresh (model.get());
+
+        grid.setTimeSelection ({ 2 * ticksPerBar4, 6 * ticksPerBar4 });
+        only ("esticar a seleção de tempo"_t, 0.15, [&] { grid.setTimeSelection ({ 2 * ticksPerBar4, 7 * ticksPerBar4 }); });
+        only ("limpar a seleção de tempo"_t, 0.45, [&] { grid.setTimeSelection ({}); });
+
+        const auto toolBefore = grid.getTool();
+        const juce::Point<float> corner { 300.0f, 100.0f };
+
+        for (const auto tool : { PlaylistGrid::Tool::zoom, PlaylistGrid::Tool::select })
+        {
+            const auto mods = tool == PlaylistGrid::Tool::select ? button.withFlags (juce::ModifierKeys::ctrlModifier) : button;
+            grid.setTool (tool);
+            grid.mouseDown (mouseAt (grid, corner, corner, mods));
+            grid.mouseDrag (mouseAt (grid, { 500.0f, 200.0f }, corner, mods));
+            only (tool == PlaylistGrid::Tool::zoom ? "a caixa do zoom"_t : "a caixa de seleção"_t, 0.15,
+                  [&] { grid.mouseDrag (mouseAt (grid, { 420.0f, 260.0f }, corner, mods)); });
+            grid.mouseUp (mouseAt (grid, { 420.0f, 260.0f }, corner, mods));
+            grid.zoomToRange (0, 16 * ticksPerBar4);
+            settle();
+        }
+
+        grid.setTool (toolBefore);
+        grid.fileDragEnter ({ tone.getFullPathName() }, 400, 300);
+        only ("arrastar um arquivo por cima"_t, 0.05, [&] { grid.fileDragMove ({ tone.getFullPathName() }, 700, 420); });
+        grid.fileDragExit ({ tone.getFullPathName() });
+
+        // o nome do bloco é escrito uma vez e reusado: são uns 340 blocos à vista, com 9 nomes
+        const int written = grid.getNamesWritten();
+        paint (all);
+        const int again = grid.getNamesWritten() - written;
+        {
+            juce::Graphics g (full);
+            g.addTransform (juce::AffineTransform::scale (1.25f));
+            grid.paintEntireComponent (g, true);
+        }
+        const int rescaled = grid.getNamesWritten() - written - again;
+        rep.check (written > 0 && again == 0 && rescaled > 0 && rescaled < 60,
+                   "os nomes dos blocos: nenhum escrito de novo num quadro parado ("_t + juce::String (again) + "), "_t + juce::String (rescaled)
+                       + " ao trocar a escala do monitor"_t);
+        grid.setCachedComponentImage (nullptr);
     }
 
     // ---- arrastar um bloco: a tela segue o mouse, o motor só é refeito no fim

@@ -98,7 +98,7 @@ namespace
 
     /** Roda o comando do jeito antigo com `syncPath` e com background com `bgPath` (uma cópia: nada já lido), cada um
         num projeto novo, e confere tela parada, resultado e Ctrl+Z. */
-    void measure (SelfTestContext& ctx, const juce::String& what, const juce::String& command, const juce::String& key,
+    void measure (SelfTestContext& ctx, const juce::String& what, const juce::String& command, const char* key,
                   const juce::File& syncPath, const juce::File& bgPath, int expectAtLeast)
     {
         auto& rep = ctx.rep;

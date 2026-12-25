@@ -279,6 +279,11 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
     // de onde vem o custo, para comparar o Windows com o Mac: as mesmas partes, soltas, com 340 blocos
     {
         const auto byNote = costOf (15, cyclesPerMs, [&] (int) { const juce::ScopedValueSetter<int> limit (grid.widestPicture, 0); paint (all); });
+        auto noBlocks = model.get();
+        noBlocks.playlistItems.clear();
+        grid.refresh (noBlocks);
+        const auto background = costOf (15, cyclesPerMs, [&] (int) { paint (all); });
+        grid.refresh (model.get());
         const juce::Image notes (juce::Image::ARGB, 90, 28, true, juce::NativeImageType());
         {
             juce::Graphics g (notes);
@@ -304,7 +309,7 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         const double names = each ([&] (juce::Graphics& g, float x, float y) { name.draw (g, juce::AffineTransform::translation (x + 6.0f, y + 12.0f)); });
         const double boxes = each ([] (juce::Graphics& g, float x, float y) { g.fillRoundedRectangle (x, y, 95.0f, 50.0f, 3.0f); g.fillRoundedRectangle (x, y, 95.0f, 17.0f, 3.0f); });
         rep.check (true, "de onde vem o custo: o quadro com as notas em imagem "_t + ms (still.best) + ", com as notas uma a uma "_t + ms (byNote.best)
-                             + "; soltos, 340 imagens "_t + ms (pictures) + ", 340 nomes "_t + ms (names) + ", 340 caixas arredondadas "_t + ms (boxes));
+                             + ", sem nenhum bloco "_t + ms (background.best) + "; soltos, 340 imagens "_t + ms (pictures) + ", 340 nomes "_t + ms (names) + ", 340 caixas arredondadas "_t + ms (boxes));
         paint (all);
     }
 

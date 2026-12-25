@@ -104,9 +104,10 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
 
     setTestEnv ("WNL_TESTE_NAN", "1");
     const auto added = app.run ("mixer.addPluginInsert", args ({ { "track", bell }, { "plugin", gainId } }));
-    setTestEnv ("WNL_TESTE_NAN", nullptr);
 
+    // o export monta outra instância do plugin: o ambiente fica até ele terminar (25/12: antes saía o plugin normal)
     const auto withNan = render ("nan");
+    setTestEnv ("WNL_TESTE_NAN", nullptr);
     const float refDb = without.valid ? peakDb (without) : -200.0f, nanDb = withNan.valid ? peakDb (withNan) : -200.0f;
     // (25/12) o pico não basta: o master zera cada amostra infinita e a mixagem sai picotada com o mesmo pico
     const float offDb = withNan.valid && without.valid ? diffDb (withNan, without) : 0.0f;

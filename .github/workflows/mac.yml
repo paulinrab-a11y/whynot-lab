@@ -357,7 +357,11 @@ jobs:
 
       - name: Somar as partes
         shell: pwsh
-        run: ./tools/ci/somar-partes.ps1 -Pasta partes -Partes 3 -Saida relatorio-mac.txt -PodemTerZero Robustness -FalhasSoAvisam
+        # zero checagens no Mac também no run inteiro (25/12, run 51784516367 contra o 51770958917): o plugin isolado,
+        # os arquivos travados (trava de arquivo do Windows) e o aviso de queda só existem no Windows
+        run: >
+          ./tools/ci/somar-partes.ps1 -Pasta partes -Partes 3 -Saida relatorio-mac.txt -FalhasSoAvisam -PodemTerZero
+          Robustness,Isolated,IsolatedWindowHide,IsolatedSlowState,IsolatedStateDeadline,IsolatedReloadIdentity,IsolatedPingLoad,IsolatedLatencyChange,ReportLocked,SoundCacheLocked,TakeLocked,SessionMarkerLocked,SettingsLocked,CrashNotice
 
       - name: Seções que falharam e linhas com meta de tempo
         if: always()

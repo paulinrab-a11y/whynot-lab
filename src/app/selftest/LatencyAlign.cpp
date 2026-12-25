@@ -325,12 +325,14 @@ void runLatencyAlignSelfTest (SelfTestContext& ctx)
             // o arquivo congelado é do formato próprio do Tracktion (.freeze), não WAV
             const auto file = app.getProjector().freezeFileFor (mx);
             int at = -1;
-            juce::String why = file == juce::File() ? "não congelou" : (file.existsAsFile() ? "" : "sem arquivo");
+            juce::String why = file == juce::File() ? "não congelou"_t : (file.existsAsFile() ? juce::String() : juce::String ("sem arquivo"));
+            int expectedAt = kickRaw;   // o começo do kick na taxa do arquivo (o congelar grava na taxa do dispositivo)
 
             if (std::unique_ptr<juce::AudioFormatReader> reader (app.getEngine().getAudioFileFormatManager().getFrozenFileFormat()
                                                                      ->createReaderFor (file.createInputStream().release(), true));
-                reader != nullptr && std::abs (reader->sampleRate - rate) < 1.0)
+                reader != nullptr && reader->sampleRate > 0)
             {
+                expectedAt = (int) std::lround (kickRaw * reader->sampleRate / rate);
                 juce::AudioBuffer<float> frozen ((int) reader->numChannels, (int) juce::jmin<juce::int64> (24000, reader->lengthInSamples));
                 reader->read (&frozen, 0, frozen.getNumSamples(), 0, true, true);
                 at = onset (frozen, 0, frozen.getNumSamples());
@@ -338,13 +340,13 @@ void runLatencyAlignSelfTest (SelfTestContext& ctx)
                       + juce::String (frozen.getMagnitude (0, frozen.getNumSamples()), 4);
             }
             else if (why.isEmpty())
-                why = "não li (" + juce::String (file.getSize()) + " bytes)";
-            ok = ok && at >= 0 && at - kickRaw == 0;
-            text << (text.isEmpty() ? "" : ", ") << "com " << type << " " << (at >= 0 ? juce::String (at - kickRaw) : "?") << " [" << why << "]";
+                why = "não li ("_t + juce::String (file.getSize()) + " bytes)";
+            ok = ok && at >= 0 && std::abs (at - expectedAt) <= 1;   // ±1 da conversão de taxa
+            text << (text.isEmpty() ? "" : ", ") << "com " << type << " " << (at >= 0 ? juce::String (at - expectedAt) : "?") << " [" << why << "]";
         }
 
         app.run ("channel.setFrozen", args ({ { "channel", kick }, { "on", false } }));
-        rep.check (ok, "congelar o kick com latência na trilha: ele fica no zero do arquivo ("_t + text + " amostras; meta 0)");
+        rep.check (ok, "congelar o kick com latência na trilha: ele fica no zero do arquivo ("_t + text + " amostras; meta 0, ±1 da conversão de taxa)"_t);
     }
 
     // A emenda do primeiro com o segundo bloco: um seno contínuo desde o zero, com um synth parado no projeto (a

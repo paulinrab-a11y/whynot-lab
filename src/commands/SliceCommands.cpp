@@ -118,51 +118,106 @@ namespace
     }
 
     // (fluidez no Mac, 25/12) O kit que volta do fundo entrava inteiro numa volta da tela: os 24 canais, as fotos do
-    // desfazer e o sync do projetor juntos passavam de 50 ms no Mac (147). Agora entra em lotes, um por volta da tela
-    // (cada próximo pela fila do fundo, que espera gesto, lote e leitura de projeto), no mesmo passo de desfazer.
-    // shortcut: se a pessoa faz outra coisa entre dois lotes, o resto vira um passo próprio; e a pasta é listada de
-    // novo a cada lote (um som que entra na pasta no meio desloca os índices). Levar a lista junto se pesar.
+    // desfazer e o sync do projetor juntos passavam de 50 ms no Mac (147). Agora entra em lotes de 4, uma volta da tela
+    // por lote (cada próximo pela fila do fundo, que espera gesto, lote e leitura de projeto e larga tudo se outro
+    // projeto entrar), todos no mesmo passo de desfazer. (Revisão da #289) Um kit de cada vez: o segundo espera o
+    // primeiro acabar; o primeiro lote devolve a lista já ordenada ("plan") e os outros usam ela, sem reler a pasta;
+    // um Ctrl+Z entre dois lotes para o kit; outra ação no meio (um fader) não corta: o resto vira um passo próprio.
     constexpr int kitLot = 4;
 
-    void addKitInLots (AppServices& app, const juce::var& again, int from, int mark, juce::Array<juce::var> channels,
-                       juce::Array<juce::var> roles, const juce::String& title, const std::function<juce::String (const CommandResult&)>& told)
+    struct KitLots
     {
-        auto* registry = app.commandRegistry();
-        auto lot = again.clone();
-        lot.getDynamicObject()->setProperty ("lotFrom", from);
+        AppServices& app;
+        juce::var args;   // o comando sem "background"; do segundo lote em diante, com o "plan"
+        juce::String name;
+        std::function<juce::String (const CommandResult&)> told;
+        juce::Array<juce::var> channels, roles;
+        int next = 0, total = 0, skipped = 0, joinMark = -1;
+        bool over = false;
+    };
+
+    std::weak_ptr<KitLots> activeKit;   // o kit entrando agora (só a thread da tela)
+
+    juce::var kitResult (const KitLots& k)
+    {
+        auto o = new juce::DynamicObject();
+        o->setProperty ("channels", k.channels);
+        o->setProperty ("roles", k.roles);
+        o->setProperty ("skipped", k.skipped);
+        return juce::var (o);
+    }
+
+    /** O fim do kit: inteiro (why vazio) ou parado no meio (why diz por quê, e o aviso conta quantos entraram). */
+    void finishKit (KitLots& k, const juce::String& why, bool undone = false)
+    {
+        k.over = true;
+        activeKit.reset();
+
+        if (why.isEmpty())
+            k.app.notice (k.told (CommandResult::success (kitResult (k))), false);
+        else if (undone)
+            k.app.notice ("Kit "_t + k.name + ": parou no Ctrl+Z; o resto não entrou."_t, false);
+        else
+            k.app.notice ("Kit "_t + k.name + ": entraram " + juce::String (k.channels.size()) + " de "
+                              + juce::String (juce::jmax (k.total, k.channels.size())) + " sons (" + why + ")", true);
+
+        if (! undone && ! k.channels.isEmpty())
+            k.app.backgroundDone ("channel.addKit", kitResult (k));
+    }
+
+    void nextKitLot (const std::shared_ptr<KitLots>& k)
+    {
+        auto* registry = k->app.commandRegistry();
+
+        if (k->over)
+            return;
+
+        // um Ctrl+Z depois de um lote (o histórico andou e há o que refazer): o começo saiu, o resto não entra
+        if (k->next > 0 && registry->historyMark() != k->joinMark && registry->canRedo())
+            return finishKit (*k, "Ctrl+Z", true);
+
+        auto lot = k->args.clone();
+        lot.getDynamicObject()->setProperty ("lotFrom", k->next);
         lot.getDynamicObject()->setProperty ("lotCount", kitLot);
         CommandResult result;
-        registry->runAsStep (mark, title, [&] { result = registry->run ("channel.addKit", lot); return result; });
+        registry->runAsStep (k->joinMark, "Adicionar kit"_t, [&] { result = registry->run ("channel.addKit", lot); return result; });
 
         if (! result.ok)
+            return finishKit (*k, result.error);
+
+        if (k->next == 0)
         {
-            app.notice (result.error, true);
-            return;
+            k->total = (int) result.value["total"];
+            k->skipped = (int) result.value["skipped"];
+            k->args.getDynamicObject()->setProperty ("plan", result.value["plan"]);
         }
 
-        for (auto& v : *result.value["channels"].getArray())   channels.add (v);
-        for (auto& v : *result.value["roles"].getArray())      roles.add (v);
+        for (auto& v : *result.value["channels"].getArray())   k->channels.add (v);
+        for (auto& v : *result.value["roles"].getArray())      k->roles.add (v);
+        k->next += kitLot;
 
-        if (from + kitLot < (int) result.value["total"])
+        if (k->next >= k->total)
+            return finishKit (*k, {});
+
+        k->joinMark = registry->historyMark();
+
+        if (! k->app.inBackground ([] (const std::function<bool()>&) { return juce::var(); }, [k] (const juce::var&) { nextKitLot (k); }))
+            nextKitLot (k);   // sem a fila do fundo: o resto entra agora mesmo
+    }
+
+    /** Começa a pôr o kit, ou espera (pela fila do fundo) o outro kit que está entrando acabar. Se o trabalho de fundo
+        for cancelado, os lambdas somem com o KitLots e o activeKit se solta sozinho. */
+    void startKitLots (const std::shared_ptr<KitLots>& k)
+    {
+        if (const auto other = activeKit.lock(); other != nullptr && other != k && ! other->over)
         {
-            const int joinMark = registry->historyMark();
-
-            if (app.inBackground ([] (const std::function<bool()>&) { return juce::var(); },
-                                  [&app, again, from, joinMark, channels, roles, title, told] (const juce::var&)
-                                  { addKitInLots (app, again, from + kitLot, joinMark, channels, roles, title, told); }))
+            if (k->app.inBackground ([] (const std::function<bool()>&) { juce::Thread::sleep (10); return juce::var(); },
+                                     [k] (const juce::var&) { startKitLots (k); }))
                 return;
-
-            // sem a fila do fundo: o resto entra agora mesmo, como antes
-            return addKitInLots (app, again, from + kitLot, joinMark, channels, roles, title, told);
         }
 
-        auto o = new juce::DynamicObject();
-        o->setProperty ("channels", channels);
-        o->setProperty ("roles", roles);
-        o->setProperty ("skipped", result.value["skipped"]);
-        const CommandResult whole = CommandResult::success (juce::var (o));
-        app.notice (told (whole), false);
-        app.backgroundDone ("channel.addKit", whole.value);
+        activeKit = k;
+        nextKitLot (k);
     }
 
     CommandResult pendingResult()
@@ -354,6 +409,18 @@ namespace
 }
 
 SampleProfile cachedSampleProfile (const juce::File& f)   { return profileOf (f); }
+bool stopKitInLots()
+{
+    // o audio.cancelBackground: o kit que estava entrando em lotes para aqui e diz quantos sons entraram
+    if (const auto k = activeKit.lock(); k != nullptr && ! k->over)
+    {
+        finishKit (*k, "cancelado"_t);
+        return true;
+    }
+
+    return false;
+}
+
 CommandResult backgroundPendingResult()                    { return pendingResult(); }
 
 bool rerunCommandInBackground (CommandContext& c, const juce::String& command, const juce::var& args, const juce::String& title,
@@ -529,8 +596,9 @@ void registerSliceCommands (CommandRegistry& r)
              [] (CommandContext& c, const juce::var& a)
              {
                  const juce::File kit (params::string (a, "folder"));
+                 const auto* plan = a["plan"].getArray();   // a lista do primeiro lote (os lotes de fundo): a pasta não é relida
 
-                 if (! kit.isDirectory())
+                 if (! kit.isDirectory() && plan == nullptr)
                      return CommandResult::fail ("Pasta não encontrada: "_t + kit.getFullPathName());
 
                  const double maxValue = params::number (a, "max", 64.0);
@@ -538,7 +606,7 @@ void registerSliceCommands (CommandRegistry& r)
 
                  // Fluidez (N6, 24/12): ler os sons sem nome que diga e os com nota travava a tela. Em segundo plano, a
                  // thread lê e guarda; no fim, o mesmo comando roda de novo sem decodificar.
-                 // shortcut: a pasta ainda é listada de novo na tela (rápido no disco local); levar a lista junto se pesar.
+                 // A pasta é listada uma vez na tela (o primeiro lote); os outros lotes usam a lista dele ("plan").
                  if (params::boolean (a, "background", false))
                  {
                      const auto name = kit.getFileName();
@@ -562,7 +630,7 @@ void registerSliceCommands (CommandRegistry& r)
                      again.getDynamicObject()->setProperty ("rerun", true);
                      auto& app = c.app;
 
-                     // a thread lê os sons com nota (o resto só pelo nome); a tela põe os canais em lotes (addKitInLots)
+                     // a thread lê os sons com nota (o resto só pelo nome); a tela põe os canais em lotes (nextKitLot)
                      auto warm = [kit] (const std::function<bool()>& stop)
                      {
                          for (auto& f : kitFiles (kit))
@@ -578,7 +646,8 @@ void registerSliceCommands (CommandRegistry& r)
                      };
 
                      if (app.commandRegistry() != nullptr
-                         && app.inBackground (warm, [&app, again, told] (const juce::var&) { addKitInLots (app, again, 0, -1, {}, {}, "Adicionar kit"_t, told); }))
+                         && app.inBackground (warm, [kitLots = std::make_shared<KitLots> (KitLots { app, again, name, told })] (const juce::var&)
+                                              { startKitLots (kitLots); }))
                          return pendingResult();
                  }
 
@@ -591,37 +660,47 @@ void registerSliceCommands (CommandRegistry& r)
                  };
 
                  std::vector<Sound> sounds;
+                 int skipped = 0;
 
-                 for (auto& f : kitFiles (kit))
+                 if (plan != nullptr)
                  {
-                     // O nome decide rápido; só o som sem nome que diga passa pela análise (o 808 sem "808").
-                     Sound s { f, roleInKit (f, kit), {}, false };
-
-                     if (s.role == SampleRole::unknown)
+                     for (auto& item : *plan)
+                         sounds.push_back ({ juce::File (item["path"].toString()),
+                                             (SampleRole) juce::jlimit ((int) SampleRole::unknown, (int) SampleRole::loop, (int) item["role"]), {}, false });
+                 }
+                 else
+                 {
+                     for (auto& f : kitFiles (kit))
                      {
-                         s.profile = profileOf (f);
-                         s.analysed = true;
-                         s.role = soundsLikeBass (s.profile) ? SampleRole::bass : SampleRole::unknown;
+                         // O nome decide rápido; só o som sem nome que diga passa pela análise (o 808 sem "808").
+                         Sound s { f, roleInKit (f, kit), {}, false };
+
+                         if (s.role == SampleRole::unknown)
+                         {
+                             s.profile = profileOf (f);
+                             s.analysed = true;
+                             s.role = soundsLikeBass (s.profile) ? SampleRole::bass : SampleRole::unknown;
+                         }
+
+                         sounds.push_back (std::move (s));
                      }
 
-                     sounds.push_back (std::move (s));
+                     std::stable_sort (sounds.begin(), sounds.end(), [] (const Sound& x, const Sound& y)
+                     {
+                         if (roleOrder (x.role) != roleOrder (y.role))
+                             return roleOrder (x.role) < roleOrder (y.role);
+
+                         return x.file.getFullPathName().compareNatural (y.file.getFullPathName()) < 0;
+                     });
+
+                     skipped = juce::jmax (0, (int) sounds.size() - max);
+
+                     if ((int) sounds.size() > max)
+                         sounds.resize ((size_t) max);
                  }
 
                  if (sounds.empty())
                      return CommandResult::fail ("A pasta não tem sons (WAV, AIFF, FLAC, OGG ou MP3)."_t);
-
-                 std::stable_sort (sounds.begin(), sounds.end(), [] (const Sound& x, const Sound& y)
-                 {
-                     if (roleOrder (x.role) != roleOrder (y.role))
-                         return roleOrder (x.role) < roleOrder (y.role);
-
-                     return x.file.getFullPathName().compareNatural (y.file.getFullPathName()) < 0;
-                 });
-
-                 const int skipped = juce::jmax (0, (int) sounds.size() - max);
-
-                 if ((int) sounds.size() > max)
-                     sounds.resize ((size_t) max);
 
                  auto has = [&sounds] (SampleRole r) { return std::any_of (sounds.begin(), sounds.end(), [r] (const Sound& s) { return s.role == r; }); };
                  const bool hats = has (SampleRole::hat) && has (SampleRole::openHat);
@@ -636,6 +715,9 @@ void registerSliceCommands (CommandRegistry& r)
 
                  for (auto& s : std::vector<Sound> (sounds.begin() + lotFrom, sounds.begin() + lotEnd))
                  {
+                     if (plan != nullptr && ! s.file.existsAsFile())
+                         continue;   // (revisão da #289) o som sumiu da pasta entre dois lotes
+
                      Channel ch;
                      ch.id = makeId ("ch");
                      ch.name = s.file.getFileNameWithoutExtension();
@@ -679,6 +761,21 @@ void registerSliceCommands (CommandRegistry& r)
                  o->setProperty ("roles", roles);
                  o->setProperty ("skipped", skipped);
                  o->setProperty ("total", total);
+
+                 if (a.hasProperty ("lotCount") && plan == nullptr)   // o primeiro lote leva a lista para os outros
+                 {
+                     juce::Array<juce::var> list;
+
+                     for (auto& s : sounds)
+                     {
+                         auto item = new juce::DynamicObject();
+                         item->setProperty ("path", s.file.getFullPathName());
+                         item->setProperty ("role", (int) s.role);
+                         list.add (juce::var (item));
+                     }
+
+                     o->setProperty ("plan", list);
+                 }
                  return CommandResult::success (juce::var (o));
              } });
 

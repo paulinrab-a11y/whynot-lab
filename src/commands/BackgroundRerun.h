@@ -21,6 +21,10 @@ bool rerunCommandInBackground (CommandContext&, const juce::String& command, con
                                std::function<juce::String (const CommandResult&)> told,
                                std::function<bool()> stale = {});
 
+/** (revisão da #289) Para o kit que está entrando em lotes (channel.addKit com background): o aviso diz quantos sons
+    entraram e a tela seleciona o que chegou. false = não havia kit entrando. Thread da tela. */
+bool stopKitInLots();
+
 /** A resposta de quem foi para o fundo: { pending: true }. */
 CommandResult backgroundPendingResult();
 } // namespace whynot

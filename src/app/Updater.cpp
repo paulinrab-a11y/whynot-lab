@@ -1093,6 +1093,10 @@ juce::Result rollbackTrial (const juce::File& appFolder, bool& exeChanged)
     if (! lock.locked())
         return juce::Result::fail (otherWindowMessage());
 
+    // como na troca: com outra janela aberta na pasta, o exe de antes pode não voltar de uma vez
+    if (otherWindowRunning (appFolder))
+        return juce::Result::fail ("outra janela do WHYNOT LAB está aberta nesta pasta. Feche-a e abra o app de novo para voltar"_t);
+
     // a mesma volta da troca interrompida: o que a troca pôs sai, o que ela tirou volta (só arquivos da release)
     if (! undoSwap (appFolder, workFolder (appFolder).getChildFile (t.backupName), t.lines, exeChanged))
         return juce::Result::fail ("nem todos os arquivos da versão anterior voltaram (algum está aberto?)"_t);

@@ -117,6 +117,54 @@ namespace
                                  });
     }
 
+    // (fluidez no Mac, 25/12) O kit que volta do fundo entrava inteiro numa volta da tela: os 24 canais, as fotos do
+    // desfazer e o sync do projetor juntos passavam de 50 ms no Mac (147). Agora entra em lotes, um por volta da tela
+    // (cada próximo pela fila do fundo, que espera gesto, lote e leitura de projeto), no mesmo passo de desfazer.
+    // shortcut: se a pessoa faz outra coisa entre dois lotes, o resto vira um passo próprio; e a pasta é listada de
+    // novo a cada lote (um som que entra na pasta no meio desloca os índices). Levar a lista junto se pesar.
+    constexpr int kitLot = 4;
+
+    void addKitInLots (AppServices& app, const juce::var& again, int from, int mark, juce::Array<juce::var> channels,
+                       juce::Array<juce::var> roles, const juce::String& title, const std::function<juce::String (const CommandResult&)>& told)
+    {
+        auto* registry = app.commandRegistry();
+        auto lot = again.clone();
+        lot.getDynamicObject()->setProperty ("lotFrom", from);
+        lot.getDynamicObject()->setProperty ("lotCount", kitLot);
+        CommandResult result;
+        registry->runAsStep (mark, title, [&] { result = registry->run ("channel.addKit", lot); return result; });
+
+        if (! result.ok)
+        {
+            app.notice (result.error, true);
+            return;
+        }
+
+        for (auto& v : *result.value["channels"].getArray())   channels.add (v);
+        for (auto& v : *result.value["roles"].getArray())      roles.add (v);
+
+        if (from + kitLot < (int) result.value["total"])
+        {
+            const int joinMark = registry->historyMark();
+
+            if (app.inBackground ([] (const std::function<bool()>&) { return juce::var(); },
+                                  [&app, again, from, joinMark, channels, roles, title, told] (const juce::var&)
+                                  { addKitInLots (app, again, from + kitLot, joinMark, channels, roles, title, told); }))
+                return;
+
+            // sem a fila do fundo: o resto entra agora mesmo, como antes
+            return addKitInLots (app, again, from + kitLot, joinMark, channels, roles, title, told);
+        }
+
+        auto o = new juce::DynamicObject();
+        o->setProperty ("channels", channels);
+        o->setProperty ("roles", roles);
+        o->setProperty ("skipped", result.value["skipped"]);
+        const CommandResult whole = CommandResult::success (juce::var (o));
+        app.notice (told (whole), false);
+        app.backgroundDone ("channel.addKit", whole.value);
+    }
+
     CommandResult pendingResult()
     {
         auto o = new juce::DynamicObject();
@@ -495,19 +543,7 @@ void registerSliceCommands (CommandRegistry& r)
                  {
                      const auto name = kit.getFileName();
 
-                     if (rerunInBackground (c, "channel.addKit", a, "Adicionar kit"_t,
-                                            [kit] (const std::function<bool()>& stop)
-                                            {
-                                                for (auto& f : kitFiles (kit))
-                                                {
-                                                    if (stop && stop())
-                                                        return;
-
-                                                    if (pitchedRole (roleInKit (f, kit)))
-                                                        profileOf (f);
-                                                }
-                                            },
-                                            [name, max] (const CommandResult& r)
+                     std::function<juce::String (const CommandResult&)> told = [name, max] (const CommandResult& r)
                                             {
                                                 int bass = 0, hats = 0;
 
@@ -520,7 +556,29 @@ void registerSliceCommands (CommandRegistry& r)
                                                        + (hats > 0 ? ", chimbais no grupo de corte 1"_t : juce::String())
                                                        + ((int) r.value["skipped"] > 0 ? " (" + juce::String ((int) r.value["skipped"]) + " sons ficaram de fora: o limite é "_t
                                                                                             + juce::String (max) + ")" : juce::String());
-                                            }))
+                                            };
+                     auto again = a.clone();
+                     again.getDynamicObject()->removeProperty ("background");
+                     again.getDynamicObject()->setProperty ("rerun", true);
+                     auto& app = c.app;
+
+                     // a thread lê os sons com nota (o resto só pelo nome); a tela põe os canais em lotes (addKitInLots)
+                     auto warm = [kit] (const std::function<bool()>& stop)
+                     {
+                         for (auto& f : kitFiles (kit))
+                         {
+                             if (stop && stop())
+                                 break;
+
+                             if (pitchedRole (roleInKit (f, kit)))
+                                 profileOf (f);
+                         }
+
+                         return juce::var();
+                     };
+
+                     if (app.commandRegistry() != nullptr
+                         && app.inBackground (warm, [&app, again, told] (const juce::var&) { addKitInLots (app, again, 0, -1, {}, {}, "Adicionar kit"_t, told); }))
                          return pendingResult();
                  }
 
@@ -571,7 +629,12 @@ void registerSliceCommands (CommandRegistry& r)
                  auto& p = c.model.data();
                  juce::Array<juce::var> channels, roles;
 
-                 for (auto& s : sounds)
+                 // (fluidez no Mac) a volta do fundo põe o kit em lotes: só os sons [lotFrom, lotFrom + lotCount) da lista inteira
+                 const int total = (int) sounds.size();
+                 const int lotFrom = juce::jlimit (0, total, (int) params::number (a, "lotFrom", 0.0));
+                 const int lotEnd = a.hasProperty ("lotCount") ? juce::jlimit (lotFrom, total, lotFrom + (int) params::number (a, "lotCount", 0.0)) : total;
+
+                 for (auto& s : std::vector<Sound> (sounds.begin() + lotFrom, sounds.begin() + lotEnd))
                  {
                      Channel ch;
                      ch.id = makeId ("ch");
@@ -615,6 +678,7 @@ void registerSliceCommands (CommandRegistry& r)
                  o->setProperty ("channels", channels);
                  o->setProperty ("roles", roles);
                  o->setProperty ("skipped", skipped);
+                 o->setProperty ("total", total);
                  return CommandResult::success (juce::var (o));
              } });
 

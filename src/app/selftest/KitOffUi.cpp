@@ -4,6 +4,7 @@
 // Dono: frente Fluidez do áudio (fluido-kit-fora-da-tela).
 
 #include "SelfTestKit.h"
+#include <set>
 #include "../../ui/ChannelRack.h"
 #include "../../ui/Theme.h"
 
@@ -164,6 +165,38 @@ void runKitOffUiSelfTest (SelfTestContext& ctx)
 
     measure (ctx, "Kit"_t, "channel.addKit", "folder", kit, kitCopy, kitSounds);
     measure (ctx, "Beat para fatiar"_t, "channel.addSlicer", "path", beat, beatCopy, 1);
+
+    // (fluidez no Mac, 25/12) o kit que volta do fundo entra em lotes de 4, uma volta da tela por lote, e é um passo só
+    // de desfazer: antes, os 24 canais entravam numa volta só (147 ms no Mac do CI)
+    {
+        const auto lots = folder.getChildFile ("lotes").getChildFile ("kit sem nomes");
+        kit.copyDirectoryTo (lots);
+        app.run ("project.new");
+        const auto before = model.get().channels.size();
+        juce::String told;
+        const auto keepNotice = app.onNotice;
+        app.onNotice = [&told] (const juce::String& text, bool) { told = text; };
+        app.run ("channel.addKit", args ({ { "folder", lots.getFullPathName() }, { "background", true } }));
+        std::set<size_t> sizes;
+        const auto until = nowMs() + 60000.0;
+
+        while (model.get().channels.size() < before + (size_t) kitSounds && nowMs() < until)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            sizes.insert (model.get().channels.size());
+        }
+
+        for (int i = 0; i < 20; ++i)   // o aviso sai na volta do último lote
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+
+        app.onNotice = keepNotice;
+        const auto added = model.get().channels.size() - before;
+        rep.check (sizes.size() >= 3 && (int) added == kitSounds && told.contains (juce::String (kitSounds) + " canais"),
+                   "kit em segundo plano: entra em lotes ("_t + juce::String ((int) sizes.size() - 1) + " voltas da tela com canais novos), "
+                       + juce::String ((int) added) + " canais, e o aviso conta todos (\"" + told + "\")");
+        app.run ("edit.undo");
+        rep.check (model.get().channels.size() == before, "kit em lotes: um Ctrl+Z tira o kit inteiro"_t);
+    }
 
     // um som avulso no rack (channel.addSampler) usa a análise guardada pela leitura do kit: os sons do kit já lido
     // entram sem ler o disco de novo; os de uma cópia nova (outro caminho) ainda são lidos

@@ -25,6 +25,11 @@
 #include "../../ui/Playlist.h"
 #include "../../ui/Fluid.h"
 #include "../../ui/Theme.h"
+#include "../../ui/MainComponent.h"
+#include "../../ui/StatusBar.h"
+#include "../../ui/SamplerPanel.h"
+#include "../../ui/synth/SynthEditor.h"
+#include "../../ui/fx/InsertPanel.h"
 
 #include <algorithm>
 #include <cstring>
@@ -949,6 +954,195 @@ namespace
         trabalho por quadro (60 Hz) e nenhuma ação segurando a tela por mais de 50 ms. Dono: frente fluido-rack. */
     // a afinação nota a nota com uma voz de 20 s (24/12): arrastar todas as notas e rolar, cada quadro pintando o editor
     // inteiro (ele não marca partes), no tempo de CPU da thread e no relógio
+    // o que a área ainda não media (25/12): a janela inteira a 150%, trocar de tela e de padrão, redimensionar, arrastar a
+    // divisória, páginas do synth, o sampler, o menu de efeitos e o recado da barra. Mede e lista, do pior para o melhor;
+    // só falha o que passar da meta (8 ms por quadro, 50 ms por ação)
+    void runUnmeasured (SelfTestContext& ctx, juce::Component& host)
+    {
+        auto& rep = ctx.rep;
+        auto& app = ctx.app;
+        auto& model = ctx.model;
+        rep.section ("Fluidez: o que ainda não era medido (projeto grande, 150%, janela cheia)"_t);
+
+        struct Row { juce::String what; double ms = 0; double goal = 0; };
+        std::vector<Row> rows;
+        constexpr float scale = 1.5f;
+        const auto shot = [scale] (juce::Component& c) { (void) c.createComponentSnapshot (c.getLocalBounds(), true, scale); };
+        const auto add = [&rows] (const juce::String& what, double t, double goal) { rows.push_back ({ what, t, goal }); };
+
+        // a janela inteira
+        {
+            MainComponent screen (app);
+            host.addAndMakeVisible (screen);
+            screen.setBounds (host.getLocalBounds());
+            screen.flushPendingRefresh();
+            pump (30);
+            shot (screen);
+
+            const std::pair<View, const char*> views[] = { { View::playlist, "Playlist" }, { View::channelRack, "Channel rack" },
+                                                           { View::pianoRoll, "Piano roll" }, { View::projects, "Projetos" } };
+
+            for (auto& [view, name] : views)
+            {
+                const double change = medianMs (3, [&] (int)
+                {
+                    screen.showView (views[0].first == view ? View::channelRack : View::playlist);
+                    screen.showView (view);
+                    screen.flushPendingRefresh();
+                    shot (screen);
+                });
+                add ("trocar para "_t + name + " e pintar a janela", change, 50.0);
+                add ("pintar a janela inteira em "_t + name, medianMs (3, [&] (int) { shot (screen); }), 8.0);
+            }
+
+            screen.showView (View::playlist);
+            const auto& patterns = model.get().patterns;
+
+            if (patterns.size() >= 2)
+            {
+                const auto a = patterns[0].id, b = patterns[1].id;
+                add ("trocar de padrão (comando, telas e a janela pintada)"_t, medianMs (5, [&] (int i)
+                {
+                    app.run ("pattern.select", args ({ { "pattern", i % 2 == 0 ? b : a } }));
+                    screen.flushPendingRefresh();
+                    shot (screen);
+                }), 50.0);
+            }
+
+            add ("redimensionar a janela (um passo do arrasto, pintado)"_t, medianMs (7, [&] (int i)
+            {
+                screen.setSize (host.getWidth() - 40 * (i % 2 + 1), host.getHeight() - 30 * (i % 2 + 1));
+                shot (screen);
+            }), 8.0);
+            screen.setBounds (host.getLocalBounds());
+
+            juce::StretchableLayoutResizerBar* bar = nullptr;
+
+            for (auto* child : screen.getChildren())
+                if (auto* b = dynamic_cast<juce::StretchableLayoutResizerBar*> (child))
+                    bar = b;
+
+            if (bar != nullptr && bar->isShowing())
+            {
+                const juce::Point<float> start (bar->getWidth() * 0.5f, bar->getHeight() * 0.5f);
+                auto at = [bar, start] (float dy)
+                {
+                    const auto now = juce::Time::getCurrentTime();
+                    const auto p = start.translated (0.0f, dy);
+                    return juce::MouseEvent { juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier),
+                                              juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                              juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY,
+                                              bar, bar, now, start, now, 1, dy != 0.0f };
+                };
+                bar->mouseDown (at (0.0f));
+                add ("arrastar a divisória da janela (um passo, pintado)"_t, medianMs (7, [&] (int i)
+                {
+                    bar->mouseDrag (at (i % 2 == 0 ? -24.0f : 24.0f));
+                    shot (screen);
+                }), 8.0);
+                bar->mouseDrag (at (0.0f));
+                bar->mouseUp (at (0.0f));
+            }
+            else
+            {
+                rep.check (true, "divisória da janela: não está à vista nesta tela, fica sem medida"_t);
+            }
+
+            host.removeChildComponent (&screen);
+        }
+
+        // o recado da barra de baixo
+        {
+            StatusBar status;
+            host.addAndMakeVisible (status);
+            status.setBounds (0, 0, host.getWidth(), 28);
+            add ("recado na barra de baixo (mostrar e pintar a barra)"_t, medianMs (9, [&] (int i)
+            {
+                status.showInfo ("Nota em Mi4 " + juce::String (i));
+                shot (status);
+            }), 8.0);
+            host.removeChildComponent (&status);
+        }
+
+        // o sampler de um canal do projeto
+        {
+            juce::String pad;
+
+            for (auto& c : model.get().channels)
+                if (pad.isEmpty() && c.kind == "sampler" && c.samplePath.isNotEmpty())
+                    pad = c.id;
+
+            if (pad.isNotEmpty())
+            {
+                add ("abrir o painel do sampler e pintar"_t, medianMs (3, [&] (int)
+                {
+                    SamplerPanel panel (app, pad);
+                    host.addAndMakeVisible (panel);
+                    panel.setSize (900, 520);
+                    shot (panel);
+                    host.removeChildComponent (&panel);
+                }), 50.0);
+
+                SamplerPanel panel (app, pad);
+                host.addAndMakeVisible (panel);
+                panel.setSize (900, 520);
+                pump (30);
+                add ("pintar o painel do sampler inteiro"_t, medianMs (5, [&] (int) { shot (panel); }), 8.0);
+                host.removeChildComponent (&panel);
+            }
+        }
+
+        // as páginas do synth
+        {
+            const auto added = app.run ("channel.addSynth");
+            const auto synthCh = added.value["channel"].toString();
+
+            if (auto* plugin = app.getProjector().synthFor (synthCh))
+            {
+                SynthEditor editor (app, *plugin);
+                editor.setSize (SynthEditor::editorWidth, SynthEditor::editorHeight);
+                host.addAndMakeVisible (editor);
+                pump (30);
+                double worst = 0.0;
+
+                for (int page = 0; page < 4; ++page)
+                    worst = juce::jmax (worst, medianMs (3, [&] (int) { editor.showPage (page + 1 == 4 ? 0 : page + 1); editor.showPage (page); shot (editor); }));
+
+                add ("trocar de página no synth e pintar (a pior das páginas)"_t, worst, 50.0);
+                add ("pintar o editor do synth inteiro"_t, medianMs (5, [&] (int) { shot (editor); }), 8.0);
+                host.removeChildComponent (&editor);
+            }
+
+            if (added.ok)
+                app.run ("edit.undo");
+        }
+
+        // o menu de efeitos
+        {
+            InsertPanel panel (app);
+            host.addAndMakeVisible (panel);
+            panel.setSize (360, 600);
+
+            if (! model.get().mixer.empty())
+                panel.setTrack (model.get().mixer[juce::jmin ((size_t) 1, model.get().mixer.size() - 1)].id);
+
+            panel.refresh (model.get());
+            add ("abrir o menu de efeitos (montar e mostrar)"_t, medianMs (5, [&] (int)
+            {
+                std::vector<std::function<void()>> actions;
+                auto menu = panel.createAddMenu (0, actions);
+                menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea ({ 200, 200, 1, 1 }));
+                juce::PopupMenu::dismissAllActiveMenus();
+            }), 50.0);
+            host.removeChildComponent (&panel);
+        }
+
+        std::sort (rows.begin(), rows.end(), [] (const Row& a, const Row& b) { return a.ms / a.goal > b.ms / b.goal; });
+
+        for (auto& r : rows)
+            rep.check (r.ms <= r.goal, r.what + ": " + ms (r.ms) + " (meta " + juce::String (juce::roundToInt (r.goal)) + " ms)");
+    }
+
     void runNoteTuneFrames (SelfTestContext& ctx)
     {
         auto& rep = ctx.rep;
@@ -1749,6 +1943,7 @@ void runFluiditySelfTest (SelfTestContext& ctx)
     rep.check (true, "Retina (2x), por quadro da agulha: playlist inteira "_t + ms (tList.full2x) + ", só a coluna " + ms (tList.column2x)
                        + "; mixer inteiro " + ms (tMixer.full2x) + " (o quadro tem 16,7 ms a 60 Hz e 8,3 ms a 120 Hz)");
 
+    runUnmeasured (ctx, host);   // fluido-piano-roll, 25/12
     host.setLookAndFeel (nullptr);
 
     //--------------------------------------------------------------------------

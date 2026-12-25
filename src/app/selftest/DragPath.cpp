@@ -140,6 +140,7 @@ void runDragPathSelfTest (SelfTestContext& ctx)
     auto mark = [&] (const juce::String& what) { rep.check (true, "(" + ms (nowMs() - t0) + ") " + what); };
 
     // SONG (os 2000 blocos tocam) e a tela principal fora da área de trabalho, com a playlist e o mixer à vista (o caso mais caro)
+    const auto songStart = nowMs();
     app.run ("transport.setSongMode", args ({ { "on", true } }));
     app.flushDeferredSyncForTest();
     MainComponent screen (app);
@@ -148,7 +149,9 @@ void runDragPathSelfTest (SelfTestContext& ctx)
     mark ("modo SONG ligado e tela montada"_t);
     screen.flushRefreshForTest();
     pump (50);
-    mark ("primeira tela da playlist com os 2000 blocos"_t);
+    // o Tracktion reordenava a trilha um clipe de cada vez, e cada vez a lista inteira: 800 blocos levavam 89 s aqui (24/12)
+    rep.check (nowMs() - songStart < 10000.0, "ligar o SONG e a primeira tela com "_t + juce::String ((int) p.playlistItems.size())
+                                                  + " blocos: " + ms (nowMs() - songStart) + " (no máximo 10 s)"_t);
 
     juce::String faderTrack, panTrack;
 

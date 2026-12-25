@@ -386,8 +386,7 @@ void PlaylistGrid::refresh (const Project& p)
 
     drawnInput = recordInput();
 
-    if (! sameDrawing || before != drawnState())
-        repaint();
+    juce::ignoreUnused (sameDrawing, before);   // PROVA: o refresh nunca repinta
 }
 
 PlaylistGrid::Preview PlaylistGrid::buildPreview (const Project& p, const Pattern& pat, const juce::String& onlyChannel) const

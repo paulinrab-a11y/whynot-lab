@@ -2,6 +2,10 @@
 
 #include "../automation/AutomationTarget.h"
 #include "CommandRegistry.h"
+
+#include <map>
+#include <mutex>
+#include <optional>
 #include "../record/BlockFile.h"
 #include "../record/ReversedAudio.h"
 #include "../record/DeclipAudio.h"
@@ -122,35 +126,289 @@ namespace
         juce::String source;   // "nome" ou "análise"
     };
 
-    Detected detectBpm (const juce::File& file, const juce::String& channelName)
+    Detected bpmByName (const juce::File& file, const juce::String& channelName)
     {
         for (auto& name : { file.getFileName(), channelName })
             if (const double fromName = beat::bpmFromName (name.toStdString()); fromName > 0.0)
                 return { fromName, "nome" };
 
+        return {};
+    }
+
+    // Fluidez (23/12): soltar o beat pedia o audio.matchBpm e o audio.warpToProject, e cada um abria o arquivo e
+    // analisava até 62 s dele de novo, na thread da tela. A análise e a duração ficam guardadas por arquivo (caminho,
+    // tamanho e data): a segunda pergunta sobre o mesmo arquivo não lê nada.
+    struct FileFacts
+    {
+        double bpm = -1.0;       // < 0 = ainda não analisado; 0 = analisado, sem andamento
+        double seconds = -1.0;   // < 0 = ainda não lido
+    };
+
+    std::mutex factsLock;
+    std::map<juce::String, FileFacts> facts;
+
+    juce::String factsKey (const juce::File& file)
+    {
+        return file.getFullPathName() + "|" + juce::String (file.getSize()) + "|" + juce::String (file.getLastModificationTime().toMilliseconds());
+    }
+
+    FileFacts factsOf (const juce::File& file)
+    {
+        const std::lock_guard<std::mutex> sl (factsLock);
+        const auto found = facts.find (factsKey (file));
+        return found != facts.end() ? found->second : FileFacts {};
+    }
+
+    /** O andamento pela análise de até um minuto do áudio (e a duração dele), guardado para a próxima vez. Roda em
+        qualquer thread; `stop` interrompe a leitura (o que parou no meio não fica guardado). */
+    double analyseBpm (const juce::File& file, const std::function<bool()>& stop)
+    {
+        if (const auto known = factsOf (file); known.bpm >= 0.0)
+            return known.bpm;
+
         juce::AudioFormatManager formats;
         formats.registerBasicFormats();
         std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+        FileFacts found { 0.0, 0.0 };
 
-        if (reader == nullptr || reader->sampleRate <= 0.0)
-            return {};
+        if (reader != nullptr && reader->sampleRate > 0.0)
+        {
+            found.seconds = (double) reader->lengthInSamples / reader->sampleRate;
+            const int n = (int) juce::jmin (reader->lengthInSamples, (juce::int64) (62.0 * reader->sampleRate));
+            juce::AudioBuffer<float> audio ((int) juce::jlimit (1u, 2u, reader->numChannels), juce::jmax (1, n));
+            const int block = juce::jmax (1, (int) reader->sampleRate);   // um segundo por vez: o "pare?" responde rápido
 
-        const int n = (int) juce::jmin (reader->lengthInSamples, (juce::int64) (62.0 * reader->sampleRate));
-        juce::AudioBuffer<float> audio ((int) juce::jlimit (1u, 2u, reader->numChannels), juce::jmax (1, n));
-        reader->read (&audio, 0, n, 0, true, audio.getNumChannels() > 1);
+            for (int pos = 0; pos < n; pos += block)
+            {
+                if (stop && stop())
+                    return 0.0;
 
-        if (audio.getNumChannels() > 1)   // a soma dos dois lados (os ataques ficam iguais)
-            audio.addFrom (0, 0, audio, 1, 0, n);
+                const int count = juce::jmin (block, n - pos);
+                reader->read (&audio, pos, count, pos, true, audio.getNumChannels() > 1);
+            }
 
-        return { beat::bpmFromAudio (audio.getReadPointer (0), n, reader->sampleRate), "análise"_t };
+            if (audio.getNumChannels() > 1)   // a soma dos dois lados (os ataques ficam iguais)
+                audio.addFrom (0, 0, audio, 1, 0, n);
+
+            found.bpm = beat::bpmFromAudio (audio.getReadPointer (0), n, reader->sampleRate);
+        }
+
+        const std::lock_guard<std::mutex> sl (factsLock);
+        facts[factsKey (file)] = found;
+        return found.bpm;
+    }
+
+    Detected detectBpm (const juce::File& file, const juce::String& channelName)
+    {
+        if (const auto byName = bpmByName (file, channelName); byName.bpm > 0.0)
+            return byName;
+
+        return { analyseBpm (file, {}), "análise"_t };
     }
 
     double fileSecondsOf (const juce::File& file)
     {
+        if (const auto known = factsOf (file); known.seconds >= 0.0)
+            return known.seconds;
+
         juce::AudioFormatManager formats;
         formats.registerBasicFormats();
         std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
-        return reader != nullptr && reader->sampleRate > 0.0 ? (double) reader->lengthInSamples / reader->sampleRate : 0.0;
+        const double seconds = reader != nullptr && reader->sampleRate > 0.0 ? (double) reader->lengthInSamples / reader->sampleRate : 0.0;
+
+        const std::lock_guard<std::mutex> sl (factsLock);
+        facts[factsKey (file)].seconds = seconds;
+        return seconds;
+    }
+
+    juce::String bpmText (double bpm)   { return juce::String (bpm, 2).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."); }
+
+    juce::var itemArgs (const juce::String& item)
+    {
+        auto o = new juce::DynamicObject();
+        o->setProperty ("item", item);
+        o->setProperty ("auto", true);
+        return juce::var (o);
+    }
+
+    /** Um acerto de andamento que espera a análise: o bloco e a marca do histórico de quando ele caiu. */
+    struct TempoRequest
+    {
+        juce::String itemId;
+        int mark = -1;
+    };
+
+    /** Uma análise na thread de fundo e o bloco que espera por ela (com o factsLock). (revisão 25/12) Cada bloco tem o
+        seu trabalho: a fila é uma só, e o segundo do mesmo arquivo usa o andamento que o primeiro guardou (ou lê de novo,
+        se o primeiro foi cancelado). */
+    struct AnalysisJob
+    {
+        juce::String path;
+        bool finished = false;
+        TempoRequest request;
+    };
+
+    // shortcut: a análise cancelada (projeto trocado) deixa o registro dela aqui, uns bytes por soltar; limpar se pesar
+    std::map<int, AnalysisJob> analysing;
+    int nextAnalysis = 0;
+
+    /** O fim da análise do beat que caiu na playlist (thread da tela): o mesmo acerto que o Playlist pede ao soltar
+        (audio.matchBpm com auto e, se não mudou o projeto, audio.warpToProject com auto), agora com a análise
+        guardada, num passo que entra no do soltar (um Ctrl+Z desfaz os dois), e o mesmo aviso. Se a pessoa já mexeu
+        em alguma coisa depois de soltar (o histórico andou) ou está gravando, nada muda: só o aviso do andamento. */
+    void applyAnalysedTempo (AppServices& app, ProjectModel& model, const TempoRequest& request, double found)
+    {
+        auto* registry = app.commandRegistry();
+        const auto* item = model.get().findItem (request.itemId);
+
+        if (registry == nullptr || item == nullptr || item->kind != "audio")
+            return;   // o bloco saiu antes de a análise acabar (desfeito, apagado)
+
+        const double before = model.get().bpm;
+        const auto* recorder = app.recorder();
+
+        // (revisão 24/12) o BPM digitado, o bloco aparado, esticado ou travado, a gravação: a análise atrasada não passa por cima
+        if (registry->historyMark() != request.mark || (recorder != nullptr && recorder->isRecording()))
+        {
+            if (found >= 20.0 && std::abs (found - before) > 0.01)
+                app.notice ("O áudio parece estar em "_t + bpmText (found) + " BPM (pela análise); o projeto está em "_t + bpmText (before)
+                            + ". A setinha do bloco acerta."_t);
+            return;
+        }
+
+        CommandResult matched, warped;
+
+        registry->runAsStep (request.mark, "Acertar o BPM pelo áudio"_t, [&]
+        {
+            matched = registry->run ("audio.matchBpm", itemArgs (request.itemId));
+
+            if (matched.ok && ! (bool) matched.value["applied"])
+                warped = registry->run ("audio.warpToProject", itemArgs (request.itemId));
+
+            return CommandResult::success();
+        });
+
+        if (! matched.ok)
+            return;   // sem andamento claro: como antes, nada a dizer
+
+        found = matched.value["bpm"];
+
+        if ((bool) matched.value["applied"])
+            app.notice ("Beat em "_t + bpmText (found) + " BPM (pela análise): o projeto foi para esse andamento. "
+                        "Errou o dobro ou a metade? A setinha do bloco acerta."_t);
+        else if (warped.ok && (bool) warped.value["applied"])
+            app.notice ("O loop estava em "_t + bpmText (warped.value["bpm"]) + " BPM (pela análise) e já toca nos "_t + bpmText (before)
+                        + " do projeto, com o mesmo tom. A setinha do bloco volta ao tempo do arquivo."_t);
+        else if (std::abs (found - before) > 0.01)
+            app.notice ("O áudio parece estar em "_t + bpmText (found) + " BPM (pela análise); o projeto está em "_t + bpmText (before)
+                        + ". A setinha do bloco acerta."_t);
+    }
+
+    /** Soltar o beat (auto, background): a análise vai para a thread de fundo e o comando volta na hora. false = não
+        há thread aqui (os testes do controle): analise na hora, como antes. */
+    bool analyseInBackground (CommandContext& c, const juce::String& itemId, const juce::File& file)
+    {
+        auto* registry = c.app.commandRegistry();
+
+        if (registry == nullptr)
+            return false;
+
+        const auto path = file.getFullPathName();
+        const TempoRequest request { itemId, registry->historyMark() };
+        int job = -1;
+
+        {
+            const std::lock_guard<std::mutex> sl (factsLock);
+
+            // o registro entra antes de a thread começar: um trabalho que acaba na hora já acha o pedido
+            job = nextAnalysis++;
+            analysing[job] = { path, false, request };
+        }
+
+        auto& app = c.app;
+        auto& model = c.model;
+
+        const bool started = app.inBackground ([file, job] (const std::function<bool()>& stop)
+                                               {
+                                                   const double bpm = analyseBpm (file, stop);
+                                                   const std::lock_guard<std::mutex> sl (factsLock);
+
+                                                   if (auto it = analysing.find (job); it != analysing.end())
+                                                       it->second.finished = true;   // também quando cancelado
+
+                                                   return juce::var (bpm);
+                                               },
+                                               [&app, &model, job] (const juce::var& bpm)
+                                               {
+                                                   std::optional<TempoRequest> request;
+
+                                                   {
+                                                       const std::lock_guard<std::mutex> sl (factsLock);
+
+                                                       if (auto it = analysing.find (job); it != analysing.end())
+                                                       {
+                                                           request = it->second.request;
+                                                           analysing.erase (it);
+                                                       }
+                                                   }
+
+                                                   if (request)
+                                                       applyAnalysedTempo (app, model, *request, (double) bpm);
+                                               });
+
+        if (! started)
+        {
+            const std::lock_guard<std::mutex> sl (factsLock);
+            analysing.erase (job);
+            return false;
+        }
+
+        app.notice ("Achando o andamento de "_t + file.getFileNameWithoutExtension() + " em segundo plano..."_t);
+        return true;
+    }
+
+    bool isAnalysing (const juce::File& file)
+    {
+        const std::lock_guard<std::mutex> sl (factsLock);
+        const auto path = file.getFullPathName();
+        return std::any_of (analysing.begin(), analysing.end(), [&path] (const auto& j) { return j.second.path == path && ! j.second.finished; });
+    }
+
+    /** (revisão 24/12) O que o render do consolidar leu do projeto além dos blocos: se mudou no meio, o WAV não vale. */
+    struct RenderInputs
+    {
+        double bpm = 0.0;
+        std::vector<AutomationLane> tempo;
+        std::vector<Channel> channels;
+
+        bool operator== (const RenderInputs&) const = default;
+    };
+
+    RenderInputs renderInputsOf (const Project& p, const std::vector<PlaylistItem>& chosen)
+    {
+        RenderInputs r;
+        r.bpm = p.bpm;
+
+        for (auto& l : p.automation)
+            if (l.target.kind == "tempo")
+                r.tempo.push_back (l);
+
+        for (auto& ch : p.channels)
+            if (std::any_of (chosen.begin(), chosen.end(), [&ch] (const PlaylistItem& i) { return i.ref == ch.id; }))
+                r.channels.push_back (ch);
+
+        return r;
+    }
+
+    CommandResult analysisPending (double projectBpm)
+    {
+        // o andamento ainda não saiu: quem soltou o beat não diz nada agora; o fim da análise acerta e avisa
+        auto o = new juce::DynamicObject();
+        o->setProperty ("bpm", projectBpm);
+        o->setProperty ("source", "análise"_t);
+        o->setProperty ("applied", false);
+        o->setProperty ("pending", true);
+        return CommandResult::success (juce::var (o));
     }
 }
 
@@ -938,7 +1196,10 @@ void registerRecordCommands (CommandRegistry& r)
     // ("Voz_take03_consolidado.wav") e um bloco só, no mesmo canal: o bloco toca o arquivo dele (PlaylistItem::file).
     r.add ({ "audio.consolidate", "Consolidar num WAV"_t,
              schema ({ { "items", "array", true, "Ids dos blocos de áudio de uma raia (por exemplo, os pedaços do comp): viram um WAV só, com "
-                                                 "o ganho, os fades e os crossfades, sem os efeitos do mixer, num bloco só no mesmo canal"_t } }), true,
+                                                 "o ganho, os fades e os crossfades, sem os efeitos do mixer, num bloco só no mesmo canal"_t },
+                       { "background", "boolean", false, "true = o render roda numa thread e o comando volta na hora (pending); os blocos viram "
+                                                         "o WAV quando ele fica pronto, num passo de desfazer, se ninguém mexeu neles. "
+                                                         "O audio.cancelBackground cancela"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  auto& p = c.model.data();
@@ -1000,6 +1261,80 @@ void registerRecordCommands (CommandRegistry& r)
                  const auto out = folder.getNonexistentChildFile (base, ".wav", false);
                  out.getParentDirectory().createDirectory();
 
+                 // os blocos escolhidos saem e o bloco do WAV entra (na hora, ou no fim do render de fundo)
+                 const auto channelId = first->id;
+                 auto place = [chosen, channelId, out, from, to] (Project& target, double lead)
+                 {
+                     PlaylistItem item;
+                     item.id = makeId ("it");
+                     item.kind = "audio";
+                     item.ref = channelId;   // o mesmo canal: a mesma trilha do mixer, os mesmos efeitos
+                     item.file = out.getFullPathName().replaceCharacter ('\\', '/');
+                     item.start = from;
+                     item.length = to - from;
+                     item.offsetSeconds = roundToMicroseconds (lead);
+                     item.track = chosen.front().track;
+
+                     std::erase_if (target.playlistItems, [&chosen] (const PlaylistItem& i)
+                                    { return std::any_of (chosen.begin(), chosen.end(), [&i] (const PlaylistItem& x) { return x.id == i.id; }); });
+                     target.playlistItems.push_back (item);
+
+                     auto o = new juce::DynamicObject();
+                     o->setProperty ("item", item.id);
+                     o->setProperty ("channel", item.ref);
+                     o->setProperty ("path", item.file);
+                     return juce::var (o);
+                 };
+
+                 // Fluidez (23/12): uns segundos de render por minuto de áudio paravam a tela. Em segundo plano, o projeto
+                 // não muda agora; no fim, se os blocos estão como estavam, viram o WAV num passo de desfazer próprio.
+                 if (params::boolean (a, "background", false))
+                 {
+                     auto& app = c.app;
+                     auto& model = c.model;
+                     const auto inputs = renderInputsOf (p, chosen);
+                     // (revisão 25/12) o nome fica reservado já: outra janela consolidando o mesmo arquivo escolhe outro
+                     // (o parcial do render leva o mesmo nome, então também é único)
+                     out.create();
+                     const bool started = app.renderRangeInBackground (solo, from, to, out, "Consolidando num WAV"_t,
+                         [&app, &model, chosen, out, place, inputs] (const juce::Result& rendered, double lead)
+                         {
+                             if (rendered.failed())
+                                 return app.notice (rendered.getErrorMessage(), ! rendered.getErrorMessage().contains ("cancelad"));
+
+                             auto* registry = app.commandRegistry();
+                             const auto& now = model.get();
+                             const bool same = std::all_of (chosen.begin(), chosen.end(), [&now] (const PlaylistItem& x)
+                                                            { const auto* i = now.findItem (x.id); return i != nullptr && *i == x; })
+                                               && renderInputsOf (now, chosen) == inputs;   // o BPM, a curva de andamento, o canal
+
+                             if (registry == nullptr || ! same)
+                             {
+                                 out.deleteFile();
+                                 return app.notice ("Os blocos, o andamento ou o canal mudaram durante o render: não consolidei. Consolide de novo."_t, true);
+                             }
+
+                             juce::var placed;
+                             registry->runAsStep (-1, "Consolidar num WAV"_t, [&model, &place, &placed, lead]
+                             {
+                                 placed = place (model.data(), lead);
+                                 return CommandResult::success (placed);
+                             });
+                             app.notice ("Pronto: os blocos viraram um WAV só (Ctrl+Z desfaz)."_t);
+                             app.backgroundDone ("audio.consolidate", placed);
+                         });
+
+                     if (started)
+                     {
+                         auto o = new juce::DynamicObject();
+                         o->setProperty ("pending", true);
+                         o->setProperty ("path", out.getFullPathName().replaceCharacter ('\\', '/'));
+                         return CommandResult::success (juce::var (o));
+                     }
+
+                     out.deleteFile();   // sem thread de fundo: a reserva sai e o render é na hora
+                 }
+
                  // o render começa na amostra de antes (a grade de 48 kHz do motor), e a fração vai para o corte do bloco;
                  // (26/12) os segundos saem da curva de andamento do render, não do BPM do projeto
                  double lead = 0.0;
@@ -1007,25 +1342,16 @@ void registerRecordCommands (CommandRegistry& r)
                  if (const auto rendered = c.app.renderRange (solo, from, to, out, &lead); rendered.failed())
                      return CommandResult::fail (rendered.getErrorMessage());
 
-                 PlaylistItem item;
-                 item.id = makeId ("it");
-                 item.kind = "audio";
-                 item.ref = first->id;   // o mesmo canal: a mesma trilha do mixer, os mesmos efeitos
-                 item.file = out.getFullPathName().replaceCharacter ('\\', '/');
-                 item.start = from;
-                 item.length = to - from;
-                 item.offsetSeconds = roundToMicroseconds (lead);
-                 item.track = chosen.front().track;
+                 return CommandResult::success (place (p, lead));
+             } });
 
-                 std::erase_if (p.playlistItems, [&chosen] (const PlaylistItem& i)
-                                { return std::any_of (chosen.begin(), chosen.end(), [&i] (const PlaylistItem& x) { return x.id == i.id; }); });
-                 p.playlistItems.push_back (item);
-
-                 auto o = new juce::DynamicObject();
-                 o->setProperty ("item", item.id);
-                 o->setProperty ("channel", item.ref);
-                 o->setProperty ("path", item.file);
-                 return CommandResult::success (juce::var (o));
+    // Fluidez (23/12): para o que está em segundo plano (o consolidar, a análise do beat que caiu na playlist)
+    r.add ({ "audio.cancelBackground", "Cancelar o trabalho de fundo"_t, schema ({}), false,
+             [] (CommandContext& c, const juce::var&)
+             {
+                 c.app.cancelBackgroundWork();
+                 c.app.notice ("Trabalho de fundo cancelado: nada mudou no projeto."_t);   // (revisão 24/12) a barra não fica em "Consolidando 40%"
+                 return CommandResult::success();
              } });
 
     //==========================================================================
@@ -1059,7 +1385,9 @@ void registerRecordCommands (CommandRegistry& r)
              schema ({ { "item", "string", true, "Id do bloco de áudio (o beat)"_t },
                        { "bpm", "number", false, "O andamento a usar (ausente = o do áudio: o nome do arquivo ou a análise)"_t },
                        { "auto", "boolean", false, "true = só se a playlist não tiver mais nada (o beat chegando num projeto vazio); "
-                                                   "senão só diz o andamento"_t } }), true,
+                                                   "senão só diz o andamento"_t },
+                       { "background", "boolean", false, "Com auto: o beat sem andamento no nome é analisado numa thread e o comando volta "
+                                                         "na hora (pending); o fim da análise acerta o projeto, no mesmo passo de desfazer"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  auto& p = c.model.data();
@@ -1071,8 +1399,16 @@ void registerRecordCommands (CommandRegistry& r)
                      return CommandResult::fail ("Bloco de áudio não encontrado."_t);
 
                  const auto file = blockfile::sourceOf (c.model, *channel, *item);   // o consolidado lê o WAV dele (fatia 6)
-                 const double fileSeconds = fileSecondsOf (file);
                  Detected found { params::number (a, "bpm", 0.0), "pedido"_t };
+
+                 if (found.bpm <= 0.0)
+                     found = bpmByName (file, channel->name);
+
+                 // (23/12) soltar o beat (auto) sem o andamento no nome: a análise vai para o fundo e o acerto vem no fim dela
+                 // (revisão 24/12) só com background: quem chama esperando o resultado (a IA, o MCP) continua recebendo o andamento
+                 if (found.bpm <= 0.0 && params::boolean (a, "auto", false) && params::boolean (a, "background", false)
+                     && factsOf (file).bpm < 0.0 && analyseInBackground (c, itemId, file))
+                     return analysisPending (p.bpm);
 
                  if (found.bpm <= 0.0)
                      found = detectBpm (file, channel->name);
@@ -1080,6 +1416,7 @@ void registerRecordCommands (CommandRegistry& r)
                  if (found.bpm < 20.0 || found.bpm > 999.0)
                      return CommandResult::fail ("Não achei o andamento deste áudio (curto demais, ou sem batida clara)."_t);
 
+                 const double fileSeconds = fileSecondsOf (file);
                  found.bpm = std::round (found.bpm * 100.0) / 100.0;
                  auto o = new juce::DynamicObject();
                  o->setProperty ("bpm", found.bpm);
@@ -1112,7 +1449,9 @@ void registerRecordCommands (CommandRegistry& r)
     r.add ({ "audio.warpToProject", "Esticar o loop para o BPM do projeto"_t,
              schema ({ { "item", "string", true, "Id do bloco de áudio (o loop)"_t },
                        { "bpm", "number", false, "O andamento do loop (ausente = o do nome do arquivo ou o da análise)"_t },
-                       { "auto", "boolean", false, "true = só se for um loop (até 32 s) fora do tempo do projeto; senão só diz"_t } }), true,
+                       { "auto", "boolean", false, "true = só se for um loop (até 32 s) fora do tempo do projeto; senão só diz"_t },
+                       { "background", "boolean", false, "Com auto: se o matchBpm mandou a análise para o fundo, volta na hora (pending); "
+                                                         "o fim da análise estica"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
              {
                  auto& p = c.model.data();
@@ -1123,8 +1462,14 @@ void registerRecordCommands (CommandRegistry& r)
                      return CommandResult::fail ("Bloco de áudio não encontrado."_t);
 
                  const auto file = blockfile::sourceOf (c.model, *channel, *item);   // o consolidado lê o WAV dele (fatia 6)
-                 const double fileSeconds = fileSecondsOf (file);
                  Detected found { params::number (a, "bpm", 0.0), "pedido"_t };
+
+                 if (found.bpm <= 0.0)
+                     found = bpmByName (file, channel->name);
+
+                 // (23/12) o matchBpm do soltar mandou a análise para o fundo: o fim dela chama este comando de novo
+                 if (found.bpm <= 0.0 && params::boolean (a, "auto", false) && params::boolean (a, "background", false) && isAnalysing (file))
+                     return analysisPending (p.bpm);
 
                  if (found.bpm <= 0.0)
                      found = detectBpm (file, channel->name);
@@ -1132,6 +1477,7 @@ void registerRecordCommands (CommandRegistry& r)
                  if (found.bpm < 20.0 || found.bpm > 999.0)
                      return CommandResult::fail ("Não achei o andamento deste áudio (curto demais, ou sem batida clara)."_t);
 
+                 const double fileSeconds = fileSecondsOf (file);
                  double loopBpm = found.bpm;
 
                  if (found.source != "nome" && found.source != "pedido"_t)

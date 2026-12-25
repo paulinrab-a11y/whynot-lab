@@ -875,6 +875,7 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
                 track = m.id;
 
         app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
+        app.run ("transport.setSongMode", args ({ { "on", false } }));   // o --render toca o padrão, onde o Bell toca (teste 4)
         const auto project = folder.getChildFile ("Cai no som.wnl");
         app.run ("project.save", args ({ { "path", project.getFullPathName() } }));
         app.run ("project.new");
@@ -903,7 +904,11 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         rep.check (finished && code != 0 && notice.file == gain->fileOrIdentifier && notice.offerIsolate
                        && notice.question.contains ("Rodar isolado") && notice.question.contains ("WHYNOT Teste Ganho") && ! changed,
                    "plugin que cai no meio do som, sem janela aberta: a abertura seguinte oferece rodar isolado ou bloquear, sem mudar nada (saída "_t
-                       + juce::String::toHexString ((juce::int64) code) + ", acusado: " + (notice.name.isEmpty() ? juce::String ("ninguém") : notice.name) + ")");
+                       + juce::String::toHexString ((juce::int64) code) + ", acusado: " + (notice.name.isEmpty() ? "ninguém"_t : notice.name)
+                       + ", registros de queda " + juce::String (data.getChildFile ("quedas").getNumberOfChildFiles (juce::File::findFiles, "*.txt"))
+                       + (folder.getChildFile ("render.wav").existsAsFile() ? ", o WAV saiu" : ", sem WAV")
+                       + (folder.getChildFile ("render.erro.txt").existsAsFile() ? ", erro: " + folder.getChildFile ("render.erro.txt").loadFileAsString().trim() : juce::String())
+                       + ")");
 
         // uma queda fora de plugin (o registro de teste aponta o próprio app): ninguém é acusado
         CrashReport::writeTestReport (std::filesystem::path (quiet.getChildFile ("quedas").getFullPathName().toWideCharPointer()));

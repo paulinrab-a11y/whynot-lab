@@ -728,6 +728,7 @@ AppController::~AppController()
     }
     exportRunner = nullptr;   // cancela e espera o render em andamento, antes de o motor sair
     IsolatedPluginInstance::stopAllLoading();   // (25/12) plugin isolado ainda abrindo: a thread sai e o processo dele morre
+    clearPluginMarker();   // (25/12) fechar sem queda não acusa o último plugin aberto
     deferredSync = nullptr;
     *alive = false;
     housekeeping = nullptr;
@@ -827,10 +828,17 @@ void AppController::projectChanged (const ProjectModel&)
     syncProjector();
 }
 
+void AppController::clearPluginMarker()
+{
+    if (pluginMarkerPending.exchange (false))
+        loadingMarker().deleteFile();
+}
+
 void AppController::syncProjector()
 {
     syncPending = false;
     projector->sync (model.get(), model.projectFolder(), std::exchange (pendingSync, change::Mask (0)));
+    clearPluginMarker();   // (25/12) os plugins que o sync abriu já receberam o estado
     applyTransportLoop();
     syncMonitoring();
     requestBeatKeys();
@@ -1967,7 +1975,14 @@ void AppController::installPluginLoader()
 
         auto instance = pm.pluginFormatManager.createPluginInstance (d, rate > 0.0 ? rate : 48000.0, block > 0 ? block : 512, error);
 
-        marker.deleteFile();
+        // (25/12) o Tracktion aplica o estado salvo (setStateInformation) logo depois que esta função volta: o marcador
+        // fica até lá, senão o plugin que cai no estado derrubava o projeto a cada abertura. Sai no fim do sync que
+        // criou o plugin, na próxima volta da fila de mensagens ou ao fechar o app.
+        if (instance == nullptr)
+            marker.deleteFile();
+        else if (! pluginMarkerPending.exchange (true))
+            juce::MessageManager::callAsync ([this, flag = alive] { if (*flag) clearPluginMarker(); });
+
         return instance;
     };
 }

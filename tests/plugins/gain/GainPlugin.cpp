@@ -7,6 +7,7 @@
 // (o Tracktion já zera NaN depois de cada plugin, infinito não). WNL_TESTE_FALHAR_ABRIR=1 (25/12) fecha o processo
 // ao abrir: só com o plugin isolado, que é o processo filho que fecha. Também só isolado: WNL_TESTE_CAIR_BLOCOS=N fecha o
 // processo no bloco N (um plugin que cai no meio do export); WNL_TESTE_ESTADO_MS faz o setState demorar isso.
+// WNL_TESTE_CAIR_ESTADO=1 (25/12) derruba o processo no setState (o estado salvo do projeto).
 // WNL_TESTE_CAIR_AUDIO=1 (25/12) derruba o processo no processBlock, com acesso inválido dentro deste .vst3.
 
 #include <JuceHeader.h>
@@ -51,6 +52,7 @@ public:
 
         blocksUntilCrash = juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_CAIR_BLOCOS", "-1").getIntValue();
         stateDelayMs = juce::jlimit (0, 30000, juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_ESTADO_MS", "0").getIntValue());
+        crashOnState = juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_CAIR_ESTADO", {}) == "1";
     }
 
     const juce::String getName() const override   { return "WHYNOT Teste Ganho"; }
@@ -133,6 +135,12 @@ public:
         if (stateDelayMs > 0)
             std::this_thread::sleep_for (std::chrono::milliseconds (stateDelayMs));   // um estado pesado
 
+        if (crashOnState)
+        {
+            volatile int* nowhere = nullptr;
+            *nowhere = 42;   // (25/12) um plugin que cai ao receber o estado salvo do projeto
+        }
+
         if (auto xml = getXmlFromBinary (data, size); xml != nullptr && xml->hasTagName (state.state.getType()))
             state.replaceState (juce::ValueTree::fromXml (*xml));
     }
@@ -140,6 +148,7 @@ public:
 private:
     juce::AudioProcessorValueTreeState state;
     std::atomic<float>* gainDb = nullptr;
+    bool crashOnState = false;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> smoothed;
     bool nanOut = false;
     bool crashOnAudio = false;

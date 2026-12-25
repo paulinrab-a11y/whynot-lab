@@ -636,13 +636,10 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
             put (rel.getChildFile ("v2").getChildFile (v2.files[0].sha256), "exe v2");
             put (rel.getChildFile ("manifesto.json"), toJson (v2));
 
-            // a "janela": outra cópia, longe da pasta, de pé até 20 s; o vigia de queda de verdade dela (o exe da pasta com
-            // --vigiar-queda e o handle herdado da janela, como CrashReport::startWatcher abre)
-            const auto window = dir.getChildFile ("janela").getChildFile ("WHYNOT LAB.exe");
-            window.getParentDirectory().createDirectory();
-            self.copyFileTo (window);
-            Spawned windowProcess ({ window.getFullPathName(), "--esperar-pid=" + juce::String (Session::currentPid()), "--atualizar-de",
-                                     dir.getChildFile ("nada").getFullPathName() });
+            // a "janela": um processo qualquer de pé (o ping do Windows, 30 s); o vigia de queda de verdade dela (o exe da
+            // pasta com --vigiar-queda e o handle herdado da janela, como CrashReport::startWatcher abre)
+            Spawned windowProcess ({ juce::File::getSpecialLocation (juce::File::windowsSystemDirectory).getChildFile ("PING.EXE").getFullPathName(),
+                                     "-n", "30", "127.0.0.1" });
             HANDLE inherited = nullptr;
             DuplicateHandle (GetCurrentProcess(), windowProcess.pi.hProcess, GetCurrentProcess(), &inherited, SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, TRUE, 0);
             Spawned watcher ({ exe.getFullPathName(), "--vigiar-queda", juce::String ((juce::uint64) reinterpret_cast<std::uintptr_t> (inherited)),
@@ -656,9 +653,11 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
             GetSystemTimeAsFileTime (&closedAt);
             const auto closed = juce::Time::getMillisecondCounterHiRes();
             windowProcess.kill();
+            const auto killMs = juce::Time::getMillisecondCounterHiRes() - closed;
             const bool watcherStillThere = watcher.running();   // sem a espera, a troca começaria com ele aqui
             const int code = runFromFolder (rel, app);
             const auto took = juce::Time::getMillisecondCounterHiRes() - closed;
+            WaitForSingleObject (watcher.pi.hProcess, 20000);   // só para dizer quanto ele demorou, se passou da troca
             FILETIME created {}, exited {}, kernel {}, user {};
             const bool watcherGone = ! watcher.running() && GetProcessTimes (watcher.pi.hProcess, &created, &exited, &kernel, &user);
             const auto ticks = [] (FILETIME t) { return (juce::int64) (((juce::uint64) t.dwHighDateTime << 32) | t.dwLowDateTime); };
@@ -666,7 +665,7 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
             rep.check (bothAlive && watcherGone && code == 0 && exe.loadFileAsString() == "exe v2",
                        "o vigia de queda de verdade (o exe da pasta) de uma janela que acabou de fechar não faz a troca ser recusada: "_t
                            + "o vigia saiu "_t + juce::String (watcherMs / 1000.0, 2) + " s depois da janela, a v2 entrou em "_t
-                           + juce::String (took / 1000.0, 2) + " s" + (watcherStillThere ? " (ainda de pé quando a troca começou)"_t : juce::String()));
+                           + juce::String (took / 1000.0, 2) + " s (fechar a janela: "_t + juce::String (killMs / 1000.0, 2) + " s)" + (watcherStillThere ? " (ainda de pé quando a troca começou)"_t : juce::String()));
         }
     }
    #endif

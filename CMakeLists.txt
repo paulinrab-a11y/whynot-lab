@@ -292,6 +292,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/TempoSplit.cpp
     src/app/selftest/BackgroundSave.cpp
     src/app/selftest/BeatInteiro.cpp
+    src/app/selftest/DesfazerEdit.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp

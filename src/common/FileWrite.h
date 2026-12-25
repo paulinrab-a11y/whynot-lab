@@ -2,10 +2,57 @@
 
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
 #include <functional>
+
+#if JUCE_WINDOWS
+extern "C" __declspec (dllimport) int __stdcall MoveFileExW (const wchar_t*, const wchar_t*, unsigned long);
+#else
+ #include <unistd.h>
+#endif
 
 namespace whynot
 {
+
+/** (25/12) Muda o nome sem nunca passar por cima de um arquivo que já está lá (o moveFileTo do JUCE apaga o destino
+    antes): no Windows, MoveFileEx sem REPLACE_EXISTING; fora dele, link + unlink (link falha se o destino existe). */
+inline bool moveWithoutReplacing (const juce::File& from, const juce::File& to)
+{
+   #if JUCE_WINDOWS
+    return MoveFileExW (from.getFullPathName().toWideCharPointer(), to.getFullPathName().toWideCharPointer(), 0) != 0;
+   #else
+    if (::link (from.getFullPathName().toRawUTF8(), to.getFullPathName().toRawUTF8()) != 0)
+        return false;
+
+    ::unlink (from.getFullPathName().toRawUTF8());
+    return true;
+   #endif
+}
+
+/** O código aleatório do nome do temporário: 8 hex com ao menos uma letra (a-f). Sem letra, "Voz (gravando 20261225)"
+    seria um nome que alguém dá a um projeto. */
+inline juce::String writeTempCode()
+{
+    auto code = juce::Uuid().toString().substring (0, 8).toLowerCase();
+
+    if (! code.containsAnyOf ("abcdef"))
+        code = juce::String::charToString ((juce::juce_wchar) ('a' + (code[0] - '0') % 6)) + code.substring (1);
+
+    return code;
+}
+
+/** O temporário de uma gravação de `file`: "<nome inteiro> (gravando XXXXXXXX).tmp". O .tmp tira a sobra de uma queda
+    das listas e dos diálogos que filtram pela extensão (o "Abrir um autosave" do sistema, "*.wnl"). */
+inline juce::File writeTempFor (const juce::File& file)
+{
+    return file.getSiblingFile (file.getFileName() + " (gravando " + writeTempCode() + ").tmp").getNonexistentSibling (false);
+}
+
+/** "<nome> (recuperado).<ext>" ao lado de `file`, com um número se já existe. */
+inline juce::File recoveredNameFor (const juce::File& file)
+{
+    return file.getSiblingFile (file.getFileNameWithoutExtension() + " (recuperado)" + file.getFileExtension()).getNonexistentSibling (false);
+}
 
 /** Só o autoteste: troca o "pôr o temporário no lugar do arquivo" (para simular o ReplaceFile que falha no meio). */
 inline std::function<bool (const juce::File& temp, const juce::File& target)> replaceForTest;
@@ -31,7 +78,7 @@ struct CheckedWrite
 };
 
 /** (25/12) Grava os bytes no arquivo sem nunca deixar no lugar dele um pela metade:
-    - num temporário ao lado ("<nome> (gravando XXXXXXXX).<ext>", com um trecho aleatório para duas janelas não
+    - num temporário ao lado ("<nome inteiro> (gravando XXXXXXXX).tmp", com um trecho aleatório para duas janelas não
       escolherem o mesmo), conferindo abrir, escrever, flush e o estado do stream, fechado antes da troca. O
       replaceWithText do JUCE ignora o erro da escrita (disco cheio) e trocava o arquivo bom por um pela metade;
     - troca de nome tentada por 0,5 s (como o JUCE), ou até insistMs;
@@ -42,9 +89,7 @@ struct CheckedWrite
 inline CheckedWrite writeFileChecked (const juce::File& file, const void* data, size_t size, int insistMs = 0, bool keepTemp = false)
 {
     CheckedWrite result;
-    const auto temp = file.getSiblingFile (file.getFileNameWithoutExtension() + " (gravando "
-                                           + juce::Uuid().toString().substring (0, 8) + ")" + file.getFileExtension())
-                          .getNonexistentSibling (false);
+    const auto temp = writeTempFor (file);
     bool wrote = false;
 
     {
@@ -82,10 +127,9 @@ inline CheckedWrite writeFileChecked (const juce::File& file, const void* data, 
 
     if (hadFile && ! file.exists() && temp.existsAsFile())
     {
-        const auto kept = file.getSiblingFile (file.getFileNameWithoutExtension() + " (recuperado)" + file.getFileExtension())
-                              .getNonexistentSibling (false);
+        const auto kept = recoveredNameFor (file);
         result.outcome = CheckedWrite::recovered;
-        result.recoveredAt = temp.moveFileTo (kept) ? kept : temp;
+        result.recoveredAt = moveWithoutReplacing (temp, kept) ? kept : temp;
         return result;
     }
 
@@ -103,6 +147,76 @@ inline CheckedWrite writeFileChecked (const juce::File& file, const void* data, 
 inline CheckedWrite writeTextChecked (const juce::File& file, const juce::String& text, int insistMs = 0, bool keepTemp = false)
 {
     return writeFileChecked (file, text.toRawUTF8(), text.getNumBytesAsUTF8(), insistMs, keepTemp);
+}
+
+/** (25/12) O arquivo de que `leftover` é a sobra de uma gravação interrompida (queda de energia, app morto entre gravar
+    e trocar), ou File() se não for sobra. Dois nomes:
+    - "<nome inteiro> (gravando XXXXXXXX)[N].tmp", o de agora;
+    - "<nome> (gravando XXXXXXXX)[N].<ext>", o da beta de 25/12, só com ao menos uma letra a-f no código (só dígitos,
+      "Voz (gravando 20261225).wnl", pode ser o nome de um projeto: esse fica como é).
+    As listas do app não mostram a sobra. */
+inline juce::File leftoverOriginal (const juce::File& leftover)
+{
+    const auto name = leftover.getFileNameWithoutExtension();
+    const auto at = name.lastIndexOf (" (gravando ");
+
+    if (at < 0)
+        return {};
+
+    const auto tail = name.substring (at + 11);   // "XXXXXXXX)" e talvez dígitos
+    const auto code = tail.substring (0, 8);
+
+    if (tail.length() < 9 || ! code.containsOnly ("0123456789abcdefABCDEF") || tail[8] != ')'
+        || ! tail.substring (9).containsOnly ("0123456789"))
+        return {};
+
+    if (leftover.hasFileExtension ("tmp"))
+        return name.substring (0, at).containsChar ('.') ? leftover.getSiblingFile (name.substring (0, at)) : juce::File();
+
+    return code.containsAnyOf ("abcdefABCDEF") ? leftover.getSiblingFile (name.substring (0, at) + leftover.getFileExtension())
+                                               : juce::File();
+}
+
+inline bool isWriteLeftover (const juce::File& f)   { return leftoverOriginal (f) != juce::File(); }
+
+/** (25/12) Uma sobra inteira (isComplete diz) pode ser a única cópia do trabalho mais novo: a gravação terminou e a
+    troca não chegou a acontecer. Ela vai para o lado do arquivo como "<nome> (recuperado).<ext>", que as listas mostram.
+    Só se for mais velha que minAge (mais nova, pode ser a gravação de outra janela em andamento). A que não está
+    inteira fica onde está, escondida das listas: nunca se apaga sozinha. Duas janelas não recuperam a mesma sobra
+    juntas: uma trava entre processos (sem ela, nada nesta passada) e um mover que nunca passa por cima de arquivo.
+    Devolve o recuperado, ou File(). */
+inline juce::File recoverWriteLeftover (const juce::File& leftover, const std::function<bool (const juce::File&)>& isComplete,
+                                        juce::RelativeTime minAge = juce::RelativeTime::minutes (10))
+{
+    const auto original = leftoverOriginal (leftover);
+
+    if (original == juce::File() || juce::Time::getCurrentTime() - leftover.getLastModificationTime() < minAge)
+        return {};
+
+    juce::InterProcessLock lock ("whynot-lab-recuperar-sobras");
+
+    if (! lock.enter (0) || ! leftover.existsAsFile() || ! isComplete (leftover))
+        return {};
+
+    const auto kept = recoveredNameFor (original);
+    return moveWithoutReplacing (leftover, kept) ? kept : juce::File();
+}
+
+/** (25/12) Rodízio das sobras (o autosave grava sempre arquivo novo, e uma queda por dia deixaria uma sobra por dia):
+    guarda as `keep` mais novas; das outras, só apaga a que for mais velha que `newestWhole`, a hora do arquivo inteiro
+    mais novo do mesmo projeto (sem ele, nenhuma sai: pode ser a única cópia). Devolve quantas apagou. */
+inline int pruneWriteLeftovers (juce::Array<juce::File> leftovers, juce::Time newestWhole, int keep = 5)
+{
+    leftovers.removeIf ([] (const juce::File& f) { return ! isWriteLeftover (f); });
+    std::sort (leftovers.begin(), leftovers.end(), [] (const juce::File& x, const juce::File& y)
+               { return x.getLastModificationTime() > y.getLastModificationTime(); });
+    int removed = 0;
+
+    for (int i = keep; i < leftovers.size(); ++i)
+        if (leftovers.getReference (i).getLastModificationTime() < newestWhole && leftovers.getReference (i).deleteFile())
+            ++removed;
+
+    return removed;
 }
 
 /** (31/12) Grava o texto inteiro no arquivo, sem deixar o que já estava lá: pela gravação conferida e, se a troca
@@ -136,8 +250,7 @@ inline bool writeTextFile (const juce::File& file, const juce::String& text)
 
     // não deu: a cópia boa fica ao lado com nome claro (a do 1176 já está como "(recuperado)")
     if (checked.outcome == CheckedWrite::replaceFailed)
-        checked.recoveredAt.moveFileTo (file.getSiblingFile (file.getFileNameWithoutExtension() + " (recuperado)"
-                                                             + file.getFileExtension()).getNonexistentSibling (false));
+        moveWithoutReplacing (checked.recoveredAt, recoveredNameFor (file));
 
     return false;
 }

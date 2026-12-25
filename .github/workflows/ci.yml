@@ -190,6 +190,16 @@ jobs:
           npm ci
           npm test
 
+      # a tabela da prova de queda (mcp/test/queda.test.ts): o que a pessoa vive depois de o app cair
+      - name: Tabela da prova de queda
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prova-de-queda
+          path: build/whynot_lab_artefacts/Release/queda-relatorio.md
+          if-no-files-found: warn
+          retention-days: 7
+
   #----------------------------------------------------------------------------
   # O autoteste em 3 partes ao mesmo tempo, com o app compilado no job "app" (--parte k/n, ver src/app/SelfTest.cpp).
   # A parte 3 leva só as áreas que julgam tempo medido (TIMED), numa máquina só delas; as partes 1 e 2 dividem o resto

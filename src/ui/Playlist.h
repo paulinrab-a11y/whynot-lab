@@ -13,6 +13,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <tuple>
 
 namespace whynot
 {
@@ -272,8 +273,9 @@ private:
     std::map<std::pair<int, juce::String>, float> textWidths;   // por altura da fonte e texto
     float textWidthOf (const juce::String&, const juce::Font&);
     struct NameImage { juce::Image image; float scale = 0.0f, height = 0.0f; juce::Colour ink; };
-    std::map<std::pair<juce::String, int>, NameImage> nameImages;   // por nome e largura
+    std::map<std::tuple<juce::String, int, int>, NameImage> nameImages;   // por nome, largura e altura (o take na sub-raia é mais baixo)
     int namesWritten = 0;
+    juce::Point<float> wholePixel (juce::Point<float>, float scale) const;   // o começo do pixel da tela onde o ponto cai, contado da janela
     void drawName (juce::Graphics&, const juce::String&, const juce::Font&, juce::Rectangle<float> space);
     std::vector<juce::String> laneSilences;   // o laneSilence de cada raia, uma vez por paint
 

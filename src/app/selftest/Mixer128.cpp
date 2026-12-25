@@ -386,10 +386,44 @@ void runMixer128SelfTest (SelfTestContext& ctx)
                      [] { te::EditPlaybackContext::setThreadPoolStrategy ((int) tracktion::graph::ThreadPoolStrategy::conditionVariable); },
                      [strategy] { te::EditPlaybackContext::setThreadPoolStrategy (strategy); });
             te::EditPlaybackContext::setThreadPoolStrategy (strategy);
-            reference.deleteFile();
 
             rep.check (same && worst == 0.0f, "o render das 128 trilhas sai igual amostra por amostra em todos os jeitos de tocar (diferença máxima "_t
                                                   + juce::String (worst, 6) + ")");
+
+            // (25/12) Só medida, fora da conta do som igual: quanto custa cada trilha de mixer e cada insert. Primeiro um
+            // EQ em cada uma das 128 trilhas, depois sem as 128 (os canais caem direto no master). A diferença para o
+            // primeiro render vai junto, para saber se tirar a trilha mudaria o som.
+            auto measure = [&] (const char* name)
+            {
+                const auto wav = ctx.work.getNonexistentChildFile ("mixer128-med", ".wav", false);
+                const auto t = renderTake (wav, {});
+                juce::AudioBuffer<float> got;
+                float diff = -1.0f;
+
+                if (t.ok && readWav (wav, got) && got.getNumChannels() == ref.getNumChannels() && got.getNumSamples() == ref.getNumSamples())
+                {
+                    diff = 0.0f;
+
+                    for (int c = 0; c < got.getNumChannels(); ++c)
+                        for (int i = 0; i < got.getNumSamples(); ++i)
+                            diff = std::max (diff, std::abs (got.getSample (c, i) - ref.getSample (c, i)));
+                }
+
+                wav.deleteFile();
+                rep.lines.add ("  custo: render "_t + juce::String (juce::CharPointer_UTF8 (name)) + ": " + describe (t) + "; diferença para o primeiro "
+                               + (diff < 0.0f ? "não comparável"_t : juce::String (diff, 6)));
+            };
+
+            for (auto& id : tracks)
+                app.run ("mixer.addInsert", args ({ { "track", id }, { "type", "eq" } }));
+
+            measure ("com um EQ em cada uma das 128 trilhas de mixer");
+
+            for (auto& id : tracks)
+                app.run ("mixer.removeTrack", args ({ { "track", id } }));
+
+            measure ("sem as 128 trilhas de mixer (os canais direto no master)");
+            reference.deleteFile();
         }
     }
 

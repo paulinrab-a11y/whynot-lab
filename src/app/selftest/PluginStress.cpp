@@ -1,3 +1,4 @@
+// SEM CONSERTO (só os testes da revisão, seções 8-10 fora: usam o código novo)
 // Autoteste (24/12, noite rumo à 1.0): o VST3 que se comporta mal não pode derrubar o app, travar a tela por mais
 // de 50 ms nem perder o projeto. O WHYNOT Teste Ganho faz o papel do plugin ruim por variáveis de ambiente lidas
 // ao abrir (GainPlugin.cpp): WNL_TESTE_NAN=1 devolve NaN e ±infinito, WNL_TESTE_ABRIR_MS demora para abrir. Queda e trava
@@ -148,20 +149,30 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         app.run ("project.new");
         const auto track = app.run ("mixer.addTrack", args ({ { "name", "Lento" } })).value["track"].toString();
 
-        double t0 = juce::Time::getMillisecondCounterHiRes();
-        const auto fast = app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
-        const double fastMs = juce::Time::getMillisecondCounterHiRes() - t0;
+        // (25/12) o menor de 3 de cada lado: uma pausa do CI num só comando não reprova; travar 3 s reprova os 3
+        double fastMs = 1.0e9, slowMs = 1.0e9;
+        CommandResult fast, slow;
+
+        for (int i = 0; i < 3; ++i)
+        {
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            fast = app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
+            fastMs = juce::jmin (fastMs, juce::Time::getMillisecondCounterHiRes() - t0);
+        }
 
         app.run ("plugins.setIsolated", args ({ { "plugin", gainId }, { "isolated", true } }));
         setTestEnv ("WNL_TESTE_ABRIR_MS", "3000");
-        t0 = juce::Time::getMillisecondCounterHiRes();
-        const auto slow = app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
-        const double slowMs = juce::Time::getMillisecondCounterHiRes() - t0;
-        setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);
+
+        for (int i = 0; i < 3; ++i)
+        {
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            slow = app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
+            slowMs = juce::jmin (slowMs, juce::Time::getMillisecondCounterHiRes() - t0);
+        }
 
         rep.check (fast.ok && slow.ok && slowMs - fastMs < 50.0,
                    "um plugin isolado que leva 3 s para abrir não trava a tela: "_t + juce::String (slowMs, 0) + " ms no comando (o mesmo efeito no app: "
-                       + juce::String (fastMs, 0) + " ms)" + (slow.ok ? juce::String() : ": " + slow.error));
+                       + juce::String (fastMs, 0) + " ms; o menor de 3)" + (slow.ok ? juce::String() : ": " + slow.error));
 
         const auto file2 = ctx.work.getChildFile ("estresse_lento.wnl");
         const auto saved2 = app.run ("project.save", args ({ { "path", file2.getFullPathName() } }));
@@ -169,11 +180,92 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
 
         auto* iso = slow.ok ? dynamic_cast<IsolatedPluginInstance*> (app.insertPluginInstance (track, slow.value["insert"].toString())) : nullptr;
         pumpUntil ([&] { return iso == nullptr || iso->health() == IsolatedPluginInstance::Health::running; }, 30000);
+        setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);   // só agora: o processo filho lê o ambiente quando a thread o abre
         rep.check (iso != nullptr && iso->health() == IsolatedPluginInstance::Health::running && iso->problem().isEmpty(),
                    "e o plugin lento termina de abrir sozinho e toca"_t + (iso != nullptr ? " " + iso->problem() : juce::String()));
 
-        app.run ("plugins.setIsolated", args ({ { "plugin", gainId }, { "isolated", false } }));
     }
+
+    //--------------------------------------------------------------------------
+    // 4-6. (25/12, revisão da #246) O export e o congelamento montam o próprio plugin isolado: tocar o som dele antes
+    //      de ele abrir saía mudo, com "exportado com sucesso". Projeto aberto agora, plugin que leva 3 s para abrir.
+    if (ctx.demoProject.existsAsFile())
+    {
+        app.run ("project.open", args ({ { "path", ctx.demoProject.getFullPathName() } }));
+
+        juce::String bellTrack;
+
+        for (auto& m : model.get().mixer)
+            if (m.name == "Bell")
+                bellTrack = m.id;
+
+        auto exportPattern = [&] (const juce::String& name)
+        {
+            const auto f = ctx.work.getChildFile ("estresse_" + name + ".wav");
+            f.deleteFile();
+            const auto r = app.run ("project.exportWav", args ({ { "path", f.getFullPathName() }, { "loops", 1 }, { "what", "pattern" } }));
+            return std::make_pair (r, readWav (f));
+        };
+
+        app.run ("mixer.setSolo", args ({ { "track", bellTrack }, { "on", true } }));
+        const auto reference = exportPattern ("so_bell").second;
+        const float soloDb = reference.valid ? peakDb (reference) : -200.0f;
+
+        const auto addedSlow = app.run ("mixer.addPluginInsert", args ({ { "track", bellTrack }, { "plugin", gainId } }));   // isolado (3.)
+        app.run ("mixer.setFrozen", args ({ { "track", bellTrack }, { "on", true } }));
+        const auto reopened = ctx.work.getChildFile ("estresse_abrir_e_exportar.wnl");
+        app.run ("project.save", args ({ { "path", reopened.getFullPathName() } }));
+
+        setTestEnv ("WNL_TESTE_ABRIR_MS", "3000");
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto opened = app.run ("project.open", args ({ { "path", reopened.getFullPathName() } }));
+        const double openMs = juce::Time::getMillisecondCounterHiRes() - t0;
+        const auto [exported, right] = exportPattern ("logo_apos_abrir");
+        const float rightDb = right.valid ? peakDb (right) : -200.0f;
+        rep.check (addedSlow.ok && opened.ok && exported.ok && soloDb > -60.0f && rightDb > soloDb - 1.0f,
+                   "exportar logo depois de abrir o projeto, com o plugin isolado ainda abrindo (3 s): a trilha sai com som (pico "_t
+                       + juce::String (rightDb, 1) + " dB; antes " + juce::String (soloDb, 1) + " dB)" + (exported.ok ? juce::String() : ": " + exported.error));
+
+        // 5. O congelamento da trilha (congelada no projeto) espera o plugin abrir, sem a tela esperar junto
+        auto& projector = app.getProjector();
+        pumpUntil ([&] { return projector.isFrozen (bellTrack) && projector.pendingRefreezes() == 0 && ! projector.freezeFileFor (bellTrack).getFileName().isEmpty()
+                                && projector.freezeFileFor (bellTrack).existsAsFile(); }, 30000);
+        setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);
+        const auto frozen = readWav (projector.freezeFileFor (bellTrack));
+        const float frozenDb = frozen.valid ? peakDb (frozen) : -200.0f;
+        rep.check (projector.isFrozen (bellTrack) && frozenDb > -60.0f && openMs < 2000.0,
+                   "congelar ao abrir o projeto, com o plugin isolado ainda abrindo: o congelado tem som (pico "_t + juce::String (frozenDb, 1)
+                       + " dB) e abrir levou " + juce::String (openMs, 0) + " ms");
+
+        // 6. Plugin que nunca abre no export: o export é cancelado com o nome dele, em vez de sair mudo
+        setTestEnv ("WNL_TESTE_FALHAR_ABRIR", "1");
+        const auto [failed, none] = exportPattern ("plugin_nao_abre");
+        setTestEnv ("WNL_TESTE_FALHAR_ABRIR", nullptr);
+        rep.check (! failed.ok && failed.error.contains ("WHYNOT Teste Ganho") && failed.error.contains ("cancelado"),
+                   "um plugin isolado que não abre no export cancela o export e diz qual: "_t + (failed.ok ? juce::String ("exportou") : failed.error));
+        juce::ignoreUnused (none);
+    }
+
+    //--------------------------------------------------------------------------
+    // 7. Plugin isolado que não abriu tenta de novo depois de um scan (a instância existia e o Projector não refazia)
+    {
+        app.run ("project.new");
+        const auto track = app.run ("mixer.addTrack", args ({ { "name", "Falha" } })).value["track"].toString();
+        setTestEnv ("WNL_TESTE_FALHAR_ABRIR", "1");
+        const auto addedFail = app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
+        const auto insert = addedFail.value["insert"].toString();
+        auto instance = [&] { return dynamic_cast<IsolatedPluginInstance*> (app.insertPluginInstance (track, insert)); };
+        pumpUntil ([&] { return instance() == nullptr || instance()->health() != IsolatedPluginInstance::Health::loading; }, 30000);
+        setTestEnv ("WNL_TESTE_FALHAR_ABRIR", nullptr);
+        const bool failedFirst = instance() != nullptr && instance()->health() == IsolatedPluginInstance::Health::crashed;
+
+        app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
+        pumpUntil ([&] { return instance() != nullptr && instance()->health() == IsolatedPluginInstance::Health::running; }, 30000);
+        rep.check (addedFail.ok && failedFirst && instance() != nullptr && instance()->health() == IsolatedPluginInstance::Health::running,
+                   "um plugin isolado que não abriu abre de novo depois de um scan"_t);
+    }
+
+    app.run ("plugins.setIsolated", args ({ { "plugin", gainId }, { "isolated", false } }));
    #endif
 
     app.run ("project.new");

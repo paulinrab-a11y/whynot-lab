@@ -133,14 +133,19 @@ void runDragPathSelfTest (SelfTestContext& ctx)
     if (! built)
         return;
 
+    // marcos com o tempo da seção: no CI, se a seção estourar, o relatório diz em que parte ela estava
+    auto mark = [&] (const juce::String& what) { rep.check (true, "(" + ms (nowMs() - t0) + ") " + what); };
+
     // SONG (os 2000 blocos tocam) e a tela principal fora da área de trabalho, com a playlist e o mixer à vista (o caso mais caro)
     app.run ("transport.setSongMode", args ({ { "on", true } }));
     app.flushDeferredSyncForTest();
     MainComponent screen (app);
     screen.setSize (1920, 1080);
     screen.showView (View::playlist);
+    mark ("modo SONG ligado e tela montada"_t);
     screen.flushRefreshForTest();
     pump (50);
+    mark ("primeira tela da playlist com os 2000 blocos"_t);
 
     juce::String faderTrack, panTrack;
 
@@ -188,8 +193,17 @@ void runDragPathSelfTest (SelfTestContext& ctx)
         rep.check (engineState (app) == before, "sem mudança, um sync completo não mexe no motor (a comparação abaixo vale)"_t);
     }
 
+    mark ("conferência do motor parado feita"_t);
+
     for (auto& g : gestures)
     {
+        // a seção não pode levar o autoteste inteiro junto (o CI para tudo em 20 min): passou de 4 min, as que faltam falham
+        if (nowMs() - t0 > 240000.0)
+        {
+            rep.check (false, juce::String ("arrastar ") + g.name + ": não medido, a seção passou de 4 min"_t);
+            continue;
+        }
+
         std::vector<double> runs, screens, syncs, totals;
         juce::String parts;   // onde o motor gastou, no último passo
 
@@ -232,6 +246,7 @@ void runDragPathSelfTest (SelfTestContext& ctx)
                                                     + ", o motor fica igual ao de um sync completo (o som é o do projeto)"_t);
 
         // o soltar, medido à parte: fim do gesto (foto do desfazer), telas e o sync completo do fim
+        mark (juce::String ("passos e conferência de ") + g.name + " feitos");
         const auto r0 = nowMs();
         gesture.reset();
         const auto r1 = nowMs();

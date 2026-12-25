@@ -36,8 +36,11 @@ namespace
                 if (depth > 1 && ! entry.isHidden() && ! skipFolder (f))
                     collect (f, depth - 1, seen, out);
             }
-            else if (f.hasFileExtension ("wnl") && isWriteLeftover (f))
+            else if (isWriteLeftover (f))
             {
+                if (! leftoverOriginal (f).hasFileExtension ("wnl"))
+                    continue;
+
                 // (25/12) sobra de um salvar interrompido: inteira, vira "(recuperado)" ao lado e entra na lista
                 const auto kept = recoverWriteLeftover (f, [] (const juce::File& x) { Project p; return wnl::load (x, p).wasOk(); });
 

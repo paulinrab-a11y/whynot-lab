@@ -8,10 +8,12 @@
 #include "../../model/WnlFormat.h"
 #include "../../engine/UserMix.h"
 #include "../../library/ProjectIndex.h"
+#include "../../library/ProjectLibrary.h"
 #include "../../library/SoundTags.h"
 #include "../../record/RecordEngine.h"
 
 #include <algorithm>
+#include <atomic>
 #include <thread>
 #include <vector>
 
@@ -399,7 +401,7 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         f.setReadOnly (false, false);
         const auto keptCopy = folder.getChildFile ("conferido (recuperado).json");
         rep.check (! wroteNowhere && f.loadFileAsString() == oldText && keptCopy.loadFileAsString() == newText
-                       && folder.findChildFiles (juce::File::findFiles, false, "conferido (gravando*").isEmpty(),
+                       && folder.findChildFiles (juce::File::findFiles, false, "conferido*(gravando*").isEmpty(),
                    "troca recusada e o lugar também não aceita: devolve falso, o de antes fica e o novo fica em \"(recuperado)\""_t);
         keptCopy.deleteFile();
 
@@ -419,6 +421,27 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
                        && ! isWriteLeftover (folder.getChildFile ("Beat.wnl")),
                    "o nome da sobra é reconhecido, e só ele"_t);
 
+        rep.check (! isWriteLeftover (folder.getChildFile ("Voz (gravando 20261225).wnl"))
+                       && isWriteLeftover (folder.getChildFile ("Voz.wnl (gravando 2026122a).tmp")),
+                   "um projeto com data no nome (\"Voz (gravando 20261225).wnl\") não é sobra; o código com letra é"_t);
+        bool allHaveLetter = true;
+        for (int i = 0; i < 2000; ++i)
+            allHaveLetter = allHaveLetter && writeTempCode().containsAnyOf ("abcdef");
+        const auto tempName = writeTempFor (folder.getChildFile ("Beat.wnl"));
+        rep.check (allHaveLetter && tempName.hasFileExtension ("tmp") && leftoverOriginal (tempName) == folder.getChildFile ("Beat.wnl"),
+                   "o temporário novo sempre tem letra no código e termina em .tmp (o \"Abrir um autosave\" filtra *.wnl) ["_t
+                       + tempName.getFileName() + "]");
+
+        // mover sem passar por cima: o moveFileTo do JUCE apagaria o destino
+        {
+            const auto a = folder.getChildFile ("mover-a.txt"), b = folder.getChildFile ("mover-b.txt");
+            a.replaceWithText ("a"); b.replaceWithText ("b");
+            const bool refused = ! moveWithoutReplacing (a, b);
+            rep.check (refused && a.loadFileAsString() == "a" && b.loadFileAsString() == "b",
+                       "mover para um nome que já existe recusa e não apaga nenhum dos dois"_t);
+            a.deleteFile(); b.deleteFile();
+        }
+
         const auto root = folder.getChildFile ("sobras");
         root.deleteRecursively();
         const auto dir = root.getChildFile ("Beat");
@@ -427,26 +450,64 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         const auto beat = dir.getChildFile ("Beat.wnl");
         app.run ("project.save", args ({ { "path", beat.getFullPathName() } }));
         const auto hourAgo = juce::Time::getCurrentTime() - juce::RelativeTime::hours (1);
+        const auto put = [&] (const juce::String& name, bool whole, bool old)
+        {
+            const auto f = dir.getChildFile (name);
+            if (whole) beat.copyFileTo (f);
+            else f.replaceWithText (beat.loadFileAsString().substring (0, 200), false, false, nullptr);
+            if (old) f.setLastModificationTime (hourAgo);
+            return f;
+        };
 
-        // inteira e velha: o trabalho mais novo de um salvar que não chegou a trocar
-        const auto whole = dir.getChildFile ("Beat (gravando 0a1b2c3d).wnl");
-        beat.copyFileTo (whole);
-        whole.setLastModificationTime (hourAgo);
-        // pela metade e velha: não é uma cópia inteira, mas também não se apaga sozinha
-        const auto half = dir.getChildFile ("Meio (gravando 12345678).wnl");
-        half.replaceWithText (beat.loadFileAsString().substring (0, 200), false, false, nullptr);
-        half.setLastModificationTime (hourAgo);
-        // inteira e nova: pode ser a gravação de outra janela em andamento
-        const auto fresh = dir.getChildFile ("Nova (gravando 87654321).wnl");
-        beat.copyFileTo (fresh);
+        // um "(recuperado)" que já existe não é tocado: o novo vai para "(recuperado)2"
+        const auto existing = dir.getChildFile ("Beat (recuperado).wnl");
+        existing.replaceWithText (beat.loadFileAsString() + "\n", false, false, nullptr);
+        juce::MemoryBlock existingBytes;
+        existing.loadFileAsData (existingBytes);
+        const auto whole = put ("Beat (gravando 0a1b2c3d).wnl", true, true);       // inteira e velha, nome da beta de 25/12
+        const auto wholeNew = put ("Solo.wnl (gravando 1a2b3c4d).tmp", true, true);  // inteira e velha, nome de agora
+        const auto half = put ("Meio (gravando 1234567a).wnl", false, true);        // pela metade: não é cópia inteira
+        const auto fresh = put ("Nova.wnl (gravando 8765432b).tmp", true, false);   // nova: pode ser outra janela gravando
+        const auto dated = put ("Voz (gravando 20261225).wnl", true, true);         // projeto do usuário com data no nome
 
         const auto listed = library::findProjects ({ root });
-        const auto names = [&listed] { juce::StringArray n; for (auto& f : listed) n.add (f.getFileName()); return n; }();
-        const auto recovered = dir.getChildFile ("Beat (recuperado).wnl");
-        rep.check (names.size() == 2 && names.contains ("Beat.wnl") && names.contains ("Beat (recuperado).wnl"),
-                   "a lista de projetos não mostra sobra; a inteira aparece como \"(recuperado)\" ["_t + names.joinIntoString (", ") + "]");
-        rep.check (recovered.existsAsFile() && ! whole.exists(), "a sobra inteira e velha virou \"(recuperado)\" ao lado do projeto"_t);
+        juce::StringArray names;
+        for (auto& f : listed)
+            names.add (f.getFileName());
+        names.sort (true);
+        rep.check (names.joinIntoString ("|") == "Beat (recuperado).wnl|Beat (recuperado)2.wnl|Beat.wnl|Solo (recuperado).wnl|Voz (gravando 20261225).wnl",
+                   "a lista de projetos: sem sobras, as inteiras velhas como \"(recuperado)\", o projeto com data intacto ["_t
+                       + names.joinIntoString (", ") + "]");
+        juce::MemoryBlock existingNow;
+        existing.loadFileAsData (existingNow);
+        rep.check (existingNow == existingBytes && ! whole.exists() && ! wholeNew.exists() && dated.existsAsFile(),
+                   "o \"(recuperado)\" que já existia ficou byte a byte; as inteiras saíram do nome de sobra"_t);
         rep.check (half.existsAsFile() && fresh.existsAsFile(), "a pela metade e a nova ficam onde estão, nenhuma apagada"_t);
+
+       #if JUCE_WINDOWS
+        // outra janela recuperando ao mesmo tempo (a trava entre processos é dela): esta não faz nada nesta passada
+        {
+            const auto busy = put ("Trava (gravando 0a1b2c3e).wnl", true, true);
+            std::atomic<int> step { 0 };
+            std::thread other ([&step]
+            {
+                juce::InterProcessLock lock ("whynot-lab-recuperar-sobras");
+                const bool got = lock.enter (2000);
+                step = got ? 1 : 2;
+                while (step.load() < 3)
+                    juce::Thread::sleep (5);
+            });
+            while (step.load() == 0)
+                juce::Thread::sleep (5);
+            const auto kept = recoverWriteLeftover (busy, [] (const juce::File&) { return true; });
+            const bool skipped = step.load() == 1 && kept == juce::File() && busy.existsAsFile();
+            step = 3;
+            other.join();
+            const auto later = recoverWriteLeftover (busy, [] (const juce::File&) { return true; });
+            rep.check (skipped && later.getFileName() == "Trava (recuperado).wnl",
+                       "com a trava de outra janela, a sobra fica para a próxima passada; sem ela, é recuperada"_t);
+        }
+       #endif
 
         // cadeias de efeito: a sobra não vira uma cadeia na lista
         const auto previousMix = usermix::presetsFile().getParentDirectory();
@@ -457,6 +518,46 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         const auto chains = usermix::chainNames();
         usermix::setDataFolder (previousMix);
         rep.check (chains.size() == 1 && chains[0] == "Voz", "a lista de cadeias não mostra a sobra ["_t + chains.joinIntoString (", ") + "]");
+
+        // combos: a sobra de um .wnlcombo (nome da beta de 25/12) não vira um combo
+        {
+            const auto data = root.getChildFile ("dados");
+            data.createDirectory();
+            {
+                library::ProjectLibrary lib ({ app.getEngine(), app.getSampleCache(), &app.getPluginCatalog(), data, {}, {}, {}, nullptr });
+                lib.createCombo ("Set");
+            }
+            const auto set = data.getChildFile ("combos").getChildFile ("Set.wnlcombo");
+            set.copyFileTo (set.getSiblingFile ("Set (gravando 0a1b2c3d).wnlcombo"));
+            library::ProjectLibrary lib ({ app.getEngine(), app.getSampleCache(), &app.getPluginCatalog(), data, {}, {}, {}, nullptr });
+            juce::StringArray combos;
+            for (auto& c : lib.combos())
+                combos.add (c.name);
+            rep.check (set.existsAsFile() && combos.size() == 1, "a lista de combos não mostra a sobra ["_t + combos.joinIntoString (", ") + "]");
+        }
+
+        // rodízio das sobras do autosave: as 5 mais novas ficam; uma mais velha só sai com autosave inteiro mais novo
+        {
+            const auto autos = root.getChildFile ("autosave");
+            autos.createDirectory();
+            const auto now = juce::Time::getCurrentTime();
+            juce::Array<juce::File> leftovers;
+            for (int i = 0; i < 7; ++i)
+            {
+                const auto f = autos.getChildFile ("Beat - autosave " + juce::String (i) + ".wnl (gravando " + juce::String (i) + "a2b3c4d).tmp");
+                f.replaceWithText ("x");
+                f.setLastModificationTime (now - juce::RelativeTime::hours (7 - i));   // 0 = a mais velha
+                leftovers.add (f);
+            }
+            const auto count = [&autos] { return autos.findChildFiles (juce::File::findFiles, false, "*(gravando*").size(); };
+            const int noWhole = pruneWriteLeftovers (leftovers, juce::Time());
+            const int wholeOlder = pruneWriteLeftovers (leftovers, now - juce::RelativeTime::hours (10));
+            const int afterNoWhole = count();
+            const int wholeNewer = pruneWriteLeftovers (leftovers, now);
+            rep.check (noWhole == 0 && wholeOlder == 0 && afterNoWhole == 7 && wholeNewer == 2 && count() == 5
+                           && ! leftovers[0].exists() && ! leftovers[1].exists() && leftovers[2].existsAsFile(),
+                       "rodízio das sobras: sem autosave inteiro mais novo nada sai; com ele, só as mais velhas que as 5 mais novas"_t);
+        }
         root.deleteRecursively();
 
         // atalhos: a falha ao gravar avisa (era calada)

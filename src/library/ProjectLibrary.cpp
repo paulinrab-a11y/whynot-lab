@@ -1557,7 +1557,7 @@ juce::File ProjectLibrary::resolve (const ComboItem& item) const
     {
         const auto f = entry.getFile();
 
-        if (stackKey (f) == key && entry.getModificationTime() > bestTime && ! isWriteLeftover (f))
+        if (stackKey (f) == key && entry.getModificationTime() > bestTime)
         {
             best = f;
             bestTime = entry.getModificationTime();

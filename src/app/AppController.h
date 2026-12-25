@@ -56,7 +56,7 @@ public:
     const juce::File& getDataFolder() const noexcept   { return dataFolder; }
 
     /** Executa um comando e devolve o resultado (atalho para a UI). */
-    CommandResult run (const juce::String& id, const juce::var& params = {})   { return registry.run (id, params); }
+    CommandResult run (const juce::String& id, const juce::var& params = {});
 
     /** Posição do transporte em passos do padrão atual (para o playhead). */
     double positionInSteps() const;
@@ -406,8 +406,21 @@ private:
     struct DeferredSync;
 
     void projectChanged (const ProjectModel&) override;
-    void projectChangedMasked (const ProjectModel& m, change::Mask what) override   { pendingSync |= change::normalised (what); projectChanged (m); }
+    void projectChangedMasked (const ProjectModel& m, change::Mask what) override;
+    std::optional<std::set<juce::String>> channelsOfCommand (const juce::String& id, const juce::var& params) const;
+
     void syncProjector();
+    void finishGestureSync();
+public:
+    /** Autoteste (fluido-arrasto, 24/12): a remontagem do motor que o gesto deixou para depois, agora; true se havia. */
+    bool flushDeferredSyncForTest()
+    {
+        const bool had = syncPending || (gestureSync != 0 && ! registry.isInGesture());
+        if (syncPending) syncProjector();
+        if (! registry.isInGesture()) finishGestureSync();   // como o DeferredSync faz depois do gesto
+        return had;
+    }
+private:
     void installPluginLoader();
     void recoverFromPluginCrash();
     void collectCrashSuspects();
@@ -504,6 +517,13 @@ private:
     std::unique_ptr<AutomationRecording> automationRecording;   // (26/10) gravar automação; sai antes do motor
     bool syncPending = false;
     change::Mask pendingSync = 0;   // o que mudou desde o último sync do motor (somado no gesto); 0 = tudo
+    change::Mask gestureSync = 0;   // o que o gesto inteiro mudou: o sync do fim do gesto (24/12, fluido-arrasto)
+    const std::optional<std::set<juce::String>>* runningChannels = nullptr;   // os canais do comando em curso, se ele diz
+    std::set<juce::String> syncChannels;   // os canais dos passos do gesto desde o último sync do motor
+    bool syncChannelsUnknown = false;      // algum passo não disse quais canais mexeu: o sync é o de sempre
+    bool runningMove = false;              // o comando em curso é um playlist.updateItem de gesto
+    std::vector<Projector::ItemMove> syncMoves;   // os blocos de padrão mudados desde o último sync, na ordem
+    bool syncMovesOnly = true;             // e nenhum outro passo mexeu no projeto: o motor troca só os clipes deles
     juce::Range<int> timeSelection;
     int needleTicks = 0;                            // a agulha: o play do modo SONG começa aqui e o stop volta para cá
     int patternStartTicks = 0;                      // (29/10) o começo do play no PAT, dentro do padrão patternStartFor

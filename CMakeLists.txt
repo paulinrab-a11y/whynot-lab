@@ -304,6 +304,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Core.cpp
     src/app/selftest/CrashNotice.cpp
     src/app/selftest/Design.cpp
+    src/app/selftest/DragPath.cpp
     src/app/selftest/Examples.cpp
     src/app/selftest/Favorites.cpp
     src/app/selftest/Finishing.cpp
@@ -415,6 +416,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/AutomationCapture.cpp
     src/app/selftest/ThreadStop.cpp
     src/app/selftest/InsertAB.cpp
+    src/app/selftest/TrackOrder.cpp
     src/app/selftest/SettingsProjectsDisk.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp

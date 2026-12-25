@@ -363,6 +363,13 @@ MainComponent::MainComponent (AppController& a)
     addMouseListener (this, true);
 
     app.getModel().addListener (this);
+    previousAfterGesture = std::exchange (app.getCommands().afterGestureEnds, [this]
+    {
+        flushFrameRefresh();
+
+        if (previousAfterGesture)
+            previousAfterGesture();   // a tela de fora (captureOffscreen) passa a vez para a de dentro
+    });
     refreshAll();
 
     // a placa de som é ouvida o tempo todo, não só com a janela de Áudio e MIDI aberta (ui-atualizacao, 10/11)
@@ -409,6 +416,8 @@ MainComponent::MainComponent (AppController& a)
 MainComponent::~MainComponent()
 {
     stopTimer();
+    frameRefresh.stopTimer();
+    app.getCommands().afterGestureEnds = std::move (previousAfterGesture);   // antes dos membros: um gesto que fecha ao destruir um deles não volta aqui
     app.getEngine().getDeviceManager().deviceManager.removeChangeListener (this);
     app.getModel().removeListener (this);
     releaseTypedNotes();
@@ -436,7 +445,52 @@ void MainComponent::projectChanged (const ProjectModel& model)
 
 void MainComponent::projectChangedMasked (const ProjectModel&, change::Mask what)
 {
-    refreshAll (what);
+    // Fora do gesto, como sempre foi: as telas na hora, inclusive dentro de uma tela que se refaz (as telas contam com
+    // essa chamada aninhada; adiada para um timer, uma tela que muda o projeto ao se refazer se refazia sem parar).
+    if (! app.getCommands().isInGesture())
+    {
+        frameRefresh.stopTimer();
+        const auto pending = std::exchange (frameMask, change::Mask (0));
+        refreshAll (pending == 0 ? what : (change::normalised (what) | pending));
+        updateBeatNotice();
+        return;
+    }
+
+    frameMask |= change::normalised (what);
+
+    // Num gesto (arrastar nota, bloco, fader, knob) cada passo do mouse é um comando: no máximo uma atualização das telas
+    // por quadro (60 Hz). O primeiro passo atualiza na hora; os seguintes esperam o resto do quadro.
+    {
+        const auto wait = lastFrameRefresh + 16.0 - juce::Time::getMillisecondCounterHiRes();
+
+        if (wait > 0.0)
+        {
+            if (! frameRefresh.isTimerRunning())
+                frameRefresh.startTimer (juce::jmax (1, juce::roundToInt (wait)));
+
+            return;
+        }
+    }
+
+    flushFrameRefresh();
+}
+
+void MainComponent::flushFrameRefresh()
+{
+    frameRefresh.stopTimer();
+
+    if (frameMask == 0)
+        return;
+
+    if (refreshingFrame)   // uma tela que, ao se refazer, fecha um gesto (o fader destruído no meio do arraste): fica para o timer
+    {
+        frameRefresh.startTimer (1);
+        return;
+    }
+
+    const juce::ScopedValueSetter<bool> busy (refreshingFrame, true);
+    lastFrameRefresh = juce::Time::getMillisecondCounterHiRes();
+    refreshAll (std::exchange (frameMask, change::Mask (0)));
     updateBeatNotice();
 }
 

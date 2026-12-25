@@ -425,6 +425,10 @@ public:
         (arrastar nota, bloco, outro knob) fecha antes a volta aberta, para não entrar no passo dela. */
     std::function<void()> beforeGestureBegins;
 
+    /** (24/12, fluido-arrasto) Chamado quando o endGesture fecha o gesto de fora (profundidade 0), depois das fotos.
+        No gesto as telas se atualizam no máximo uma vez por quadro; aqui o MainComponent põe em dia o que ficou. */
+    std::function<void()> afterGestureEnds;
+
     /** Há um gesto aberto (arrasto de fader, de nota...)? A ponte da IA espera ele acabar. */
     bool isInGesture() const noexcept   { return gestureDepth > 0; }
 

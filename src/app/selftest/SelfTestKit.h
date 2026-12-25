@@ -96,6 +96,7 @@ void runStretchSelfTest (SelfTestContext&);       // esticar o áudio no tempo: 
 void runVoiceSelfTest (SelfTestContext&);         // gravar voz para MCs: agulha, contagem, PAT e SONG (Gravação de voz)
 void runSlicingSelfTest (SelfTestContext&);       // 808 do kit, laço, fatiador e kits (Fatiar e 808)
 void runProducerSelfTest (SelfTestContext&);      // caça de bugs do produtor: exportar MP3/FLAC/OGG, fechar no meio, destinos, samples (Recomendações)
+void runDragPathSelfTest (SelfTestContext&);      // fluidez do arrasto: passo de fader, pan, bloco e nota em 64 canais e 2000 blocos, motor igual ao sync completo (fluido-arrasto)
 void runFluiditySelfTest (SelfTestContext&);     // fluidez: paint das telas, comandos, toJson, abrir e salvar num projeto grande (Fluidez)
 void runBeatKeySelfTest (SelfTestContext&);       // tom do beat e as dicas do 808 no piano roll (Tom do beat)
 void runLibrarySelfTest (SelfTestContext&);       // tela Projetos: biblioteca, prévia em FLAC e deck (Projetos)
@@ -297,6 +298,8 @@ void runMixerVolumeShownSelfTest (SelfTestContext&);  // subir o volume aparece 
 void runMeterTunerSelfTest (SelfTestContext&);  // afinador no Medidor (leva 47, pesquisa FL/Ableton)
 void runAutomationCaptureSelfTest (SelfTestContext&);   // capturar automação sem o AUTO (leva 48, pesquisa FL/Ableton)
 void runThreadStopSelfTest (SelfTestContext&);           // parar threads sem matar: o loader lock (leva 50b)
+void runDragSoundSelfTest (SelfTestContext&);            // arrastos longos com o remendo do motor: o som igual ao montado do zero (25/12)
+void runTrackOrderSelfTest (SelfTestContext&);           // trilha já na ordem do Tracktion: SONG com muitos blocos (24/12)
 void runInsertABSelfTest (SelfTestContext&);            // A/B de ajustes do efeito (leva 51, pesquisa FL/Ableton)
 void runSettingsProjectsDiskSelfTest (SelfTestContext&);   // F10 e Projetos sem disco na thread da tela (fluidez N11 e N12)
 void runPluginWindowSaveSelfTest (SelfTestContext&);  // fluido-janela (24/12): ajuste na janela aberta durante o salvar

@@ -219,7 +219,10 @@ struct AppController::DeferredSync : juce::Timer
             owner.syncProjector();
 
         if (! owner.registry.isInGesture())
+        {
+            owner.finishGestureSync();
             stopTimer();
+        }
     }
 
     AppController& owner;
@@ -697,13 +700,121 @@ void AppController::projectChanged (const ProjectModel&)
     syncProjector();
 }
 
+CommandResult AppController::run (const juce::String& id, const juce::var& params)
+{
+    // Num gesto, os canais que o comando mexe (a nota, o passo, o bloco de padrão): o motor refaz só eles (24/12)
+    const auto channelsTouched = registry.isInGesture() ? channelsOfCommand (id, params) : std::nullopt;
+    const juce::ScopedValueSetter<const std::optional<std::set<juce::String>>*> scope (runningChannels, &channelsTouched);
+
+    // o bloco de padrão como era: o motor troca só o clipe dele em cada canal (2000 blocos, 24/12)
+    std::optional<PlaylistItem> before;
+
+    if (channelsTouched.has_value() && id == "playlist.updateItem")
+        if (const auto* item = model.get().findItem (params["item"].toString()))
+            before = *item;
+
+    const juce::ScopedValueSetter<bool> moving (runningMove, before.has_value());
+    auto result = registry.run (id, params);
+
+    if (before.has_value())
+    {
+        if (const auto* after = model.get().findItem (before->id); result.ok && after != nullptr)
+            syncMoves.push_back ({ *before, *after });
+        else
+            syncMovesOnly = false;
+    }
+
+    return result;
+}
+
+std::optional<std::set<juce::String>> AppController::channelsOfCommand (const juce::String& id, const juce::var& a) const
+{
+    const auto& p = model.get();
+
+    // a nota e o passo: só o canal do parâmetro (os comandos mexem em pat->notes[canal] e pat->steps[canal])
+    if (id == "pianoroll.updateNotes" || id == "pianoroll.addNotes" || id == "pianoroll.removeNotes" || id == "steps.set")
+    {
+        const auto channel = a["channel"].toString();
+
+        if (p.findChannel (channel) == nullptr)
+            return std::nullopt;
+
+        return std::set<juce::String> { channel };
+    }
+
+    // o bloco de padrão: os canais que tocam alguma coisa no padrão dele (nota, ou passo ligado); sem nada, o canal
+    // não ganha clipe desse bloco (Projector::midiFor pula o vazio).
+    // O bloco de áudio não: o crossfade automático alcança os vizinhos da raia.
+    if (id == "playlist.updateItem")
+    {
+        const auto* item = p.findItem (a["item"].toString());
+        const auto* pat = item != nullptr && item->kind == "pattern" ? p.findPattern (item->ref) : nullptr;
+
+        if (pat == nullptr)
+            return std::nullopt;
+
+        std::set<juce::String> out;
+
+        for (auto& [channel, list] : pat->notes)
+            if (! list.empty())
+                out.insert (channel);
+
+        for (auto& [channel, list] : pat->steps)
+            if (std::any_of (list.begin(), list.end(), [] (const Step& s) { return s.on; }))
+                out.insert (channel);
+
+        return out;
+    }
+
+    return std::nullopt;
+}
+
+void AppController::projectChangedMasked (const ProjectModel& m, change::Mask what)
+{
+    pendingSync |= change::normalised (what);
+
+    if (registry.isInGesture())
+    {
+        gestureSync |= change::normalised (what);
+
+        if (runningChannels != nullptr && runningChannels->has_value())
+            syncChannels.insert ((*runningChannels)->begin(), (*runningChannels)->end());
+        else
+            syncChannelsUnknown = true;
+
+        syncMovesOnly = syncMovesOnly && runningMove;
+    }
+
+    projectChanged (m);
+}
+
 void AppController::syncProjector()
 {
     syncPending = false;
-    projector->sync (model.get(), model.projectFolder(), std::exchange (pendingSync, change::Mask (0)));
+    // no meio do gesto, com os canais de todos os passos sabidos: só eles; fora do gesto (e no fim dele), tudo
+    const bool partial = registry.isInGesture() && ! syncChannelsUnknown && ! syncChannels.empty();
+    const auto only = std::exchange (syncChannels, {});
+    const auto moves = std::exchange (syncMoves, {});
+    const bool onlyMoves = std::exchange (syncMovesOnly, true) && ! moves.empty();
+    syncChannelsUnknown = false;
+    projector->sync (model.get(), model.projectFolder(), std::exchange (pendingSync, change::Mask (0)), partial ? &only : nullptr,
+                     partial && onlyMoves ? &moves : nullptr);
     applyTransportLoop();
     syncMonitoring();
     requestBeatKeys();
+}
+
+void AppController::finishGestureSync()
+{
+    // No gesto, o fader e o pan passam pelo atalho do motor (change::mixerLevels). Ao soltar, o sync de tudo o que o
+    // gesto mexeu sem o atalho (o mesmo de antes de 24/12): o motor termina igual ao de um sync do projeto.
+    const auto touched = std::exchange (gestureSync, change::Mask (0));
+
+    if (touched == 0)
+        return;
+
+    pendingSync |= touched == change::mixerLevels ? (touched | change::mixer) : touched;
+    syncProjector();
 }
 
 void AppController::syncMonitoring()

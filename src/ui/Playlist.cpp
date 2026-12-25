@@ -11,6 +11,7 @@
 #include <array>
 #include <limits>
 #include <tuple>
+#include <utility>
 
 namespace whynot
 {
@@ -217,11 +218,22 @@ void PlaylistGrid::refresh (const Project& p)
     else if (auto* pat = p.findPattern (brushRef))
         brushName = brushOnly != nullptr ? brushOnly->name + " · "_t + pat->name : pat->name;
 
-    previews.clear();
+    // o padrão que não mudou leva as imagens prontas: mudo, nome e cada passo de um arraste refaziam todas
+    const auto oldPreviews = std::exchange (previews, {});
     pictureBytes = 0;
+    auto addPreview = [&] (const juce::String& key, Preview made)
+    {
+        if (const auto it = oldPreviews.find (key); it != oldPreviews.end() && it->second.lengthTicks == made.lengthTicks && it->second.marks == made.marks)
+            made.pictures = it->second.pictures;
+
+        for (auto& [cut, picture] : made.pictures)
+            pictureBytes += picture.bytes();
+
+        previews[key] = std::move (made);
+    };
 
     for (auto& pat : p.patterns)
-        previews[pat.id] = buildPreview (p, pat);
+        addPreview (pat.id, buildPreview (p, pat));
 
     // miniaturas de onda dos canais de áudio (carregam em segundo plano); um bloco com arquivo próprio (o consolidado,
     // fatia 6) tem a dele, pela chave "f:" + o caminho
@@ -316,7 +328,7 @@ void PlaylistGrid::refresh (const Project& p)
                 b.stripe = theme::fromHex (only->colour);
 
                 if (const auto key = previewKeyOf (item); previews.count (key) == 0)
-                    previews[key] = buildPreview (p, *pat, item.channel);
+                    addPreview (key, buildPreview (p, *pat, item.channel));
             }
         }
 
@@ -2171,7 +2183,7 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                                       && pic.ink == colour::textDim && pic.seam == colour::shade;
                     const bool sharp = same && std::abs (body.getWidth() - pic.size.x) < 0.05f;
                     const bool stretches = same && stretch > 0.5f && stretch < 2.0f;
-                    bool usable = sharp || (gliding && stretches);
+                    bool usable = sharp || ((gliding || b.slideW != 0.0f) && stretches);   // no meio do zoom ou do bloco mudando de tamanho
 
                     if (! usable && picturesLeft > 0)
                     {
@@ -2195,7 +2207,7 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                     else if (! usable)
                     {
                         picturesPending = true;
-                        usable = stretches;   // a de antes, esticada, até chegar a vez dela
+                        usable = stretches && pictureBytes <= pictureLimit;   // a de antes, esticada, até chegar a vez dela; acima do teto não chega
                     }
 
                     if (usable)
@@ -3121,7 +3133,10 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
     const auto pos = e.position;
     dragStart = pos;
     drag = Drag::none;
-    gliding = false;       // clicou: a vista para onde está, e o clique cai no que a pessoa vê
+
+    if (std::exchange (gliding, false))   // clicou: a vista para onde está, e o clique cai no que a pessoa vê
+        repaint();                        // as notas esticadas do zoom ficam nítidas
+
     dragWaiting = false;
     dragShown.clear();
 

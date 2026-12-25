@@ -57,7 +57,7 @@ public:
 
     /** Leva 53: a memória das imagens dos blocos iguais. */
     size_t getPictureBytes() const noexcept   { return pictureBytes; }
-    size_t pictureLimit = 64 * 1024 * 1024;   // passou disto, o quadro seguinte recomeça só com os blocos à vista
+    size_t pictureLimit = 64 * 1024 * 1024;   // na placa, e o JUCE guarda outro tanto na memória; passou disto, o quadro seguinte recomeça só com os blocos à vista
     int getPicturesMade() const noexcept      { return picturesMade; }
     int widestPicture = 4096;   // px da tela: mais largo que isto desenha nota por nota (0 = sempre, para o autoteste comparar)
 
@@ -181,7 +181,12 @@ private:
                       stretchEnd, stretchStart, fadeIn, fadeOut, gain, marker, zoomBox, curvePoint };
 
     /** Miniatura de um padrão: posição em ticks e faixa vertical (0..1) de cada nota ou passo. */
-    struct Mark { int start, length; float y, h; };
+    struct Mark
+    {
+        int start, length;
+        float y, h;
+        bool operator== (const Mark&) const = default;
+    };
     // o miolo de um bloco já desenhado, com o que obriga a refazer: tamanho, escala do monitor e cores do tema
     struct Picture
     {

@@ -41,6 +41,17 @@ namespace
         c.mouseWheelMove (mouseAt (c, p, p, mods), w);
     }
 
+    /** Anota se a grade mandou repintar, sem janela. */
+    struct RepaintAsked final : juce::CachedComponentImage
+    {
+        explicit RepaintAsked (bool& a) : asked (a) {}
+        void paint (juce::Graphics&) override                    {}
+        bool invalidateAll() override                            { return asked = true; }
+        bool invalidate (const juce::Rectangle<int>&) override   { return asked = true; }
+        void releaseResources() override                         {}
+        bool& asked;
+    };
+
     /** 40 raias, 800 blocos (760 de padrão, 40 de áudio), 8 padrões com 6 canais tocando. */
     Project manyLanes (const Project& base, const juce::File& tone)
     {
@@ -401,28 +412,93 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         wheel (cut, 1.0f, ctrl);
         const int zoomLast = frames (120), zoomed = cut.getPicturesMade() - built;
         int themeLast = 0;
+        auto unlike = [] (const juce::Image& one, const juce::Image& other)   // pixels diferentes
         {
-            const juce::ScopedValueSetter<juce::Colour> otherTheme (theme::colour::textDim, juce::Colours::red);
-            frames (1);
-            const auto firstFrame = screen.createCopy();
-            themeLast = frames (60);
-            const auto lastFrame = screen.createCopy();
-            const juce::Image::BitmapData x (firstFrame, juce::Image::BitmapData::readOnly), y (lastFrame, juce::Image::BitmapData::readOnly);
-            int blinked = 0;
+            const juce::Image::BitmapData x (one, juce::Image::BitmapData::readOnly), y (other, juce::Image::BitmapData::readOnly);
+            int count = 0;
 
             for (int row = 0; row < x.height; ++row)
                 for (int col = 0; col < x.width; ++col)
                 {
                     const auto u = x.getPixelColour (col, row), v = y.getPixelColour (col, row);
-                    blinked += std::abs ((int) u.getRed() - (int) v.getRed()) > 3 || std::abs ((int) u.getGreen() - (int) v.getGreen()) > 3 ? 1 : 0;
+                    count += std::abs ((int) u.getRed() - (int) v.getRed()) > 3 || std::abs ((int) u.getGreen() - (int) v.getGreen()) > 3 ? 1 : 0;
                 }
 
+            return count;
+        };
+        {
+            const juce::ScopedValueSetter<juce::Colour> otherTheme (theme::colour::textDim, juce::Colours::red);
+            frames (1);
+            const auto firstFrame = screen.createCopy();
+            themeLast = frames (60);
+            const int blinked = unlike (firstFrame, screen.createCopy());
             rep.check (blinked == 0, "trocar o tema não pisca: o primeiro quadro já é igual ao último ("_t + juce::String (blinked) + " pixels diferentes)");
         }
         const int themed = cut.getPicturesMade() - built - zoomed;
         rep.check (built > 200 && zoomed > 200 && themed > 200 && most <= 8 && openLast == 0 && zoomLast == 0 && themeLast == 0,
                    "cada bloco com a sua imagem: abrir refaz "_t + juce::String (built) + ", um zoom "_t + juce::String (zoomed) + ", o tema "_t
                        + juce::String (themed) + ", no máximo "_t + juce::String (most) + " por quadro (limite 8), e depois nenhuma"_t);
+
+        // mudar o projeto só refaz as imagens do padrão que mudou
+        frames (60);
+        int had = cut.getPicturesMade();
+        allDifferent.playlistItems.front().muted = ! allDifferent.playlistItems.front().muted;
+        cut.refresh (allDifferent);
+        frames (60);
+        const int muted = cut.getPicturesMade() - had;
+        had = cut.getPicturesMade();
+        auto& edited = allDifferent.patterns.front();
+        edited.notes.begin()->second.front().length *= 2;
+        cut.refresh (allDifferent);
+        frames (60);
+        const int noted = cut.getPicturesMade() - had;
+        const auto users = std::count_if (allDifferent.playlistItems.begin(), allDifferent.playlistItems.end(), [&] (auto& i) { return i.ref == edited.id; });
+        rep.check (muted == 0 && noted > 0 && noted <= users, "mudar o mudo de um bloco refaz "_t + juce::String (muted) + " imagens; mudar uma nota, "_t
+                                                                  + juce::String (noted) + " (blocos do padrão: "_t + juce::String ((int) users) + ")");
+
+        // como na janela: só pinta quando a grade pede. No fim, a tela tem de ser a das notas desenhadas uma a uma
+        bool asked = false;
+        cut.setVisible (true);
+        cut.setCachedComponentImage (new RepaintAsked (asked));
+        auto live = [&] (int count)
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                cut.animate (frame60);
+
+                if (std::exchange (asked, false))
+                {
+                    juce::Graphics g (screen);
+                    cut.paintEntireComponent (g, true);
+                }
+            }
+        };
+        auto blurred = [&]   // pixels diferentes entre o que está na tela e as notas uma a uma
+        {
+            const auto shown = screen.createCopy();
+            const juce::ScopedValueSetter<int> noPictures (cut.widestPicture, 0);
+            {
+                juce::Graphics g (screen);
+                cut.paintEntireComponent (g, true);
+            }
+            return unlike (shown, screen);
+        };
+        wheel (cut, -1.0f, ctrl);
+        live (4);
+        const juce::Point<float> ruler { 400.0f, 10.0f };
+        cut.mouseDown (mouseAt (cut, ruler, ruler, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier)));
+        live (60);
+        const int clicked = blurred();
+        rep.check (clicked == 0, "clicar na régua no meio do zoom não deixa nota borrada ("_t + juce::String (clicked) + " pixels diferentes)");
+        app.run ("transport.setPosition", juce::JSON::parse (R"({"at":0})"));
+
+        frames (60);
+        cut.pictureLimit = cut.getPictureBytes() + 1;   // estoura ao refazer as primeiras, maiores
+        wheel (cut, 1.0f, ctrl);
+        live (120);
+        const int overLimit = blurred();
+        rep.check (overLimit == 0, "o teto de memória estourando no meio não deixa bloco esticado para trás ("_t + juce::String (overLimit) + " pixels diferentes)");
+        cut.setCachedComponentImage (nullptr);
         cut.setLookAndFeel (nullptr);
         paint (all);
     }
@@ -624,6 +700,36 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
     app.run ("edit.undo");
     const auto* undone = model.get().findItem (id);
     rep.check (undone != nullptr && undone->start == 0 && undone->track == model.get().playlistTracks[0].id, "e um Ctrl+Z desfaz o gesto inteiro"_t);
+
+    // ---- encurtar um bloco: a imagem estica no caminho, em vez de uma nova por quadro
+    {
+        const float barNow = (float) ticksPerBar4 * grid.getPxPerTick();
+        const juce::Point<float> edge { 150.0f + (float) length * grid.getPxPerTick() - 2.0f, 68.0f }, shorter = edge.translated (barNow * -0.25f, 0.0f);
+
+        for (int i = 0; i < 40; ++i)
+        {
+            grid.animate (frame60);
+            paint (all);
+        }
+
+        const int had = grid.getPicturesMade();
+        grid.mouseDown (mouseAt (grid, edge, edge, left));
+        grid.mouseDrag (mouseAt (grid, shorter, edge, left));
+
+        for (int i = 0; i < 60; ++i)
+        {
+            grid.animate (frame60);
+            paint (all);
+        }
+
+        const int made = grid.getPicturesMade() - had;
+        grid.mouseUp (mouseAt (grid, shorter, edge, left));
+        const auto* cutShort = model.get().findItem (id);
+        rep.check (cutShort != nullptr && cutShort->length < length && made > 0 && made <= 3,
+                   "encurtar um bloco refaz "_t + juce::String (made) + " imagens em 60 quadros (limite 3)"_t);
+        app.run ("edit.undo");
+    }
+
     model.removeListener (&changes);
 
     host.setLookAndFeel (nullptr);

@@ -225,6 +225,7 @@ void runMaratonaSelfTest (SelfTestContext&, double minutes);   // sessão longa 
 void runPluginWindowSaveSelfTest (SelfTestContext&);  // fluido-janela (24/12): ajuste na janela aberta durante o salvar
 void runBackgroundSaveSelfTest (SelfTestContext&);  // fluido-salvar (23/12): Ctrl+S e autosave fora da tela
 void runNanGuardTrackSelfTest (SelfTestContext&); // VST3 que devolve NaN e infinito numa trilha (25/12, guarda-nan)
+void runLatencyAlignSelfTest (SelfTestContext&);   // medida: cada trilha no tempo da nota com latência no grafo (25/12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

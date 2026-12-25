@@ -342,6 +342,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder, int
         TIMED (BackgroundSave),
         AREA (NanGuardTrack),
         TIMED (Startup),
+        AREA (LatencyAlign),
         AREA (InvalidFiles),
     };
 #undef AREA

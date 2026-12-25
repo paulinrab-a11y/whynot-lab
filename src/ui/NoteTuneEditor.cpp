@@ -799,7 +799,10 @@ void NoteTuneEditor::paint (juce::Graphics& g)
         g.drawImageAt (set[2], r.getX(), r.getBottom() - cr);
         g.drawImageAt (set[3], r.getRight() - cr, r.getBottom() - cr);
     };
-    const auto rounded = [cr] (juce::Rectangle<int> r) { return r.getWidth() > 2 * cr && r.getHeight() > 2 * cr; };
+    // shortcut: canto redondo só a 100%; a 125/150% a borda da imagem do canto e a das peças caem em meio pixel e a
+    // emenda aparece (linha escura em L). Para ter lá também: pintar as peças e os cantos alinhados ao pixel físico
+    const bool exactPixels = std::abs (g.getInternalContext().getPhysicalPixelScaleFactor() - 1.0f) <= 1.0e-3f;
+    const auto rounded = [cr, exactPixels] (juce::Rectangle<int> r) { return exactPixels && r.getWidth() > 2 * cr && r.getHeight() > 2 * cr; };
 
     // a nota: o miolo na cor de dentro (transparente: só o contorno) e a borda de 1 px na cor de fora
     const auto drawNote = [&g, &fillPieces, &putCorners, &cornersFor, &rounded, cr] (juce::Rectangle<int> r, juce::Colour fill, juce::Colour edge)

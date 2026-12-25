@@ -353,6 +353,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder, int
 #undef TIMED
 
     const int total = (int) std::size (areas);
+    if (rep.failures == 0) { runPlaylistGlideSelfTest (ctx); return rep.failures; }   // MEDIDA: só esta área
     const auto chosen = areasOfPart (areas, total, part, parts);
 
     if (parts <= 1)

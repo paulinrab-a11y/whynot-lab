@@ -591,6 +591,7 @@ set(WHYNOT_SOURCES
     src/ui/NoteTuneEditor.cpp
     src/ui/PianoRoll.cpp
     src/ui/Playlist.cpp
+    src/ui/PlaylistAntes.cpp
     src/ui/PluginBrowser.cpp
     src/ui/PluginWindow.cpp
     src/ui/SampleBrowser.cpp

@@ -12,6 +12,7 @@
 #include "../../model/WnlFormat.h"
 #include "../../ui/Icons.h"
 #include "../../ui/Playlist.h"
+#include "../../ui/PlaylistAntes.h"
 #include "../../ui/Theme.h"
 
 namespace whynot::selftest
@@ -32,7 +33,8 @@ namespace
                  &c, &c, now, down, now, 1, p != down };
     }
 
-    void wheel (PlaylistGrid& c, float notches, juce::ModifierKeys mods)
+    template <typename Grid>
+    void wheel (Grid& c, float notches, juce::ModifierKeys mods)
     {
         juce::MouseWheelDetails w;
         w.deltaX = 0.0f;
@@ -156,6 +158,103 @@ namespace
 
         return best;
     }
+
+    /** MEDIDA: a playlist de antes da #236, a de hoje e a de hoje sem as imagens, alternadas no mesmo processo, em 1x e 2x. */
+    void compareWithBefore (SelfTestContext& ctx, juce::Component& host, PlaylistGrid& now)
+    {
+        auto& rep = ctx.rep;
+        antes236::PlaylistGrid before (ctx.app);
+        host.addAndMakeVisible (before);
+        before.setBounds (host.getLocalBounds());
+        before.refresh (ctx.model.get());
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+        const double perMs = measureCyclesPerMs();
+        auto noNotes = ctx.model.get();
+        for (auto& p : noNotes.patterns) { p.notes.clear(); p.steps.clear(); }
+        const juce::ModifierKeys none, ctrl (juce::ModifierKeys::commandModifier);
+
+        for (const float scale : { 1.0f, 2.0f })
+        {
+            const juce::Image screen (juce::Image::ARGB, juce::roundToInt (1920 * scale), juce::roundToInt (1080 * scale), true, juce::NativeImageType());
+            // [versão][gesto]: 0 antes, 1 hoje, 2 hoje sem imagem; 0 parada, 1 na vertical, 2 zoom, 3 agulha, 4 parada sem nota nenhuma
+            std::vector<double> t[3][5];
+
+            auto run = [&] (auto& grid, int version, int gesture)
+            {
+                const juce::ScopedValueSetter<int> limit (now.widestPicture, version == 2 ? 0 : now.widestPicture);
+                auto paint = [&] (juce::Rectangle<int> dirty)
+                {
+                    juce::Graphics g (screen);
+                    g.addTransform (juce::AffineTransform::scale (scale));
+                    g.reduceClipRegion (dirty);
+                    grid.paintEntireComponent (g, true);
+                };
+                auto step = [&] { if constexpr (requires { grid.animate (frame60); }) grid.animate (frame60); };
+                const auto all = grid.getLocalBounds();
+                grid.refresh (gesture == 4 ? noNotes : ctx.model.get());
+
+                for (int i = 0; i < 70; ++i) { step(); if (i % 2 == 0 && i > 0) paint (all); }   // imagens prontas
+
+                for (int i = 0; i < 48; ++i)
+                {
+                    const auto c0 = threadCycles();
+                    if ((gesture == 1 || gesture == 2) && i % 6 == 0)
+                        wheel (grid, (i < 24) == (gesture == 2) ? 1.0f : -1.0f, gesture == 2 ? ctrl : none);
+                    step();
+                    paint (gesture == 3 ? juce::Rectangle<int> (600 + 7 * i, 0, 5, all.getHeight()) : all);
+                    t[version][gesture].push_back ((threadCycles() - c0) / perMs);
+                }
+            };
+
+            for (int round = 0; round < 4; ++round)
+                for (int gesture = 0; gesture < 5; ++gesture)
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        const int version = round % 2 == 0 ? k : 2 - k;
+                        if (version == 0) run (before, 0, gesture); else run (now, version, gesture);
+                    }
+
+            const char* gestures[] = { "parada", "vertical", "zoom", "agulha", "sem nota" };
+            const char* versions[] = { "antes da #236", "hoje", "hoje sem imagem" };
+
+            for (int gesture = 0; gesture < 5; ++gesture)
+            {
+                juce::String line = "MEDIDA "_t + juce::String (scale, 0) + "x, " + gestures[gesture] + " (menor/mediana/p90/maior):";
+
+                for (int version = 0; version < 3; ++version)
+                {
+                    auto& v = t[version][gesture];
+                    std::sort (v.begin(), v.end());
+                    line << "  " << versions[version] << " " << ms (v.front()) << " / " << ms (v[v.size() / 2]) << " / " << ms (v[v.size() * 9 / 10]) << " / " << ms (v.back()) << ";";
+                }
+
+                rep.check (true, line);
+            }
+
+            // as peças soltas: 340 blocos de 96 notas, por retângulo, por lista e por imagem
+            juce::Image notes (juce::Image::ARGB, juce::roundToInt (90 * scale), juce::roundToInt (28 * scale), true, juce::NativeImageType());
+            auto rects = [&] (auto&& add) { for (int i = 0; i < 96; ++i) add (juce::Rectangle<float> ((float) (i % 16) * 5.5f, (float) (i / 16) * 4.5f, 2.5f, 1.5f)); };
+            { juce::Graphics g (notes); g.addTransform (juce::AffineTransform::scale (scale)); g.setColour (theme::colour::textDim); rects ([&] (auto r) { g.fillRect (r); }); }
+            auto each = [&] (auto&& draw)
+            {
+                return ms (costOf (24, perMs, [&] (int)
+                {
+                    juce::Graphics g (screen);
+                    g.addTransform (juce::AffineTransform::scale (scale));
+                    g.setColour (theme::colour::textDim.withAlpha (0.85f));
+                    for (int i = 0; i < 340; ++i)
+                        draw (g, juce::Point<float> (150.0f + (float) (i % 18) * 96.0f, 48.0f + (float) (i / 18) * 54.0f));
+                }).median);
+            };
+            const auto single = each ([&] (juce::Graphics& g, juce::Point<float> o) { rects ([&] (auto r) { g.fillRect (r + o); }); });
+            const auto listed = each ([&] (juce::Graphics& g, juce::Point<float> o) { juce::RectangleList<float> l; rects ([&] (auto r) { l.addWithoutMerging (r + o); }); g.fillRectList (l); });
+            const auto pictures = each ([&] (juce::Graphics& g, juce::Point<float> o) { g.setOpacity (1.0f); g.drawImageTransformed (notes, juce::AffineTransform::scale (1.0f / scale).translated (o)); });
+            rep.check (true, "MEDIDA "_t + juce::String (scale, 0) + "x, peças soltas (mediana): 32.640 retângulos "_t + single + "; 340 listas "_t + listed + "; 340 imagens "_t + pictures);
+        }
+
+        rep.check (false, "MEDIDA: falha de propósito, para o log mostrar a seção inteira"_t);
+        host.removeChildComponent (&before);
+    }
 }
 
 void runPlaylistGlideSelfTest (SelfTestContext& ctx)
@@ -198,6 +297,13 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
     grid.setBounds (host.getLocalBounds());
     grid.refresh (model.get());
     juce::MessageManager::getInstance()->runDispatchLoopUntil (300);   // as miniaturas de onda
+
+    if (opened.ok)
+    {
+        compareWithBefore (ctx, host, grid);
+        host.setLookAndFeel (nullptr);
+        return;
+    }
 
     const juce::Image screen (juce::Image::ARGB, 1920, 1080, true, juce::NativeImageType());
     auto paint = [&] (juce::Rectangle<int> dirty)

@@ -1450,14 +1450,21 @@ namespace
             // a 125% não pode haver emenda dentro da nota: a linha de cima, do canto direito até o meio, é toda da mesma cor
             {
                 const auto shot = editor.createComponentSnapshot (editor.getLocalBounds(), true, 1.25f);
-                const int right = juce::roundToInt (b.getRight()), row = juce::roundToInt ((float) (y + 3) * 1.25f);
+                auto wide = b;   // a mais larga à vista: a do meio pode ser curta
+
+                for (int i = 0; i < count; ++i)
+                    if (const auto c = editor.noteBounds (i); c.getWidth() > wide.getWidth() && editor.getLocalBounds().toFloat().contains (c))
+                        wide = c;
+
+                const int right = juce::roundToInt (wide.getRight()), row = juce::roundToInt ((wide.getY() + 3.0f) * 1.25f);
                 const auto ref = shot.getPixelAt (juce::roundToInt ((float) (right - 20) * 1.25f), row);
                 int odd = 0;
 
                 for (int px = juce::roundToInt ((float) (right - 20) * 1.25f); px <= juce::roundToInt ((float) (right - 3) * 1.25f); ++px)
                     odd += near (shot.getPixelAt (px, row), ref) ? 0 : 1;
 
-                rep.check (b.getWidth() > 30.0f && odd == 0, "as notas grandes a 125% sem emenda no canto: "_t + juce::String (odd) + " pixels fora da cor da nota");
+                rep.check (wide.getWidth() > 30.0f && wide.getHeight() > 12.0f && odd == 0, "as notas grandes a 125% sem emenda no canto: "_t + juce::String (odd)
+                                                                                    + " pixels fora da cor da nota (nota de " + juce::String (wide.getWidth(), 0) + " px)");
             }
         }
         auto mouseAt = [&editor] (juce::Point<float> p, int mods = 0)

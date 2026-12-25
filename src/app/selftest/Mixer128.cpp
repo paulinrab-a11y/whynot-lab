@@ -8,13 +8,23 @@
 #include "CpuClock.h"
 #include "TimingKit.h"
 #include "../../engine/Exporter.h"
+#include "../../engine/SynthState.h"
 #include "../../model/ProjectChange.h"
 #include "../../model/WnlFormat.h"
+#include "../../synth/Synth.h"
 #include "../../ui/MixerView.h"
 #include "../../ui/Theme.h"
 
 #include <algorithm>
+#include <functional>
+#include <memory>
 #include <vector>
+
+#if JUCE_MAC
+ #include <mach/mach.h>
+ #include <mach/thread_policy.h>
+ #include <pthread.h>
+#endif
 
 namespace whynot::selftest
 {
@@ -28,6 +38,30 @@ namespace
     {
         std::sort (v.begin(), v.end());
         return v.empty() ? 0.0 : v[v.size() / 2];
+    }
+
+    // No Mac, a thread está na política de tempo real (THREAD_TIME_CONSTRAINT_POLICY)? Fora do Mac: não.
+    bool threadIsRealtime()
+    {
+       #if JUCE_MAC
+        thread_time_constraint_policy_data_t policy {};
+        mach_msg_type_number_t size = THREAD_TIME_CONSTRAINT_POLICY_COUNT;
+        boolean_t isDefault = true;
+        return thread_policy_get (pthread_mach_thread_np (pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
+                                  (thread_policy_t) &policy, &size, &isDefault) == KERN_SUCCESS && ! isDefault;
+       #else
+        return false;
+       #endif
+    }
+
+    // Volta a thread para a política normal (no Mac); fora dele não faz nada.
+    void makeThreadNormal()
+    {
+       #if JUCE_MAC
+        thread_standard_policy_data_t policy {};
+        thread_policy_set (pthread_mach_thread_np (pthread_self()), THREAD_STANDARD_POLICY, (thread_policy_t) &policy,
+                           THREAD_STANDARD_POLICY_COUNT);
+       #endif
     }
 }
 
@@ -172,28 +206,30 @@ void runMixer128SelfTest (SelfTestContext& ctx)
     // (CPU bem acima da parede = threads girando à espera; as duas juntas e altas = trabalho de verdade). A carga de
     // cada uma é a menor das duas sobre o áudio, como antes; o limite vale para a mediana das 5.
     {
-        std::vector<double> loads;
-        bool allRendered = true;
-        double audioMs = 0.0;
+        struct Take { bool ok = false; double wall = 0.0, cpu = 0.0, prepareMs = 0.0, others = 0.0, audioMs = 0.0; bool realtime = false; };
 
-        for (int take = 1; take <= 5; ++take)
+        // um render do padrão; tweak roda entre montar e tocar (a thread que toca, a estratégia das threads)
+        auto renderTake = [&] (const juce::File& wav, const std::function<void()>& tweak)
         {
-            const auto wav = ctx.work.getNonexistentChildFile ("mixer128", ".wav", false);
+            Take t;
             juce::Result error = juce::Result::ok();
             const auto prepareStart = nowMs();
             auto job = RenderJob::prepare (app.getEngine(), app.getSampleCache(), model.get(), model.projectFolder(), false, 1, wav,
                                            &app.getPluginCatalog(), { 48000.0, 32 }, error);
-            const double prepareMs = nowMs() - prepareStart;
+            t.prepareMs = nowMs() - prepareStart;
 
+            if (tweak)
+                tweak();
+
+            t.realtime = threadIsRealtime();
             const auto start = nowMs();
             const auto cpu0 = processCpuMs();
             const auto m0 = machineBusyMs();
             const bool rendered = job != nullptr && job->run().wasOk();
-            const double wall = nowMs() - start, cpu = processCpuMs() - cpu0;
-            const double others = std::max (0.0, (machineBusyMs() - m0 - cpu) / std::max (1.0, wall * juce::SystemStats::getNumCpus()));
+            t.wall = nowMs() - start;
+            t.cpu = processCpuMs() - cpu0;
+            t.others = std::max (0.0, (machineBusyMs() - m0 - t.cpu) / std::max (1.0, t.wall * juce::SystemStats::getNumCpus()));
             job = nullptr;   // o grafo sai e o arquivo fecha antes de reler
-
-            audioMs = 0.0;
 
             if (rendered)
             {
@@ -201,21 +237,160 @@ void runMixer128SelfTest (SelfTestContext& ctx)
 
                 if (std::unique_ptr<juce::AudioFormatReader> reader (format.createReaderFor (wav.createInputStream().release(), true));
                     reader != nullptr && reader->sampleRate > 0.0)
-                    audioMs = 1000.0 * (double) reader->lengthInSamples / reader->sampleRate;
+                    t.audioMs = 1000.0 * (double) reader->lengthInSamples / reader->sampleRate;
             }
 
-            wav.deleteFile();
-            allRendered = allRendered && audioMs > 0.0;
-            const auto share = [&] (double v) { return juce::String (audioMs > 0.0 ? 100.0 * v / audioMs : 0.0, 1) + "%"; };
-            loads.push_back (audioMs > 0.0 ? std::min (wall, cpu) / audioMs : 1.0);
-            rep.lines.add ("  render "_t + juce::String (take) + " de 5: parede " + ms (wall) + " (" + share (wall) + "), CPU do processo "
-                           + ms (cpu) + " (" + share (cpu) + "); montar o Edit " + ms (prepareMs) + "; outros processos "
-                           + juce::String (juce::roundToInt (100.0 * others)) + "% da máquina");
+            t.ok = t.audioMs > 0.0;
+            return t;
+        };
+
+        auto share = [] (double v, double audio) { return juce::String (audio > 0.0 ? 100.0 * v / audio : 0.0, 1) + "%"; };
+        auto describe = [&] (const Take& t)
+        {
+            return "parede "_t + ms (t.wall) + " (" + share (t.wall, t.audioMs) + "), CPU do processo " + ms (t.cpu) + " ("
+                   + share (t.cpu, t.audioMs) + "); montar o Edit " + ms (t.prepareMs) + "; outros processos "
+                   + juce::String (juce::roundToInt (100.0 * t.others)) + "% da máquina" + (t.realtime ? "; a thread que toca em tempo real" : "");
+        };
+
+        std::vector<double> loads;
+        bool allRendered = true;
+        double audioMs = 0.0;
+        const auto reference = ctx.work.getNonexistentChildFile ("mixer128-ref", ".wav", false);
+
+        for (int take = 1; take <= 5; ++take)
+        {
+            const auto wav = take == 1 ? reference : ctx.work.getNonexistentChildFile ("mixer128", ".wav", false);
+            const auto t = renderTake (wav, {});
+
+            if (take > 1)
+                wav.deleteFile();
+
+            audioMs = t.audioMs;
+            allRendered = allRendered && t.ok;
+            loads.push_back (t.ok ? std::min (t.wall, t.cpu) / t.audioMs : 1.0);
+            rep.lines.add ("  render "_t + juce::String (take) + " de 5: " + describe (t));
         }
 
         const double load = median (loads);
         rep.check (allRendered && load < 1.0, "render do padrão com 128 canais: "_t + juce::String (audioMs / 1000.0, 2) + " s de áudio, "
                                                   + juce::String (100.0 * load, 1) + "% de um núcleo na mediana das 5 (a menor entre a parede e a CPU)");
+
+        // (24/12, noite) Por etapa, para achar onde o Mac passa de 100%: no Windows o render dá ~54% com a CPU quase
+        // igual à parede (o trabalho cabe numa thread), e o DSP do Mac é mais rápido (40 trilhas: 28% contra 59%).
+        // - o synth sozinho: as 128 instâncias de synth::Synth numa thread, sem o grafo, em blocos de 512 como o render;
+        //   o resto do render (mixer, medidores, grafo e threads) é a diferença;
+        // - a thread que toca: no Mac o Tracktion passa para tempo real a thread que cria as threads do grafo (a que
+        //   monta o render, e aqui a mesma que toca), com 10,7 ms de computação por período: tocar 1,7 s seguidos não
+        //   cabe nisso. Mede o synth e o render com ela em tempo real e normal;
+        // - a estratégia das threads: variável de condição (dorme) em vez da padrão (gira, cede e só então dorme).
+        // Automação e resample não entram: o padrão não tem automação e o synth toca na taxa do render (48 kHz).
+        // Os WAVs de cada jeito são comparados amostra por amostra com o primeiro render: o som não pode mudar.
+        {
+            const auto& p = model.get();
+            const int total = juce::roundToInt (audioMs * 48.0);
+            const int step = juce::roundToInt (ticksToSeconds (240.0, p.bpm) * 48000.0);
+            std::vector<std::unique_ptr<synth::Synth>> synths;
+
+            for (auto& c : p.channels)
+                if (c.kind == "synth")
+                {
+                    synths.push_back (std::make_unique<synth::Synth>());
+                    synths.back()->prepare (48000.0, 512);
+                    synths.back()->setAll (synthstate::valuesFor (c, p.bpm));
+                }
+
+            // a mesma nota de cada canal (montados acima: o canal i toca no passo i % 16, a tecla 48 + i % 24)
+            auto synthAlone = [&]
+            {
+                for (auto& s : synths)
+                    s->reset();
+
+                std::vector<float> l (512), r (512);
+                const auto start = nowMs();
+                const auto cpu0 = processCpuMs();
+
+                for (int pos = 0; pos < total; pos += 512)
+                {
+                    const int n = std::min (512, total - pos);
+
+                    for (size_t i = 0; i < synths.size(); ++i)
+                    {
+                        const int on = (int) (i % 16) * step, off = on + step, key = 48 + (int) (i % 24);
+                        synth::Event events[2];
+                        int numEvents = 0;
+
+                        if (on >= pos && on < pos + n)   events[numEvents++] = { on - pos, synth::Event::Type::noteOn, key, 0.8f };
+                        if (off >= pos && off < pos + n) events[numEvents++] = { off - pos, synth::Event::Type::noteOff, key, 0.0f };
+
+                        synths[i]->process (l.data(), r.data(), n, events, numEvents);
+                    }
+                }
+
+                const double wall = nowMs() - start, cpu = processCpuMs() - cpu0;
+                return "parede "_t + ms (wall) + " (" + share (wall, audioMs) + "), CPU do processo " + ms (cpu) + " (" + share (cpu, audioMs) + ")"
+                       + (threadIsRealtime() ? ", em tempo real" : "");
+            };
+
+            rep.lines.add ("  por etapa: o synth sozinho (128 synth::Synth numa thread, sem o grafo): "_t + synthAlone());
+
+            if (threadIsRealtime())
+            {
+                makeThreadNormal();
+                rep.lines.add ("  por etapa: o synth sozinho com a thread normal: "_t + synthAlone());
+            }
+
+            synths.clear();   // a memória das 128 instâncias sai antes dos renders abaixo, que montam as deles
+
+            juce::AudioBuffer<float> ref;
+            auto readWav = [] (const juce::File& f, juce::AudioBuffer<float>& into)
+            {
+                juce::WavAudioFormat format;
+                std::unique_ptr<juce::AudioFormatReader> reader (format.createReaderFor (f.createInputStream().release(), true));
+
+                if (reader == nullptr || reader->lengthInSamples <= 0)
+                    return false;
+
+                into.setSize ((int) reader->numChannels, (int) reader->lengthInSamples);
+                return reader->read (&into, 0, (int) reader->lengthInSamples, 0, true, true);
+            };
+
+            bool same = readWav (reference, ref);
+            float worst = 0.0f;
+
+            auto variant = [&] (const char* name, const std::function<void()>& before, const std::function<void()>& tweak)
+            {
+                const auto wav = ctx.work.getNonexistentChildFile ("mixer128-var", ".wav", false);
+
+                if (before)
+                    before();
+
+                const auto t = renderTake (wav, tweak);
+                juce::AudioBuffer<float> got;
+                const bool read = t.ok && readWav (wav, got) && got.getNumChannels() == ref.getNumChannels() && got.getNumSamples() == ref.getNumSamples();
+
+                for (int c = 0; read && c < got.getNumChannels(); ++c)
+                    for (int i = 0; i < got.getNumSamples(); ++i)
+                        worst = std::max (worst, std::abs (got.getSample (c, i) - ref.getSample (c, i)));
+
+                same = same && read;
+                wav.deleteFile();
+                rep.lines.add ("  por etapa: render "_t + juce::String (juce::CharPointer_UTF8 (name)) + ": " + describe (t));
+            };
+
+            const int strategy = te::EditPlaybackContext::getThreadPoolStrategy();
+
+           #if JUCE_MAC
+            variant ("com a thread que toca normal", {}, [] { makeThreadNormal(); });
+           #endif
+            variant ("com as threads dormindo por variável de condição",
+                     [] { te::EditPlaybackContext::setThreadPoolStrategy ((int) tracktion::graph::ThreadPoolStrategy::conditionVariable); },
+                     [strategy] { te::EditPlaybackContext::setThreadPoolStrategy (strategy); });
+            te::EditPlaybackContext::setThreadPoolStrategy (strategy);
+            reference.deleteFile();
+
+            rep.check (same && worst == 0.0f, "o render das 128 trilhas sai igual amostra por amostra em todos os jeitos de tocar (diferença máxima "_t
+                                                  + juce::String (worst, 6) + ")");
+        }
     }
 
     app.run ("project.new");

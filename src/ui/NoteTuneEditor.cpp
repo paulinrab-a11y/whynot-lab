@@ -766,10 +766,11 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     // (drawImageAt com o pincel) recorta a região inteira a cada canto: mais caro ainda. Nas notas pequenas fica o corte
     const int cr = (int) metric::radiusSmall;
     using CornerSet = std::array<juce::Image, 4>;
-    const auto cornersFor = [cr] (juce::Colour c, bool ring) -> const CornerSet&
+    // cheio e contorno juntos num canto só: quatro imagens por nota em vez de oito
+    const auto cornersFor = [cr] (juce::Colour fill, juce::Colour edge) -> const CornerSet&
     {
-        static std::map<std::pair<juce::uint32, bool>, CornerSet> made;   // umas poucas cores do tema
-        auto& set = made[{ c.getARGB(), ring }];
+        static std::map<std::pair<juce::uint32, juce::uint32>, CornerSet> made;   // umas poucas cores do tema
+        auto& set = made[{ fill.getARGB(), edge.getARGB() }];
 
         if (set[0].isNull())
         {
@@ -777,13 +778,11 @@ void NoteTuneEditor::paint (juce::Graphics& g)
             juce::Image whole (juce::Image::ARGB, side, side, true, juce::SoftwareImageType());
             {
                 juce::Graphics w (whole);
-                w.setColour (c);
                 const juce::Rectangle<float> area (0.0f, 0.0f, (float) side, (float) side);
-
-                if (ring)
-                    w.drawRoundedRectangle (area.reduced (0.5f), metric::radiusSmall, 1.0f);
-                else
-                    w.fillRoundedRectangle (area, metric::radiusSmall);
+                w.setColour (fill);
+                w.fillRoundedRectangle (area, metric::radiusSmall);
+                w.setColour (edge);
+                w.drawRoundedRectangle (area.reduced (0.5f), metric::radiusSmall, 1.0f);
             }
             const juce::Rectangle<int> at[] = { { 0, 0, cr, cr }, { side - cr, 0, cr, cr }, { 0, side - cr, cr, cr }, { side - cr, side - cr, cr, cr } };
 
@@ -802,35 +801,30 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     };
     const auto rounded = [cr] (juce::Rectangle<int> r) { return r.getWidth() > 2 * cr && r.getHeight() > 2 * cr; };
 
-    const auto fillNote = [&g, &fillPieces, &putCorners, &cornersFor, &rounded, cr] (juce::Rectangle<int> r, juce::Colour c)
+    // a nota: o miolo na cor de dentro (transparente: só o contorno) e a borda de 1 px na cor de fora
+    const auto drawNote = [&g, &fillPieces, &putCorners, &cornersFor, &rounded, cr] (juce::Rectangle<int> r, juce::Colour fill, juce::Colour edge)
     {
-        g.setColour (c);
-
-        if (rounded (r))
+        if (r.getWidth() < 3 || r.getHeight() < 3)
         {
-            fillPieces ({ r.reduced (cr, 0), { r.getX(), r.getY() + cr, cr, r.getHeight() - 2 * cr },
-                          { r.getRight() - cr, r.getY() + cr, cr, r.getHeight() - 2 * cr } });
-            return putCorners (r, cornersFor (c, false));
+            g.setColour (edge);
+            return g.fillRect (r);
         }
 
-        if (r.getWidth() < 3 || r.getHeight() < 3)
-            return g.fillRect (r);
-
-        fillPieces ({ r.reduced (1, 0), { r.getX(), r.getY() + 1, 1, r.getHeight() - 2 }, { r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2 } });
-    };
-    const auto outlineNote = [&g, &fillPieces, &putCorners, &cornersFor, &rounded, cr] (juce::Rectangle<int> r, juce::Colour ink)
-    {
-        g.setColour (ink);
         const int k = rounded (r) ? cr : 1;
 
-        if (k == 1 && (r.getWidth() < 3 || r.getHeight() < 3))
-            return g.fillRect (r);
+        if (! fill.isTransparent())
+        {
+            g.setColour (fill);
+            fillPieces ({ r.reduced (k, 1), { r.getX() + 1, r.getY() + k, k - 1, r.getHeight() - 2 * k },
+                          { r.getRight() - k, r.getY() + k, k - 1, r.getHeight() - 2 * k } });
+        }
 
+        g.setColour (edge);
         fillPieces ({ { r.getX() + k, r.getY(), r.getWidth() - 2 * k, 1 }, { r.getX() + k, r.getBottom() - 1, r.getWidth() - 2 * k, 1 },
                       { r.getX(), r.getY() + k, 1, r.getHeight() - 2 * k }, { r.getRight() - 1, r.getY() + k, 1, r.getHeight() - 2 * k } });
 
         if (k != 1)
-            putCorners (r, cornersFor (ink, true));
+            putCorners (r, cornersFor (fill, edge));
     };
 
     // as bordas arredondadas, e a largura da diferença: notas coladas emendam sem fresta nem sobra em qualquer zoom
@@ -854,12 +848,12 @@ void NoteTuneEditor::paint (juce::Graphics& g)
         if (std::abs (n.targetMidi() - n.sourceMidi) > 0.02f)
         {
             const auto was = r.withY (yFor (n.sourceMidi) - r.getHeight() * 0.5f);
-            outlineNote (snap (was), colour::textFaint.withAlpha (0.6f));
+            drawNote (snap (was), juce::Colours::transparentBlack, colour::textFaint.withAlpha (0.6f));
         }
 
         const auto box = snap (r);
-        fillNote (box, isSelected ? colour::signal : n.edited() ? colour::signalTint.withAlpha (0.55f) : colour::raisedHigh);
-        outlineNote (box, isSelected ? colour::signal : n.edited() ? colour::signal : (i == hoverNote ? colour::textDim : colour::floatingEdge));
+        drawNote (box, isSelected ? colour::signal : n.edited() ? colour::signalTint.withAlpha (0.55f) : colour::raisedHigh,
+                  isSelected ? colour::signal : n.edited() ? colour::signal : (i == hoverNote ? colour::textDim : colour::floatingEdge));
 
     }
 

@@ -589,6 +589,7 @@ void AppController::forgetCapturedPluginBases()
 
 AppController::~AppController()
 {
+    ++openRequest;    // um abrir pela tela ainda na fila não troca o projeto no meio do fechar
     waitForSaves();   // o Ctrl+S de logo antes de fechar vai inteiro para o disco, e a volta roda com tudo vivo
     registry.beforeCommand = nullptr;
     registry.beforeGestureBegins = nullptr;
@@ -1155,6 +1156,7 @@ double AppController::secondsAt (int ticks) const
 //==============================================================================
 juce::Result AppController::newProject()
 {
+    ++openRequest;   // um abrir pela tela ainda na fila perde a vez para o novo
     if (! saveQueue->waitUntilIdle (switchProjectWaitMs))   // um Ctrl+S pendente termina no projeto dele, não no novo
         return juce::Result::fail (juce::String::fromUTF8 (stillSavingError));
 
@@ -1302,6 +1304,17 @@ namespace
 
         return found;
     }
+
+    /** O pesado do abrir (N5): ler o .wnl e procurar os samples sumidos. Só disco e o Project local, sem tocar no
+        app: roda na fila do disco (abrir pela tela) ou direto (project.open). */
+    void readProjectFile (const juce::File& file, const juce::File& kitFolder, Project& loaded, wnl::LoadReport& report,
+                          juce::Result& result)
+    {
+        result = wnl::load (file, loaded, &report);
+
+        if (result.wasOk())
+            relinkMissingSamples (loaded, file.getParentDirectory(), kitFolder);
+    }
 }
 
 //==============================================================================
@@ -1409,23 +1422,58 @@ juce::StringArray AppController::pluginsNotOpened() const
 
 juce::Result AppController::openProject (const juce::File& file)
 {
+    ++openRequest;   // um abrir pela tela ainda na fila perde a vez para este
+
     if (! saveQueue->waitUntilIdle (switchProjectWaitMs))   // um Ctrl+S pendente termina no projeto dele, não no que vai abrir
         return juce::Result::fail (juce::String::fromUTF8 (stillSavingError));
 
+    OpenedFile opened;
+    readProjectFile (file, getKitFolder(), opened.loaded, opened.report, opened.result);
+    return applyOpenedProject (file, opened);
+}
+
+void AppController::openProjectInBackground (const juce::File& file, std::function<void (const juce::Result&)> done)
+{
+    // o que o run ("project.open") faz antes do comando: a captura de automação e o gesto do MIDI fecham agora
+    if (registry.beforeCommand)
+        registry.beforeCommand ("project.open");
+
+    if (registry.beforeAnything)
+        registry.beforeAnything();
+
+    const auto request = ++openRequest;
+    auto opened = std::make_shared<OpenedFile>();
+
+    // a leitura e a caça de samples (o pesado, N5) na fila do disco; a troca volta para a tela, na ordem da fila
+    saveQueue->add ([file, kit = getKitFolder(), opened]
+                    {
+                        readProjectFile (file, kit, opened->loaded, opened->report, opened->result);
+                        return juce::Result::ok();
+                    },
+                    [this, file, opened, request, done] (const juce::Result&)
+                    {
+                        const auto result = request == openRequest
+                                              ? applyOpenedProject (file, *opened)
+                                              : juce::Result::fail (juce::String::fromUTF8 ("Outro projeto foi pedido antes deste terminar de abrir."));
+                        if (done)
+                            done (result);
+                    });
+}
+
+juce::Result AppController::applyOpenedProject (const juce::File& file, OpenedFile& opened)
+{
     stopAudition();
     cancelMidiLearn();   // o alvo era do projeto de antes
 
-    Project loaded;
-    wnl::LoadReport report;
-    const auto result = wnl::load (file, loaded, &report);
+    if (opened.result.failed())
+        return opened.result;
 
-    if (result.failed())
-        return result;
+    auto& loaded = opened.loaded;
+    const auto& report = opened.report;
 
     needleTicks = 0;
     patternStartTicks = 0;
     timeSelection = {};
-    relinkMissingSamples (loaded, file.getParentDirectory(), getKitFolder());
 
     stop();
     model.file = file;
@@ -3434,6 +3482,7 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
 
 juce::Result AppController::recoverProject (const Session::Recovery& r)
 {
+    ++openRequest;
     if (! saveQueue->waitUntilIdle (switchProjectWaitMs))
         return juce::Result::fail (juce::String::fromUTF8 (stillSavingError));
     cancelMidiLearn();

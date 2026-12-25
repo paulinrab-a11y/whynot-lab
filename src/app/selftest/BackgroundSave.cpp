@@ -262,6 +262,54 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
     }
 
     //--------------------------------------------------------------------------
+    rep.section ("Abrir fora da tela (N5)"_t);
+    {
+        const auto a = folder.getChildFile ("AbrirA.wnl");
+        const auto b = folder.getChildFile ("AbrirB.wnl");
+        app.run ("project.new");
+        const auto chA = model.get().channels.front().id;
+        setStep (chA, 1, true);
+        app.run ("project.save", args ({ { "path", a.getFullPathName() } }));
+        app.run ("project.new");
+        setStep (model.get().channels.front().id, 2, true);
+        app.run ("project.save", args ({ { "path", b.getFullPathName() } }));
+
+        bool called = false;
+        auto got = juce::Result::fail ("nada");
+        app.openProjectInBackground (a, [&] (const juce::Result& r) { got = r; called = true; });
+        rep.check (model.file == b && ! called, "abrir pela tela volta na hora; o projeto ainda é o de antes"_t);
+        app.waitForSaves();
+        rep.check (called && got.wasOk() && model.file == a && ! model.dirty && stepInFile (a, chA, 1),
+                   "terminada a leitura, o projeto aberto é o pedido, sem asterisco"_t);
+
+        auto first = juce::Result::ok(), second = juce::Result::fail ("nada");
+        app.openProjectInBackground (b, [&] (const juce::Result& r) { first = r; });
+        app.openProjectInBackground (a, [&] (const juce::Result& r) { second = r; });
+        app.waitForSaves();
+        rep.check (first.failed() && second.wasOk() && model.file == a, "dois abrir seguidos: vale o último, o primeiro não troca"_t);
+
+        // abrir logo depois do Ctrl+S: o salvar grava no arquivo dele, e só depois o outro projeto entra
+        setStep (chA, 3, true);
+        app.saveProjectInBackground();
+        auto third = juce::Result::fail ("nada");
+        app.openProjectInBackground (b, [&] (const juce::Result& r) { third = r; });
+        app.waitForSaves();
+        rep.check (third.wasOk() && stepInFile (a, chA, 3) && model.file == b,
+                   "abrir logo depois do Ctrl+S: o projeto de antes foi gravado inteiro e só depois trocou"_t);
+
+        auto missing = juce::Result::ok();
+        app.openProjectInBackground (folder.getChildFile ("Nao existe.wnl"), [&] (const juce::Result& r) { missing = r; });
+        app.waitForSaves();
+        rep.check (missing.failed() && model.file == b, "abrir arquivo que não existe: erro e o projeto fica"_t);
+
+        auto overtaken = juce::Result::ok();
+        app.delaySavesForTest (300);
+        app.openProjectInBackground (a, [&] (const juce::Result& r) { overtaken = r; });
+        app.run ("project.new");
+        rep.check (overtaken.failed() && model.file != a, "novo projeto pedido depois: o abrir que estava na fila não troca"_t);
+    }
+
+    //--------------------------------------------------------------------------
     rep.section ("Salvar fora da tela: tempo de tela parada no projeto grande"_t);
     {
         const auto big = ctx.work.getChildFile ("fluidez").getChildFile ("Grande.wnl");
@@ -309,6 +357,33 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
             const double a = median (waitAll), b = median (photo), c = median (autoWait), d = median (autoPhoto);
             rep.check (b < a, "Ctrl+S no projeto grande: tela parada "_t + ms (a) + " esperando o disco, " + ms (b) + " fora da tela");
             rep.check (d < c, "autosave no projeto grande: tela parada "_t + ms (c) + " esperando o disco, " + ms (d) + " fora da tela");
+
+            // abrir (N5): antes, a leitura inteira na tela; depois, a tela só para na volta da chamada e na troca
+            std::vector<double> openAll, openSwap;
+
+            for (int i = 0; i < 5; ++i)
+            {
+                auto t0 = nowMs();
+                app.openProject (big);
+                openAll.push_back (nowMs() - t0);
+
+                t0 = nowMs();
+                app.openProjectInBackground (big);
+                const double call = nowMs() - t0;
+
+                while (app.isSaving())   // a leitura na fila; a tela estaria livre aqui
+                    juce::Thread::sleep (5);
+
+                t0 = nowMs();
+                app.waitForSaves();   // entrega a troca, que roda na tela
+                openSwap.push_back (call + nowMs() - t0);
+                rep.lines.add ("    abrir " + juce::String (i + 1) + " " + juce::Time::getCurrentTime().toString (false, true, true, true)
+                               + ": " + ms (openAll.back()) + " -> " + ms (openSwap.back()));
+            }
+
+            const double e = median (openAll), f = median (openSwap);
+            rep.check (f < e && model.file == big,
+                       "abrir o projeto grande: tela parada "_t + ms (e) + " lendo na tela, " + ms (f) + " só na troca");
         }
     }
 

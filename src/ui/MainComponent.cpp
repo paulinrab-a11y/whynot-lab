@@ -2147,9 +2147,27 @@ void MainComponent::openProject()
                               if (file == juce::File())
                                   return;
 
-                              const auto result = app.run ("project.open", args ({ { "path", file.getFullPathName() } }));
-                              showStatus (result.ok ? "Aberto: " + file.getFileName() : result.error, ! result.ok);
+                              openInBackground (file, false);
                           });
+}
+
+void MainComponent::openInBackground (const juce::File& file, bool showWork)
+{
+    // (fluidez N5, 24/12) a leitura vai para a fila do disco e a tela segue viva; a troca chega no done
+    showStatus ("Abrindo "_t + file.getFileName() + "...", false);
+    juce::Component::SafePointer<MainComponent> safe (this);
+
+    app.openProjectInBackground (file, [safe, file, showWork] (const juce::Result& r)
+    {
+        if (safe == nullptr)
+            return;
+
+        safe->showStatus (r.wasOk() ? "Aberto: " + file.getFileName() : r.getErrorMessage(), r.failed());
+
+        // aberto para trabalhar: sai da lista para a música (ou o rack, se ainda não há arranjo)
+        if (r.wasOk() && showWork)
+            safe->showView (safe->app.getModel().get().playlistItems.empty() ? View::channelRack : View::playlist);
+    });
 }
 
 void MainComponent::openAutosave()
@@ -2178,12 +2196,7 @@ void MainComponent::openProjectFile (const juce::File& file)
     if (auto* w = findParentComponentOfClass<MainWindow>(); w != nullptr && ! w->confirmDiscardChanges())
         return;
 
-    const auto result = app.run ("project.open", args ({ { "path", file.getFullPathName() } }));
-    showStatus (result.ok ? "Aberto: " + file.getFileName() : result.error, ! result.ok);
-
-    // aberto para trabalhar: sai da lista para a música (ou o rack, se ainda não há arranjo)
-    if (result.ok)
-        showView (app.getModel().get().playlistItems.empty() ? View::channelRack : View::playlist);
+    openInBackground (file, true);
 }
 
 bool MainComponent::saveProject (bool asNew)

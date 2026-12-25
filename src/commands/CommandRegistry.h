@@ -19,6 +19,7 @@ class RecordEngine;
 class BeatKeyAnalyzer;
 class SoundInfoCache;
 class StemSeparator;
+class CommandRegistry;
 namespace library { class ProjectLibrary; }
 namespace record { class MasterLog; }
 
@@ -296,6 +297,28 @@ struct AppServices
     // (23/12) antes de escrever a captura: o VST3 capturado volta ao valor de antes da passada quando a curva sair
     virtual void rememberCapturedPluginBases() {}
     virtual void forgetCapturedPluginBases() {}   // a captura não escreveu: a base guardada não fica sobrando
+
+    // Fluidez (23/12): o trabalho pesado de um comando sai da thread da tela (soltar beat, consolidar).
+    /** Roda `work` numa thread de fundo (ela recebe o "pare?" e devolve o resultado) e, depois, `done` na thread da tela
+        com esse resultado, quando não há gesto nem lote aberto. Fechar o app, abrir ou criar projeto, ou o
+        audio.cancelBackground cancelam: o done não roda. false = não há thread aqui (testes do controle): faça na hora. */
+    virtual bool inBackground (std::function<juce::var (const std::function<bool()>& stop)> /*work*/,
+                               std::function<void (const juce::var&)> /*done*/)   { return false; }
+
+    /** O renderRange sem parar a tela: prepara aqui, renderiza numa thread (o andamento sai em avisos com `what`) e
+        chama `done` na thread da tela com o resultado e o começo (startLead). Cancelado como o inBackground.
+        false = não há thread aqui: use o renderRange. */
+    virtual bool renderRangeInBackground (const Project&, int /*fromTicks*/, int /*toTicks*/, const juce::File&, const juce::String& /*what*/,
+                                          std::function<void (const juce::Result&, double /*startLead*/)> /*done*/)   { return false; }
+
+    /** Cancela o que o inBackground e o renderRangeInBackground estão fazendo. */
+    virtual void cancelBackgroundWork() {}
+
+    /** O registro de comandos, para o done de um trabalho de fundo empilhar o passo dele (CommandRegistry::runAsStep). */
+    virtual CommandRegistry* commandRegistry()   { return nullptr; }
+
+    /** Um aviso na barra de status (o fim de um trabalho de fundo). */
+    virtual void notice (const juce::String& /*text*/, bool /*isError*/ = false) {}
 };
 
 struct CommandContext
@@ -403,6 +426,7 @@ public:
         gestureDepth = 0;
         gestureStart.reset();
         lastSnapshotProject.reset();
+        ++historyEvents;
     }
 
     void beginGesture (const juce::String& name);
@@ -427,6 +451,17 @@ public:
 
     /** Há um gesto aberto (arrasto de fader, de nota...)? A ponte da IA espera ele acabar. */
     bool isInGesture() const noexcept   { return gestureDepth > 0; }
+
+    /** (23/12) Marca do histórico de desfazer: muda a cada passo empilhado, desfeito, refeito ou limpo. Com um gesto
+        aberto, já conta o passo que ele empilha ao fechar. Quem começa um trabalho de fundo guarda a marca. */
+    int historyMark() const noexcept   { return historyEvents + (gestureDepth > 0 ? 1 : 0); }
+
+    /** (23/12) O fim de um trabalho de fundo: o que `apply` muda no projeto (rodando comandos, ou direto no
+        model.data()) vira um passo de desfazer. Se o histórico ainda está na `mark` (nada foi feito, desfeito nem
+        refeito desde que o trabalho começou), o passo entra no último: um Ctrl+Z desfaz os dois (soltar o beat e o
+        andamento dele). Senão vira um passo próprio, com o título. Se `apply` falha, o projeto volta e nada entra.
+        Chame fora de gesto e de lote. */
+    CommandResult runAsStep (int mark, const juce::String& title, const std::function<CommandResult()>& apply);
 
     struct ScopedGesture
     {
@@ -472,6 +507,7 @@ private:
     juce::String gestureTitle;   // o nome do gesto aberto (o gestureName)
     std::optional<Project> gestureStart;   // o projeto antes do primeiro comando do gesto
     int batchDepth = 0;   // > 0 dentro de um runBatch: o run() não empilha desfazer (o lote empilha um só)
+    int historyEvents = 0;   // (23/12) passos empilhados, desfeitos, refeitos e limpezas: o historyMark()
     juce::String historyError;         // a foto que não abriu no undo() ou redo() em andamento
     bool replayingHistory = false;     // devolvendo um passo ao lugar depois da falha: as fotos não são aplicadas
 

@@ -247,7 +247,7 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
         // (25/12, 2ª rodada de blocos) a 1ª mostrou que só abrir e novo já sobe (+3,9 ms/100 com o projeto da sessão,
         // +1,4 com só o kit; vazio, só VST3 e só áudio ficam planos). Agora: qual etapa da sincronia do Projector
         // sobe (lastSyncTimes da última sincronia do abrir), e quanto do abrir fica fora dela.
-        auto stages = [&] (const juce::String& name, const juce::File& opened, int count)
+        auto stages = [&] (const juce::String& name, const juce::File& opened, int count, bool clearEditUndo)
         {
             std::map<juce::String, std::vector<double>> byStage;
             std::vector<double> outside, whole;
@@ -267,10 +267,17 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
                 outside.push_back (ms - inSync);
                 app.run ("project.new");
                 pump (20);
+
+                // (5ª) o histórico de desfazer do Edit do Tracktion: o app nunca o limpa; tirá-lo acaba com a subida?
+                if (clearEditUndo)
+                    app.getEdit().getUndoManager().clearUndoHistory();
             }
 
             auto per100 = [] (const std::vector<double>& v) { return slope (std::vector<double> (v.begin() + juce::jmin ((int) v.size() / 2, 20), v.end())) * 100.0; };
             juce::StringArray parts;
+            auto& um = app.getEdit().getUndoManager();
+            parts.add ("desfazer do Edit no fim: "_t + juce::String (um.getNumberOfUnitsTakenUpByStoredCommands()) + " unidades, pode desfazer "
+                       + juce::String (um.canUndo() ? "sim" : "não"_t));
 
             for (auto& [stage, v] : byStage)
                 parts.add (stage + " " + juce::String (per100 (v), 2));
@@ -340,7 +347,8 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
         tracksCycle (app.getEdit(), "com sampler, no Edit do app"_t, 600, true);
         app.run ("project.new");
 
-        stages ("projeto da sessão"_t, project, 300);
+        stages ("projeto da sessão"_t, project, 300, false);
+        stages ("projeto da sessão, limpando o desfazer do Edit a cada volta"_t, project, 300, true);
         juce::ignoreUnused (onlyEmpty, onlyVst, onlyAudio, block);   // os blocos por atividade da 1ª rodada ficam para a próxima caçada
 
         rep.check (growing.isEmpty(), "nenhum bloco faz o abrir subir mais de 1 ms por 100 voltas"_t

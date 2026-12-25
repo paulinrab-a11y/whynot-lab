@@ -3940,7 +3940,7 @@ juce::Result save (Project& p, const juce::File& file, bool collectSamples, cons
         return juce::Result::ok();
 
     // o arquivo antigo sumiu no meio da troca: o temporário é o projeto. Nunca apagado: fica ao lado com nome claro
-    if (hadFile && ! file.exists() && temp.existsAsFile())
+    if (false && hadFile && ! file.exists() && temp.existsAsFile())   // PROVA: conserto desligado
     {
         const auto kept = file.getSiblingFile (file.getFileNameWithoutExtension() + " (recuperado).wnl").getNonexistentSibling (false);
         const auto where = temp.moveFileTo (kept) ? kept : temp;

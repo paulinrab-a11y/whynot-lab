@@ -2231,12 +2231,52 @@ void runFluiditySelfTest (SelfTestContext& ctx)
                 list.refresh (big);
             }
 
+            // a entrada de gravação (no cabeçalho da raia armada) não está no projeto: pelos dois caminhos
+            if (auto* rec = app.recorder())
+            {
+                const auto was = rec->settings();
+                rec->setInput (was.firstInput == 1 ? 2 : 1, was.stereo);
+
+                if (! repaints (big))
+                    missed.add ("entrada de gravação (pelo refresh, como no playlist.setLaneInput)"_t);
+
+                rec->setInput (was.firstInput, ! was.stereo);
+                flag->hit = false;
+                list.checkRecordInput();
+
+                if (! flag->hit)
+                    missed.add ("entrada de gravação (pelo timer da janela, como no record.setInput)"_t);
+
+                rec->setInput (was.firstInput, was.stereo);
+                list.checkRecordInput();
+            }
+            else
+            {
+                missed.add ("entrada de gravação: sem gravador neste teste"_t);
+            }
+
+            // o grupo de takes aberto por código (setGroupOpen): o refresh compararia com os grupos já trocados
+            {
+                auto takes = big;
+                takes.playlistItems[0].takeGroup = "tg_fluidez";
+                takes.playlistItems[0].take = 1;
+                list.refresh (takes);
+                flag->hit = false;
+                grid->setGroupOpen ("tg_fluidez", true);
+
+                if (! flag->hit)
+                    missed.add ("grupo de takes aberto por código"_t);
+
+                grid->setGroupOpen ("tg_fluidez", false);
+                list.refresh (big);
+            }
+
             const double same = medianMs (9, [&] (int i) { list.refresh (i % 2 == 0 ? other : big); });
             grid->setCachedComponentImage (nullptr);
             list.refresh (big);
 
             rep.check (quiet, "trocar só o padrão atual não repinta a grade da playlist (a barra com o pincel repinta à parte)"_t);
-            rep.check (missed.isEmpty(), "a grade repinta quando muda o que ela desenha (14 casos)"_t
+            rep.check (missed.isEmpty(), "a grade repinta quando muda o que ela desenha (17 casos)"_t
                                              + (missed.isEmpty() ? juce::String() : ": faltou " + missed.joinIntoString (", ")));
             rep.check (true, "atualizar a playlist do projeto grande trocando o padrão (com a comparação do projeto): "_t + ms (same));
         }

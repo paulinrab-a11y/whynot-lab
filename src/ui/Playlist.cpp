@@ -161,7 +161,7 @@ void PlaylistGrid::refresh (const Project& p)
 
     // o nome do pincel só aparece na grade vazia (o convite "Clique na grade para colocar..."); com blocos ele vai só na barra
     const auto drawnState = [this] { return std::make_tuple (timeSelection, blocks.empty() ? brushName : juce::String(), selectedItem, selection,
-                                                             openGroups, scrollY, scrollTicks); };
+                                                             openGroups, scrollY, scrollTicks, recordInput()); };
     const auto before = drawnState();
     bpm = p.bpm;
     punchOn = p.punchOn;
@@ -378,7 +378,13 @@ void PlaylistGrid::refresh (const Project& p)
 
     clampScroll();
     updateScrollBars();
-    drawnFrom = p;
+    // num arraste a grade repinta sempre: a cópia do projeto a cada passo não serviria para nada
+    if (drag == Drag::none)
+        drawnFrom = p;
+    else
+        drawnFrom.reset();
+
+    drawnInput = recordInput();
 
     if (! sameDrawing || before != drawnState())
         repaint();
@@ -745,6 +751,22 @@ void PlaylistGrid::setGroupOpen (const juce::String& group, bool open)
         openGroups.erase (group);
 
     refresh (app.getModel().get());
+    repaint();   // o refresh compara com os grupos já trocados: não veria a mudança
+}
+
+std::pair<int, bool> PlaylistGrid::recordInput() const
+{
+    const auto* rec = app.recorder();
+    return rec == nullptr ? std::pair<int, bool> { -1, false } : std::pair<int, bool> { rec->settings().firstInput, rec->settings().stereo };
+}
+
+void PlaylistGrid::checkRecordInput()
+{
+    if (const auto now = recordInput(); now != drawnInput)
+    {
+        drawnInput = now;
+        repaint();
+    }
 }
 
 void PlaylistGrid::setSnap (int setting)

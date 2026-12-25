@@ -426,17 +426,18 @@ void runAudioOffUiSelfTest (SelfTestContext& ctx)
             target.deleteFile();
         }
 
-        // 4.9) soltar, cancelar durante a análise e soltar o mesmo arquivo: o bloco novo recebe o andamento
+        // 4.9) soltar, cancelar durante a análise e soltar o mesmo arquivo: o bloco novo recebe a análise dele. Com o
+        // primeiro bloco ainda na playlist o projeto não muda de BPM (o matchBpm só diz): o sinal é o aviso do achado
         {
             app.run ("project.new");
             const auto again = freshBeat();
             double addMs = 0.0;
             dropBeat (app, again, addMs);
             app.run ("audio.cancelBackground");
+            lastNotice.clear();
             dropBeat (app, again, addMs);
-            rep.check (waitFor ([&] { return tempoFound (model.get().bpm); }, 30000) && model.get().playlistItems.size() == 2,
-                       "soltar, cancelar e soltar o mesmo beat: o segundo bloco leva o projeto ao andamento dele ("_t
-                           + juce::String (model.get().bpm, 2) + " BPM)");
+            rep.check (waitFor ([&] { return lastNotice.contains ("pela análise"_t); }, 30000) && model.get().playlistItems.size() == 2,
+                       "soltar, cancelar e soltar o mesmo beat: o segundo bloco recebe a análise: \""_t + lastNotice + "\"");
         }
 
         app.onNotice = keepNotice;

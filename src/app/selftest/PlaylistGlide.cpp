@@ -900,7 +900,10 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
                 if (i == 16)   // o último passo: pintar só o que ele mandou repintar tem de dar a tela inteira certa
                 {
                     grid.setCachedComponentImage (new DirtyAreas (grid, areas));
-                    paint (all);
+
+                    for (int k = 0; k < 6; ++k)
+                        paint (all);
+
                     areas.clear();
                 }
 

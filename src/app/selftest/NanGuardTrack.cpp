@@ -99,6 +99,50 @@ void runNanGuardTrackSelfTest (SelfTestContext& ctx)
                    + juce::String (offDb, 1) + " dB; pico " + juce::String (badDb, 1) + " dB, sem o Bell " + juce::String (refDb, 1) + " dB)"
                    + (added.ok ? juce::String() : ": " + added.error));
 
+    app.run ("mixer.removeInsert", args ({ { "track", bell }, { "insert", added.value["insert"].toString() } }));
+
+    // 2. Instrumento VST3 num canal que sai direto no master (a trilha de mixer dele foi apagada): a guarda vai
+    //    logo depois do instrumento, na trilha do canal (revisão da #255).
+    juce::String synthId;
+
+    for (auto& d : app.knownPlugins())
+        if (d.name == "WHYNOT Teste Synth")
+            synthId = d.createIdentifierString();
+
+    rep.check (synthId.isNotEmpty(), "o WHYNOT Teste Synth está na lista de plugins"_t);
+
+    if (synthId.isNotEmpty())
+    {
+        const auto clean = render ("sem_synth");
+        setTestEnv ("WNL_TESTE_NAN", "1");
+        const auto addedSynth = app.run ("channel.addPlugin", args ({ { "plugin", synthId }, { "name", "Synth NaN" } }));
+        juce::String synthChannel, synthMixer;
+
+        for (auto& c : model.get().channels)
+            if (c.name == "Synth NaN")
+                synthChannel = c.id;
+
+        for (auto& m : model.get().mixer)
+            if (m.autoFor == synthChannel && synthChannel.isNotEmpty())
+                synthMixer = m.id;
+
+        addNotes (app, synthChannel, { noteVar (0, 1, 69, false) });
+        const auto removed = app.run ("mixer.removeTrack", args ({ { "track", synthMixer } }));   // o canal vai direto no master
+        const auto* direct = model.get().findChannel (synthChannel);
+        const auto viaSynth = render ("synth_nan");
+        setTestEnv ("WNL_TESTE_NAN", nullptr);   // só agora: o export monta outra instância do plugin
+
+        const float cleanDb = clean.valid ? peakDb (clean) : -200.0f;
+        const float synthOffDb = viaSynth.valid && clean.valid ? diffDb (viaSynth, clean) : 0.0f;
+        rep.check (addedSynth.ok && removed.ok && direct != nullptr && direct->output == masterTrackId && viaSynth.valid && finite (viaSynth)
+                       && cleanDb > -60.0f && synthOffDb < cleanDb - 40.0f,
+                   "um instrumento VST3 que devolve NaN e infinito num canal direto no master: o export sai igual ao sem ele (diferença "_t
+                       + juce::String (synthOffDb, 1) + " dB; pico " + juce::String (cleanDb, 1) + " dB)"
+                       + (addedSynth.ok ? juce::String() : ": " + addedSynth.error));
+
+        app.run ("channel.remove", args ({ { "channel", synthChannel } }));
+    }
+
     const auto file = ctx.work.getChildFile ("guarda_nan.wnl");
     const auto saved = app.run ("project.save", args ({ { "path", file.getFullPathName() } }));
     rep.check (saved.ok && file.existsAsFile(), "com o plugin devolvendo NaN e infinito o projeto salva"_t);

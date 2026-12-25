@@ -1265,6 +1265,19 @@ void Projector::syncInstrument (ChannelBinding& b, const Channel& c)
         }
     }
 
+    // (25/12) a guarda de NaN logo depois do instrumento VST3: o canal sem trilha de mixer sai direto no master, e o
+    // infinito dele picotava a mixagem inteira. Ela nasce e morre com o instrumento; os nossos instrumentos não precisam.
+    if (b.instrument != nullptr && b.instrumentGuard == nullptr)
+    {
+        if ((b.instrumentGuard = edit.getPluginCache().createNewPlugin (NanGuardPlugin::xmlTypeName, {})) != nullptr)
+            b.track->pluginList.insertPlugin (b.instrumentGuard, b.track->pluginList.indexOf (b.instrument.get()) + 1, nullptr);
+    }
+    else if (b.instrument == nullptr)
+    {
+        if (auto guard = std::exchange (b.instrumentGuard, nullptr))
+            guard->deleteFromParent();
+    }
+
     if (const auto problem = plugin_host::problemFor (b.instrument.get(), c.plugin, catalog); problem.isNotEmpty())
         problems.set (c.id, problem);
 }

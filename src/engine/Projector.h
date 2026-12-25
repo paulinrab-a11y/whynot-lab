@@ -252,6 +252,7 @@ private:
         WhynotSynthPlugin* synth = nullptr;   // canal synth
         WhynotPianoPlugin* piano = nullptr;   // canal sampler com instrument "piano"
         te::Plugin::Ptr instrument;        // canal plugin
+        te::Plugin::Ptr instrumentGuard;   // (25/12) NanGuard logo depois do instrumento VST3: o canal pode sair direto no master
         juce::String pluginIdentity;       // PluginRef::identity() do instrumento criado
         int pluginTriedVersion = -1;       // versão do catálogo na última tentativa (refaz se mudar)
         juce::String kind;                 // bindingKind(): o tipo do canal e o instrumento interno

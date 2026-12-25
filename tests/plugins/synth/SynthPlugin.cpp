@@ -2,8 +2,11 @@
 // Seno afinado em A4 = 440 Hz, envelope curto, 8 vozes e um parâmetro de volume.
 // Com WHYNOT_TESTE_MIDI_LOG apontando para um arquivo, registra o MIDI que recebe (o autoteste do glide em VST3 lê):
 // uma linha por evento, "<amostra desde o prepare> on|off|pw|cc ...".
+// (25/12) Com WNL_TESTE_NAN=1 no ambiente ao abrir, a saída vira NaN e ±infinito (autoteste da guarda de NaN).
 
 #include <JuceHeader.h>
+
+#include <limits>
 
 namespace
 {
@@ -148,6 +151,11 @@ public:
         buffer.clear();
         synth.renderNextBlock (buffer, midi, 0, buffer.getNumSamples());
         buffer.applyGain (juce::Decibels::decibelsToGain (volumeDb->load()));
+
+        if (nanOut)
+            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                for (int i = 0; i < buffer.getNumSamples(); ++i)
+                    buffer.getWritePointer (ch)[i] = bad[i % 3];
     }
 
     bool hasEditor() const override                   { return true; }
@@ -181,6 +189,9 @@ private:
     juce::Synthesiser synth;
     const juce::File logFile { juce::SystemStats::getEnvironmentVariable ("WHYNOT_TESTE_MIDI_LOG", {}) };
     juce::int64 samplesSincePrepare = 0;
+    const bool nanOut = juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_NAN", {}) == "1";
+    static constexpr float bad[3] = { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
+                                      -std::numeric_limits<float>::infinity() };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WhynotTestSynth)
 };

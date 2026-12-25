@@ -528,6 +528,21 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         paint (all);
     }
 
+    // ---- numa tela por software as notas saem uma a uma, sem imagem da placa
+    {
+        PlaylistGrid soft (app);
+        soft.setLookAndFeel (&laf);
+        soft.setBounds (all);
+        soft.refresh (model.get());
+        const juce::Image memory (juce::Image::ARGB, all.getWidth(), all.getHeight(), true, juce::SoftwareImageType());
+        {
+            juce::Graphics g (memory);
+            soft.paintEntireComponent (g, true);
+        }
+        rep.check (soft.getPicturesMade() == 0, "pintando por software, a playlist não faz imagem da placa ("_t + juce::String (soft.getPicturesMade()) + ")");
+        soft.setLookAndFeel (nullptr);
+    }
+
     // ---- a rodinha: passos pequenos até o mesmo lugar de quem vai direto
     PlaylistGrid direct (app);   // sem quadros: o caminho de sempre
     direct.setBounds (all);

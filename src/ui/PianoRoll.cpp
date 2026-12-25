@@ -1141,7 +1141,7 @@ void PianoRollGrid::refreshLitKeys()
     if (const auto now = litKeys(); now != litShown)
     {
         litShown = now;
-        repaint (keyboardArea());
+        repaintPart (keyboardArea());
     }
 }
 
@@ -1547,7 +1547,7 @@ void PianoRollGrid::preview (int key, int velocity, bool highlightKey)
     if (highlightKey)
     {
         previewKey = key;
-        repaint (keyboardArea());
+        repaintPart (keyboardArea());   // pelo repaintPart: a parte suja do quadro conta a tecla acesa (25/12)
     }
 }
 

@@ -171,7 +171,7 @@ MainComponent::MainComponent (AppController& a)
 
         return window;
     });
-    PluginWindow::onClosed = [this] (te::Plugin&) { app.capturePluginStates(); updateTitle(); };
+    PluginWindow::onClosed = [this] (te::Plugin&) { app.pluginWindowClosed(); updateTitle(); };
 
     // Janelas dos efeitos nativos (EQ, compressor...): a mesma janela de plugin, com o nosso editor.
     PluginWindow::nativeEditorFactory = [this] (te::Plugin& p) -> std::unique_ptr<juce::Component>
@@ -2200,9 +2200,10 @@ bool MainComponent::saveProject (bool asNew)
             return false;
         }
 
-        const auto result = app.run ("project.save");
-        showStatus (result.ok ? "Salvo" : result.error, ! result.ok);
-        return result.ok;
+        // (fluidez N3, 23/12) a gravação vai para a fila fora da tela; o "Salvo" ou o erro chegam pelo notice
+        const auto started = app.saveProjectInBackground();
+        showStatus (started.wasOk() ? "Salvando..."_t : started.getErrorMessage(), started.failed());
+        return started.wasOk();
     }
 
     // Cada projeto ganha uma pasta própria com o mesmo nome (samples e renders ficam juntos).

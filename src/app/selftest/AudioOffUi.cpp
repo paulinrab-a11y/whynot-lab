@@ -6,6 +6,8 @@
 #include "SelfTestKit.h"
 
 #include "../../engine/Mp3Encoder.h"
+#include "../../ui/Playlist.h"
+#include "../../ui/Theme.h"
 
 namespace whynot::selftest
 {
@@ -159,6 +161,91 @@ void runAudioOffUiSelfTest (SelfTestContext& ctx)
 
         app.run ("edit.undo");
         rep.check ((int) model.get().playlistItems.size() == 3, "um Ctrl+Z volta os 3 blocos"_t);
+    }
+
+    // 2b) (24/12) pelo menu do bloco, como quem usa o app: a grade pede o consolidar em segundo plano; o bloco novo fica
+    // selecionado quando chega, um Ctrl+Z desfaz, e mexer ou apagar um bloco de origem no meio não perde nada
+    {
+        juce::String lastNotice;
+        const auto keepNotice = app.onNotice;
+        app.onNotice = [&lastNotice] (const juce::String& text, bool) { lastNotice = text; };
+
+        theme::LookAndFeel laf;
+        juce::Component host;   // fora da área de trabalho: não rouba o foco de ninguém
+        host.setLookAndFeel (&laf);
+        host.setSize (1400, 420);
+        PlaylistGrid grid (app);
+        host.addAndMakeVisible (grid);
+        grid.setBounds (host.getLocalBounds());
+
+        app.run ("project.new");
+        juce::StringArray pieces;
+        std::vector<PlaylistItem> original;
+
+        for (int k = 0; k < 3; ++k)
+            pieces.add (app.run ("playlist.addItem", args ({ { "path", wav.getFullPathName() }, { "track", 1 },
+                                                             { "start", k * 16 * ticksPerBeat }, { "length", 16 * ticksPerBeat },
+                                                             { "offsetSeconds", k * 10.0 } })).value["item"].toString());
+
+        for (auto& id : pieces)
+            original.push_back (*model.get().findItem (id));
+
+        auto consolidated = [&]
+        {
+            const auto& items = model.get().playlistItems;
+            return items.size() == 1 && items.front().file.contains ("_consolidado");
+        };
+
+        auto menuConsolidate = [&]
+        {
+            grid.refresh (model.get());
+            grid.selectAll();
+            lastNotice.clear();
+            const auto t0 = nowMs();
+            grid.consolidate (pieces[0]);
+            return nowMs() - t0;
+        };
+
+        const double frozen = menuConsolidate();
+        rep.lines.add ("  tela parada ao consolidar pelo menu do bloco: "_t + ms (frozen));
+        rep.check (frozen < screenBudgetMs, "consolidar pelo menu para a tela menos de 50 ms ("_t + ms (frozen) + ")");
+        const bool arrived = waitFor (consolidated, 60000);
+        const auto newId = arrived ? model.get().playlistItems.front().id : juce::String();
+        rep.check (arrived && grid.getSelection() == std::set<juce::String> { newId },
+                   "pelo menu: o bloco consolidado chega e fica selecionado"_t);
+
+        app.run ("edit.undo");
+        bool back = model.get().playlistItems.size() == 3;
+
+        for (auto& x : original)
+            back = back && model.get().findItem (x.id) != nullptr && *model.get().findItem (x.id) == x;
+
+        rep.check (back, "pelo menu: um Ctrl+Z volta os 3 blocos como eram"_t);
+
+        // mexer num bloco de origem durante o render: nada é posto, o movido fica onde foi, os outros como eram
+        menuConsolidate();
+        const int movedTo = 60 * ticksPerBeat;
+        app.run ("playlist.updateItem", args ({ { "item", pieces[1] }, { "start", movedTo } }));
+        waitFor ([&] { return lastNotice.contains ("mudaram"); }, 60000);
+        const auto* moved = model.get().findItem (pieces[1]);
+        rep.check (model.get().playlistItems.size() == 3 && moved != nullptr && moved->start == movedTo
+                       && *model.get().findItem (pieces[0]) == original[0] && *model.get().findItem (pieces[2]) == original[2],
+                   "mover um bloco durante o consolidar: nada some, o movido fica onde foi e o WAV não entra"_t);
+        app.run ("edit.undo");
+
+        // apagar um bloco de origem durante o render: o apagado sai (Ctrl+Z o volta), os outros ficam, nada é posto
+        menuConsolidate();
+        app.run ("playlist.removeItem", args ({ { "item", pieces[2] } }));
+        waitFor ([&] { return lastNotice.contains ("mudaram"); }, 60000);
+        rep.check (model.get().playlistItems.size() == 2 && *model.get().findItem (pieces[0]) == original[0]
+                       && *model.get().findItem (pieces[1]) == original[1],
+                   "apagar um bloco durante o consolidar: os outros ficam como eram e o WAV não entra"_t);
+        app.run ("edit.undo");
+        rep.check (model.get().playlistItems.size() == 3, "e um Ctrl+Z volta o bloco apagado"_t);
+
+        host.removeChildComponent (&grid);
+        host.setLookAndFeel (nullptr);
+        app.onNotice = keepNotice;
     }
 
     // 3) abrir áudio novo: cada arquivo, ainda não visto, num bloco

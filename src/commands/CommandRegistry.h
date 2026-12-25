@@ -319,6 +319,10 @@ struct AppServices
 
     /** Um aviso na barra de status (o fim de um trabalho de fundo). */
     virtual void notice (const juce::String& /*text*/, bool /*isError*/ = false) {}
+
+    /** O fim de um trabalho de fundo que mudou o projeto: o comando e o resultado dele (o bloco ou o canal novo), para a
+        tela selecionar o que chegou. Thread da tela. */
+    virtual void backgroundDone (const juce::String& /*command*/, const juce::var& /*value*/) {}
 };
 
 struct CommandContext

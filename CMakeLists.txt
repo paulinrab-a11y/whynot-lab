@@ -212,6 +212,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Arpeggio.cpp
     src/app/selftest/AudioLogger.cpp
     src/app/selftest/AudioOffUi.cpp
+    src/app/selftest/AudioOnUiMeasure.cpp
     src/app/selftest/Automation.cpp
     src/app/selftest/AutomationRecord.cpp
     src/app/selftest/AutosaveGuard.cpp

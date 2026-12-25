@@ -333,6 +333,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder, int
         TIMED (AudioOffUi),
         TIMED (KitOffUi),
         TIMED (SoundOffUi),
+        TIMED (AudioOnUiMeasure),
         TIMED (FluidMixer),
         AREA (InsertAB),
         AREA (TrackOrder),

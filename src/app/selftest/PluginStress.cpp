@@ -400,7 +400,11 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
             lastInstance = iso;
         };
         // o canal pode chegar ao motor um pouco depois do comando: espera a instância dele existir e terminar de abrir
-        pumpUntil ([&] { note(); return ! opening (instance()) && (! addedSynth.ok || (synthIso() != nullptr && ! opening (synthIso()))); }, 30000);
+        // cada um tem de existir e ter assentado (não abriu, ou abriu): "não está abrindo" valia também para a instância que
+        // ainda não existia, e a queda do filho pode levar segundos para chegar
+        auto settled = [&] (IsolatedPluginInstance* i) { return i != nullptr && ! opening (i); };
+        pumpUntil ([&] { note(); return settled (instance()) && (! addedSynth.ok || settled (synthIso())); }, 60000);
+        const auto fxBefore = instance() == nullptr ? juce::String ("sem") : "saúde "_t + juce::String ((int) instance()->health());
         setTestEnv ("WNL_TESTE_FALHAR_ABRIR", nullptr);
         const bool failedFirst = instance() != nullptr && instance()->failedToOpen();
         const bool synthFailedFirst = synthIso() != nullptr && synthIso()->failedToOpen();
@@ -410,7 +414,9 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         auto runningNow = [] (IsolatedPluginInstance* i) { return i != nullptr && i->health() == IsolatedPluginInstance::Health::running; };
         trace << " | scan";
         pumpUntil ([&] { note(); return runningNow (instance()) && (! addedSynth.ok || runningNow (synthIso())); }, 30000);
-        rep.check (addedFail.ok && failedFirst && runningNow (instance()), "um plugin isolado que não abriu abre de novo depois de um scan"_t);
+        rep.check (addedFail.ok && failedFirst && runningNow (instance()), "um plugin isolado que não abriu abre de novo depois de um scan"_t
+                       + " [antes do scan: " + fxBefore + (failedFirst ? " não abriu" : "") + "; depois: "
+                       + (instance() == nullptr ? juce::String ("sem") : "saúde "_t + juce::String ((int) instance()->health())) + "]");
         auto* synthAfter = synthIso();
         rep.check (addedSynth.ok && synthFailedFirst && runningNow (synthAfter),
                    "um instrumento isolado que não abriu abre de novo depois de um scan"_t + (addedSynth.ok ? juce::String() : ": " + addedSynth.error)

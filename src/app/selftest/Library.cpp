@@ -18,7 +18,9 @@
 #include "../../ui/Theme.h"
 #include "../../ui/ViewRail.h"
 
+#include <atomic>
 #include <thread>
+#include <vector>
 
 namespace whynot::selftest
 {
@@ -572,6 +574,89 @@ void runLibrarySelfTest (SelfTestContext& ctx)
         const bool referenceMeasured = pumpUntil ([lib] { return lib->deckInfo (1).lufsKnown; }, 15000);
         rep.check (referenceMeasured && lib->deckInfo (1).lufs > -40.0f,
                    "o LUFS da referência foi medido ("_t + juce::String (lib->deckInfo (1).lufs, 2) + ")");
+    }
+
+    //--------------------------------------------------------------------------
+    // (25/12) A prévia sai igual com a máquina ocupada? A falha do A → B → A no Intel (eacc12d) pode ser um render que
+    // saiu diferente, e a exportação usa o mesmo RenderJob. 10 prévias de A seguidas, com todos os núcleos ocupados,
+    // comparadas com a primeira amostra por amostra; e a primeira com a prévia feita com a máquina parada.
+    {
+        lib->stopDeck();
+        std::atomic<bool> stopBurn { false };
+        std::vector<std::thread> burners;
+        const unsigned cores = juce::jmax (2u, std::thread::hardware_concurrency());
+
+        for (unsigned t = 0; t < cores; ++t)
+            burners.emplace_back ([&stopBurn]
+            {
+                volatile double x = 1.0;
+
+                while (! stopBurn.load (std::memory_order_relaxed))
+                    x = x * 1.0000001 + 1.0e-9;
+            });
+
+        auto renderA = [&]
+        {
+            lib->renderPreview (fileA);
+            return pumpUntil ([lib] { return lib->getRenderer().isIdle(); }, 60000) ? readWav (previewAudio (fileA)) : Audio {};
+        };
+
+        // a maior diferença entre duas prévias e onde (fora do tamanho comum, conta como diferença total)
+        auto compare = [] (const Audio& a, const Audio& b, int& at)
+        {
+            float d = a.buffer.getNumSamples() == b.buffer.getNumSamples() ? 0.0f : 1.0f;
+            at = 0;
+
+            for (int c = 0; c < juce::jmin (2, a.buffer.getNumChannels(), b.buffer.getNumChannels()); ++c)
+                for (int i = 0; i < juce::jmin (a.buffer.getNumSamples(), b.buffer.getNumSamples()); ++i)
+                    if (const float e = std::abs (a.buffer.getSample (c, i) - b.buffer.getSample (c, i)); e > d)
+                    {
+                        d = e;
+                        at = i;
+                    }
+
+            return d;
+        };
+
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto first = renderA();
+        int made = first.valid ? 1 : 0, same = 0;
+        float worst = 0.0f;
+        juce::String where = "nenhuma";
+
+        for (int k = 2; k <= 10 && made == k - 1; ++k)
+        {
+            const auto now = renderA();
+
+            if (! now.valid)
+                break;
+
+            ++made;
+            int at = 0;
+            const float d = compare (first, now, at);
+
+            if (d == 0.0f)
+                ++same;
+            else if (d > worst)
+            {
+                worst = d;
+                where = "a "_t + juce::String (k) + "ª, "_t + juce::String (juce::Decibels::gainToDecibels (d, -120.0f), 1) + " dB em "
+                        + juce::String (at / 48000.0, 3) + " s";
+            }
+        }
+
+        stopBurn.store (true);
+
+        for (auto& t : burners)
+            t.join();
+
+        int atIdle = 0;
+        const float vsIdle = first.valid && flacA.valid ? compare (flacA, first, atIdle) : 1.0f;
+        rep.check (made == 10 && same == 9,
+                   "10 prévias de A seguidas com "_t + juce::String ((int) cores) + " threads ocupando a CPU saem iguais à primeira ("_t
+                       + juce::String (same) + " de 9 iguais; a pior: " + where + "; a primeira contra a da máquina parada: "_t
+                       + juce::String (juce::Decibels::gainToDecibels (vsIdle, -120.0f), 1) + " dB em " + juce::String (atIdle / 48000.0, 3)
+                       + " s; " + juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, 1) + " s)");
     }
 
     //--------------------------------------------------------------------------

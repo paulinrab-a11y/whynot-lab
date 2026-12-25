@@ -63,6 +63,9 @@ if(WHYNOT_TESTS_ONLY)
     return()
 endif()
 
+# Correções no Tracktion, aplicadas aqui (o submódulo fica o mesmo): ver o arquivo.
+include(cmake/TracktionPatches.cmake)
+
 # JUCE 8.0.13, na versão exata que o Tracktion Engine fixa como submódulo.
 add_subdirectory(external/tracktion_engine/modules/juce EXCLUDE_FROM_ALL)
 # Registra tracktion_core, tracktion_graph e tracktion_engine (aliases tracktion::).

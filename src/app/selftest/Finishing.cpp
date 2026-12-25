@@ -441,6 +441,45 @@ void runFinishingSelfTest (SelfTestContext& ctx)
         const auto recovered = app.recoverProject (recovery);
         rep.check (recovered.wasOk() && model.file == versionFile && model.dirty,
                    "abre o autosave; salvar volta para o projeto de onde ele veio"_t);
+
+        // (25/12, a prova de queda) o salvar e a exportação que a queda cortou: só aparecem se for verdade
+        const auto marks = sessionData.getChildFile ("sessoes");
+        const auto cut = workFolder.getChildFile ("queda-cortado.wnl"), landed = workFolder.getChildFile ("queda-chegou.wnl");
+        const auto partial = workFolder.getChildFile ("queda.parcial.wav"), gone = workFolder.getChildFile ("sumiu.parcial.wav");
+        cut.replaceWithText ("{}");
+        landed.replaceWithText ("{}");
+        partial.replaceWithText ("meio");
+        gone.deleteFile();
+        const auto cutTime = cut.getLastModificationTime().toMilliseconds();
+        marks.getChildFile ("sessao-999999.txt").replaceWithText (
+            "\n\nsalvando\t" + cut.getFullPathName() + "\t" + juce::String (cutTime) + "\n"
+            + "exportando\t" + partial.getFullPathName() + "\t" + workFolder.getChildFile ("queda.wav").getFullPathName() + "\n"
+            // depois, para que um engano passasse por cima do certo: o que chegou ao fim (o arquivo mudou) e o parcial que sumiu
+            + "salvando\t" + landed.getFullPathName() + "\t" + juce::String (landed.getLastModificationTime().toMilliseconds() - 60000) + "\n"
+            + "exportando\t" + gone.getFullPathName() + "\t" + workFolder.getChildFile ("sumiu.wav").getFullPathName() + "\n");
+        {
+            Session session (sessionData);
+            const auto r = session.takeRecovery();
+            rep.check (r.unfinishedSave == cut && r.unfinishedSaveExisted && r.unfinishedSaveAsOf.toMilliseconds() == cutTime,
+                       "salvar cortado pela queda: aparece, com a data do arquivo como ficou (o que chegou ao fim, não)"_t);
+            rep.check (r.unfinishedExports.size() == 1 && r.unfinishedExports[0].partial == partial
+                           && r.unfinishedExports[0].requested.getFileName() == "queda.wav",
+                       "exportação cortada: aparece a que deixou o parcial (a que não deixou, não)"_t);
+            rep.check (partial.existsAsFile(), "o parcial fica: o arquivo é da pessoa"_t);
+
+            // esta sessão anota e tira: no meio, a marca tem as duas linhas; depois, nenhuma
+            session.noteSaving (cut, true);
+            Session::noteExport (partial, workFolder.getChildFile ("queda.wav"), true);
+            const auto mine = marks.getChildFile ("sessao-" + juce::String (Session::currentPid()) + ".txt");
+            const auto during = mine.loadFileAsString();
+            session.noteSaving (cut, false);
+            Session::noteExport (partial, workFolder.getChildFile ("queda.wav"), false);
+            const auto after = mine.loadFileAsString();
+            rep.check (during.contains ("salvando\t" + cut.getFullPathName()) && during.contains ("exportando\t" + partial.getFullPathName())
+                           && ! after.contains ("salvando") && ! after.contains ("exportando"),
+                       "a marca anota o salvar e a exportação em andamento, e tira quando acabam"_t);
+        }
+        partial.deleteFile();
     }
 
     //--------------------------------------------------------------------------

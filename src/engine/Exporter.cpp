@@ -188,6 +188,9 @@ std::unique_ptr<RenderJob> RenderJob::prepare (te::Engine& engine, SampleCache& 
     job->finalFile = outFile;
     job->outFile = outFile.getSiblingFile (outFile.getFileNameWithoutExtension() + ".parcial" + outFile.getFileExtension());
 
+    if (renderWatcher != nullptr)
+        renderWatcher (job->outFile, job->finalFile, true);   // o destrutor fecha a anotação
+
     job->edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
 
     if (job->edit == nullptr)
@@ -304,6 +307,9 @@ RenderJob::~RenderJob()
 
     if (removeOutput)
         outFile.deleteFile();   // já fechado: a tarefa saiu acima
+
+    if (renderWatcher != nullptr && outFile != juce::File())
+        renderWatcher (outFile, finalFile, false);
 }
 
 juce::Result RenderJob::run()

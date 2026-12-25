@@ -24,6 +24,13 @@ extern "C"
 namespace whynot
 {
 
+namespace
+{
+    // a sessão aberta agora, para o render (qualquer thread) anotar a exportação nela
+    juce::CriticalSection currentLock;
+    Session* current = nullptr;
+}
+
 int Session::currentPid()
 {
    #if JUCE_WINDOWS
@@ -129,6 +136,36 @@ Session::Session (const juce::File& dataFolder)
             recovery.when = autosave.getLastModificationTime();
         }
 
+        // (25/12) o que estava no meio quando ela morreu: "salvando<TAB>arquivo<TAB>data dele antes (ms; -1 = não existia)"
+        // e "exportando<TAB>parcial<TAB>pedido"
+        for (int i = 2; i < lines.size(); ++i)
+        {
+            const auto parts = juce::StringArray::fromTokens (lines[i], "\t", {});
+
+            if (parts.size() < 3 || ! juce::File::isAbsolutePath (parts[1]))
+                continue;
+
+            const juce::File file (parts[1]);
+
+            if (parts[0] == "salvando")
+            {
+                // só se for verdade: se o arquivo mudou depois da anotação, a troca chegou a acontecer
+                const auto before = parts[2].getLargeIntValue();
+                const bool same = before < 0 ? ! file.exists() : file.existsAsFile() && file.getLastModificationTime().toMilliseconds() == before;
+
+                if (same)
+                {
+                    recovery.unfinishedSave = file;
+                    recovery.unfinishedSaveExisted = before >= 0;
+                    recovery.unfinishedSaveAsOf = juce::Time (before >= 0 ? before : 0);
+                }
+            }
+            else if (parts[0] == "exportando" && file.existsAsFile() && juce::File::isAbsolutePath (parts[2]))
+            {
+                recovery.unfinishedExports.add ({ juce::File (parts[2]), file });
+            }
+        }
+
         f.deleteFile();
     }
 
@@ -148,21 +185,99 @@ Session::Session (const juce::File& dataFolder)
     if (recovery.autosave != juce::File())
         whynot::log ("Sessão anterior não fechou direito; autosave a oferecer: "_t + recovery.autosave.getFullPathName());
 
+    if (recovery.unfinishedSave != juce::File())
+        whynot::log ("Sessão anterior morreu no meio de salvar "_t + recovery.unfinishedSave.getFullPathName());
+
+    for (auto& e : recovery.unfinishedExports)
+        whynot::log ("Sessão anterior morreu no meio de exportar "_t + e.requested.getFullPathName() + "; ficou "_t + e.partial.getFullPathName());
+
     marker = folder.getChildFile ("sessao-" + juce::String (currentPid()) + ".txt");
     marker.replaceWithText ({});
+
+    const juce::ScopedLock sl (currentLock);
+    previous = std::exchange (current, this);
 }
 
 Session::~Session()
 {
+    {
+        const juce::ScopedLock sl (currentLock);
+
+        if (current == this)
+            current = previous;
+    }
+
     marker.deleteFile();   // fechou direito: nada a recuperar
+}
+
+void Session::writeMarker()
+{
+    auto text = lastAutosave.getFullPathName() + "\n" + lastOriginal.getFullPathName() + "\n";
+
+    for (auto& [path, entry] : saving)
+        text << "salvando\t" << path << "\t" << entry.second << "\n";
+
+    for (auto& [partial, entry] : exporting)
+        text << "exportando\t" << partial << "\t" << entry.first << "\n";
+
+    // (31/12) por cima da marca: com ela aberta em outro programa a troca falhava calada, e uma queda depois oferecia
+    // o autosave velho (ou nenhum)
+    if (! writeTextFile (marker, text))
+        whynot::log ("Não consegui anotar na marca da sessão: "_t + marker.getFullPathName());
+}
+
+void Session::noteSaving (const juce::File& target, bool started)
+{
+    const juce::ScopedLock sl (lock);
+    const auto path = target.getFullPathName();
+
+    if (started)
+    {
+        // a data de antes do primeiro da fila: se o arquivo não estiver mais assim ao reabrir, algum salvar chegou ao fim
+        auto it = saving.try_emplace (path, 0, target.existsAsFile() ? target.getLastModificationTime().toMilliseconds() : (juce::int64) -1).first;
+        ++it->second.first;
+    }
+    else if (auto it = saving.find (path); it != saving.end() && --it->second.first <= 0)
+    {
+        saving.erase (it);
+    }
+
+    writeMarker();
+}
+
+void Session::noteExport (const juce::File& partial, const juce::File& requested, bool started)
+{
+    const juce::ScopedLock cl (currentLock);
+
+    if (current == nullptr)
+        return;
+
+    const juce::ScopedLock sl (current->lock);
+    auto& map = current->exporting;
+    const auto path = partial.getFullPathName();
+
+    if (started)
+    {
+        auto& entry = map[path];
+        entry.first = requested.getFullPathName();
+        ++entry.second;
+    }
+    else if (auto it = map.find (path); it != map.end() && --it->second.second <= 0)
+    {
+        map.erase (it);
+    }
+
+    current->writeMarker();
 }
 
 void Session::noteAutosave (const juce::File& autosave, const juce::File& original)
 {
-    // (31/12) por cima da marca: com ela aberta em outro programa a troca falhava calada, e uma queda depois oferecia
-    // o autosave velho (ou nenhum)
-    if (! writeTextFile (marker, autosave.getFullPathName() + "\n" + original.getFullPathName() + "\n"))
-        whynot::log ("Não consegui anotar o autosave na marca da sessão: "_t + marker.getFullPathName());
+    {
+        const juce::ScopedLock sl (lock);
+        lastAutosave = autosave;
+        lastOriginal = original;
+        writeMarker();
+    }
 
     whynot::log ("Autosave: "_t + autosave.getFullPathName());
 }

@@ -644,6 +644,7 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     if (! headless)
     {
         session = std::make_unique<Session> (dataFolder);
+        renderWatcher = &Session::noteExport;   // a exportação que uma queda cortar aparece na próxima abertura
         engine.getDeviceManager().deviceManager.addAudioCallback (&preview);
         housekeeping = std::make_unique<Housekeeping> (*this);
     }
@@ -1774,6 +1775,9 @@ juce::Result AppController::queueSave (const juce::File& requested, bool backgro
 
     ++savesQueuedTo[path];
 
+    if (session != nullptr)
+        session->noteSaving (target, true);   // se o app morrer antes da volta, a próxima abertura diz que não terminou
+
     // em segundo plano (Ctrl+S) a troca insiste até 2,5 s com o arquivo preso (antes dos 3 s do "Ainda salvando"); a sincrona, não
     saveQueue->add ([copy, target, previousFolder, report, insistMs = background ? 2500 : 0]
                     {
@@ -1783,6 +1787,9 @@ juce::Result AppController::queueSave (const juce::File& requested, bool backgro
                     {
                         if (--savesQueuedTo[path] <= 0)
                             savesQueuedTo.erase (path);
+
+                        if (session != nullptr)
+                            session->noteSaving (target, false);   // terminou ou falhou com aviso: a anotação sai
 
                         *outcome = result;
 

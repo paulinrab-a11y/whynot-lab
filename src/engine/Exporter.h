@@ -74,6 +74,10 @@ juce::Result checkWritableTarget (const juce::File& file, bool keepExisting = fa
     bugs do produtor, 21/10): o proxy é um WAV que só um Timer da thread de mensagem começa, e o render
     esperava por ele para sempre quando rodava nela (a exportação antiga, o --render e os comandos sem
     "background"). Sem proxy, o clipe é lido direto do arquivo. */
+/** (25/12) Quem quer saber de um render com o parcial aberto (a marca da sessão, para dizer depois de uma queda que a
+    exportação não terminou): started = true ao preparar, false quando o job sai, terminado ou não. Qualquer thread. */
+inline void (*renderWatcher) (const juce::File& partial, const juce::File& requested, bool started) = nullptr;
+
 class RenderJob
 {
 public:

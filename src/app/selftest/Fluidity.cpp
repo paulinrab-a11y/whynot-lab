@@ -1033,6 +1033,15 @@ namespace
                 return (double) area / ((double) screen.getWidth() * screen.getHeight());
             };
             const auto pct = [] (double share) { return juce::String (juce::roundToInt (share * 100.0)) + "%"; };
+            // o mixer pode já estar aberto (o que ficou salvo): só abre e fecha de volta se estava fechado
+            const bool mixerWasOpen = [&]
+            {
+                for (auto* child : screen.getChildren())
+                    if (dynamic_cast<MixerView*> (child) != nullptr && child->isVisible())
+                        return true;
+
+                return false;
+            }();
             screen.flushPendingRefresh();
             pump (30);
             shot (screen);
@@ -1177,7 +1186,7 @@ namespace
                     rep.check (true, "rolar a playlist: o app repinta "_t + pct (share) + " da janela por passo");
                 }
 
-                if (app.onTogglePanel)
+                if (app.onTogglePanel && ! mixerWasOpen)
                     app.onTogglePanel ("mixer");
 
                 screen.flushPendingRefresh();
@@ -1195,18 +1204,19 @@ namespace
                     frameMs.push_back (juce::Time::getMillisecondCounterHiRes() - t0);
                 }
 
+                rep.check (true, "tocando: o transporte "_t + (app.isPlaying() ? "tocava" : "NÃO tocava (sem placa de som?)") + " durante a medida");
                 std::sort (frameMs.begin(), frameMs.end());
                 add ("tocando, com o mixer aberto (pintar o que agulha e medidores sujam num quadro)"_t, frameMs[frameMs.size() / 2], 8.0);
                 app.run ("transport.stop", args ({}));
 
-                if (app.onTogglePanel)
+                if (app.onTogglePanel && ! mixerWasOpen)
                     app.onTogglePanel ("mixer");
 
                 rep.check (true, "tocando: o app repinta "_t + pct (share) + " da janela por quadro");
             }
 
             // a divisória só aparece com o mixer aberto embaixo da tela de cima
-            if (app.onTogglePanel)
+            if (app.onTogglePanel && ! mixerWasOpen)
                 app.onTogglePanel ("mixer");
 
             screen.flushPendingRefresh();
@@ -1250,7 +1260,7 @@ namespace
                 rep.check (false, "divisória da janela: não apareceu nem com o mixer aberto"_t);
             }
 
-            if (app.onTogglePanel)
+            if (app.onTogglePanel && ! mixerWasOpen)
                 app.onTogglePanel ("mixer");   // o mixer volta como estava
 
             screen.setCachedComponentImage (nullptr);

@@ -1805,7 +1805,10 @@ bool AppController::capturePluginStates (bool onlyDirty)
         dirtyPlugins.allCaptured();
 
     if (changed && (pluginsTouched || windowOpen))
+    {
         model.dirty = true;
+        saveQueue->touch();   // fora do model.changed(): sem isto a volta de um salvar em andamento tirava o asterisco
+    }
 
     return changed;
 }
@@ -2170,6 +2173,7 @@ void AppController::pluginStateTouched()
 {
     pluginsTouched = true;
     model.dirty = true;
+    saveQueue->touch();   // idem: um Ctrl+S na fila não pode apagar esta marca
     dirtyPlugins.markAll();   // o comando não diz qual plugin: na dúvida, todos
 }
 
@@ -3349,6 +3353,9 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
     if (! model.dirty || (editsSinceAutosave == 0 && ! pluginsChanged))
         return {};   // nada novo desde o último salvar ou autosave
 
+    if (background && autosaveQueued)
+        return {};   // o anterior ainda espera o disco: não empilha outro (as edições ficam contadas para a próxima vez)
+
     const auto folder = autosaveFolder();
     const auto base = safeFileName (model.file != juce::File() ? model.file.getFileNameWithoutExtension()
                                                                : juce::String ("Sem título"_t));
@@ -3378,6 +3385,7 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
     const auto fallback = dataFolder.getChildFile ("Autosave");
     auto saved = std::make_shared<juce::File> (target);
     editsSinceAutosave = 0;
+    autosaveQueued = true;
 
     saveQueue->add ([copyPtr, target, folder, fallback, base, saved, keep = autosavesToKeep]
                     {
@@ -3405,6 +3413,7 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
                     },
                     [this, saved, target] (const juce::Result& result)
                     {
+                        autosaveQueued = false;
                         if (result.failed())
                         {
                             ++editsSinceAutosave;   // tenta de novo na próxima vez

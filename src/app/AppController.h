@@ -466,6 +466,7 @@ private:
     PreviewPlayer preview;
     std::unique_ptr<Housekeeping> housekeeping;     // prévia, entradas MIDI e autosave
     int editsSinceAutosave = 0;
+    bool autosaveQueued = false;   // um autosave na fila do disco (o timer não empilha outro)
     autosave::Schedule autosaveSchedule { autosaveMinutes * 60 * 10, autosaveRetrySeconds * 10, autosaveMaxDeferrals };
     autosave::DirtyPlugins dirtyPlugins;            // os VST3 cujo estado pode ter mudado desde a última leitura
     autosave::SuspectLog suspects;                  // janelas de plugin abertas e últimos plugins adicionados (desta sessão)

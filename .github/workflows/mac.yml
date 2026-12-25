@@ -16,7 +16,7 @@ on:
       maquina_autoteste:
         description: "Máquina do autoteste e do zip (macos-15-intel pega em segundos; os tempos de fluidez não se comparam com o arm64)"
         type: choice
-        options: [macos-latest, macos-15, macos-14, macos-15-intel]
+        options: [macos-latest, macos-15, macos-15-intel]   # macos-14 em arm64: "not supported" (25/12)
         default: macos-latest
       run_do_app:
         description: "Número de um run deste workflow com o App para Mac verde (o artefato mac-autoteste-entrada dura 1 dia); vazio compila"

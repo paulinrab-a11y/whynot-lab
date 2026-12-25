@@ -208,18 +208,22 @@ private:
 };
 
 //==============================================================================
-/** Lê todas as pastas em segundo plano e devolve a lista de sons para a busca. */
+/** Lê todas as pastas em segundo plano e devolve a lista de sons para a busca. Mandado parar, sai sem entregar: a
+    tela não espera por ele (24/12, N10), e o resultado de um índice velho não entra (a geração). */
 class SampleBrowser::Indexer : public juce::Thread
 {
 public:
-    Indexer (juce::Array<juce::File> foldersToScan, juce::Component::SafePointer<SampleBrowser> ownerToNotify)
-        : juce::Thread ("WHYNOT indice de sons"), folders (std::move (foldersToScan)), owner (ownerToNotify)
+    Indexer (juce::Array<juce::File> foldersToScan, juce::Array<juce::File> presetFiles, int generationToReport,
+             juce::Component::SafePointer<SampleBrowser> ownerToNotify)
+        : juce::Thread ("WHYNOT indice de sons"), folders (std::move (foldersToScan)), preset (std::move (presetFiles)),
+          generation (generationToReport), owner (ownerToNotify)
     {
     }
 
     void run() override
     {
-        juce::Array<juce::File> found;
+        // o autoteste: a lista já vem pronta, o resto é igual
+        juce::Array<juce::File> found (std::move (preset));
 
         for (auto& folder : folders)
         {
@@ -236,21 +240,22 @@ public:
         if (threadShouldExit())
             return;
 
-        // o tipo de cada som pelo nome e pela pasta (tags, 16/11): aqui, uma vez, e não a cada tecla da busca
-        auto tags = autoTagsFor (found);
+        // o nome, a chave do cache e o tipo de cada som (tags, 16/11): aqui, uma vez, e não a cada tecla da busca
+        auto data = indexDataFor (std::move (found));
 
         if (threadShouldExit())
             return;
 
-        juce::MessageManager::callAsync ([target = owner, files = std::move (found), tags = std::move (tags)]() mutable
+        juce::MessageManager::callAsync ([target = owner, generation = generation, data = std::move (data)]() mutable
         {
             if (auto* browser = target.getComponent())
-                browser->indexReady (std::move (files), std::move (tags));
+                browser->indexReady (generation, std::move (data));
         });
     }
 
 private:
-    juce::Array<juce::File> folders;
+    juce::Array<juce::File> folders, preset;
+    int generation = 0;
     juce::Component::SafePointer<SampleBrowser> owner;
 };
 
@@ -338,8 +343,13 @@ SampleBrowser::~SampleBrowser()
     if (auto* cache = app.soundInfo())
         cache->onAnalysed = nullptr;
 
-    if (indexer != nullptr)
-        whynot::stopThreadWithoutKilling (*indexer, 3000);
+    if (settingsDirty)
+        saveSettings();
+
+    retireIndexer();
+
+    for (auto& old : retiredIndexers)
+        whynot::stopThreadWithoutKilling (*old, 3000);   // já mandados parar: saem no próximo arquivo
 
     if (lister != nullptr)
         whynot::stopThreadWithoutKilling (*lister, 3000);
@@ -378,8 +388,24 @@ void SampleBrowser::loadSettings()
     }
 }
 
+void SampleBrowser::saveSettingsSoon()
+{
+    // (24/12, achado N2) cada pasta aberta ou fechada gravava o .settings no clique: com a pasta de dados no OneDrive ou
+    // num disco lento, um tranco por clique. Agora uma gravação no máximo por segundo, e a última sai no destrutor.
+    if (std::exchange (settingsDirty, true))
+        return;
+
+    juce::Timer::callAfterDelay (1000, [safe = juce::Component::SafePointer<SampleBrowser> (this)]
+    {
+        if (safe != nullptr && safe->settingsDirty)
+            safe->saveSettings();
+    });
+}
+
 void SampleBrowser::saveSettings()
 {
+    settingsDirty = false;
+    ++settingsWrites;
     juce::StringArray open;
     for (auto& path : expanded)
         open.add (path);
@@ -427,8 +453,35 @@ void SampleBrowser::rebuildRows()
         juce::StringArray words, labels;   // as palavras do nome e as #tags do usuário
         splitSearch (search.getText(), words, labels);
         auto* cache = app.soundInfo();
-        const auto status = cache != nullptr ? cache->statusOf (index) : std::vector<SoundInfoCache::Status>();   // uma trava só
         std::vector<juce::File> wanted;
+
+        // (24/12, achados N7 e N8) só pergunta ao cache pelos sons que ainda podem mudar (não lidos ou não conferidos),
+        // pelas chaves prontas do índice: com a biblioteca lida, refazer a lista não copia 50 mil leituras nem põe
+        // 50 mil caminhos em minúsculas a cada aviso da leitura
+        if (cache != nullptr)
+        {
+            std::vector<int> ask;
+            std::vector<juce::String> keys;
+
+            for (int i = 0; i < index.size(); ++i)
+            {
+                const auto& known = indexInfo[(size_t) i];
+
+                if (! indexSettled[(size_t) i] || ! known.has_value() || ! known->analysed)
+                {
+                    ask.push_back (i);
+                    keys.push_back (indexKeys[(size_t) i]);
+                }
+            }
+
+            auto status = cache->statusOf (keys);   // uma trava só
+
+            for (size_t k = 0; k < ask.size(); ++k)
+            {
+                indexInfo[(size_t) ask[k]] = std::move (status[k].info);
+                indexSettled[(size_t) ask[k]] = status[k].settled ? 1 : 0;
+            }
+        }
 
         // sons parecidos (08/12): sem a impressão da referência ainda, a lista espera a leitura dela
         std::vector<float> refPrint;
@@ -443,7 +496,7 @@ void SampleBrowser::rebuildRows()
         for (int i = 0; i < index.size() && cache != nullptr; ++i)
         {
             const auto& f = index.getReference (i);
-            const auto& st = status[(size_t) i];
+            const auto& info = indexInfo[(size_t) i];
             bool matches = true;
 
             if (! words.isEmpty())
@@ -457,9 +510,9 @@ void SampleBrowser::rebuildRows()
             if (! matches || ! tagPasses (i, labels))
                 continue;
 
-            const bool read = st.info.has_value() && st.info->analysed;
+            const bool read = info.has_value() && info->analysed;
 
-            if (! read || ! st.settled)
+            if (! read || indexSettled[(size_t) i] == 0)
             {
                 if ((int) wanted.size() < SoundInfoCache::maxQueue)
                     wanted.push_back (f);
@@ -471,15 +524,15 @@ void SampleBrowser::rebuildRows()
                 }
             }
 
-            if (! filterPasses (*st.info))
+            if (! filterPasses (*info))
                 continue;
 
             if (similarTo != juce::File())
             {
-                if (! waitingForReference && f != similarTo && ! st.info->print.empty())
+                if (! waitingForReference && f != similarTo && ! info->print.empty())
                 {
                     ++filterMatched;
-                    ranked.push_back ({ soundinfo::distance (refPrint, st.info->print),
+                    ranked.push_back ({ soundinfo::distance (refPrint, info->print),
                                         Node { Kind::file, f, f.getFileNameWithoutExtension(), f.getParentDirectory().getFileName(), 0 } });
                 }
 
@@ -524,7 +577,7 @@ void SampleBrowser::rebuildRows()
         {
             const auto& f = index.getReference (i);
 
-            if (onlyFavourites && favourites.count (f.getFullPathName().toLowerCase()) == 0)
+            if (onlyFavourites && favourites.count (indexKeys[(size_t) i]) == 0)   // a chave já é o caminho em minúsculas
                 continue;
 
             const auto& name = indexNames.getReference (i);
@@ -787,38 +840,77 @@ void SampleBrowser::toggle (int row)
             it->second.stale = true;   // abriu de novo: lê outra vez (mostrando a de antes enquanto isso)
     }
 
-    saveSettings();
+    saveSettingsSoon();
     rebuildRows();
 }
 
-//==============================================================================
-void SampleBrowser::startIndexing()
+void SampleBrowser::toggleFolderForTest (const juce::File& folder)
 {
+    if (const int row = rowOf (folder); row >= 0)
+        toggle (row);
+}
+
+//==============================================================================
+void SampleBrowser::retireIndexer()
+{
+    // (24/12, achado N10) antes, a tela esperava o índice velho sair (abrir e fechar o painel Sons durante a leitura,
+    // trocar de pasta): no meio das tags de 50 mil sons, ou numa pasta de rede, segundos. Agora ele só é avisado; o
+    // que ele entregar depois tem a geração velha e fica de fora.
     if (indexer != nullptr)
-        whynot::stopThreadWithoutKilling (*indexer, 3000);
+    {
+        indexer->signalThreadShouldExit();
+        retiredIndexers.push_back (std::move (indexer));
+    }
+
+    retiredIndexers.erase (std::remove_if (retiredIndexers.begin(), retiredIndexers.end(),
+                                           [] (const auto& old) { return ! old->isThreadRunning(); }),
+                           retiredIndexers.end());
+    ++indexGeneration;
+}
+
+void SampleBrowser::startIndexing (juce::Array<juce::File> presetFiles, bool preset)
+{
+    retireIndexer();
 
     juce::Array<juce::File> folders;
     for (auto& r : roots)
-        folders.add (r.folder);
+        if (! preset)
+            folders.add (r.folder);
 
     indexing = true;
-    indexer = std::make_unique<Indexer> (folders, juce::Component::SafePointer<SampleBrowser> (this));
+    indexer = std::make_unique<Indexer> (folders, std::move (presetFiles), indexGeneration,
+                                         juce::Component::SafePointer<SampleBrowser> (this));
     indexer->startThread (juce::Thread::Priority::low);
     repaint();
 }
 
-std::vector<soundtags::Tags> SampleBrowser::autoTagsFor (const juce::Array<juce::File>& files)
+void SampleBrowser::startIndexingForTest (juce::Array<juce::File> files)
 {
-    std::vector<soundtags::Tags> tags;
-    tags.reserve ((size_t) files.size());
+    startIndexing (std::move (files), true);
+}
+
+SampleBrowser::IndexData SampleBrowser::indexDataFor (juce::Array<juce::File> files)
+{
+    IndexData d;
+    const auto n = (size_t) files.size();
+    d.names.ensureStorageAllocated ((int) n);
+    d.keys.reserve (n);
+    d.tags.reserve (n);
+    auto* self = juce::Thread::getCurrentThread();   // nulo na thread da tela (o autoteste): aí não há quem peça parada
 
     for (auto& f : files)
     {
+        if ((d.keys.size() & 1023) == 0 && self != nullptr && self->threadShouldExit())
+            return {};
+
         const auto path = f.getFullPathName();
-        tags.push_back (soundtags::tagsForPath (std::string_view (path.toRawUTF8(), path.getNumBytesAsUTF8())));
+        d.tags.push_back (soundtags::tagsForPath (std::string_view (path.toRawUTF8(), path.getNumBytesAsUTF8())));
+        d.names.add (f.getFileNameWithoutExtension());
+        d.keys.push_back (SoundInfoCache::keyOf (f));
     }
 
-    return tags;
+    d.files = std::move (files);
+    return d;
 }
 
 void SampleBrowser::splitSearch (const juce::String& text, juce::StringArray& words, juce::StringArray& labels)
@@ -913,15 +1005,17 @@ void SampleBrowser::askNewTag (const juce::File& file)
     }), false);
 }
 
-void SampleBrowser::indexReady (juce::Array<juce::File> files, std::vector<soundtags::Tags> tags)
+void SampleBrowser::indexReady (int generation, IndexData data)
 {
-    index = std::move (files);
-    indexTags = std::move (tags);
-    indexNames.clearQuick();
-    indexNames.ensureStorageAllocated (index.size());
+    if (generation != indexGeneration)
+        return;   // um índice velho, mandado parar depois de pronto
 
-    for (auto& f : index)
-        indexNames.add (f.getFileNameWithoutExtension());
+    index = std::move (data.files);
+    indexNames = std::move (data.names);
+    indexKeys = std::move (data.keys);
+    indexTags = std::move (data.tags);
+    indexInfo.assign ((size_t) index.size(), std::nullopt);
+    indexSettled.assign ((size_t) index.size(), 0);
     indexing = false;
 
     if (isSearching() || isFiltering())   // com o filtro salvo ligado, a lista vem do índice
@@ -1002,11 +1096,8 @@ void SampleBrowser::updateFilterButton()
 
 void SampleBrowser::setIndexForTest (juce::Array<juce::File> files)
 {
-    if (indexer != nullptr)
-        whynot::stopThreadWithoutKilling (*indexer, 3000);   // o índice das pastas de verdade não chega por cima
-
-    auto tags = autoTagsFor (files);
-    indexReady (std::move (files), std::move (tags));
+    retireIndexer();   // o índice das pastas de verdade não chega por cima
+    indexReady (indexGeneration, indexDataFor (std::move (files)));
     rebuildRows();
 }
 
@@ -1015,7 +1106,7 @@ void SampleBrowser::setFilters (soundinfo::KeyFilter key, soundinfo::BpmFilter b
     keyFilter = key;
     bpmFilter = bpm;
     kindFilter = kind;
-    saveSettings();
+    saveSettingsSoon();
     updateFilterButton();
 
     if (isFiltering() && index.isEmpty() && ! indexing)

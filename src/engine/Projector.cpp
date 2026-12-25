@@ -9,7 +9,6 @@
 #include "../model/WnlFormat.h"
 #include "../plugins/PluginCatalog.h"
 #include "../dsp/Master.h"
-#include "NanGuard.h"
 
 #include <map>
 #include <set>
@@ -1263,19 +1262,6 @@ void Projector::syncInstrument (ChannelBinding& b, const Channel& c)
             b.track->pluginList.insertPlugin (plugin, 0, nullptr);
             b.instrument = plugin;
         }
-    }
-
-    // (25/12) a guarda de NaN logo depois do instrumento VST3: o canal sem trilha de mixer sai direto no master, e o
-    // infinito dele picotava a mixagem inteira. Ela nasce e morre com o instrumento; os nossos instrumentos não precisam.
-    if (b.instrument != nullptr && b.instrumentGuard == nullptr)
-    {
-        if ((b.instrumentGuard = edit.getPluginCache().createNewPlugin (NanGuardPlugin::xmlTypeName, {})) != nullptr)
-            b.track->pluginList.insertPlugin (b.instrumentGuard, b.track->pluginList.indexOf (b.instrument.get()) + 1, nullptr);
-    }
-    else if (b.instrument == nullptr)
-    {
-        if (auto guard = std::exchange (b.instrumentGuard, nullptr))
-            guard->deleteFromParent();
     }
 
     if (const auto problem = plugin_host::problemFor (b.instrument.get(), c.plugin, catalog); problem.isNotEmpty())
@@ -2807,17 +2793,6 @@ void Projector::syncInsertList (MixerBinding& b, te::PluginList& list, const Mix
 
     for (auto& ib : b.inserts)
         desired.push_back (ib.plugin);
-
-    // (24/12) a guarda de NaN fecha os efeitos da trilha: um VST3 (efeito ou instrumento) que devolve NaN cala só
-    // esta trilha, não o master inteiro. No master não: o NaN ali já é a mixagem toda.
-    if (&b != &masterBinding)
-    {
-        if (b.nanGuard == nullptr)
-            b.nanGuard = edit.getPluginCache().createNewPlugin (NanGuardPlugin::xmlTypeName, {});
-
-        if (b.nanGuard != nullptr)
-            desired.push_back (b.nanGuard);
-    }
 
     bool inPlace = list.size() >= (int) desired.size() + (anchor != nullptr ? 1 : 0);
 

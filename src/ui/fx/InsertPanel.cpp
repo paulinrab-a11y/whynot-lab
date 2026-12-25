@@ -9,6 +9,8 @@
 #include "../../dsp/FxCatalog.h"
 #include "../../engine/UserMix.h"
 
+#include <tuple>
+
 namespace whynot
 {
 
@@ -55,6 +57,8 @@ public:
 
     void set (const Insert* ins, const Project& p, bool firstEmpty, const juce::String& problem)
     {
+        // (23/12, fluidez) repinta só se o que aparece mudou: o painel chama isto a cada passo de um arrasto
+        const auto before = std::make_tuple (insertId, title, subtitle, sidechain, bypass, showAddHint, hasProblem);
         showAddHint = firstEmpty;
         hasProblem = problem.isNotEmpty();
 
@@ -92,7 +96,8 @@ public:
                                                                 : " Sidechain: o som de "_t + sidechain + " comanda este efeito."_t));
         }
 
-        repaint();
+        if (std::make_tuple (insertId, title, subtitle, sidechain, bypass, showAddHint, hasProblem) != before)
+            repaint();
     }
 
     bool isEmpty() const noexcept               { return insertId.isEmpty(); }
@@ -363,6 +368,7 @@ public:
 
     void set (const Macro& m)
     {
+        const auto before = std::make_tuple (name, links);
         name = macros::displayName (m, index);
         links = (int) m.links.size();
 
@@ -374,7 +380,9 @@ public:
                          + (links > 0 ? juce::String (juce::roundToInt (m.value * 100.0f)) + "%, move " + juce::String (links)
                                             + (links == 1 ? " parâmetro."_t : " parâmetros."_t) + " Duplo clique volta a 0."
                                       : "nada ligado. Botão direito: ligar um parâmetro dos efeitos desta trilha."_t));
-        repaint();
+
+        if (std::make_tuple (name, links) != before)   // o knob se repinta sozinho quando o valor muda
+            repaint();
     }
 
     void paint (juce::Graphics& g) override
@@ -475,6 +483,9 @@ void InsertPanel::refresh (const Project& p)
     if (m == nullptr)
         return;
 
+    // (23/12, fluidez) o fader e os knobs chamam isto a cada passo do arrasto: o painel só refaz o layout e repinta
+    // inteiro quando o que ele desenha muda (os slots, os knobs e os envios se repintam sozinhos)
+    const auto shownBefore = std::make_tuple (isMaster, trackName, macrosOpen, macrosHadLinks, sends.size());
     isMaster = m->isMaster();
     trackName = m->name;
 
@@ -513,17 +524,22 @@ void InsertPanel::refresh (const Project& p)
         macroKnobs[i]->setVisible (macrosOpen);
     }
 
-    // Papel (o master não tem).
+    // Papel (o master não tem). A lista só é refeita com outra trilha ou outro nome (o "automático" vem do nome).
     roleBox.setVisible (! isMaster);
-    roleBox.clear (juce::dontSendNotification);
-    roleIds.clear();
-    roleIds.add ({});
-    roleBox.addItem ("Papel: automático ("_t + roleName (dsp::guessRole (m->name.toStdString())) + ")", 1);
 
-    for (auto& r : dsp::allRoles())
+    if (const auto key = trackId + "\n" + m->name; key != roleListFor)
     {
-        roleIds.add (r.id);
-        roleBox.addItem ("Papel: " + fxui::utf8 (r.name), roleIds.size());
+        roleListFor = key;
+        roleBox.clear (juce::dontSendNotification);
+        roleIds.clear();
+        roleIds.add ({});
+        roleBox.addItem ("Papel: automático ("_t + roleName (dsp::guessRole (m->name.toStdString())) + ")", 1);
+
+        for (auto& r : dsp::allRoles())
+        {
+            roleIds.add (r.id);
+            roleBox.addItem ("Papel: " + fxui::utf8 (r.name), roleIds.size());
+        }
     }
 
     roleBox.setSelectedId (juce::jmax (1, roleIds.indexOf (m->role) + 1), juce::dontSendNotification);
@@ -553,8 +569,13 @@ void InsertPanel::refresh (const Project& p)
                     row->set (target->name, s.levelDb, s.preFader);
 
     addSendButton.setVisible (! isMaster);
-    resized();
-    repaint();
+
+    if (std::make_tuple (isMaster, trackName, macrosOpen, macrosHadLinks, sends.size()) != shownBefore || ! laidOut)
+    {
+        laidOut = true;
+        resized();
+        repaint();
+    }
 }
 
 int InsertPanel::getIdealHeight() const

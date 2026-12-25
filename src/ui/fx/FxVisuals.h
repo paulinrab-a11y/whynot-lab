@@ -16,7 +16,8 @@ public:
     explicit FxVisual (WhynotFxPlugin& p) : plugin (p) {}
 
     /** Valores atuais, na ordem dos parâmetros do efeito. */
-    virtual void setValues (const std::vector<float>& v)   { values = v; repaint(); }
+    /** (23/12) Só repinta se algum valor mudou: o FxEditor chama a cada mudança do mixer, e a curva do EQ é cara. */
+    virtual void setValues (const std::vector<float>& v)   { if (v != values) { values = v; repaint(); } }
 
     /** A cada quadro da tela, para medidores; dt = segundos desde o anterior. */
     virtual void tick (double /*dt*/) {}

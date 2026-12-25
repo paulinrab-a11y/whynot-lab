@@ -274,21 +274,24 @@ void ParamControl::resized()
 }
 
 //==============================================================================
-void ReductionMeter::setReduction (float db, double)
+void ReductionMeter::setReduction (float db, double dt)
 {
+    // (23/12) no relógio, não no número de quadros: o pico fica 1,5 s e desce a 15 dB/s a 30, 60 ou 144 Hz
     db = juce::jlimit (0.0f, range, db);
+    const float shownPeak = peakHold;
 
     if (db >= peakHold)
     {
         peakHold = db;
-        holdFrames = 45;
+        holdLeft = 1.5;
     }
-    else if (--holdFrames <= 0)
+    else if ((holdLeft -= dt) <= 0.0)
     {
-        peakHold = juce::jmax (db, peakHold - 0.5f);
+        peakHold = juce::jmax (db, peakHold - (float) (15.0 * dt));
     }
 
-    if (std::abs (db - current) > 0.05f || holdFrames > 0)
+    // repinta só se a barra ou a marca do pico andaram
+    if (std::abs (db - current) > 0.05f || peakHold != shownPeak)
     {
         current = db;
         repaint();
@@ -422,7 +425,8 @@ void TunerView::setSignal (const float* mid, int count, double sampleRate)
 {
     // O YIN custa (período mais longo)²: decimado para ~24 kHz, o Mi grave do baixo (41 Hz) cabe em 600 amostras.
     const int factor = juce::jmax (1, juce::roundToInt (sampleRate / 24000.0));
-    std::vector<float> x ((size_t) (count / factor));
+    auto& x = decimated;   // (23/12) os buffers ficam na classe: nada de alocar 10 vezes por segundo na tela
+    x.resize ((size_t) (count / factor));
 
     for (size_t i = 0; i < x.size(); ++i)
     {
@@ -457,7 +461,10 @@ void TunerView::setSignal (const float* mid, int count, double sampleRate)
 void TunerView::setFromTaps (const dsp::SpectrumTap& left, const dsp::SpectrumTap& right, double sampleRate)
 {
     const int count = juce::jmin (dsp::SpectrumTap::size, 4096 * juce::jmax (1, juce::roundToInt (sampleRate / 24000.0)));
-    std::vector<float> l ((size_t) count), r ((size_t) count);
+    auto& l = tapLeft;
+    auto& r = tapRight;
+    l.resize ((size_t) count);
+    r.resize ((size_t) count);
     left.read (l.data(), count);
     right.read (r.data(), count);
 

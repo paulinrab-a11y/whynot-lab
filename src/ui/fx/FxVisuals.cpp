@@ -87,31 +87,52 @@ namespace
             smoothed.fill (-120.0f);
         }
 
-        void update (const dsp::SpectrumTap& tap)
+        /** dt = segundos desde a chamada anterior. Devolve se o desenho mudou (parado no fundo, não muda nada).
+            (23/12) No relógio, não no número de quadros: a queda é de 45 dB/s e a suavização a mesma a 30 ou 144 Hz;
+            a FFT roda no máximo 60 vezes por segundo, mesmo num monitor de 144 Hz. */
+        bool update (const dsp::SpectrumTap& tap, double dt)
         {
+            sinceFft += dt;
             const auto written = tap.read (data.data(), size);
 
             if (written == lastWritten)
             {
                 // Sem áudio novo: o desenho cai devagar até sumir.
-                for (auto& v : smoothed)
-                    v = juce::jmax (-120.0f, v - 1.5f);
+                const float fall = (float) (45.0 * dt);
+                bool moved = false;
 
-                return;
+                for (auto& v : smoothed)
+                {
+                    moved |= v > -120.0f;
+                    v = juce::jmax (-120.0f, v - fall);
+                }
+
+                return moved;
             }
 
+            if (sinceFft < 1.0 / 60.0 - 1.0e-3)
+                return false;   // áudio novo, mas a FFT espera o próximo quadro
+
+            const float keep = (float) std::pow (0.75, juce::jlimit (0.0, 0.1, sinceFft) * 30.0);   // 0,25 por quadro de 30 Hz
+            sinceFft = 0.0;
             lastWritten = written;
             std::fill (data.begin() + size, data.end(), 0.0f);
             window.multiplyWithWindowingTable (data.data(), (size_t) size);
             fft.performFrequencyOnlyForwardTransform (data.data(), true);
+
+            bool moved = false;
 
             for (int i = 0; i < size / 2; ++i)
             {
                 // Seno de amplitude 1 com Hann dá N/4 no pico: normaliza para 0 dB.
                 const float db = juce::Decibels::gainToDecibels (data[(size_t) i] / (size * 0.25f), -120.0f);
                 auto& s = smoothed[(size_t) i];
-                s = db > s ? db : s + (db - s) * 0.25f;
+                const float before = s;
+                s = db > s ? db : db + (s - db) * keep;
+                moved |= std::abs (s - before) > 0.01f;
             }
+
+            return moved;
         }
 
         /** Caminho do espectro dentro de r, com dB de -90 a 0 mapeados na altura. */
@@ -146,6 +167,7 @@ namespace
         std::array<float, size * 2> data {};
         std::array<float, size / 2> smoothed {};
         std::uint32_t lastWritten = 0;
+        double sinceFft = 1.0;
     };
 
     //==========================================================================
@@ -157,12 +179,12 @@ namespace
             setRepaintsOnMouseActivity (true);
         }
 
-        void tick (double) override
+        void tick (double dt) override
         {
+            // (23/12) só redesenha quando o espectro andou: parado, depois que ele cai, o EQ não gasta nada
             if (auto* eq = dynamic_cast<dsp::EqProcessor*> (&plugin.getHost().processor()))
-                spectrum.update (eq->spectrum());
-
-            redraw();
+                if (spectrum.update (eq->spectrum(), dt))
+                    redraw();
         }
 
         void paint (juce::Graphics& g) override
@@ -176,13 +198,21 @@ namespace
             if (values.size() < (size_t) dsp::EqProcessor::count)
                 return;
 
-            juce::Path curve;
-
-            for (float x = r.getX(); x <= r.getRight(); x += 1.5f)
+            // (23/12, fluidez) a resposta das bandas só muda com os valores ou o tamanho: o espectro anda a cada quadro
+            // tocando, a curva fica guardada
+            if (values != curveValues || r != curveArea)
             {
-                const float db = (float) dsp::EqProcessor::responseDb (values.data(), hzForX (x, r), displayRate);
-                const float y = yForDb (db, r);
-                x == r.getX() ? curve.startNewSubPath (x, y) : curve.lineTo (x, y);
+                curve.clear();
+
+                for (float x = r.getX(); x <= r.getRight(); x += 1.5f)
+                {
+                    const float db = (float) dsp::EqProcessor::responseDb (values.data(), hzForX (x, r), displayRate);
+                    const float y = yForDb (db, r);
+                    x == r.getX() ? curve.startNewSubPath (x, y) : curve.lineTo (x, y);
+                }
+
+                curveValues = values;
+                curveArea = r;
             }
 
             g.setColour (colour::text);
@@ -355,6 +385,9 @@ namespace
         }
 
         Spectrum spectrum;
+        juce::Path curve;                      // a curva das bandas, guardada (refeita só com valores ou tamanho novos)
+        std::vector<float> curveValues;
+        juce::Rectangle<float> curveArea;
         int hover = -1, dragging = -1;
     };
 
@@ -364,10 +397,10 @@ namespace
     public:
         explicit CompVisual (WhynotFxPlugin& p) : FxVisual (p)   { addAndMakeVisible (reduction); }
 
-        void tick (double) override
+        void tick (double dt) override
         {
             const auto& proc = plugin.getHost().processor();
-            reduction.setReduction (plugin.getHost().isBypassed() ? 0.0f : proc.meter (dsp::CompressorProcessor::gainReduction));
+            reduction.setReduction (plugin.getHost().isBypassed() ? 0.0f : proc.meter (dsp::CompressorProcessor::gainReduction), dt);
             const float in = proc.meter (dsp::CompressorProcessor::inputLevel);
 
             if (std::abs (in - inputDb) > 0.2f)
@@ -561,21 +594,37 @@ namespace
             }
         }
 
-        void tick (double) override
+        void tick (double dt) override
         {
             auto* m = meter();
 
             if (m == nullptr)
                 return;
 
-            if (++frame % 3 == 0)
+            // (23/12) no relógio: o histórico ganha um ponto a cada 0,1 s e o afinador mede a 10 Hz, em qualquer taxa de quadros
+            bool changed = false;
+            historyClock += dt;
+            tunerClock += dt;
+            scopeClock += dt;
+
+            if (historyClock >= 0.1)
             {
-                history[(size_t) historyPos] = m->shortTerm();
+                historyClock = juce::jmin (historyClock - 0.1, 0.1);
+                const float v = m->shortTerm();
+                history[(size_t) historyPos] = v;
                 historyPos = (historyPos + 1) % (int) history.size();
+                silentPushes = v <= dsp::LoudnessMeter::silence ? silentPushes + 1 : 0;
+                changed = silentPushes <= (int) history.size();   // o gráfico todo em silêncio não anda mais
             }
 
+            // as leituras como aparecem (uma casa): repinta só quando uma muda
+            const std::array<int, 4> shown { juce::roundToInt (m->shortTerm() * 10.0f), juce::roundToInt (m->integrated() * 10.0f),
+                                             juce::roundToInt (m->momentary() * 10.0f), juce::roundToInt (m->truePeak() * 10.0f) };
+            changed |= shown != readings;
+            readings = shown;
+
             if (limiter != nullptr)
-                reduction.setReduction (plugin.getHost().isBypassed() ? 0.0f : limiter->meter (dsp::LimiterProcessor::gainReduction));
+                reduction.setReduction (plugin.getHost().isBypassed() ? 0.0f : limiter->meter (dsp::LimiterProcessor::gainReduction), dt);
             else
                 correlation.setValue (m->correlation());
 
@@ -585,17 +634,23 @@ namespace
                 const auto written = meterProc->scopeLeft().read (l.data(), ScopeView::length);
                 meterProc->scopeRight().read (r.data(), ScopeView::length);
 
-                if (written != scopeWritten)   // parado, a última imagem fica
+                // parado, a última imagem fica; tocando, no máximo 60 imagens por segundo (o vetorscópio são 2048 pontos)
+                if (written != scopeWritten && scopeClock >= 1.0 / 60.0 - 1.0e-3)
                 {
                     scopeWritten = written;
+                    scopeClock = 0.0;
                     scope.setSignal (l.data(), r.data());
 
-                    if (frame % 3 == 0)   // o afinador a 10 Hz: o YIN custa mais que o desenho
+                    if (tunerClock >= 0.1)   // o afinador a 10 Hz: o YIN custa mais que o desenho
+                    {
+                        tunerClock = 0.0;
                         tuner.setFromTaps (meterProc->scopeLeft(), meterProc->scopeRight(), meterProc->sampleRate());
+                    }
                 }
             }
 
-            redraw();
+            if (changed)
+                redraw();
         }
 
         void resized() override
@@ -736,7 +791,9 @@ namespace
         dsp::LimiterProcessor* limiter = nullptr;
         dsp::MeterProcessor* meterProc = nullptr;
         std::array<float, 300> history {};   // 30 s a 10 Hz
-        int historyPos = 0, frame = 0;
+        int historyPos = 0, silentPushes = 0;
+        double historyClock = 0.0, tunerClock = 1.0, scopeClock = 1.0;
+        std::array<int, 4> readings {};
         juce::TextButton resetButton { "Zerar" }, matchButton { "Igualar alvo" };
         ReductionMeter reduction;
         CorrelationMeter correlation;
@@ -757,8 +814,15 @@ namespace
             history.fill ({});
         }
 
-        void tick (double) override
+        void tick (double dt) override
         {
+            // (23/12) o histórico tem 3 s a 30 pontos por segundo em qualquer taxa de quadros (antes, um ponto por tique)
+            pointClock += dt;
+
+            if (pointClock < 1.0 / 30.0 - 1.0e-3)
+                return;
+
+            pointClock = juce::jmin (pointClock - 1.0 / 30.0, 1.0 / 30.0);
             const auto& proc = plugin.getHost().processor();
             using T = dsp::TuneProcessor;
             Point now;
@@ -1006,6 +1070,7 @@ namespace
 
         std::array<Point, 90> history;   // 3 s a 30 Hz
         int head = 0, hoverKey = -1, framesWithVoice = 0;
+        double pointClock = 1.0;
         float centre = 69.0f, harmonyNote = -1.0f;
         bool guiding = false, wasVoiced = false;
     };
@@ -1582,15 +1647,15 @@ namespace
             compMeter.setBounds (r.removeFromLeft (36));
         }
 
-        void tick (double) override
+        void tick (double dt) override
         {
             if (! isConsole())
                 return;
 
             const auto& proc = plugin.getHost().processor();
             const bool off = plugin.getHost().isBypassed();
-            gateMeter.setReduction (off ? 0.0f : proc.meter (dsp::ConsoleProcessor::gateReduction));
-            compMeter.setReduction (off ? 0.0f : proc.meter (dsp::ConsoleProcessor::compReduction));
+            gateMeter.setReduction (off ? 0.0f : proc.meter (dsp::ConsoleProcessor::gateReduction), dt);
+            compMeter.setReduction (off ? 0.0f : proc.meter (dsp::ConsoleProcessor::compReduction), dt);
         }
 
         void paint (juce::Graphics& g) override

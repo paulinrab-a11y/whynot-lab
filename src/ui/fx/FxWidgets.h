@@ -142,7 +142,7 @@ public:
 
 private:
     float range, current = 0.0f, peakHold = 0.0f;
-    int holdFrames = 0;
+    double holdLeft = 0.0;   // segundos que o pico ainda fica parado
 };
 
 /** Barra horizontal de -1 a +1 (correlação de fase). */
@@ -176,6 +176,7 @@ public:
 
 private:
     int key = -1, misses = 0;
+    std::vector<float> tapLeft, tapRight, decimated;   // reaproveitados a cada leitura
     float cents = 0.0f;
 };
 

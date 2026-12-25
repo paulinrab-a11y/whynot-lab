@@ -323,6 +323,14 @@ const Insert* FxEditor::currentInsert() const
     return m != nullptr ? m->findInsert (insertId) : nullptr;
 }
 
+void FxEditor::projectChangedMasked (const ProjectModel&, change::Mask what)
+{
+    // (23/12, fluidez) só o mixer (este efeito, o nome da trilha, as trilhas do sidechain) e o transporte (o parâmetro
+    // "bpm") mudam esta janela: arrastar um bloco ou um passo não refaz a janela aberta
+    if ((what & (change::mixer | change::transport)) != 0)
+        refresh();
+}
+
 void FxEditor::projectChanged (const ProjectModel&)
 {
     refresh();
@@ -441,8 +449,19 @@ void FxEditor::refresh()
 
 void FxEditor::timerCallback()
 {
+    // reserva: sem VBlank (janela escondida, área de trabalho remota) o visual anda aqui, com o tempo que passou de fato
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    const double dt = lastTimerMs < 0.0 ? 1.0 / 30.0 : juce::jlimit (0.0, 0.1, (now - lastTimerMs) * 0.001);
+    lastTimerMs = now;
+
+    if (! frames.isActive())
+        animate (dt);
+}
+
+void FxEditor::animate (double dt)
+{
     if (visual != nullptr)
-        visual->tick (1.0 / 30.0);
+        visual->tick (dt);
 
     // O knob que "age agora" ganha arco laranja: o limiar quando há redução de ganho.
     const auto& fxType = plugin.getFxType();

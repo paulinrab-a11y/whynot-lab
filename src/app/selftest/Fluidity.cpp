@@ -880,9 +880,10 @@ namespace
                 if (scaled.getWidth() != w || scaled.getHeight() != h)
                     scaled = juce::Image (juce::Image::ARGB, w, h, true, juce::SoftwareImageType());
 
+                // como a janela: o recorte em pixels da tela, arredondado para fora (ComponentPeer), e só depois a escala
                 juce::Graphics g (scaled);
+                g.reduceClipRegion ((area.toFloat() * s).getSmallestIntegerContainer());
                 g.addTransform (juce::AffineTransform::scale (s));
-                g.reduceClipRegion (area);
                 grid.paintEntireComponent (g, true);
             };
             auto paintDirtyAt = [&] (float s)

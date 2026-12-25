@@ -390,9 +390,11 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
             const juce::String where (runningFromPlace ? "rodando do próprio lugar" : "rodando de uma cópia ao lado");
             rep.check (started && stillRunning && code == 0 && exe.loadFileAsString() == "exe v2" && oldKept,
                        "o exe "_t + where + ": a v2 entra e o de antes fica guardado");
-            rep.check (exeAlways && usedTwoRenames == runningFromPlace,
-                       "o exe "_t + where + (runningFromPlace ? ": a pasta tem exe em cada passo; só o instante dos dois renames fica (o Windows não deixa substituir um exe aberto)"
-                                                              : ": o novo entra por cima de uma vez, sem um instante sem exe"));
+            // rodando do próprio lugar, o Windows 10/11 costuma deixar substituir o exe aberto de uma vez; se não
+            // deixa, a troca usa dois renames seguidos (o único instante sem exe, dito no docs/portatil.md)
+            rep.check (exeAlways && (runningFromPlace || ! usedTwoRenames),
+                       "o exe "_t + where + ": a pasta tem exe em cada passo"
+                           + (usedTwoRenames ? " (o Windows não deixou substituir o exe aberto: foram dois renames seguidos)" : " (o novo entrou por cima de uma vez)"));
         }
     }
    #endif

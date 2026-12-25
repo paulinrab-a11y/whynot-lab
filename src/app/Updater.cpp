@@ -591,6 +591,10 @@ juce::Result install (const Plan& plan, const juce::File& appFolder)
 {
     const auto staging = stagingFolder (appFolder);
 
+    // uma troca interrompida que ainda não foi desfeita: o diário dela é o caminho de volta, não grava por cima
+    if (journalFile (appFolder).exists())
+        return juce::Result::fail ("uma atualização anterior parou no meio e ainda não foi desfeita. Feche e abra o app (a partida desfaz) e tente de novo"_t);
+
     // tudo baixado e conferido de novo antes de mexer em qualquer arquivo: o que vai rodar é o que o manifesto diz
     for (auto& e : plan.toDownload)
     {
@@ -602,10 +606,6 @@ juce::Result install (const Plan& plan, const juce::File& appFolder)
         if (! file.existsAsFile() || file.getSize() != e.size || sha256Of (file) != e.sha256)
             return juce::Result::fail (e.path + " não está baixado e conferido; baixe de novo"_t);
     }
-
-    // uma troca interrompida que ainda não foi desfeita: o diário dela é o caminho de volta, não grava por cima
-    if (journalFile (appFolder).exists())
-        return juce::Result::fail ("uma atualização anterior parou no meio e ainda não foi desfeita. Feche e abra o app (a partida desfaz) e tente de novo"_t);
 
     const auto manifest = localManifestFile (appFolder);
     const auto backupName = "antigo-" + juce::String (juce::Time::currentTimeMillis());

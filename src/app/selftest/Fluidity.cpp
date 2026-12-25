@@ -1052,6 +1052,8 @@ namespace
                     {
                         to = at + juce::Point<float> (0.0f, -rowPx * (float) r);
                         step ([&] { grid.mouseDrag (mouseAt (to)); });
+                        // vazio pintaria tudo e esconderia um repaint que falta (revisão da #306)
+                        need (! grid.lastDirtyParts().isEmpty(), "cada passo do arrasto suja alguma parte");
                         need (! touches (lane), "arrastar só na altura não suja a raia");   // a régua sim: a alça de esticar anda junto
                     }
 
@@ -1059,6 +1061,7 @@ namespace
                     {
                         to = to + juce::Point<float> (stepPx * stepsRight, 0.0f);
                         step ([&] { grid.mouseDrag (mouseAt (to, juce::ModifierKeys::altModifier)); });
+                        need (! grid.lastDirtyParts().isEmpty(), "cada passo do arrasto suja alguma parte");
                     }
 
                     step ([&] { grid.mouseUp (mouseAt (to)); pump (10); }, false);   // solto: o modelo relê e a grade inteira repinta
@@ -2010,35 +2013,49 @@ namespace
                 app.run ("edit.undo");
                 // só o sujo de cada passo do arrasto, por cima do quadro de antes, fica igual ao editor pintado inteiro (25/12)
                 {
-                    const auto stepDirty = [&] (const std::function<void()>& f) { f(); paintDirtyAt (s); };
-                    editor.selectNotes ({ 2, 3, 4 });
-                    paintAt (s);
-                    editor.clearDirtyArea();
-                    const auto at = editor.noteBounds (3).getCentre();
-                    stepDirty ([&] { editor.mouseDown (mouseAt (at)); });
-                    int part = 0;   // o que o primeiro passo sujou: as três notas e as linhas da curva, não o editor
-                    stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -row)));
-                                     for (auto& p : editor.lastDirtyParts()) part += p.getWidth() * p.getHeight(); });
-                    stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -3.0f * row))); });
-                    stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -1.3f * row), juce::ModifierKeys::altModifier)); });
-                    stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, 2.0f * row))); });
-                    const auto inc = scaled.createCopy();
-                    paintAt (s);
-                    int off = 0;
+                    int empty = 0;   // passo do arrasto sem nada sujo: o teste pintaria tudo e esconderia o repaint que falta
+                    const auto stepDirty = [&] (const std::function<void()>& f, bool mustDirty = true)
+                    {
+                        f();
+                        if (mustDirty && editor.lastDirtyParts().isEmpty()) ++empty;
+                        paintDirtyAt (s);
+                    };
+                    int off = 0, part = 0;
                     juce::String where;
+                    // três vizinhas e três distantes (o começo, o meio e o fim da voz), com um salto de uma oitava na altura
+                    const std::vector<int> near { 2, 3, 4 }, far { 1, count / 2, count - 2 };   // o do meio é o que se pega
 
-                    for (int y = 0; y < inc.getHeight(); ++y)
-                        for (int x = 0; x < inc.getWidth(); ++x)
-                            if (inc.getPixelAt (x, y) != scaled.getPixelAt (x, y) && off++ < 3)
-                                where << " (" << juce::String ((float) x / s, 1) << ", " << juce::String ((float) y / s, 1) << ")";
+                    for (const auto* pick : { &near, &far })
+                    {
+                        editor.selectNotes (std::set<int> (pick->begin(), pick->end()));
+                        paintAt (s);
+                        editor.clearDirtyArea();
+                        const auto at = editor.noteBounds ((*pick)[1]).getCentre();
+                        stepDirty ([&] { editor.mouseDown (mouseAt (at)); }, false);
+                        stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -row)));
+                                         if (pick == &near) for (auto& p : editor.lastDirtyParts()) part += p.getWidth() * p.getHeight(); });
+                        stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -3.0f * row))); });
+                        stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -1.3f * row), juce::ModifierKeys::altModifier)); });
+                        stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, 12.0f * row))); });   // o salto
+                        stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, 2.0f * row))); });
+                        const auto inc = scaled.createCopy();
+                        paintAt (s);
 
-                    editor.mouseUp (mouseAt (at + juce::Point<float> (0.0f, 2.0f * row)));
-                    app.run ("edit.undo");
+                        for (int y = 0; y < inc.getHeight(); ++y)
+                            for (int x = 0; x < inc.getWidth(); ++x)
+                                if (inc.getPixelAt (x, y) != scaled.getPixelAt (x, y) && off++ < 3)
+                                    where << " (" << juce::String ((float) x / s, 1) << ", " << juce::String ((float) y / s, 1) << (pick == &far ? " distantes" : "") << ")";
+
+                        editor.mouseUp (mouseAt (at + juce::Point<float> (0.0f, 2.0f * row)));
+                        app.run ("edit.undo");
+                    }
+
                     const int editorPx = editor.getWidth() * editor.getHeight();
                     rep.check (part > 0 && part * 3 < editorPx, "afinação a "_t + juce::String (juce::roundToInt (s * 100.0f)) + "%: arrastar três notas suja "
                                                              + juce::String (juce::roundToInt (100.0 * part / editorPx)) + "% do editor (meta: menos de um terço)");
-                    rep.check (off == 0, "afinação a "_t + juce::String (juce::roundToInt (s * 100.0f)) + "%: pintando só o sujo do arrasto (na altura, "
-                                         "fino com Alt e de volta para baixo) fica igual ao editor inteiro: " + juce::String (off) + " pixels diferentes" + where);
+                    rep.check (off == 0 && empty == 0, "afinação a "_t + juce::String (juce::roundToInt (s * 100.0f)) + "%: pintando só o sujo do arrasto (vizinhas e distantes; "
+                                         "na altura, fino com Alt, um salto de oitava e de volta) fica igual ao editor inteiro: " + juce::String (off) + " pixels diferentes"
+                                         + where + (empty > 0 ? ", " + juce::String (empty) + " passos sem nada sujo" : juce::String()));
                 }
                 const double sc = medianMs (10, [&] (int i) { w.deltaY = i % 2 == 0 ? 0.14f : -0.14f; editor.mouseWheelMove (mouseAt (grab, 0), w); paintAt (s); });
                 const double up = medianMs (5, [&] (int)

@@ -120,12 +120,16 @@ public:
     static constexpr int length = 2048;   // ~43 ms a 48 kHz: o vetorscópio usa todas; o osciloscópio, a janela
     static constexpr int window = 1024;   // ~21 ms: dois ciclos de um grave de 100 Hz
 
-    /** As últimas `length` amostras de cada lado, da mais antiga para a mais nova. */
-    void setSignal (const float* left, const float* right);
+    /** As últimas `length` amostras de cada lado, da mais antiga para a mais nova. Devolve se o desenho muda: o mesmo
+        sinal, ou silêncio depois de silêncio, não repinta (a placa escreve zeros parada). */
+    bool setSignal (const float* left, const float* right);
     void paint (juce::Graphics&) override;
 
 private:
     std::array<float, length> l {}, r {};
+    bool silent = true;
+    juce::Image dots;           // (25/12) os 2048 pontos do vetorscópio, refeitos só com sinal novo ou outro tamanho
+    bool dotsDirty = true;
 };
 
 /** Barra vertical de redução de ganho (de cima para baixo, laranja), com escala em dB. */

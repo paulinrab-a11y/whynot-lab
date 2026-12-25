@@ -95,6 +95,11 @@ namespace
             sinceFft += dt;
             const auto written = tap.read (data.data(), size);
 
+            // (25/12) parado, a placa continua escrevendo zeros: silêncio não precisa de FFT, só da queda
+            if (written != lastWritten
+                && std::all_of (data.begin(), data.begin() + size, [] (float x) { return std::abs (x) < 1.0e-7f; }))
+                lastWritten = written;
+
             if (written == lastWritten)
             {
                 // Sem áudio novo: o desenho cai devagar até sumir.
@@ -650,11 +655,13 @@ namespace
                 {
                     scopeWritten = written;
                     scopeClock = 0.0;
-                    scope.setSignal (l.data(), r.data());
+                    // (25/12) em silêncio a placa escreve zeros: o scope não repinta e o YIN não roda à toa
+                    tunerStale |= scope.setSignal (l.data(), r.data());
 
-                    if (tunerClock >= 0.1)   // o afinador a 10 Hz: o YIN custa mais que o desenho
+                    if (tunerStale && tunerClock >= 0.1)   // o afinador a 10 Hz: o YIN custa mais que o desenho
                     {
                         tunerClock = 0.0;
+                        tunerStale = false;
                         tuner.setFromTaps (meterProc->scopeLeft(), meterProc->scopeRight(), meterProc->sampleRate());
                     }
                 }
@@ -813,6 +820,7 @@ namespace
         int historyPos = 0;
         float lastMomentary = dsp::LoudnessMeter::silence;
         double sinceMeasured = 1.0;
+        bool tunerStale = true;   // o sinal mudou desde a última medida do afinador
         double historyClock = 0.0, tunerClock = 1.0, scopeClock = 1.0;
         std::array<int, 4> readings {};
         juce::TextButton resetButton { "Zerar" }, matchButton { "Igualar alvo" };

@@ -319,6 +319,37 @@ void runFluidMixerSelfTest (SelfTestContext& ctx)
         host.removeChildComponent (&editor);
     }
 
+    // (25/12, M8) o osciloscópio e o vetorscópio do Medidor: parada, a placa escreve zeros sem parar; silêncio depois
+    // de silêncio, ou o mesmo sinal, não repinta. Os 2048 pontos ficam numa imagem: repintar sem sinal novo é barato
+    {
+        ScopeView scope;
+        scope.setSize (380, 160);
+        std::vector<float> zero ((size_t) ScopeView::length, 0.0f), sine ((size_t) ScopeView::length), other ((size_t) ScopeView::length);
+
+        for (int i = 0; i < ScopeView::length; ++i)
+        {
+            sine[(size_t) i] = 0.5f * std::sin (0.05f * (float) i);
+            other[(size_t) i] = 0.4f * std::sin (0.07f * (float) i);
+        }
+
+        const bool firstSilence = scope.setSignal (zero.data(), zero.data());
+        const bool firstSine = scope.setSignal (sine.data(), sine.data());
+        const bool sameSine = scope.setSignal (sine.data(), sine.data());
+        const bool newSine = scope.setSignal (other.data(), sine.data());
+        const bool toSilence = scope.setSignal (zero.data(), zero.data());
+        const bool silenceAgain = scope.setSignal (zero.data(), zero.data());
+        rep.check (! firstSilence && firstSine && ! sameSine && newSine && toSilence && ! silenceAgain,
+                   "o scope repinta só com sinal novo: silêncio no começo "_t + (firstSilence ? "repinta" : "não") + ", seno "
+                       + (firstSine ? "sim" : "não") + ", o mesmo seno " + (sameSine ? "repinta" : "não") + ", outro sinal "
+                       + (newSine ? "sim" : "não") + ", volta ao silêncio " + (toSilence ? "sim" : "não") + ", silêncio de novo "
+                       + (silenceAgain ? "repinta" : "não"));
+
+        scope.setSignal (sine.data(), other.data());
+        const double tFresh = medianMs (1, [&] (int) { (void) scope.createComponentSnapshot (scope.getLocalBounds(), true, 1.0f, juce::SoftwareImageType()); });
+        const double tCached = medianMs (9, [&] (int) { (void) scope.createComponentSnapshot (scope.getLocalBounds(), true, 1.0f, juce::SoftwareImageType()); });
+        rep.check (true, "pintar o scope (software): com sinal novo "_t + ms (tFresh) + ", sem sinal novo " + ms (tCached));
+    }
+
     // (24/12, M6) girar um knob do synth: cada passo é um comando que muda o projeto. A página do editor não pode ser
     // montada de novo a cada passo (só quando os controles mudam), e o passo cabe num quadro
     {

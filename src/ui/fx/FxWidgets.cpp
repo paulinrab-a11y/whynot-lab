@@ -327,11 +327,24 @@ void ReductionMeter::paint (juce::Graphics& g)
     }
 }
 
-void ScopeView::setSignal (const float* left, const float* right)
+bool ScopeView::setSignal (const float* left, const float* right)
 {
+    float peak = 0.0f;
+
+    for (int i = 0; i < length; ++i)
+        peak = juce::jmax (peak, std::abs (left[i]), std::abs (right[i]));
+
+    const bool nowSilent = peak < 1.0e-6f;
+
+    if ((nowSilent && silent) || (std::equal (left, left + length, l.begin()) && std::equal (right, right + length, r.begin())))
+        return false;
+
+    silent = nowSilent;
     std::copy (left, left + length, l.begin());
     std::copy (right, right + length, r.begin());
+    dotsDirty = true;
     repaint();
+    return true;
 }
 
 void ScopeView::paint (juce::Graphics& g)
@@ -381,13 +394,29 @@ void ScopeView::paint (juce::Graphics& g)
         g.drawVerticalLine ((int) c.x, box.getY(), box.getBottom());
         g.drawHorizontalLine ((int) c.y, box.getX(), box.getRight());
 
-        g.setColour (colour::signal.withAlpha (0.55f));
+        // (25/12) os pontos ficam numa imagem: 2048 fillRect a cada repintura (até as que vêm de outro lugar, como um
+        // hover vizinho) viram um drawImage; a imagem só é refeita com sinal novo ou outro tamanho
+        const auto boxInt = box.toNearestInt();
 
-        for (int i = 0; i < length; ++i)
+        if (dotsDirty || dots.getWidth() != boxInt.getWidth() || dots.getHeight() != boxInt.getHeight())
         {
-            const auto d = dsp::scope::vector (l[(size_t) i], r[(size_t) i]);
-            g.fillRect (c.x + juce::jlimit (-1.0f, 1.0f, d.x) * half - 0.75f, c.y - juce::jlimit (-1.0f, 1.0f, d.y) * half - 0.75f, 1.5f, 1.5f);
+            dotsDirty = false;
+            dots = juce::Image (juce::Image::ARGB, juce::jmax (1, boxInt.getWidth()), juce::jmax (1, boxInt.getHeight()), true,
+                                juce::SoftwareImageType());
+            juce::Graphics dg (dots);
+            dg.setColour (colour::signal.withAlpha (0.55f));
+            const float cx = (float) dots.getWidth() * 0.5f, cy = (float) dots.getHeight() * 0.5f, h = (float) dots.getWidth() * 0.5f;
+
+            if (! silent)
+                for (int i = 0; i < length; ++i)
+                {
+                    const auto d = dsp::scope::vector (l[(size_t) i], r[(size_t) i]);
+                    dg.fillRect (cx + juce::jlimit (-1.0f, 1.0f, d.x) * h - 0.75f, cy - juce::jlimit (-1.0f, 1.0f, d.y) * h - 0.75f, 1.5f, 1.5f);
+                }
         }
+
+        g.drawImageAt (dots, boxInt.getX(), boxInt.getY());
+        juce::ignoreUnused (half);
 
         g.setColour (colour::textFaint);
         g.setFont (captionFont());

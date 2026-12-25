@@ -350,6 +350,7 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         stopWritingAtForTest = 100;
         const auto cut = writeTextChecked (f, newText);
         stopWritingAtForTest = -1;
+        now.reset();   // o loadFileAsData do JUCE acrescenta ao bloco
         f.loadFileAsData (now);
         rep.check (cut.outcome == CheckedWrite::writeFailed && now == before && leftovers() == 0,
                    "escrita cortada: avisa, o arquivo de antes fica byte a byte e o parcial sai"_t);
@@ -359,6 +360,7 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         stopWritingAtForTest = 100;
         const bool wroteCut = writeTextFile (f, newText);
         stopWritingAtForTest = -1;
+        now.reset();   // o loadFileAsData do JUCE acrescenta ao bloco
         f.loadFileAsData (now);
         rep.check (! wroteCut && now == before && leftovers() == 0,
                    "writeTextFile com a escrita cortada: devolve falso e o arquivo de antes fica byte a byte"_t);

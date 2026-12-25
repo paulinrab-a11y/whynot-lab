@@ -1486,16 +1486,33 @@ namespace
                     const bool moved = editor.moveSelected (4.0f, false);
                     paint();
                     const int gx = juce::roundToInt (was.getX()), gy = juce::roundToInt (was.getY());
+                    const int gw = juce::roundToInt (was.getRight()) - gx, gh = juce::roundToInt (was.getBottom()) - gy;
                     const auto line = canvas.getPixelAt (gx + 8, gy), corner = canvas.getPixelAt (gx + 4, gy), back = canvas.getPixelAt (gx - 3, gy + 1);
+
+                    // a régua: o mesmo contorno desenhado direto (drawRoundedRectangle), na mesma cor, sobre o fundo de
+                    // baixo do canto (o pixel da ponta, de fora do arco)
+                    juce::Image ruler (juce::Image::ARGB, gw, gh, false, juce::SoftwareImageType());
+                    {
+                        juce::Graphics r (ruler);
+                        r.fillAll (canvas.getPixelAt (gx, gy));
+                        r.setColour (theme::colour::textFaint.withAlpha (0.6f));
+                        r.drawRoundedRectangle (juce::Rectangle<float> (0.0f, 0.0f, (float) gw, (float) gh).reduced (0.5f), theme::metric::radiusSmall, 1.0f);
+                    }
+                    const auto want = ruler.getPixelAt (4, 0);
+                    const auto close = [] (juce::Colour p, juce::Colour q)
+                    {
+                        return std::abs (p.getRed() - q.getRed()) <= 2 && std::abs (p.getGreen() - q.getGreen()) <= 2 && std::abs (p.getBlue() - q.getBlue()) <= 2;
+                    };
 
                     if (moved)
                         app.run ("edit.undo");
 
                     editor.selectNotes ({});
                     paint();
-                    rep.check (moved && ! near (line, back) && near (line, corner),
-                               "o contorno da nota movida tem o canto com a força da linha: linha "_t + line.toDisplayString (false)
-                                   + ", canto " + corner.toDisplayString (false) + ", fundo " + back.toDisplayString (false));
+                    rep.check (moved && ! near (line, back) && close (corner, want),
+                               "o contorno da nota movida tem o canto igual ao drawRoundedRectangle (2 níveis por canal): canto "_t
+                                   + corner.toDisplayString (false) + ", régua " + want.toDisplayString (false) + ", linha " + line.toDisplayString (false)
+                                   + ", fundo " + back.toDisplayString (false));
                 }
                 else
                 {

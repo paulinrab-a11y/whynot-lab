@@ -57,6 +57,8 @@ public:
         janela escondida) tudo vai direto ao alvo, como antes. */
     void animate (double dt);
 
+    bool pressedForTest = false;   // o autoteste não tem mouse de verdade: a mão na grade ou numa barra de rolagem
+
     /** Leva 53: a memória das imagens dos blocos iguais. */
     size_t getPictureBytes() const noexcept   { return pictureBytes; }
     size_t pictureLimit = 64 * 1024 * 1024;   // na placa, e o JUCE guarda outro tanto na memória; passou disto, saem as dos blocos fora da vista, e o que ainda não couber sai nota por nota

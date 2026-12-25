@@ -53,6 +53,18 @@ namespace
         bool& asked;
     };
 
+    /** O que a grade mandou repintar, para pintar só isso, como a janela faz. */
+    struct DirtyRegion final : juce::CachedComponentImage
+    {
+        DirtyRegion (juce::RectangleList<int>& d, juce::Rectangle<int> a) : dirty (d), area (a) {}
+        void paint (juce::Graphics&) override                     {}
+        bool invalidateAll() override                             { dirty.add (area); return true; }
+        bool invalidate (const juce::Rectangle<int>& r) override  { dirty.add (r.getIntersection (area)); return true; }
+        void releaseResources() override                          {}
+        juce::RectangleList<int>& dirty;
+        juce::Rectangle<int> area;
+    };
+
     /** 40 raias, 800 blocos (760 de padrão, 40 de áudio), 8 padrões com 6 canais tocando. */
     Project manyLanes (const Project& base, const juce::File& tone)
     {
@@ -905,6 +917,132 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         rep.check (wrong.isEmpty(), "zoom, rolagem e altura da raia no meio de um arrasto não mudam onde o bloco cai (8 casos; errados: "_t
                                         + (wrong.isEmpty() ? "nenhum"_t : wrong.joinIntoString (", ")) + ")");
         grid.zoomToRange (0, 8 * ticksPerBar4);
+        settle();
+    }
+
+    // ---- a barra de rolagem com o bloco na mão: o último movimento do mouse vale na vista em que ele foi feito
+    {
+        juce::ScrollBar *across = nullptr, *upDown = nullptr;
+
+        for (auto* child : grid.getChildren())
+            if (auto* s = dynamic_cast<juce::ScrollBar*> (child))
+                (s->isVertical() ? upDown : across) = s;
+
+        auto roll = [] (juce::ScrollBar& bar, double to) { bar.setCurrentRangeStart (to); bar.handleUpdateNowIfNeeded(); };
+        const float px = (float) ticksPerBar4 * grid.getPxPerTick();
+        juce::StringArray lanes, fades;
+
+        for (const bool waiting : { true, false })
+        {
+            // 20 px abaixo já é a raia 2; com a tela 20 px rolada, o mesmo mouse dava raia nenhuma de diferença
+            const juce::Point<float> grabAt { 150.0f + px * 0.5f, 68.0f }, dropAt = grabAt.translated (px * 2.0f, 20.0f);
+            grid.mouseDown (mouseAt (grid, grabAt, grabAt, left));
+            grid.mouseDrag (mouseAt (grid, dropAt, grabAt, left));
+
+            if (! waiting)
+                grid.animate (frame60);
+
+            roll (*upDown, 20.0);
+
+            for (int i = 0; i < 40; ++i)
+                grid.animate (frame60);
+
+            grid.mouseUp (mouseAt (grid, dropAt, grabAt, left));
+            const auto* landed = model.get().findItem (id);
+            const bool right = landed != nullptr && landed->start == 2 * ticksPerBar4 && landed->track == model.get().playlistTracks[1].id;
+            lanes.add (right ? "certo" : "errado");
+            app.run ("edit.undo");
+            roll (*upDown, 0.0);
+            settle();
+        }
+
+        for (const bool rolled : { false, true })   // o fade do bloco de áudio do compasso 8, sem e com a barra no meio
+        {
+            const juce::Point<float> grabAt { 150.0f + px * 7.0f + 4.0f, 35.0f }, dropAt = grabAt.translated (px * 0.25f, 0.0f);
+            grid.mouseDown (mouseAt (grid, grabAt, grabAt, left));
+            grid.mouseDrag (mouseAt (grid, dropAt, grabAt, left));
+
+            if (rolled)
+                roll (*across, ticksPerBar4 * 0.125);
+
+            grid.animate (frame60);
+            grid.mouseUp (mouseAt (grid, dropAt, grabAt, left));
+            const auto* faded = model.get().findItem ("it_liso7");
+            fades.add (juce::String (faded != nullptr ? faded->fadeIn : -1.0, 4));
+            app.run ("edit.undo");
+            roll (*across, 0.0);
+            settle();
+        }
+
+        rep.check (lanes.joinIntoString (" ") == "certo certo" && fades[0].getDoubleValue() > 0.0 && fades[0] == fades[1],
+                   "a barra de rolagem no meio de um arrasto não muda onde o bloco cai (esperando o quadro e na tela: "_t + lanes.joinIntoString (", ")
+                       + ") nem o tamanho do fade ("_t + fades.joinIntoString (" s sem a barra, "_t) + " s com ela)"_t);
+    }
+
+    // ---- como na janela, só pinta o que a grade pede: no fim, a tela tem de ser igual à pintada inteira
+    {
+        juce::RectangleList<int> dirty;
+        grid.setCachedComponentImage (new DirtyRegion (dirty, all));
+        auto live = [&] (int count)
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                grid.animate (frame60);
+                const auto asked = std::exchange (dirty, {});
+
+                for (auto& r : asked)
+                    paint (r);
+            }
+        };
+        auto stale = [&]
+        {
+            const auto shown = screen.createCopy();
+
+            for (int i = 0; i < 60; ++i)   // as imagens que faltarem também
+                paint (all);
+
+            return unlike (shown, screen);
+        };
+
+        // apertar a barra de rolagem com a página virando, sem mover
+        const bool wasFollowing = grid.isFollowing();
+        paint (all);
+        dirty.clear();
+        grid.setFollowing (true);
+        grid.setPlayhead (4 * ticksPerBar4);
+        grid.setPlayhead (10 * ticksPerBar4);
+        live (5);
+        const double midPage = grid.getScrollTicks();
+        grid.pressedForTest = true;
+        grid.setPlayhead (10 * ticksPerBar4 + 1);
+        live (60);
+        const bool stopped = midPage > 0.0 && midPage < 8 * ticksPerBar4 && juce::approximatelyEqual (grid.getScrollTicks(), midPage);
+        const int stretched = stale();
+        grid.pressedForTest = false;
+        grid.setPlayhead (-1.0);
+        grid.setFollowing (wasFollowing);
+        rep.check (stopped && stretched == 0, "apertar a barra de rolagem com a página virando para a tela, e nada fica esticado ("_t + juce::String (stretched) + " pixels diferentes)");
+
+        // o projeto chega igual com o bloco ainda deslizando para o lugar
+        grid.zoomToRange (0, 8 * ticksPerBar4);
+        settle();
+        paint (all);
+        dirty.clear();
+        const float px = (float) ticksPerBar4 * grid.getPxPerTick();
+        const juce::Point<float> grabAt { 150.0f + px * 0.5f, 68.0f }, dropAt = grabAt.translated (px * 2.0f, 54.0f);
+        grid.mouseDown (mouseAt (grid, grabAt, grabAt, left));
+        grid.mouseDrag (mouseAt (grid, dropAt, grabAt, left));
+        live (2);
+        grid.mouseUp (mouseAt (grid, dropAt, grabAt, left));
+        grid.refresh (model.get());
+        live (1);
+        dirty.clear();
+        grid.refresh (model.get());   // nada mudou, e o bloco ainda está no caminho
+        live (60);
+        const int ghost = stale();
+        rep.check (ghost == 0, "o projeto que chega igual no meio do deslize não deixa rastro do bloco ("_t + juce::String (ghost) + " pixels diferentes)");
+        app.run ("edit.undo");
+        grid.setCachedComponentImage (nullptr);
         settle();
     }
 

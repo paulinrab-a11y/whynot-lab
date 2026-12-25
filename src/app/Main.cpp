@@ -1,5 +1,7 @@
 #include <JuceHeader.h>
 
+#include <cstdlib>
+
 #include "AppController.h"
 #include "CrashReport.h"
 #include "SelfTest.h"
@@ -186,6 +188,51 @@ public:
             }
 
             args.clear();
+        }
+
+        // A versão nova que cai ao abrir (Updater.h, 25/12): cada partida da janela conta até a versão se provar
+        // (abaixo, a tela pronta e 10 s de pé); fechar pelo Sair desconta. Duas quedas seguidas: pergunta se volta à
+        // anterior, antes do motor (que pode ser o que cai). --teste-queda: o autoteste conta e "cai" aqui mesmo.
+        if (args.isEmpty() || ! args[0].startsWith ("--") || args[0] == "--teste-queda")
+        {
+            const auto& folder = appFolder;
+            auto trial = update::beginTrialStart (folder);
+
+            if (trial == update::TrialStart::offerRollback)
+            {
+                const bool back = juce::NativeMessageBox::showYesNoBox (juce::MessageBoxIconType::WarningIcon, "A versão nova não abriu"_t,
+                                      "A WHYNOT LAB fechou sozinha nas duas últimas vezes que abriu, logo depois de atualizar.\n\n"
+                                      "Voltar para a versão de antes? Os seus projetos não mudam.\n\n"
+                                      "Não = tentar abrir esta versão de novo."_t) == 1;
+                bool exeChanged = false;
+
+                if (back)
+                {
+                    const auto r = update::rollbackTrial (folder, exeChanged);
+
+                    if (r.wasOk() && exeChanged
+                        && folder.getChildFile ("WHYNOT LAB.exe").startAsProcess (args.joinIntoString (" ") + " --esperar-pid=" + juce::String (Session::currentPid())))
+                    {
+                        quit();
+                        return;
+                    }
+
+                    update::startupNotice() = r.failed() ? "Não deu para voltar à versão de antes: "_t + r.getErrorMessage()
+                                                         : "A versão de antes voltou. Feche e abra o app."_t;
+                }
+                else
+                {
+                    update::keepTrial (folder);
+                }
+
+                trial = update::beginTrialStart (folder);
+            }
+
+            trialCounted = trial == update::TrialStart::counted;
+            trialFolder = folder;
+
+            if (args[0] == "--teste-queda")
+                std::_Exit (3);   // sem o shutdown: para a prova, igual a uma queda
         }
 
         // Registro de queda (CrashReport.h) antes de qualquer outra coisa. O processo do scan, acima, fica de
@@ -404,11 +451,25 @@ public:
 
         // atualização automática: só com a janela de quem produz (nunca nas capturas)
         if (! capture)
+        {
             mainWindow->getContent().startUpdateCheck();
+
+            // a tela está pronta: 10 s de pé e a versão nova se provou (a cópia de antes é solta)
+            if (trialCounted)
+                juce::Timer::callAfterDelay (10000, [this]
+                {
+                    update::confirmTrial (trialFolder);
+                    trialCounted = false;
+                });
+        }
     }
 
     void shutdown() override
     {
+        // fechar pelo Sair antes da prova não é queda
+        if (trialCounted)
+            update::endTrialStartCleanly (trialFolder);
+
         splash = nullptr;
         parentWatch = nullptr;
         controlServer = nullptr;   // a ponte sai antes da janela e do motor
@@ -499,6 +560,8 @@ private:
     }
 
     std::unique_ptr<juce::ChildProcessWorker> isolatedWorker;
+    bool trialCounted = false;   // esta partida contou na prova da versão nova (Updater.h)
+    juce::File trialFolder;
     std::unique_ptr<AppController> controller;
     std::unique_ptr<MainWindow> mainWindow;
     std::unique_ptr<SplashWindow> splash;

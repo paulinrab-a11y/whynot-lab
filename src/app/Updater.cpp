@@ -49,6 +49,8 @@ bool isWindowsReserved (const juce::String& part)
 juce::File workFolder (const juce::File& app)    { return app.getChildFile (workFolderName); }
 juce::File stagingFolder (const juce::File& app) { return workFolder (app).getChildFile ("baixando"); }
 juce::File journalFile (const juce::File& app)   { return workFolder (app).getChildFile ("troca.txt"); }
+juce::File trialFile (const juce::File& app)     { return workFolder (app).getChildFile ("prova.txt"); }
+juce::File refusedFile (const juce::File& app)   { return workFolder (app).getChildFile ("recusada.txt"); }
 juce::File newBeside (const juce::File& place)   { return place.getSiblingFile (place.getFileName() + ".wnl-novo"); }
 
 juce::String otherWindowMessage() { return "outra janela do WHYNOT LAB está atualizando esta pasta agora; espere ela terminar"_t; }
@@ -895,6 +897,9 @@ juce::Result install (const Plan& plan, const juce::File& appFolder)
     if (! journal.deleteFile())
         return fail ("não deu para fechar o diário da troca"_t);
 
+    // a versão de antes fica guardada até a nova se provar (sem a prova gravada, sai na próxima limpeza, como antes)
+    writeDurably (trialFile (appFolder), backupName + "\n" + plan.remote.version + "\n0\n" + lines.joinIntoString ("\n") + "\nfim\n");
+
     staging.deleteRecursively();
     return juce::Result::ok();
 }
@@ -1000,13 +1005,120 @@ juce::String& startupNotice()
     return notice;
 }
 
+namespace
+{
+struct Trial
+{
+    juce::String backupName, version;
+    int starts = 0;              // partidas da versão nova que ainda não se provaram nem fecharam direito
+    juce::StringArray lines;     // as da troca ("1|sha|caminho", "0|sha|caminho")
+};
+
+bool readTrial (const juce::File& app, Trial& t)
+{
+    juce::StringArray lines;
+    trialFile (app).readLines (lines);
+    lines.removeEmptyStrings();
+
+    if (lines.size() < 5 || lines[lines.size() - 1] != "fim" || ! lines[0].startsWith ("antigo-") || lines[0].containsAnyOf ("/\\."))
+        return false;
+
+    t.backupName = lines[0];
+    t.version = lines[1];
+    t.starts = lines[2].getIntValue();
+    t.lines = lines;
+    t.lines.removeRange (t.lines.size() - 1, 1);
+    t.lines.removeRange (0, 3);
+    return true;
+}
+
+void writeTrial (const juce::File& app, const Trial& t)
+{
+    writeDurably (trialFile (app), t.backupName + "\n" + t.version + "\n" + juce::String (t.starts) + "\n" + t.lines.joinIntoString ("\n") + "\nfim\n");
+}
+} // namespace
+
+TrialStart beginTrialStart (const juce::File& appFolder)
+{
+    Trial t;
+
+    if (! readTrial (appFolder, t))
+        return TrialStart::none;
+
+    if (t.starts >= 2)
+        return TrialStart::offerRollback;
+
+    ++t.starts;
+    writeTrial (appFolder, t);
+    return TrialStart::counted;
+}
+
+void endTrialStartCleanly (const juce::File& appFolder)
+{
+    if (Trial t; readTrial (appFolder, t) && t.starts > 0)
+    {
+        --t.starts;
+        writeTrial (appFolder, t);
+    }
+}
+
+void keepTrial (const juce::File& appFolder)
+{
+    if (Trial t; readTrial (appFolder, t))
+    {
+        t.starts = 0;
+        writeTrial (appFolder, t);
+    }
+}
+
+void confirmTrial (const juce::File& appFolder)
+{
+    Trial t;
+    const bool had = readTrial (appFolder, t);
+    trialFile (appFolder).deleteFile();
+
+    if (had)
+        workFolder (appFolder).getChildFile (t.backupName).deleteRecursively();
+}
+
+juce::Result rollbackTrial (const juce::File& appFolder, bool& exeChanged)
+{
+    Trial t;
+
+    if (! readTrial (appFolder, t))
+        return juce::Result::fail ("não há versão anterior guardada"_t);
+
+    UpdateLock lock (appFolder, 3000);
+
+    if (! lock.locked())
+        return juce::Result::fail (otherWindowMessage());
+
+    // a mesma volta da troca interrompida: o que a troca pôs sai, o que ela tirou volta (só arquivos da release)
+    if (! undoSwap (appFolder, workFolder (appFolder).getChildFile (t.backupName), t.lines, exeChanged))
+        return juce::Result::fail ("nem todos os arquivos da versão anterior voltaram (algum está aberto?)"_t);
+
+    refusedFile (appFolder).replaceWithText (t.version);
+    trialFile (appFolder).deleteFile();
+    return juce::Result::ok();
+}
+
+juce::String refusedVersion (const juce::File& appFolder)
+{
+    return refusedFile (appFolder).existsAsFile() ? refusedFile (appFolder).loadFileAsString().trim() : juce::String();
+}
+
 void cleanup (const juce::File& appFolder)
 {
     if (journalFile (appFolder).exists())
         return;   // a cópia antiga é o que a recoverInterrupted põe de volta
 
+    // a versão de antes de uma troca que ainda não se provou fica
+    Trial t;
+    const auto keep = readTrial (appFolder, t) ? t.backupName : juce::String();
+
     for (auto& d : workFolder (appFolder).findChildFiles (juce::File::findDirectories, false, "antigo-*"))
-        d.deleteRecursively();   // falha (o exe antigo ainda fechando) fica para a próxima partida
+        if (d.getFileName() != keep)
+            d.deleteRecursively();   // falha (o exe antigo ainda fechando) fica para a próxima partida
 
     workFolder (appFolder).getChildFile ("instalador").deleteRecursively();
 }
@@ -1078,7 +1190,7 @@ void Checker::check (std::function<void (const Found&)> done)
             else
             {
                 f.ok = true;
-                f.available = isNewer (remote, local);
+                f.available = isNewer (remote, local) && remote.version != refusedVersion (appFolder);
                 f.message = f.available ? "Versão nova: "_t + remote.version
                                         : "A WHYNOT LAB está atualizada ("_t + local.version + ").";
 
@@ -1156,7 +1268,7 @@ int runFromFolder (const juce::File& releaseFolder, const juce::File& appFolder)
         return 2;
     }
 
-    if (! isNewer (remote, local))
+    if (! isNewer (remote, local) || remote.version == refusedVersion (appFolder))
         return 1;
 
     const auto plan = makePlan (local, remote, appFolder);

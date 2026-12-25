@@ -447,8 +447,8 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
         app.run ("transport.setSongMode", args ({ { "on", true } }));
         while (model.get().playlistTracks.size() < 11 && app.run ("playlist.addTrack").ok) {}
 
-        const auto tone = writeTone (folder.getChildFile ("tom-500.wav"));
-        const auto first = app.run ("playlist.addItem", args ({ { "path", tone.getFullPathName() }, { "track", 1 }, { "start", 0 } }));
+        const auto tone500 = writeTone (folder.getChildFile ("tom-500.wav"));
+        const auto first = app.run ("playlist.addItem", args ({ { "path", tone500.getFullPathName() }, { "track", 1 }, { "start", 0 } }));
         const auto channel = first.value["ref"].toString();
 
         {

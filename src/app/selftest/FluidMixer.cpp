@@ -145,6 +145,8 @@ void runFluidMixerSelfTest (SelfTestContext& ctx)
 
     // 8 visuais de efeito abertos: os EQs das trilhas com som, um compressor e o medidor do master
     juce::OwnedArray<FxVisual> visuals;
+    juce::StringArray visualTypes;              // o efeito de cada visual, para dizer qual pinta mais caro
+    std::vector<double> worstPaint;
 
     auto open = [&] (const juce::String& track, const juce::String& insert)
     {
@@ -170,6 +172,8 @@ void runFluidMixerSelfTest (SelfTestContext& ctx)
             const int i = visuals.size();
             v->setBounds ((i % 4) * 480, 560 + (i / 4) * 260, 480, juce::jlimit (40, 260, FxVisual::heightFor (fx->getFxType())));
             visuals.add (v.release());
+            visualTypes.add (fx->getFxType());
+            worstPaint.push_back (0.0);
         }
     };
 
@@ -182,7 +186,8 @@ void runFluidMixerSelfTest (SelfTestContext& ctx)
     if (masterMeter.ok)
         open (masterTrackId, masterMeter.value["insert"].toString());
 
-    // Um quadro: o mixer anda, cada visual lê os medidores, e os que pediram redesenho são pintados
+    // Um quadro: o mixer anda, cada visual lê os medidores, e os que pediram redesenho são pintados (só a área pedida;
+    // os filhos que se repintam sozinhos, como o osciloscópio, não entram nesta conta)
     auto frame = [&] (double dt)
     {
         mixerView.tick();
@@ -195,7 +200,10 @@ void runFluidMixerSelfTest (SelfTestContext& ctx)
 
             if (v->getRedraws() != before)
             {
-                (void) v->createComponentSnapshot (v->getLocalBounds(), true, 1.0f);
+                const auto p0 = nowMs();
+                (void) v->createComponentSnapshot (v->getRedrawArea(), true, 1.0f);   // a área que a tela repintaria
+                auto& worst = worstPaint[(size_t) visuals.indexOf (v)];
+                worst = juce::jmax (worst, nowMs() - p0);
                 ++painted;
             }
         }
@@ -223,7 +231,8 @@ void runFluidMixerSelfTest (SelfTestContext& ctx)
     const double p95 = percentile (playing, 0.95);
     rep.check (p95 <= 8.0, "tocando, "_t + juce::String (visuals.size()) + " visuais abertos e " + juce::String (tracks) + " trilhas: um quadro custa "
                                + ms (percentile (playing, 0.5)) + " (mediana), " + ms (p95) + " (95%), " + ms (percentile (playing, 1.0))
-                               + " (o pior); " + juce::String (paintedPlaying) + " pinturas de visual em 180 quadros. Meta: 8 ms");
+                               + " (o pior); " + juce::String (paintedPlaying) + " pinturas de visual em 180 quadros. Meta: 8 ms. Pintura mais cara: "
+                               + [&] { juce::StringArray s; for (int i = 0; i < visualTypes.size(); ++i) s.add (visualTypes[i] + " " + ms (worstPaint[(size_t) i])); return s.joinIntoString (", "); }());
 
     // Parado: depois de 3 s para o espectro e os medidores caírem, 2 s de quadros não pedem nenhum redesenho
     pump (100);

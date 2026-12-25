@@ -606,15 +606,26 @@ namespace
             historyClock += dt;
             tunerClock += dt;
             scopeClock += dt;
+            sinceMeasured += dt;
+
+            // (24/12) o histórico anda com o medidor, não com a tela: o momentâneo muda a cada bloco de 100 ms medido.
+            // Em silêncio digital, ou sem áudio passando, ele fica igual e o gráfico para (nada a redesenhar)
+            if (const float mom = m->momentary(); mom != lastMomentary)
+            {
+                lastMomentary = mom;
+                sinceMeasured = 0.0;
+            }
 
             if (historyClock >= 0.1)
             {
                 historyClock = juce::jmin (historyClock - 0.1, 0.1);
-                const float v = m->shortTerm();
-                history[(size_t) historyPos] = v;
-                historyPos = (historyPos + 1) % (int) history.size();
-                silentPushes = v <= dsp::LoudnessMeter::silence ? silentPushes + 1 : 0;
-                changed = silentPushes <= (int) history.size();   // o gráfico todo em silêncio não anda mais
+
+                if (sinceMeasured < 0.25)
+                {
+                    history[(size_t) historyPos] = m->shortTerm();
+                    historyPos = (historyPos + 1) % (int) history.size();
+                    changed = true;
+                }
             }
 
             // as leituras como aparecem (uma casa): repinta só quando uma muda
@@ -650,7 +661,15 @@ namespace
             }
 
             if (changed)
-                redraw();
+            {
+                // só as leituras e o histórico: o osciloscópio e o afinador à direita se repintam sozinhos
+                auto area = getLocalBounds();
+
+                if (meterProc != nullptr)
+                    area.removeFromRight (juce::roundToInt (scopeArea().getWidth()) + 2);
+
+                redraw (area);
+            }
         }
 
         void resized() override
@@ -791,7 +810,9 @@ namespace
         dsp::LimiterProcessor* limiter = nullptr;
         dsp::MeterProcessor* meterProc = nullptr;
         std::array<float, 300> history {};   // 30 s a 10 Hz
-        int historyPos = 0, silentPushes = 0;
+        int historyPos = 0;
+        float lastMomentary = dsp::LoudnessMeter::silence;
+        double sinceMeasured = 1.0;
         double historyClock = 0.0, tunerClock = 1.0, scopeClock = 1.0;
         std::array<int, 4> readings {};
         juce::TextButton resetButton { "Zerar" }, matchButton { "Igualar alvo" };

@@ -24,6 +24,7 @@ public:
 
     /** Quantas vezes o tick pediu para redesenhar o visual (o autoteste confere que parado não pede nada). */
     int getRedraws() const noexcept   { return redraws; }
+    juce::Rectangle<int> getRedrawArea() const noexcept   { return redrawArea; }   // o que o último redraw pediu
 
     std::function<void (int index, float value)> onParam;
     std::function<void()> onGestureStart, onGestureEnd;
@@ -35,11 +36,13 @@ public:
 protected:
     float value (const char* id) const;
     int indexOf (const char* id) const   { return plugin.getInfo().indexOf (id); }
-    void redraw()   { ++redraws; repaint(); }
+    void redraw()   { redraw (getLocalBounds()); }
+    void redraw (juce::Rectangle<int> area)   { ++redraws; redrawArea = area; repaint (area); }
 
     WhynotFxPlugin& plugin;
     std::vector<float> values;
     int redraws = 0;
+    juce::Rectangle<int> redrawArea;
 };
 
 } // namespace whynot

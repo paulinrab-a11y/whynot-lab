@@ -818,19 +818,19 @@ void NoteTuneEditor::paint (juce::Graphics& g)
 
         fillPieces ({ r.reduced (1, 0), { r.getX(), r.getY() + 1, 1, r.getHeight() - 2 }, { r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2 } });
     };
-    const auto outlineNote = [&g, &fillPieces, &putCorners, &cornersFor, &rounded, cr] (juce::Rectangle<int> r, juce::Colour c)
+    const auto outlineNote = [&g, &fillPieces, &putCorners, &cornersFor, &rounded, cr] (juce::Rectangle<int> r, juce::Colour ink)
     {
-        g.setColour (c);
-        const int c = rounded (r) ? cr : 1;
+        g.setColour (ink);
+        const int k = rounded (r) ? cr : 1;
 
-        if (c == 1 && (r.getWidth() < 3 || r.getHeight() < 3))
+        if (k == 1 && (r.getWidth() < 3 || r.getHeight() < 3))
             return g.fillRect (r);
 
-        fillPieces ({ { r.getX() + c, r.getY(), r.getWidth() - 2 * c, 1 }, { r.getX() + c, r.getBottom() - 1, r.getWidth() - 2 * c, 1 },
-                      { r.getX(), r.getY() + c, 1, r.getHeight() - 2 * c }, { r.getRight() - 1, r.getY() + c, 1, r.getHeight() - 2 * c } });
+        fillPieces ({ { r.getX() + k, r.getY(), r.getWidth() - 2 * k, 1 }, { r.getX() + k, r.getBottom() - 1, r.getWidth() - 2 * k, 1 },
+                      { r.getX(), r.getY() + k, 1, r.getHeight() - 2 * k }, { r.getRight() - 1, r.getY() + k, 1, r.getHeight() - 2 * k } });
 
-        if (c != 1)
-            putCorners (r, cornersFor (c, true));
+        if (k != 1)
+            putCorners (r, cornersFor (ink, true));
     };
 
     // as bordas arredondadas, e a largura da diferença: notas coladas emendam sem fresta nem sobra em qualquer zoom

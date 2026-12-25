@@ -2151,6 +2151,87 @@ void runFluiditySelfTest (SelfTestContext& ctx)
     roll.setChannel (bassId);
 
     const auto tList = timeView (list, [&] { list.refresh (big); }, "fluidez-playlist.png");
+
+    // trocar de padrão (25/12): a grade não repinta quando só o padrão atual muda (55 ms a 150% na janela cheia), e
+    // repinta quando muda qualquer coisa que ela desenha. Um CachedComponentImage na grade anota os repaint()
+    {
+        PlaylistGrid* grid = nullptr;
+
+        for (auto* c : list.getChildren())
+            if (auto* g = dynamic_cast<PlaylistGrid*> (c))
+                grid = g;
+
+        struct Flag : juce::CachedComponentImage
+        {
+            bool hit = false;
+            void paint (juce::Graphics&) override {}
+            bool invalidateAll() override { hit = true; return true; }
+            bool invalidate (const juce::Rectangle<int>&) override { hit = true; return true; }
+            void releaseResources() override {}
+        };
+
+        if (grid != nullptr && big.patterns.size() >= 2 && ! big.channels.empty() && ! big.playlistItems.empty() && ! big.playlistTracks.empty())
+        {
+            auto* flag = new Flag();
+            grid->setCachedComponentImage (flag);   // a grade fica dona; sai antes de pintar de novo
+            list.refresh (big);
+            const auto repaints = [&] (const Project& q) { flag->hit = false; list.refresh (q); return flag->hit; };
+
+            auto other = big;
+            other.currentPattern = big.patterns[big.currentPattern == big.patterns[0].id ? 1 : 0].id;
+            const bool quiet = ! repaints (other);
+            list.refresh (big);
+
+            juce::StringArray missed;
+            const auto expect = [&] (const char* what, std::function<void (Project&)> change)
+            {
+                auto q = big;
+                change (q);
+
+                if (! repaints (q))
+                    missed.add (juce::String::fromUTF8 (what));
+
+                list.refresh (big);
+            };
+            expect ("bloco movido", [] (Project& q) { q.playlistItems[0].start += 96; });
+            expect ("bloco mudo", [] (Project& q) { q.playlistItems[0].muted = ! q.playlistItems[0].muted; });
+            expect ("nome do padrão", [] (Project& q) { q.patterns[0].name += "x"; });
+            expect ("cor do canal", [] (Project& q) { q.channels[0].colour = q.channels[0].colour == "#123456" ? "#654321" : "#123456"; });
+            expect ("nome do canal", [] (Project& q) { q.channels[0].name += "x"; });
+            expect ("notas do padrão (a miniatura)", [] (Project& q)
+            {
+                auto& notes = q.patterns[0].notes[q.channels[0].id];
+                notes.push_back (notes.empty() ? Note {} : notes.back());
+                notes.back().start += 24;
+            });
+            expect ("raia muda", [] (Project& q) { q.playlistTracks[0].muted = ! q.playlistTracks[0].muted; });
+            expect ("raia em solo", [] (Project& q) { q.playlistTracks[0].solo = ! q.playlistTracks[0].solo; });
+            expect ("cor da raia", [] (Project& q) { q.playlistTracks[0].colour = "#abcdef"; });
+            expect ("automação", [] (Project& q)
+            {
+                if (q.automation.empty())
+                    q.automation.push_back ({});
+
+                q.automation[0].points.push_back ({ 96, 0.5f, 0.0f });
+            });
+            expect ("marcador", [] (Project& q) { q.markers.push_back ({}); });
+            expect ("andamento", [] (Project& q) { q.bpm += 1.0; });
+            expect ("punch", [] (Project& q) { q.punchOn = ! q.punchOn; });
+
+            const double same = medianMs (9, [&] (int i) { list.refresh (i % 2 == 0 ? other : big); });
+            grid->setCachedComponentImage (nullptr);
+            list.refresh (big);
+
+            rep.check (quiet, "trocar só o padrão atual não repinta a grade da playlist (a barra com o pincel repinta à parte)"_t);
+            rep.check (missed.isEmpty(), "a grade repinta quando muda o que ela desenha (13 casos)"_t
+                                             + (missed.isEmpty() ? juce::String() : ": faltou " + missed.joinIntoString (", ")));
+            rep.check (true, "atualizar a playlist do projeto grande trocando o padrão (com a comparação do projeto): "_t + ms (same));
+        }
+        else
+        {
+            rep.check (false, "trocar de padrão sem repintar a grade: o projeto grande não tem o que o teste precisa"_t);
+        }
+    }
     const auto tRoll = timeView (roll, [&] { roll.refresh (big); }, "fluidez-pianoroll.png");
     const auto tRack = timeView (rack, [&] { rack.refresh (big); }, "fluidez-rack.png");
     const auto tMixer = timeView (mixerView, [&] { mixerView.refresh (big); }, "fluidez-mixer.png");

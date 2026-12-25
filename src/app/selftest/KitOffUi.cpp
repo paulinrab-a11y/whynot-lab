@@ -165,6 +165,28 @@ void runKitOffUiSelfTest (SelfTestContext& ctx)
     measure (ctx, "Kit"_t, "channel.addKit", "folder", kit, kitCopy, kitSounds);
     measure (ctx, "Beat para fatiar"_t, "channel.addSlicer", "path", beat, beatCopy, 1);
 
+    // um som avulso no rack (channel.addSampler) usa a análise guardada pela leitura do kit: os sons do kit já lido
+    // entram sem ler o disco de novo; os de uma cópia nova (outro caminho) ainda são lidos
+    {
+        const auto kitFresh = folder.getChildFile ("e").getChildFile ("kit sem nomes");
+        kit.copyDirectoryTo (kitFresh);
+        auto addAll = [&] (const juce::File& from)
+        {
+            app.run ("project.new");
+            const auto t0 = nowMs();
+
+            for (auto& f : from.findChildFiles (juce::File::findFiles, false, "*.wav"))
+                app.run ("channel.addSampler", args ({ { "path", f.getFullPathName() } }));
+
+            return nowMs() - t0;
+        };
+        const double fresh = addAll (kitFresh);
+        const double known = addAll (kit);
+        rep.check (known < fresh * 0.5,
+                   "som avulso no rack: com a análise guardada pelo kit "_t + juce::String (known, 1) + " ms, lendo de novo "
+                       + juce::String (fresh, 1) + " ms (" + juce::String (kitSounds) + " sons)");
+    }
+
     // o fatiador pelo rack, em segundo plano: o canal novo fica selecionado quando chega, como no fatiar na hora
     {
         const auto beatLate = folder.getChildFile ("d").getChildFile ("beat para fatiar.wav");

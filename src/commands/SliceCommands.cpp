@@ -5,6 +5,7 @@
 // As fatias são campos opcionais de um canal do sampler (Channel::slices): sem kind novo, o .wnl
 // fica no esquema 4. O som sai do WhynotSampler, que toca cada fatia no tom original até a seguinte.
 
+#include "BackgroundRerun.h"
 #include "CommandRegistry.h"
 #include <map>
 #include <mutex>
@@ -288,6 +289,17 @@ namespace
         { "division", "string", false, "Pela grade: 1/4, 1/8 (padrão), 1/16, 1/32, beat ou bar"_t }, \
         { "bpm", "number", false, "Andamento do beat; ausente = o do nome do arquivo, o do tamanho ou o do projeto"_t }, \
         { "key", "integer", false, "Tecla da primeira fatia (padrão 60, C4)"_t }
+}
+
+SampleProfile cachedSampleProfile (const juce::File& f)   { return profileOf (f); }
+CommandResult backgroundPendingResult()                    { return pendingResult(); }
+
+bool rerunCommandInBackground (CommandContext& c, const juce::String& command, const juce::var& args, const juce::String& title,
+                               std::function<void (const std::function<bool()>&)> warm,
+                               std::function<juce::String (const CommandResult&)> told,
+                               std::function<bool()> stale)
+{
+    return rerunInBackground (c, command, args, title, std::move (warm), std::move (told), std::move (stale));
 }
 
 void registerSliceCommands (CommandRegistry& r)

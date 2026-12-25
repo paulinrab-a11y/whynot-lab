@@ -1,4 +1,5 @@
 #include "CommandRegistry.h"
+#include "BackgroundRerun.h"
 #include "../model/WnlFormat.h"
 #include "../model/StepTools.h"
 #include "../engine/SampleAnalysis.h"
@@ -343,10 +344,10 @@ void registerCoreCommands (CommandRegistry& r)
                  ch.rootKey = juce::jlimit (0, 127, (int) params::number (a, "rootKey", 60));
                  bool rootDetected = false;
 
-                 // Uma leitura só do arquivo serve à nota e ao papel (808 ou não).
+                 // Uma leitura só do arquivo serve à nota e ao papel (808 ou não), guardada por arquivo (N6): a leitura feita no fundo serve aqui
                  const bool wantRoot = ! params::has (a, "rootKey") && params::boolean (a, "detectRoot", true);
                  const bool wantRole = params::boolean (a, "detectRole", true);
-                 const auto profile = wantRoot || wantRole ? analyseSample (file) : SampleProfile {};
+                 const auto profile = wantRoot || wantRole ? cachedSampleProfile (file) : SampleProfile {};
 
                  if (wantRoot && rootIsReliable (profile.pitch))
                  {

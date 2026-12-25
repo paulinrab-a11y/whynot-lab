@@ -277,6 +277,24 @@ void runFluidMixerSelfTest (SelfTestContext& ctx)
     const double tMeter = masterMeter.ok ? openClose (masterTrackId, masterMeter.value["insert"].toString()) : -1.0;
     rep.check (tEq >= 0.0, "abrir, pintar e fechar a janela de um efeito: EQ "_t + ms (tEq) + ", medidor " + ms (tMeter));
 
+    // (25/12) De onde vem o custo de uma captura: o desenho, ou a imagem nativa (Direct2D no Windows) criada a cada vez?
+    // Uma captura de 8x8 mostra o custo fixo; a imagem reaproveitada mostra só o desenho.
+    if (auto* v = visuals.isEmpty() ? nullptr : visuals.getLast())
+    {
+        const auto area = v->getLocalBounds();
+        const double tNative = medianMs (9, [&] (int) { (void) v->createComponentSnapshot (area, true, 1.0f); });
+        const double tSoft = medianMs (9, [&] (int) { (void) v->createComponentSnapshot (area, true, 1.0f, juce::SoftwareImageType()); });
+        const double tTiny = medianMs (9, [&] (int) { (void) v->createComponentSnapshot ({ 0, 0, 8, 8 }, true, 1.0f); });
+        juce::Image nativeImage (juce::Image::ARGB, area.getWidth(), area.getHeight(), true, juce::NativeImageType());
+        juce::Image softImage (juce::Image::ARGB, area.getWidth(), area.getHeight(), true, juce::SoftwareImageType());
+        const double tNativeReused = medianMs (9, [&] (int) { juce::Graphics g (nativeImage); v->paintEntireComponent (g, true); });
+        const double tSoftReused = medianMs (9, [&] (int) { juce::Graphics g (softImage); v->paintEntireComponent (g, true); });
+        rep.check (true, "uma captura do visual "_t + visualTypes[visuals.size() - 1] + " (" + juce::String (area.getWidth()) + "x"
+                             + juce::String (area.getHeight()) + "): nativa " + ms (tNative) + ", software " + ms (tSoft) + ", nativa 8x8 "
+                             + ms (tTiny) + "; desenho numa imagem reaproveitada: nativa " + ms (tNativeReused) + ", software " + ms (tSoftReused)
+                             + "; escala do monitor " + juce::String (juce::Desktop::getInstance().getGlobalScaleFactor(), 2));
+    }
+
     // Um passo do fader com a janela do EQ aberta (o comando, a janela que escuta o projeto e o mixer atualizado), e um
     // passo no rack (não é do mixer: a janela não tem nada a refazer)
     if (auto* fx = eqs.isEmpty() ? nullptr : app.getProjector().fxFor (eqs[0].first, eqs[0].second))

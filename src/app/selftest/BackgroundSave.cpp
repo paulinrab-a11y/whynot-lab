@@ -459,7 +459,7 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
             return f;
         };
 
-        // um "(recuperado)" que já existe não é tocado: o novo vai para "(recuperado)2"
+        // um "(recuperado)" que já existe não é tocado: o novo vai para "(recuperado)(2)"
         const auto existing = dir.getChildFile ("Beat (recuperado).wnl");
         existing.replaceWithText (beat.loadFileAsString() + "\n", false, false, nullptr);
         juce::MemoryBlock existingBytes;
@@ -475,7 +475,7 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         for (auto& f : listed)
             names.add (f.getFileName());
         names.sort (true);
-        rep.check (names.joinIntoString ("|") == "Beat (recuperado).wnl|Beat (recuperado)2.wnl|Beat.wnl|Solo (recuperado).wnl|Voz (gravando 20261225).wnl",
+        rep.check (names.joinIntoString ("|") == "Beat (recuperado)(2).wnl|Beat (recuperado).wnl|Beat.wnl|Solo (recuperado).wnl|Voz (gravando 20261225).wnl",
                    "a lista de projetos: sem sobras, as inteiras velhas como \"(recuperado)\", o projeto com data intacto ["_t
                        + names.joinIntoString (", ") + "]");
         juce::MemoryBlock existingNow;
@@ -519,7 +519,8 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         usermix::setDataFolder (previousMix);
         rep.check (chains.size() == 1 && chains[0] == "Voz", "a lista de cadeias não mostra a sobra ["_t + chains.joinIntoString (", ") + "]");
 
-        // combos: a sobra de um .wnlcombo (nome da beta de 25/12) não vira um combo
+        // combos: a sobra de um .wnlcombo (nome da beta de 25/12) não vira um combo. Com o arquivo do combo ao lado ela já
+        // sairia como nome repetido; o caso que conta é a sobra sozinha (o combo sumiu do lugar)
         {
             const auto data = root.getChildFile ("dados");
             data.createDirectory();
@@ -528,12 +529,13 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
                 lib.createCombo ("Set");
             }
             const auto set = data.getChildFile ("combos").getChildFile ("Set.wnlcombo");
-            set.copyFileTo (set.getSiblingFile ("Set (gravando 0a1b2c3d).wnlcombo"));
+            const auto leftover = set.getSiblingFile ("Set (gravando 0a1b2c3d).wnlcombo");
+            set.moveFileTo (leftover);
             library::ProjectLibrary lib ({ app.getEngine(), app.getSampleCache(), &app.getPluginCatalog(), data, {}, {}, {}, nullptr });
             juce::StringArray combos;
             for (auto& c : lib.combos())
                 combos.add (c.name);
-            rep.check (set.existsAsFile() && combos.size() == 1, "a lista de combos não mostra a sobra ["_t + combos.joinIntoString (", ") + "]");
+            rep.check (leftover.existsAsFile() && combos.isEmpty(), "a lista de combos não mostra a sobra, nem a apaga ["_t + combos.joinIntoString (", ") + "]");
         }
 
         // rodízio das sobras do autosave: as 5 mais novas ficam; uma mais velha só sai com autosave inteiro mais novo

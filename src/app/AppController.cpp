@@ -728,7 +728,7 @@ AppController::~AppController()
     }
     exportRunner = nullptr;   // cancela e espera o render em andamento, antes de o motor sair
     IsolatedPluginInstance::stopAllLoading();   // (25/12) plugin isolado ainda abrindo: a thread sai e o processo dele morre
-    clearPluginMarker();   // (25/12) fechar sem queda não acusa o último plugin aberto
+    plugin_host::finishOpening();   // (25/12) fechar sem queda não acusa o último plugin aberto
     deferredSync = nullptr;
     *alive = false;
     housekeeping = nullptr;
@@ -828,17 +828,11 @@ void AppController::projectChanged (const ProjectModel&)
     syncProjector();
 }
 
-void AppController::clearPluginMarker()
-{
-    if (pluginMarkerPending.exchange (false))
-        loadingMarker().deleteFile();
-}
-
 void AppController::syncProjector()
 {
     syncPending = false;
     projector->sync (model.get(), model.projectFolder(), std::exchange (pendingSync, change::Mask (0)));
-    clearPluginMarker();   // (25/12) os plugins que o sync abriu já receberam o estado
+    plugin_host::finishOpening();   // (25/12) plugin que abriu fora do plugin_host::create (o create já apagou o dele)
     applyTransportLoop();
     syncMonitoring();
     requestBeatKeys();
@@ -1971,17 +1965,18 @@ void AppController::installPluginLoader()
 
         const auto marker = loadingMarker();
         marker.getParentDirectory().createDirectory();
-        marker.replaceWithText (d.fileOrIdentifier + "\n" + d.name);
+        // (25/12) com o pid: outra janela da WHYNOT LAB que abre agora não acusa este plugin (recoverFromPluginCrash)
+        marker.replaceWithText (d.fileOrIdentifier + "\n" + d.name + "\n" + juce::String (Session::currentPid()));
 
         auto instance = pm.pluginFormatManager.createPluginInstance (d, rate > 0.0 ? rate : 48000.0, block > 0 ? block : 512, error);
 
         // (25/12) o Tracktion aplica o estado salvo (setStateInformation) logo depois que esta função volta: o marcador
-        // fica até lá, senão o plugin que cai no estado derrubava o projeto a cada abertura. Sai no fim do sync que
-        // criou o plugin, na próxima volta da fila de mensagens ou ao fechar o app.
+        // fica até lá, senão o plugin que cai no estado derrubava o projeto a cada abertura. O plugin_host::create o
+        // apaga assim que o plugin montou, antes do congelamento e do laço do render.
         if (instance == nullptr)
             marker.deleteFile();
-        else if (! pluginMarkerPending.exchange (true))
-            juce::MessageManager::callAsync ([this, flag = alive] { if (*flag) clearPluginMarker(); });
+        else
+            plugin_host::noteOpeningMarker (marker);
 
         return instance;
     };
@@ -2029,6 +2024,11 @@ void AppController::recoverFromPluginCrash()
         return;
 
     const auto lines = juce::StringArray::fromLines (marker.loadFileAsString());
+
+    // (25/12) é de outra janela da WHYNOT LAB, viva, que está abrindo o plugin agora: não caiu, e o marcador é dela
+    if (const int pid = lines[2].getIntValue(); pid > 0 && pid != Session::currentPid() && Session::isWhynotProcess (pid))
+        return;
+
     marker.deleteFile();
 
     if (lines[0].isEmpty())

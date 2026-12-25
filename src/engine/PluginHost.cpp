@@ -2,6 +2,8 @@
 #include "../plugins/PluginCatalog.h"
 #include "../plugins/IsolatedPlugin.h"
 
+#include <utility>
+
 namespace whynot::plugin_host
 {
 
@@ -37,7 +39,26 @@ te::Plugin::Ptr create (te::Edit& edit, const PluginRef& ref)
     if (ref.state.isNotEmpty())
         state.setProperty (te::IDs::state, ref.state, nullptr);
 
-    return edit.getPluginCache().createNewPlugin (state);
+    auto plugin = edit.getPluginCache().createNewPlugin (state);
+    finishOpening();   // o estado já entrou (o Tracktion aplica no construtor): daqui em diante a queda não é da abertura
+    return plugin;
+}
+
+namespace
+{
+    // um por thread: o plugin abre e recebe o estado na mesma thread, e a abertura de outra thread não apaga este
+    thread_local juce::File openingMarker;
+}
+
+void noteOpeningMarker (const juce::File& marker)
+{
+    openingMarker = marker;
+}
+
+void finishOpening()
+{
+    if (openingMarker != juce::File())
+        std::exchange (openingMarker, juce::File()).deleteFile();
 }
 
 juce::AudioPluginInstance* instanceOf (te::Plugin* plugin)

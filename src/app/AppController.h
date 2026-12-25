@@ -463,8 +463,6 @@ private:
     void finishScan (const PluginCatalog::ScanReport&);
     juce::var describeReport (const PluginCatalog::ScanReport&) const;
     juce::File loadingMarker() const   { return dataFolder.getChildFile ("carregando-plugin.txt"); }
-    void clearPluginMarker();                         // (25/12) o plugin aberto já recebeu o estado: tira o marcador
-    std::atomic<bool> pluginMarkerPending { false };  // marcador no disco esperando o estado do plugin
     juce::File autosaveFolder() const;
     void routeLiveInputs();
     void stopAudition();

@@ -30,6 +30,9 @@
 #include "../record/RecordEngine.h"
 #include "../common/StopThread.h"
 
+#include <deque>
+#include <optional>
+
 namespace whynot
 {
 
@@ -279,6 +282,10 @@ public:
 
     bool isRunning() const noexcept   { return ! finished; }
 
+    // (23/12) o consolidar de fundo: o andamento (20 vezes por segundo) e o resultado, na thread de mensagem
+    std::function<void (float)> onProgress;
+    std::function<void (const juce::Result&)> onFinished;
+
     juce::var status() const
     {
         auto o = new juce::DynamicObject();
@@ -339,6 +346,9 @@ private:
 
     void timerCallback() override
     {
+        if (! finished && job != nullptr && onProgress)
+            onProgress (juce::jlimit (0.0f, 1.0f, job->getProgress()));
+
         if (finished || ! workerDone)
             return;
 
@@ -372,6 +382,9 @@ private:
             cleanup();
 
         cleanup = nullptr;
+
+        if (auto f = std::exchange (onFinished, nullptr))
+            f (r);
     }
 
     const juce::String kind;
@@ -387,6 +400,90 @@ private:
     juce::String message;
     juce::String stepWarning;    // escrito pela thread do render antes do workerDone
     juce::StringArray warnings;  // thread de mensagem
+};
+
+//==============================================================================
+// Fluidez (23/12): uma thread para o trabalho pesado dos comandos (a análise do andamento do beat que caiu na playlist).
+// Um trabalho por vez, em fila; o fim volta para a thread da tela pelo deliverBackground. Sai sem matar a thread (50b).
+class AppController::BackgroundWork : private juce::Thread
+{
+public:
+    using Work = std::function<juce::var (const std::function<bool()>&)>;
+    using Done = std::function<void (const juce::var&)>;
+
+    explicit BackgroundWork (AppController& o) : juce::Thread ("WHYNOT trabalho de fundo"), owner (o) {}
+
+    ~BackgroundWork() override
+    {
+        {
+            const juce::ScopedLock sl (lock);
+            queue.clear();
+        }
+
+        stopThreadWithoutKilling (*this, 2000);   // o trabalho em andamento vê o "pare?" e sai
+    }
+
+    void add (Work work, Done done)
+    {
+        {
+            const juce::ScopedLock sl (lock);
+            queue.push_back ({ std::move (work), std::move (done), owner.backgroundGeneration.load() });
+        }
+
+        if (! isThreadRunning())
+            startThread (Priority::low);
+
+        notify();
+    }
+
+private:
+    struct Task
+    {
+        Work work;
+        Done done;
+        int generation = 0;
+    };
+
+    void run() override
+    {
+        while (! threadShouldExit())
+        {
+            std::optional<Task> task;
+
+            {
+                const juce::ScopedLock sl (lock);
+
+                if (! queue.empty())
+                {
+                    task = std::move (queue.front());
+                    queue.pop_front();
+                }
+            }
+
+            if (! task.has_value())
+            {
+                wait (-1);
+                continue;
+            }
+
+            const int generation = task->generation;
+            auto& gen = owner.backgroundGeneration;
+            auto result = task->work ([this, &gen, generation] { return threadShouldExit() || gen.load() != generation; });
+
+            if (threadShouldExit() || gen.load() != generation)
+                continue;   // cancelado: o resultado não serve mais
+
+            juce::MessageManager::callAsync ([alive = owner.alive, o = &owner, generation, done = std::move (task->done), result]
+            {
+                if (*alive)
+                    o->deliverBackground (generation, [done, result] { done (result); });
+            });
+        }
+    }
+
+    AppController& owner;
+    juce::CriticalSection lock;
+    std::deque<Task> queue;
 };
 
 AppController::AppController (bool isHeadless, const juce::File& requestedDataFolder)
@@ -602,6 +699,16 @@ AppController::~AppController()
     stemSeparator = nullptr;  // cancela a separação em andamento (o trecho do modelo termina) e espera a thread
     soundInfos = nullptr;     // a leitura dos sons do navegador para, e o cache vai para o disco
     projectLibrary = nullptr;   // cancela a prévia renderizando e tira o deck da placa, antes do motor
+    ++backgroundGeneration;   // (23/12) o que terminar agora não entra mais no projeto
+    backgroundWork = nullptr;   // a análise em andamento para, e a thread sai sem ser morta
+    {
+        // o consolidar de fundo: cancela e espera o render, antes de o motor sair; o WAV pela metade não fica
+        const bool unfinished = rangeRunner != nullptr && rangeRunner->isRunning();
+        rangeRunner = nullptr;
+
+        if (unfinished)
+            rangeTarget.deleteFile();
+    }
     exportRunner = nullptr;   // cancela e espera o render em andamento, antes de o motor sair
     deferredSync = nullptr;
     *alive = false;
@@ -1160,6 +1267,7 @@ double AppController::secondsAt (int ticks) const
 //==============================================================================
 juce::Result AppController::newProject()
 {
+    cancelBackgroundWork();   // (23/12) a análise ou o consolidar do projeto anterior não entram no novo
     cancelMidiLearn();
     needleTicks = 0;
     patternStartTicks = 0;
@@ -1421,6 +1529,7 @@ juce::Result AppController::openProject (const juce::File& file)
     if (result.failed())
         return result;
 
+    cancelBackgroundWork();   // (23/12) a análise ou o consolidar do projeto anterior não entram no que abriu
     needleTicks = 0;
     patternStartTicks = 0;
     timeSelection = {};
@@ -2727,6 +2836,103 @@ void AppController::cancelBackgroundExport()
 {
     if (exportRunner != nullptr)
         exportRunner->cancel();
+}
+
+//==============================================================================
+bool AppController::inBackground (std::function<juce::var (const std::function<bool()>&)> work, std::function<void (const juce::var&)> done)
+{
+    if (backgroundWork == nullptr)
+        backgroundWork = std::make_unique<BackgroundWork> (*this);
+
+    backgroundWork->add (std::move (work), std::move (done));
+    return true;
+}
+
+bool AppController::renderRangeInBackground (const Project& p, int fromTicks, int toTicks, const juce::File& out, const juce::String& what,
+                                             std::function<void (const juce::Result&, double)> done)
+{
+    const int generation = backgroundGeneration.load();
+
+    // um de cada vez: o pedido que chega com outro rodando volta como falha, depois, como o resultado de um render
+    if (rangeRunner != nullptr && rangeRunner->isRunning())
+    {
+        deliverBackground (generation, [done, what]
+        {
+            done (juce::Result::fail ("Espere o outro trabalho de fundo acabar ("_t + what + ")."), 0.0);
+        });
+        return true;
+    }
+
+    auto lead = std::make_shared<double> (0.0);
+    ExportRunner::Step step;
+    step.label = what;
+    step.file = out.getFullPathName();
+    step.prepare = [this, p, fromTicks, toTicks, out, lead] (juce::Result& error) -> std::unique_ptr<RenderJob>
+    {
+        // as mesmas regras do renderRange: o trecho, em 32 bits float, a 48 kHz
+        RenderJob::Settings settings;
+        settings.sampleRate = 48000.0;
+        settings.bitDepth = 32;
+        settings.fromTicks = fromTicks;
+        settings.toTicks = toTicks;
+        auto job = RenderJob::prepare (engine, cache, p, model.projectFolder(), true, 1, out, catalog.get(), settings, error);
+
+        if (job != nullptr)
+            *lead = job->getStartLead();
+
+        return job;
+    };
+
+    rangeRunner = nullptr;   // o anterior já terminou
+    rangeTarget = out;
+    rangeRunner = std::make_unique<ExportRunner> ("range", std::vector<ExportRunner::Step> { std::move (step) }, nullptr);
+
+    auto shown = std::make_shared<int> (0);
+    rangeRunner->onProgress = [this, what, shown] (float progress)
+    {
+        // um aviso a cada 10%: a barra de status mostra que ainda está trabalhando
+        if (const int tenth = (int) (progress * 10.0f); tenth > *shown)
+        {
+            *shown = tenth;
+            notice (what + ": " + juce::String (tenth * 10) + "% (dá para continuar usando o app)"_t);
+        }
+    };
+
+    rangeRunner->onFinished = [this, generation, done, lead, out] (const juce::Result& r)
+    {
+        if (r.failed())
+            out.deleteFile();   // cancelado ou falhou: não fica WAV pela metade
+
+        deliverBackground (generation, [done, r, lead] { done (r, *lead); });
+    };
+
+    notice (what + " em segundo plano: dá para continuar usando o app."_t);
+    rangeRunner->start();   // o prepare roda aqui (monta o Edit do trecho); o render, numa thread
+    return true;
+}
+
+void AppController::cancelBackgroundWork()
+{
+    ++backgroundGeneration;
+
+    if (rangeRunner != nullptr)
+        rangeRunner->cancel();
+}
+
+void AppController::deliverBackground (int generation, std::function<void()> deliver)
+{
+    // sempre depois, pela fila de mensagens: o comando que começou o trabalho já terminou quando o fim chega
+    juce::MessageManager::callAsync ([alive = alive, this, generation, deliver]
+    {
+        if (! *alive || generation != backgroundGeneration.load())
+            return;   // o app fechou, o projeto trocou ou cancelaram
+
+        // um arraste ou um lote aberto: o passo do trabalho espera ele acabar
+        if (registry.isInGesture() || registry.isInBatch())
+            return juce::Timer::callAfterDelay (50, [alive, this, generation, deliver] { if (*alive) deliverBackground (generation, deliver); });
+
+        deliver();
+    });
 }
 
 juce::Result AppController::startBackgroundExport (const BackgroundExport& request)

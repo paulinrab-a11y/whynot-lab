@@ -122,6 +122,13 @@ public:
     juce::var backgroundExportStatus() const override;
     void cancelBackgroundExport() override;
     bool isExportingInBackground() const;
+
+    // Fluidez (23/12): o trabalho pesado dos comandos fora da thread da tela (ver AppServices)
+    bool inBackground (std::function<juce::var (const std::function<bool()>& stop)> work, std::function<void (const juce::var&)> done) override;
+    bool renderRangeInBackground (const Project&, int fromTicks, int toTicks, const juce::File&, const juce::String& what,
+                                  std::function<void (const juce::Result&, double startLead)> done) override;
+    void cancelBackgroundWork() override;
+    CommandRegistry* commandRegistry() override   { return &registry; }
     juce::Result saveNewVersion() override;
     juce::File autosaveNow() override;
     juce::var audioDeviceInfo() const override;
@@ -251,7 +258,7 @@ public:
 
     /** Um aviso para o pé da janela: o MIDI learn (aprendendo, ligado, parado), a automação criada pelo botão direito. */
     std::function<void (const juce::String& text, bool isError)> onNotice;
-    void notice (const juce::String& text, bool isError = false)   { if (onNotice) onNotice (text, isError); }
+    void notice (const juce::String& text, bool isError = false) override   { if (onNotice) onNotice (text, isError); }
 
     /** Uma análise de beat terminou (thread de mensagem): a tela mostra o aviso e as dicas do piano roll. */
     std::function<void (const juce::File&)> onBeatKey;
@@ -473,6 +480,14 @@ private:
     perf::PerformanceMonitor performanceMonitor;    // desempenho (3.5)
     juce::String exportWarning;   // (31/12) o aviso do último export direto, para o comando devolver
     std::unique_ptr<ExportRunner> exportRunner;     // exportação em segundo plano; sai primeiro no destrutor
+    // Fluidez (23/12): a análise do beat e o render do consolidar, fora da tela. A geração muda ao abrir ou criar projeto e
+    // no cancelar: o que terminou de uma geração velha não entra no projeto.
+    class BackgroundWork;
+    std::unique_ptr<BackgroundWork> backgroundWork;
+    std::unique_ptr<ExportRunner> rangeRunner;
+    juce::File rangeTarget;   // o WAV que o rangeRunner grava (apagado se o app fechar no meio)
+    std::atomic<int> backgroundGeneration { 0 };
+    void deliverBackground (int generation, std::function<void()> deliver);
     std::unique_ptr<DeferredSync> deferredSync;     // remontagem do motor agrupada durante um arraste
     std::unique_ptr<library::ProjectLibrary> projectLibrary;   // tela Projetos: prévias e deck; sai primeiro no destrutor
     std::unique_ptr<piano::Prefetch> pianoPrefetch; // carga do WHYNOT Piano ao abrir (só com janela)

@@ -75,10 +75,13 @@ void runLatencyAlignSelfTest (SelfTestContext& ctx)
     };
 
     const char* names[] = { "kick + synth com latência", "kick + clap sem latência", "kick + clap com denoise no canal do clap",
-                            "kick + clap com limiter no master", "kick + clap num grupo com denoise" };
+                            "kick + clap com limiter no master", "kick + clap num grupo com denoise",
+                            "kick no passo 4 + clap com limiter no master", "kick + clap com denoise no master",
+                            "kick + clap com limiter no canal do clap" };
+    constexpr int modes = 8;
     int valid = 0;
 
-    for (int mode = 0; mode < 5; ++mode)
+    for (int mode = 0; mode < modes; ++mode)
     {
         app.run ("project.new");
         const auto& p = app.getModel().get();
@@ -129,10 +132,20 @@ void runLatencyAlignSelfTest (SelfTestContext& ctx)
                 app.run ("mixer.addInsert", args ({ { "track", clapMixer }, { "type", "denoise" } }));
                 latency = "denoise no canal " + juce::String (effectLatency ("denoise"));
             }
-            else if (mode == 3)
+            else if (mode == 3 || mode == 5)
             {
                 app.run ("mixer.addInsert", args ({ { "track", "mx_master" }, { "type", "limiter" } }));
                 latency = "limiter no master " + juce::String (effectLatency ("limiter"));
+            }
+            else if (mode == 6)
+            {
+                app.run ("mixer.addInsert", args ({ { "track", "mx_master" }, { "type", "denoise" } }));
+                latency = "denoise no master " + juce::String (effectLatency ("denoise"));
+            }
+            else if (mode == 7)
+            {
+                app.run ("mixer.addInsert", args ({ { "track", clapMixer }, { "type", "limiter" } }));
+                latency = "limiter no canal " + juce::String (effectLatency ("limiter"));
             }
             else
             {
@@ -143,7 +156,9 @@ void runLatencyAlignSelfTest (SelfTestContext& ctx)
         }
 
         // o kick sozinho sai da diferença entre o render com ele e o render sem ele (o mesmo grafo)
-        setGrid (app, kick, "x...............");
+        // o kick no começo do render (passo 0), ou no passo 4 para ver se é o começo que atrasa
+        const int kickPos = mode == 5 ? (int) std::llround (ticksToSeconds (4 * ticksPerStep, app.getModel().get().bpm) * 48000.0) : 0;
+        setGrid (app, kick, mode == 5 ? "....x..........." : "x...............");
         const auto withKick = exportTo ("latencia-" + juce::String (mode) + "-com-kick.wav");
         setGrid (app, kick, "................");
         const auto noKick = exportTo ("latencia-" + juce::String (mode) + "-sem-kick.wav");
@@ -157,16 +172,17 @@ void runLatencyAlignSelfTest (SelfTestContext& ctx)
             for (int c = 0; c < kickOnly.getNumChannels(); ++c)
                 kickOnly.addFrom (c, 0, noKick.buffer, c, 0, kickOnly.getNumSamples(), -1.0f);
 
-            const int k = onset (kickOnly, 0, 24000), raw = rawOnset (kick);
+            const int kickFound = onset (kickOnly, kickPos, kickPos + 24000), raw = rawOnset (kick);
+            const int k = kickFound - kickPos;
             const int o = onset (noKick.buffer, pos - 4800, pos + 24000);
 
-            if (k >= 0 && raw >= 0)
+            if (kickFound >= 0 && raw >= 0)
                 kickAt = k - raw;
 
             if (o >= 0 && expected >= 0)
                 otherAt = o - pos - expected;
 
-            if (k >= 0 && raw >= 0 && o >= 0 && expected >= 0)
+            if (kickFound >= 0 && raw >= 0 && o >= 0 && expected >= 0)
                 ++valid;
         }
 
@@ -176,7 +192,7 @@ void runLatencyAlignSelfTest (SelfTestContext& ctx)
         rep.flush();
     }
 
-    rep.check (valid == 5, "a medida de latência leu as 5 montagens ("_t + juce::String (valid) + " de 5)");
+    rep.check (valid == modes, "a medida de latência leu as "_t + juce::String (modes) + " montagens (" + juce::String (valid) + ")");
     app.run ("project.new");
 }
 

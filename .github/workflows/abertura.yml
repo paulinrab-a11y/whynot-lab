@@ -1,0 +1,49 @@
+# O tempo de abrir o app de verdade (tools/ci/abertura.ps1): só medida, sob pedido ou num push deste branch.
+# Usa o exe já compilado de um run do CI (o artefato autoteste-entrada), sem compilar de novo.
+name: Abertura do app
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run do CI de onde vem o exe (artefato autoteste-entrada)'
+        required: true
+  push:
+    branches: [fluido-abertura-real]
+    paths: [tools/ci/abertura.ps1, tools/ci/abertura-projeto.py, .github/workflows/abertura.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  abertura:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # o exe da main 1a543ed (run 51784024145) quando não vem run_id
+      - name: O exe do CI
+        uses: actions/download-artifact@v4
+        with:
+          name: autoteste-entrada
+          path: entrada
+          run-id: ${{ inputs.run_id || '51784024145' }}
+          github-token: ${{ github.token }}
+
+      - name: Medir a abertura (5 voltas fria e 5 quente, app novo e produtor)
+        run: ./tools/ci/abertura.ps1 -Exe "entrada\whynot_lab_artefacts\Release\WHYNOT LAB.exe" -Plugins "entrada\test_plugins" -Demo "mcp\test\fixtures\demo-mixagem.wnl" -Voltas 5 -Saida "$env:RUNNER_TEMP\abertura.md"
+
+      - name: Guardar a tabela e os registros
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: abertura
+          path: |
+            ${{ runner.temp }}/abertura.md
+            ~/AppData/Roaming/WHYNOT LAB/logs
+          if-no-files-found: warn
+          retention-days: 7

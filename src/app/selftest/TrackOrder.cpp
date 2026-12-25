@@ -100,9 +100,11 @@ namespace
 
         for (auto* t : te::getAudioTracks (edit))
         {
-            // clipes seguidos entram ordenados: o Tracktion ordena só pelo começo, e entre dois de mesmo começo (as
-            // metades de um bloco cortado) a ordem na árvore não muda o som
-            juce::StringArray nodes, clips;
+            // Os clipes seguem a ordem da árvore, que tem de ser a do tempo (começo nunca decrescente; senão a
+            // assinatura ganha "!fora-de-ordem" e a conferência falha). Só o empate de começo é ordenado: o Tracktion
+            // ordena pelo começo, e entre dois de mesmo começo (blocos de raias diferentes) a ordem não muda o som.
+            juce::StringArray nodes;
+            std::vector<std::pair<double, juce::String>> clips;
 
             for (int i = 0; i <= t->state.getNumChildren(); ++i)
             {
@@ -110,12 +112,31 @@ namespace
 
                 if (i < t->state.getNumChildren() && te::Clip::isClipState (c))
                 {
-                    clips.add ("clip@" + juce::String ((double) c[te::IDs::start], 6) + "+" + juce::String ((double) c[te::IDs::length], 6));
+                    const double start = c[te::IDs::start];
+                    clips.push_back ({ start, "clip@" + juce::String (start, 6) + "+" + juce::String ((double) c[te::IDs::length], 6) });
                     continue;
                 }
 
-                clips.sort (false);
-                nodes.addArray (clips);
+                if (! std::is_sorted (clips.begin(), clips.end(), [] (auto& x, auto& y) { return x.first < y.first; }))
+                    nodes.add ("!fora-de-ordem");
+                else
+                    for (size_t from = 0; from < clips.size();)
+                    {
+                        auto to = from;
+
+                        while (to < clips.size() && clips[to].first == clips[from].first)
+                            ++to;
+
+                        juce::StringArray tie;
+
+                        for (auto k = from; k < to; ++k)
+                            tie.add (clips[k].second);
+
+                        tie.sort (false);
+                        nodes.addArray (tie);
+                        from = to;
+                    }
+
                 clips.clear();
 
                 if (i == t->state.getNumChildren())
@@ -131,13 +152,19 @@ namespace
         return tracks.joinIntoString ("\n");
     }
 
+    /** As duas iguais e com os clipes na ordem do tempo. */
+    bool sameTracks (const juce::String& a, const juce::String& b)
+    {
+        return a == b && ! a.contains ("!fora-de-ordem");
+    }
+
     /** "" se iguais; senão a primeira trilha diferente das duas, para o relatório dizer onde. */
     juce::String firstDifference (const juce::String& a, const juce::String& b)
     {
         const auto x = juce::StringArray::fromLines (a), y = juce::StringArray::fromLines (b);
 
         for (int i = 0; i < juce::jmax (x.size(), y.size()); ++i)
-            if (x[i] != y[i])
+            if (x[i] != y[i] || x[i].contains ("!fora-de-ordem"))
                 return " [vivo: " + x[i].substring (0, 160) + " | do zero: " + y[i].substring (0, 160) + "]";
 
         return {};
@@ -233,7 +260,7 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
         Projector::keepTrackOrder = true;
         auto now = buildFresh (app, model.get(), model.projectFolder());
         const auto a = signature (*old.edit), b = signature (*now.edit);
-        rep.check (a == b && a.contains ("fx:") && a.contains ("clip@"),
+        rep.check (sameTracks (a, b) && a.contains ("fx:") && a.contains ("clip@"),
                    "e a trilha fica na mesma ordem que o Tracktion deixava sozinho: clipes, plugins e saídas, cada efeito no seu lugar"_t);
     }
 
@@ -271,7 +298,7 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
                        + juce::String (kept (kickBefore, kickAfter)) + " de " + juce::String ((int) kickBefore.size()) + " e "
                        + juce::String (kept (clapBefore, clapAfter)) + " de " + juce::String ((int) clapBefore.size()) + ")");
         const auto liveSig = signature (app.getEdit()), freshSig = signature (*fresh.edit);
-        rep.check (liveSig == freshSig, "e a trilha fica igual à de um projeto montado do zero: nenhum clipe velho para trás, cada um no seu começo"_t
+        rep.check (sameTracks (liveSig, freshSig), "e a trilha fica igual à de um projeto montado do zero: nenhum clipe velho para trás, cada um no seu começo"_t
                                             + firstDifference (liveSig, freshSig));
     }
 
@@ -293,7 +320,7 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
         const bool rendered = renderEdit (app.getEdit(), seconds, liveFile) && renderEdit (*fresh.edit, seconds, freshFile);
         const auto live = readWav (liveFile), zero = readWav (freshFile);
         const auto liveSig = signature (app.getEdit()), freshSig = signature (*fresh.edit);
-        rep.check (edited && liveSig == freshSig,
+        rep.check (edited && sameTracks (liveSig, freshSig),
                    "depois de pôr, mover, dividir e apagar bloco, trocar a ordem dos efeitos e pôr um novo: a trilha é a de um projeto montado do zero"_t
                        + firstDifference (liveSig, freshSig));
         rep.check (rendered && live.valid && zero.valid && live.buffer.getNumSamples() == zero.buffer.getNumSamples() && maxDiff (live, zero) == 0.0f
@@ -407,7 +434,7 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
         const bool rendered = renderEdit (app.getEdit(), seconds, liveFile) && renderEdit (*fresh.edit, seconds, freshFile);
         const auto live = readWav (liveFile), zero = readWav (freshFile);
         const auto liveSig = signature (app.getEdit()), freshSig = signature (*fresh.edit);
-        rep.check (playing && painted && liveSig == freshSig, "pintar 8 blocos com o transporte tocando: a trilha é a de um projeto montado do zero"_t
+        rep.check (playing && painted && sameTracks (liveSig, freshSig), "pintar 8 blocos com o transporte tocando: a trilha é a de um projeto montado do zero"_t
                                                                    + firstDifference (liveSig, freshSig));
         rep.check (rendered && live.valid && zero.valid && live.buffer.getNumSamples() == zero.buffer.getNumSamples() && maxDiff (live, zero) == 0.0f
                        && peakDb (live) > -40.0f,

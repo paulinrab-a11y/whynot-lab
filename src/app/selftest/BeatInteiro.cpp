@@ -63,6 +63,23 @@ namespace
         return {};
     }
 
+    /** O .wnl sem as linhas "path" e, à parte, o nome do arquivo de cada uma. Um sample do kit que sumiu da pasta do
+        projeto é religado ao kit instalado (o caminho muda, o arquivo é o mesmo): isso não é perda. */
+    std::pair<juce::String, juce::StringArray> splitPaths (const juce::String& json)
+    {
+        juce::StringArray lines, names;
+        lines.addLines (json);
+
+        for (int i = lines.size(); --i >= 0;)
+            if (lines[i].trimStart().startsWith ("\"path\":"))
+            {
+                names.insert (0, lines[i].replaceCharacter ('\\', '/').fromLastOccurrenceOf ("/", false, false).upToFirstOccurrenceOf ("\"", false, false));
+                lines.remove (i);
+            }
+
+        return { lines.joinIntoString ("\n"), names };
+    }
+
     int countOf (const juce::var& json, const char* key)
     {
         const auto v = json[key];
@@ -310,9 +327,12 @@ void runBeatInteiroSelfTest (SelfTestContext& ctx)
 
         app.run ("project.new");
         const auto withHole = app.run ("project.open", args ({ { "path", file.getFullPathName() } }));
-        rep.check (withHole.ok && model.get().findChannel (sampler) != nullptr && json() == afterSave,
-                   "abre sem os samples ("_t + juce::String (hidden.size()) + " escondidos) e o projeto continua o mesmo ("
-                       + firstDifference (afterSave, json()) + ")" + (withHole.ok ? juce::String() : ": " + withHole.error));
+        const auto [expected, expectedNames] = splitPaths (afterSave);
+        const auto [got, gotNames] = splitPaths (json());
+        rep.check (withHole.ok && model.get().findChannel (sampler) != nullptr && got == expected && gotNames == expectedNames,
+                   "abre sem os samples ("_t + juce::String (hidden.size()) + " escondidos) e o projeto continua o mesmo, fora o caminho ("
+                       + firstDifference (expected, got) + "; arquivos " + gotNames.joinIntoString (", ") + ")"
+                       + (withHole.ok ? juce::String() : ": " + withHole.error));
 
         const auto resaved = folder.getChildFile ("sem os samples.wnl");
         const auto resave = app.run ("project.save", args ({ { "path", resaved.getFullPathName() } }));
@@ -376,20 +396,21 @@ void runBeatInteiroSelfTest (SelfTestContext& ctx)
             for (const auto& t : p.mixer)
                 inserts += (int) t.inserts.size();
 
-            if (const auto mixer = raw["mixer"]; mixer.isArray())
+            if (const auto mixer = raw["mixer"]["tracks"]; mixer.isArray())
                 for (int i = 0; i < mixer.size(); ++i)
                     rawInserts += juce::jmax (0, countOf (mixer[i], "inserts"));
 
             rep.check (o.ok && (int) p.channels.size() == countOf (raw, "channels") && (int) p.patterns.size() == countOf (raw, "patterns")
-                           && (int) p.mixer.size() == countOf (raw, "mixer") && inserts == rawInserts,
+                           && (int) p.mixer.size() == countOf (raw["mixer"], "tracks") && inserts == rawInserts,
                        "abre o .wnl da 0.1.0 com tudo: "_t + juce::String ((int) p.channels.size()) + " canais, " + juce::String ((int) p.patterns.size())
                            + " padrões, " + juce::String ((int) p.mixer.size()) + " faixas e " + juce::String (inserts) + " efeitos (no arquivo: "
                            + juce::String (countOf (raw, "channels")) + ", " + juce::String (countOf (raw, "patterns")) + ", "
-                           + juce::String (countOf (raw, "mixer")) + ", " + juce::String (rawInserts) + ")" + (o.ok ? juce::String() : ": " + o.error));
+                           + juce::String (countOf (raw["mixer"], "tracks")) + ", " + juce::String (rawInserts) + ")" + (o.ok ? juce::String() : ": " + o.error));
 
-            const auto first = json();
+            // salvar copia para a pasta nova os samples que estavam fora dela: compara com o projeto logo depois de salvar
             const auto again = old.getSiblingFile ("demo-mixagem salvo de novo.wnl");
             app.run ("project.save", args ({ { "path", again.getFullPathName() } }));
+            const auto first = json();
             app.run ("project.new");
             app.run ("project.open", args ({ { "path", again.getFullPathName() } }));
             rep.check (json() == first, "salvo pela versão de hoje e reaberto: igual ("_t + firstDifference (first, json()) + ")");

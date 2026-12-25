@@ -128,16 +128,28 @@ jobs:
           exit $LASTEXITCODE
 
       # Sem --target: o app, os quatro plugins de teste e todos os alvos de teste (o que o ctest precisa).
+      # Guarda quantos passos o ninja fez (o maior N de "[i/N]"; o ninja -n conta menos): com poucos, a main não
+      # grava cache novo (abaixo).
       - name: Compilar
-        run: cmake --build build -j 4 -- -k 0
+        id: plano
+        run: |
+          cmake --build build -j 4 -- -k 0 | Tee-Object -FilePath "$env:RUNNER_TEMP\compilar.log"
+          $codigo = $LASTEXITCODE
+          $n = (Select-String -LiteralPath "$env:RUNNER_TEMP\compilar.log" -Pattern '^\[\d+/(\d+)\]' |
+                ForEach-Object { [int] $_.Matches[0].Groups[1].Value } | Measure-Object -Maximum).Maximum
+          "passos=$([int] $n)" >> $env:GITHUB_OUTPUT
+          Write-Host "O ninja fez $([int] $n) passos."
+          exit $codigo
 
       - name: Guardar as datas dos fontes deste build
         if: github.ref_name == github.event.repository.default_branch
         run: ./tools/ci/datas-do-cache.ps1 -Acao Guardar
 
       # Só o branch principal grava cache (os PRs leem o dele); grava antes dos testes, para o que eles criam não entrar.
+      # Cada cache tem 1,3 GB e o repositório tem 10 GB. Com menos de 60 passos (uns 4 min de build), o cache que
+      # este run restaurou ainda serve: não grava outro. A diferença acumula até passar de 60 e aí grava.
       - name: Cache da pasta build (guardar)
-        if: github.ref_name == github.event.repository.default_branch && steps.cache.outputs.cache-hit != 'true'
+        if: github.ref_name == github.event.repository.default_branch && steps.cache.outputs.cache-hit != 'true' && fromJSON(steps.plano.outputs.passos) >= 60
         uses: actions/cache/save@v4
         with:
           path: build

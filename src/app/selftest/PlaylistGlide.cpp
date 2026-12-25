@@ -393,6 +393,53 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         grid.pictureLimit = limit;
     }
 
+    // ---- cada bloco cortado de um jeito, nenhum divide a imagem: refazer todas de uma vez travava a tela por 0,3 s ou
+    // mais ao parar o zoom e ao trocar o tema (24/12). Poucas por quadro, até ficarem todas nítidas
+    {
+        auto allDifferent = model.get();
+        int nextOffset = 0;
+
+        for (auto& item : allDifferent.playlistItems)
+            if (item.kind == "pattern")
+                item.patternOffset = ++nextOffset % 380;
+
+        PlaylistGrid cut (app);
+        cut.setLookAndFeel (&laf);
+        cut.setBounds (all);
+        cut.refresh (allDifferent);
+        int most = 0;
+        auto frames = [&] (int count)   // devolve as imagens refeitas no último quadro
+        {
+            int made = 0;
+
+            for (int i = 0; i < count; ++i)
+            {
+                const int had = cut.getPicturesMade();
+                cut.animate (frame60);
+                juce::Graphics g (screen);
+                cut.paintEntireComponent (g, true);
+                made = cut.getPicturesMade() - had;
+                most = juce::jmax (most, made);
+            }
+
+            return made;
+        };
+        const int openLast = frames (60), built = cut.getPicturesMade();
+        wheel (cut, 1.0f, ctrl);
+        const int zoomLast = frames (120), zoomed = cut.getPicturesMade() - built;
+        int themeLast = 0;
+        {
+            const juce::ScopedValueSetter<juce::Colour> otherTheme (theme::colour::textDim, juce::Colours::red);
+            themeLast = frames (60);
+        }
+        const int themed = cut.getPicturesMade() - built - zoomed;
+        rep.check (built > 200 && zoomed > 200 && themed > 200 && most <= 16 && openLast == 0 && zoomLast == 0 && themeLast == 0,
+                   "cada bloco com a sua imagem: abrir refaz "_t + juce::String (built) + ", um zoom "_t + juce::String (zoomed) + ", o tema "_t
+                       + juce::String (themed) + ", no máximo "_t + juce::String (most) + " por quadro (limite 16), e depois nenhuma"_t);
+        cut.setLookAndFeel (nullptr);
+        paint (all);
+    }
+
     // ---- a rodinha: passos pequenos até o mesmo lugar de quem vai direto
     PlaylistGrid direct (app);   // sem quadros: o caminho de sempre
     direct.setBounds (all);

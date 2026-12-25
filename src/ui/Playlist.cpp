@@ -856,6 +856,10 @@ void PlaylistGrid::animate (double dt)
 {
     lastFrameMs = juce::Time::getMillisecondCounterHiRes();
 
+    // as imagens que faltaram; acima do teto de memória não insiste, senão a tela parada se repintaria sem fim
+    if (std::exchange (picturesPending, false) && pictureBytes <= pictureLimit)
+        repaint (gridArea());
+
     if (dragWaiting)
     {
         dragWaiting = false;   // o mouse manda até 1000 eventos por segundo: vale o último de cada quadro
@@ -1613,6 +1617,8 @@ void PlaylistGrid::paint (juce::Graphics& g)
     const auto dirtyArea = dirty.getIntersection (area);
     laneSilences.assign (tracks.size(), {});
 
+    picturesLeft = picturesPerPaint;
+
     if (pictureBytes > pictureLimit)
     {
         for (auto& [key, preview] : previews)
@@ -2204,24 +2210,47 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                 {
                     auto& pic = pv.pictures[{ offset, b.item.length }];
                     const float stretch = pic.image.isValid() ? body.getWidth() / pic.size.x : 0.0f;
-                    const bool fits = std::abs (body.getWidth() - pic.size.x) < 0.05f || (gliding && stretch > 0.5f && stretch < 2.0f);
+                    const bool same = pic.image.isValid() && juce::approximatelyEqual (pic.scale, scale) && std::abs (body.getHeight() - pic.size.y) <= 0.05f
+                                      && pic.ink == colour::textDim && pic.seam == colour::shade;
+                    const bool sharp = same && std::abs (body.getWidth() - pic.size.x) < 0.05f;
+                    const bool stretches = same && stretch > 0.5f && stretch < 2.0f;
+                    bool usable = sharp || (gliding && stretches);
 
-                    if (! pic.image.isValid() || ! fits || ! juce::approximatelyEqual (pic.scale, scale) || std::abs (body.getHeight() - pic.size.y) > 0.05f
-                        || pic.ink != colour::textDim || pic.seam != colour::shade)
+                    if (! usable && picturesLeft > 0)
                     {
+                        --picturesLeft;
+                        ++picturesMade;
+                        // Desenhada na memória e só depois na placa: direto na placa, o JUCE lê a imagem de volta a cada
+                        // desenho, 0,5 ms por imagem em vez de 0,03 (medido em 24/12)
+                        juce::Image drawn (juce::Image::ARGB, w, h, true, juce::SoftwareImageType());
+                        {
+                            juce::Graphics to (drawn);
+                            to.addTransform (juce::AffineTransform::translation (-origin.x, -origin.y).scaled (scale));
+                            to.reduceClipRegion (body.toNearestInt());
+                            drawNotes (to, body);
+                        }
                         pictureBytes -= pic.bytes();
-                        pic = { juce::Image (juce::Image::ARGB, w, h, true, juce::NativeImageType()), { body.getWidth(), body.getHeight() }, scale,
-                                colour::textDim, colour::shade };
+                        pic = { juce::NativeImageType().convert (drawn), { body.getWidth(), body.getHeight() }, scale, colour::textDim, colour::shade };
                         pictureBytes += pic.bytes();
-                        juce::Graphics to (pic.image);
-                        to.addTransform (juce::AffineTransform::translation (-origin.x, -origin.y).scaled (scale));
-                        to.reduceClipRegion (body.toNearestInt());
-                        drawNotes (to, body);
+                        usable = true;
+                    }
+                    else if (! usable)
+                    {
+                        picturesPending = true;
+                        usable = stretches;   // a de antes, esticada, até chegar a vez dela
                     }
 
-                    g.setOpacity (1.0f);
-                    g.drawImageTransformed (pic.image, juce::AffineTransform::scale (body.getWidth() / pic.size.x / scale, 1.0f / scale)
-                                                           .translated (origin.x, origin.y));
+                    if (usable)
+                    {
+                        g.setOpacity (1.0f);
+                        g.drawImageTransformed (pic.image, juce::AffineTransform::scale (body.getWidth() / pic.size.x / scale, 1.0f / scale)
+                                                               .translated (origin.x, origin.y));
+                    }
+                    else
+                    {
+                        clipToBody();
+                        drawNotes (g, g.getClipBounds().toFloat());
+                    }
                 }
             }
         }

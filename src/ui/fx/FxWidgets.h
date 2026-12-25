@@ -128,18 +128,37 @@ private:
     std::array<float, length> l {}, r {};
 };
 
+/** (25/12) Quanto tempo a tela está sem áudio novo. A placa entrega em blocos (4096 amostras a 44,1 kHz = 93 ms)
+    e a tela anda a 60 ou 144 Hz: entre um bloco e outro há quadros sem nada novo, que não são silêncio. Os medidores
+    só caem ou param depois de `hold` segundos sem bloco. */
+struct AudioGap
+{
+    double hold = 0.2;
+    double since = 1.0;
+
+    /** fresh = chegou áudio novo desde o quadro anterior. Devolve se já passou o tempo de espera. */
+    bool idle (bool fresh, double dt) noexcept
+    {
+        since = fresh ? 0.0 : since + dt;
+        return since >= hold;
+    }
+};
+
 /** Barra vertical de redução de ganho (de cima para baixo, laranja), com escala em dB. */
 class ReductionMeter : public juce::Component
 {
 public:
     explicit ReductionMeter (float maxDb = 24.0f) : range (maxDb) {}
 
-    void setReduction (float db);
+    /** dt = segundos desde a leitura anterior (o pico fica 1,5 s e desce a 15 dB/s, em qualquer taxa de quadros). */
+    void setReduction (float db, double dt = 1.0 / 30.0);
+    float getShown() const noexcept   { return current; }
+    float getPeakHold() const noexcept   { return peakHold; }
     void paint (juce::Graphics&) override;
 
 private:
     float range, current = 0.0f, peakHold = 0.0f;
-    int holdFrames = 0;
+    double holdLeft = 0.0;   // segundos que o pico ainda fica parado
 };
 
 /** Barra horizontal de -1 a +1 (correlação de fase). */
@@ -173,6 +192,7 @@ public:
 
 private:
     int key = -1, misses = 0;
+    std::vector<float> tapLeft, tapRight, decimated;   // reaproveitados a cada leitura
     float cents = 0.0f;
 };
 

@@ -259,7 +259,7 @@ void runTuneSelfTest (SelfTestContext& ctx)
                 for (size_t pos = 0; pos + (size_t) chunk <= a.size(); pos += (size_t) chunk)
                 {
                     host.process (a.data() + pos, r.data() + pos, chunk);
-                    visual->tick();
+                    visual->tick (1.0 / 30.0);   // um quadro do Timer antigo (30 Hz)
                 }
 
                 juce::Component frame;

@@ -266,6 +266,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runMeterTunerSelfTest (ctx);
     runAutomationCaptureSelfTest (ctx);
     runThreadStopSelfTest (ctx);
+    runFluidMixerSelfTest (ctx);
     runInsertABSelfTest (ctx);
     runBeatInteiroSelfTest (ctx);
     runSettingsProjectsDiskSelfTest (ctx);

@@ -125,7 +125,11 @@ std::vector<float> SynthEditor::currentValues() const
 void SynthEditor::projectChanged (const ProjectModel&)
 {
     refresh();
-    layoutPage();   // o tipo da camada pode ter mudado (cada tipo tem os seus controles)
+
+    // (24/12, fluidez) girar um knob muda o projeto a cada passo: a página só é montada de novo quando os controles
+    // dela mudam (o tipo da camada tem os seus), não a cada valor
+    if (layoutKey() != laidOutFor)
+        layoutPage();
 }
 
 void SynthEditor::refresh()
@@ -191,22 +195,49 @@ void SynthEditor::refresh()
 
     items.push_back ({ values[(size_t) P::subOn] >= 0.5f ? juce::String ("Sub") : juce::String ("Sub (desligado)"), Icon::none,
                        "Oscilador uma ou duas oitavas abaixo"_t });
-    layers.setItems (items);
+    // (24/12, fluidez) as abas, os gráficos, o título e o cabeçalho só mudam quando o que mostram muda
+    juce::String itemsKey;
+
+    for (auto& it : items)
+        itemsKey << it.label << '\n';
+
+    if (itemsKey != layerItemsShown)
+    {
+        layerItemsShown = itemsKey;
+        layers.setItems (items);
+    }
+
     layers.setSelected (layer);
-
-    wave.show (values, layer < numLayers ? layer : -1);
-    filterView.show (values);
-
-    for (int e = 0; e < 3; ++e)
-        envViews[e].show (values, e);
-
-    for (int l = 0; l < 2; ++l)
-        lfoViews[l].show (values, l);
+    showVisuals (values);
 
     if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
-        w->setName ("WHYNOT Synth - " + channelName);
+        if (const auto title = "WHYNOT Synth - " + channelName; w->getName() != title)
+            w->setName (title);
 
-    repaint();
+    if (const auto header = channelName + "\n" + presetInfo; header != headerShown)
+    {
+        headerShown = header;
+        repaint (getLocalBounds().removeFromTop (headerHeight));
+    }
+}
+
+void SynthEditor::showVisuals (const std::vector<float>& values)
+{
+    // só os gráficos da página aberta: escondidos, a forma de onda e as curvas não precisam ser calculadas (o
+    // layoutPage chama de novo quando a página troca)
+    if (wave.isVisible())
+        wave.show (values, layer < numLayers ? layer : -1);
+
+    if (filterView.isVisible())
+        filterView.show (values);
+
+    for (int e = 0; e < 3; ++e)
+        if (envViews[e].isVisible())
+            envViews[e].show (values, e);
+
+    for (int l = 0; l < 2; ++l)
+        if (lfoViews[l].isVisible())
+            lfoViews[l].show (values, l);
 }
 
 //==============================================================================
@@ -494,6 +525,24 @@ void SynthEditor::showPage (int newPage, int newLayer)
     layoutPage();
 }
 
+juce::String SynthEditor::layoutKey() const
+{
+    // o que define a página montada: aba, camada e os controles com legenda e largura (mudam com o tipo da camada)
+    juce::String key;
+    key << page << '/' << layer << '/' << getWidth() << 'x' << getHeight();
+
+    for (auto& row : rowsFor (page, layer))
+        for (auto& group : row)
+        {
+            key << '|' << group.title;
+
+            for (auto& cell : group.cells)
+                key << ',' << cell.param << ':' << cell.caption << ':' << cell.width;
+        }
+
+    return key;
+}
+
 void SynthEditor::layoutPage()
 {
     using namespace theme;
@@ -587,6 +636,9 @@ void SynthEditor::layoutPage()
             lfoViews[l].setBounds (besideRows (rowAreas[(size_t) l], rowAreas[(size_t) l]));
         }
 
+    laidOutFor = layoutKey();
+    ++layouts;
+    showVisuals (currentValues());   // os gráficos que acabaram de aparecer
     repaint();
 }
 

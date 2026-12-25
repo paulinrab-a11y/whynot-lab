@@ -349,6 +349,9 @@ public:
         último salvar, ou parâmetro mudado por comando): alguns plugins devolvem bytes diferentes
         para o mesmo som, e comparar o estado sozinho acusaria alteração à toa. */
     bool capturePluginStates()   { return capturePluginStates (false); }
+    /** (24/12) A janela de um plugin fechou: pode ter havido ajuste nela depois do último salvar (que zera o
+        pluginsTouched). Lê os plugins e marca o asterisco se o estado mudou. */
+    void pluginWindowClosed();
 
     //--------------------------------------------------------------------------
     // Suspeitos de uma queda fora do carregamento (o carregando-plugin.txt só cobre o createPluginInstance).

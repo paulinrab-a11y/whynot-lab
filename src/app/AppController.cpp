@@ -2230,6 +2230,14 @@ void AppController::pluginStateTouched()
     dirtyPlugins.markAll();   // o comando não diz qual plugin: na dúvida, todos
 }
 
+void AppController::pluginWindowClosed()
+{
+    // a janela aberta durante o salvar continuou aceitando ajustes; o salvar zerou o pluginsTouched e, ao fechar, a
+    // janela já não conta como aberta: sem isto a leitura do fechar mudava o estado sem asterisco e sair não perguntava
+    pluginsTouched = true;
+    capturePluginStates();
+}
+
 double AppController::fileDurationSeconds (const juce::File& file) const
 {
     std::unique_ptr<juce::AudioFormatReader> reader (const_cast<te::Engine&> (engine).getAudioFileFormatManager()

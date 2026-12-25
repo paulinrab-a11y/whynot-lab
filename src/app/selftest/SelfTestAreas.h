@@ -225,6 +225,8 @@ void runMaratonaSelfTest (SelfTestContext&, double minutes);   // sessão longa 
 void runPluginWindowSaveSelfTest (SelfTestContext&);  // fluido-janela (24/12): ajuste na janela aberta durante o salvar
 void runBackgroundSaveSelfTest (SelfTestContext&);  // fluido-salvar (23/12): Ctrl+S e autosave fora da tela
 void runNanGuardTrackSelfTest (SelfTestContext&); // VST3 que devolve NaN e infinito numa trilha (25/12, guarda-nan)
+void runDesfazerEditSelfTest (SelfTestContext&);  // (25/12, maratona) o desfazer do Edit do Tracktion não acumula ao trocar de projeto
+void runSynthFxOnDemandSelfTest (SelfTestContext&); // delay e reverb do synth com memória só quando ligados (25/12)
 void runPluginStressSelfTest (SelfTestContext&);  // VST3 que devolve NaN, demora a abrir, não abre ou cai (24-25/12, plugin-estresse)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 

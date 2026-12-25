@@ -292,6 +292,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/TempoSplit.cpp
     src/app/selftest/BackgroundSave.cpp
     src/app/selftest/BeatInteiro.cpp
+    src/app/selftest/DesfazerEdit.cpp
     src/app/selftest/BeatKey.cpp
     src/app/selftest/BeginnerTips.cpp
     src/app/selftest/BpmLive.cpp
@@ -381,9 +382,11 @@ set(WHYNOT_SOURCES
     src/app/selftest/SamplerLfo.cpp
     src/app/selftest/SamplerLfoSync.cpp
     src/app/selftest/Slicing.cpp
+    src/app/selftest/Startup.cpp
     src/app/selftest/Stems.cpp
     src/app/selftest/StepFill.cpp
     src/app/selftest/StepFine.cpp
+    src/app/selftest/SynthFxOnDemand.cpp
     src/app/selftest/StepGate.cpp
     src/app/selftest/StepHumanize.cpp
     src/app/selftest/StepMod.cpp

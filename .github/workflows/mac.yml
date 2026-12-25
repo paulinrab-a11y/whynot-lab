@@ -6,9 +6,9 @@ name: Mac
 on:
   push:
     branches: [main]
-  # (25/12) PR em rascunho não põe Mac na fila (cada push entupia as máquinas): roda quando sai do rascunho
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  # (25/12) PR não põe Mac na fila sozinha (cada PR e cada push dela ocupavam as máquinas de Mac, e a main esperava):
+  # quem quer o Mac numa PR dispara à mão, no ramo dela (gh workflow run mac.yml --ref <ramo>). Um disparo novo no
+  # mesmo ramo cancela o anterior (concurrency abaixo).
   workflow_dispatch:
     # (25/12) reserva para quando o arm64 não acha máquina (esperou 41 min e caiu no run 51699371624): escolher
     # outra etiqueta e, com o número de um run cujo "App para Mac" já passou, rodar só o autoteste e o zip, sem recompilar
@@ -31,7 +31,7 @@ permissions:
 concurrency:
   # o disparo manual com outra máquina ou outro app não cancela nem substitui o run da main que está na fila
   group: mac-${{ github.ref }}${{ inputs.run_do_app && format('-{0}', inputs.run_do_app) || '' }}${{ inputs.maquina_autoteste && format('-{0}', inputs.maquina_autoteste) || '' }}
-  # na main cada push termina (o build leva ~55 min e o zip do último run verde é o que a beta baixa); nos PRs, o push novo cancela o velho
+  # na main cada push termina (o build leva ~55 min e o zip do último run verde é o que a beta baixa); nos outros ramos, o disparo novo cancela o velho
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -43,7 +43,7 @@ jobs:
   # Para voltar a compilar no arm64, troque só a linha abaixo por macos-latest.
   app-mac:
     name: App para Mac (universal)
-    if: (github.event_name != 'pull_request' || ! github.event.pull_request.draft) && ! inputs.run_do_app
+    if: ${{ ! inputs.run_do_app }}
     runs-on: macos-15-intel
     timeout-minutes: 120
     # cache de compilação (ccache): os objetos ficam guardados entre runs; só o que mudou recompila
@@ -176,6 +176,12 @@ jobs:
     if: ${{ ! cancelled() && (needs.app-mac.result == 'success' || (needs.app-mac.result == 'skipped' && inputs.run_do_app != '')) }}
     runs-on: ${{ inputs.maquina_autoteste || 'macos-latest' }}
     timeout-minutes: 60
+    # (25/12) o run inteiro da main não cancela o anterior (cada push termina), mas o autoteste sim: quando o app novo
+    # fica pronto (~55 min depois), o autoteste do run velho que ainda espera máquina arm64 (ou roda) é trocado pelo novo.
+    # Sem isso dois runs da main disputavam o arm64 e o zip velho chegava depois do novo.
+    concurrency:
+      group: mac-autoteste-${{ github.ref }}${{ inputs.run_do_app && format('-{0}', inputs.run_do_app) || '' }}${{ inputs.maquina_autoteste && format('-{0}', inputs.maquina_autoteste) || '' }}
+      cancel-in-progress: true
     steps:
       # fora da pasta do checkout (o checkout limpa a pasta): o commit do app sai do versao.txt antes do checkout
       - uses: actions/download-artifact@v4
@@ -264,11 +270,11 @@ jobs:
           name: WHYNOT-LAB-mac
           path: WHYNOT-LAB-mac.zip
 
-      # Só em PR: o app deste build e o da main (zip do último run verde), cada um com uma pasta pessoal limpa,
+      # Só no disparo à mão de um ramo de PR: o app deste build e o da main (zip do último run verde), cada um com uma pasta pessoal limpa,
       # abertos com janela e parados: a CPU média depois de 25 s e uma captura da tela. Sem placa de som no runner,
       # nada toca; isto confere que a janela não some nem pisca e que parado não gasta mais que a main.
       - name: Janela aberta parada (este build contra a main)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch && ! inputs.run_do_app
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -301,7 +307,7 @@ jobs:
           exit 0
 
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch && ! inputs.run_do_app
         with:
           name: janela-mac
           path: janela

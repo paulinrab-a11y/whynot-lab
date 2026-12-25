@@ -10,6 +10,7 @@
 #include "Updater.h"
 #include "WindowsPower.h"
 #include "../common/Log.h"
+#include "../common/StartupTimes.h"
 #include "../control/ControlServer.h"
 #include "../plugins/IsolatedPlugin.h"
 #include "../ui/MainComponent.h"
@@ -115,6 +116,22 @@ public:
         {
             setApplicationReturnValue (CrashReport::runWatcher (arg (1).toStdString(), arg (2).toStdString(), toPath (juce::File (arg (3))),
                                                                 arg (4).toStdString()));
+            quit();
+            return;
+        }
+
+        // Autoteste da atualização (selftest/Update.cpp): "outra janela" de verdade, em outro processo, segurando a
+        // trava da pasta até o teste mandar soltar (no Mac a trava é por processo: uma thread do autoteste não serve).
+        if (args[0] == "--teste-trava")
+        {
+            const juce::File folder (arg (1)), signals (arg (2));
+            {
+                update::UpdateLock lock (folder, 0);
+                signals.getChildFile ("pegou.txt").replaceWithText (lock.locked() ? "1" : "0");
+
+                for (int i = 0; i < 600 && ! signals.getChildFile ("solta.txt").exists(); ++i)
+                    juce::Thread::sleep (50);
+            }
             quit();
             return;
         }
@@ -360,11 +377,15 @@ public:
         // a logo enquanto o motor, os plugins e o piano carregam; as capturas não mostram
         const bool capture = args[0].startsWith ("--screenshot");
 
+        startup::begin();   // (fluidez, 25/12) o tempo de abrir por etapa; a primeira pintura da tela fecha a conta
+
         if (! capture)
             splash = SplashWindow::showNow();
 
+        startup::mark ("logo");
         controller = std::make_unique<AppController> (false);
         logAudioDevice();
+        startup::mark ("placa de som no registro");
 
         // duplo clique num .wnl: o Windows passa o caminho como primeiro argumento
         if (arg (0).endsWithIgnoreCase (".wnl"))
@@ -383,8 +404,10 @@ public:
         // tema de cores: o que o usuário escolheu; as capturas usam o padrão, ou o --tema=<nome> pedido
         theme::applyScheme (theme::schemeFromKey (themeArg).value_or (capture ? theme::ColourScheme::whynot : theme::savedScheme()));
 
+        startup::mark ("abrir projeto e tema");
         mainWindow = std::make_unique<MainWindow> (*controller);
         mainWindow->setBackgroundColour (theme::colour::background);
+        startup::mark ("janela");
 
         if (splash != nullptr)
             splash->fadeOut ([this] { splash = nullptr; });

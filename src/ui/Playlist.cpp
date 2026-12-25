@@ -147,6 +147,25 @@ PlaylistGrid::~PlaylistGrid()
 
 void PlaylistGrid::refresh (const Project& p)
 {
+    // o que a grade desenha vem do projeto e destes campos; trocar só o padrão atual (o pincel, que vai na barra)
+    // não muda nada disso. Na dúvida repinta: um arraste em curso, ou qualquer outra diferença
+    bool sameDrawing = false;
+
+    if (drawnFrom.has_value() && drag == Drag::none)
+    {
+        const auto keep = drawnFrom->currentPattern;
+        drawnFrom->currentPattern = p.currentPattern;
+        sameDrawing = *drawnFrom == p;
+        drawnFrom->currentPattern = keep;
+    }
+
+    // a entrada de gravação (cabeçalho da raia armada) muda fora do projeto: compara com a da última pintura
+    sameDrawing = sameDrawing && recordInput() == drawnInput;
+
+    // o nome do pincel só aparece na grade vazia (o convite "Clique na grade para colocar..."); com blocos ele vai só na barra
+    const auto drawnState = [this] { return std::make_tuple (timeSelection, blocks.empty() ? brushName : juce::String(), selectedItem, selection,
+                                                             openGroups, scrollY, scrollTicks); };
+    const auto before = drawnState();
     bpm = p.bpm;
     punchOn = p.punchOn;
     punchIn = p.punchIn;
@@ -362,7 +381,16 @@ void PlaylistGrid::refresh (const Project& p)
 
     clampScroll();
     updateScrollBars();
-    repaint();
+    // num arraste a grade repinta sempre: a cópia do projeto a cada passo não serviria para nada
+    if (drag == Drag::none)
+        drawnFrom = p;
+    else
+        drawnFrom.reset();
+
+    drawnInput = recordInput();
+
+    if (! sameDrawing || before != drawnState())
+        repaint();
 }
 
 PlaylistGrid::Preview PlaylistGrid::buildPreview (const Project& p, const Pattern& pat, const juce::String& onlyChannel) const
@@ -726,6 +754,22 @@ void PlaylistGrid::setGroupOpen (const juce::String& group, bool open)
         openGroups.erase (group);
 
     refresh (app.getModel().get());
+    repaint();   // o refresh compara com os grupos já trocados: não veria a mudança
+}
+
+std::pair<int, bool> PlaylistGrid::recordInput() const
+{
+    const auto* rec = app.recorder();
+    return rec == nullptr ? std::pair<int, bool> { -1, false } : std::pair<int, bool> { rec->settings().firstInput, rec->settings().stereo };
+}
+
+void PlaylistGrid::checkRecordInput()
+{
+    if (const auto now = recordInput(); now != drawnInput)
+    {
+        drawnInput = now;
+        repaint();
+    }
 }
 
 void PlaylistGrid::setSnap (int setting)

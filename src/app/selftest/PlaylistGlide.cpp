@@ -994,20 +994,26 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
                     paint (r);
             }
         };
+        auto paintWhole = [&]   // até não faltar imagem: a que falta manda repintar a grade inteira e esconderia o defeito
+        {
+            for (int i = 0; i < 60; ++i)
+            {
+                grid.animate (frame60);
+                paint (all);
+            }
+
+            dirty.clear();
+        };
         auto stale = [&]
         {
             const auto shown = screen.createCopy();
-
-            for (int i = 0; i < 60; ++i)   // as imagens que faltarem também
-                paint (all);
-
+            paintWhole();
             return unlike (shown, screen);
         };
 
         // apertar a barra de rolagem com a página virando, sem mover
         const bool wasFollowing = grid.isFollowing();
-        paint (all);
-        dirty.clear();
+        paintWhole();
         grid.setFollowing (true);
         grid.setPlayhead (4 * ticksPerBar4);
         grid.setPlayhead (10 * ticksPerBar4);
@@ -1026,8 +1032,7 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         // o projeto chega igual com o bloco ainda deslizando para o lugar
         grid.zoomToRange (0, 8 * ticksPerBar4);
         settle();
-        paint (all);
-        dirty.clear();
+        paintWhole();
         const float px = (float) ticksPerBar4 * grid.getPxPerTick();
         const juce::Point<float> grabAt { 150.0f + px * 0.5f, 68.0f }, dropAt = grabAt.translated (px * 2.0f, 54.0f);
         grid.mouseDown (mouseAt (grid, grabAt, grabAt, left));

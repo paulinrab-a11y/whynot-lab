@@ -92,6 +92,8 @@ public:
     /** Gravando com contagem: quantos tempos faltam para o take começar (0 = não está contando). */
     int countInBeatsLeft() const;
     juce::Result newProject() override;
+    /** Quantas vezes o motor foi sincronizado com o projeto desde que o app abriu (autoteste da fluidez). */
+    int projectorSyncCount() const noexcept   { return syncCount; }
     juce::Result openProject (const juce::File&) override;
     juce::Result saveProject (const juce::File&) override;   // espera gravar (o comando project.save)
 
@@ -554,6 +556,8 @@ private:
     std::unique_ptr<piano::Prefetch> pianoPrefetch; // carga do WHYNOT Piano ao abrir (só com janela)
     std::unique_ptr<AutomationRecording> automationRecording;   // (26/10) gravar automação; sai antes do motor
     bool syncPending = false;
+    bool syncHeld = false;   // (fluidez, 25/12) o projeto novo monta o kit e o template com um sync do motor só, no fim
+    int syncCount = 0;       // syncs do motor desde que o app abriu (autoteste)
     change::Mask pendingSync = 0;   // o que mudou desde o último sync do motor (somado no gesto); 0 = tudo
     juce::Range<int> timeSelection;
     int needleTicks = 0;                            // a agulha: o play do modo SONG começa aqui e o stop volta para cá

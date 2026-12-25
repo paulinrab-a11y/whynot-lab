@@ -810,6 +810,12 @@ void AppController::projectChanged (const ProjectModel&)
     ++editsSinceAutosave;
     noteInsertedPlugins();
 
+    if (syncHeld)   // o newProject sincroniza uma vez só, no fim
+    {
+        syncPending = true;
+        return;
+    }
+
     if (registry.isInGesture())
     {
         syncPending = true;
@@ -829,6 +835,7 @@ void AppController::projectChanged (const ProjectModel&)
 void AppController::syncProjector()
 {
     syncPending = false;
+    ++syncCount;
     projector->sync (model.get(), model.projectFolder(), std::exchange (pendingSync, change::Mask (0)));
     applyTransportLoop();
     syncMonitoring();
@@ -1317,23 +1324,33 @@ juce::Result AppController::newProject()
     wnl::normalise (none);
     projector->sync (none, model.projectFolder());
     pluginBaselinePending = true;
-    model.replace (fresh);
-    dirtyPlugins.clear();
 
-    for (auto& sound : fromTemplate ? decltype (kit) {} : kit)
     {
-        auto params = new juce::DynamicObject();
-        params->setProperty ("path", sound.file.getFullPathName());
-        params->setProperty ("name", sound.name);
-        params->setProperty ("rootKey", sound.rootKey);
-        // 808: mono com glide e respeitando a duração da nota; open hat corta a si mesmo
-        params->setProperty ("cutItself", sound.name == "Open hat");
-        params->setProperty ("mono", sound.name == "808");
-        params->setProperty ("oneShot", sound.name != "808");
-        registry.run ("channel.addSampler", juce::var (params));
+        // (fluidez, 25/12) Cada som do kit e cada ajuste do template sincronizavam o motor inteiro (~8 syncs, a maior
+        // etapa de abrir o app). Segura e sincroniza uma vez, abaixo, antes de voltar: quem chama já acha o motor pronto.
+        const juce::ScopedValueSetter<bool> holdSync (syncHeld, true);
+        model.replace (fresh);
+        dirtyPlugins.clear();
+
+        for (auto& sound : fromTemplate ? decltype (kit) {} : kit)
+        {
+            auto params = new juce::DynamicObject();
+            params->setProperty ("path", sound.file.getFullPathName());
+            params->setProperty ("name", sound.name);
+            params->setProperty ("rootKey", sound.rootKey);
+            // 808: mono com glide e respeitando a duração da nota; open hat corta a si mesmo
+            params->setProperty ("cutItself", sound.name == "Open hat");
+            params->setProperty ("mono", sound.name == "808");
+            params->setProperty ("oneShot", sound.name != "808");
+            registry.run ("channel.addSampler", juce::var (params));
+        }
+
+        templates::finishNewProject (registry, model);
     }
 
-    templates::finishNewProject (registry, model);
+    if (syncPending)
+        syncProjector();
+
     registry.clearHistory();
     model.dirty = false;
     pluginsTouched = false;

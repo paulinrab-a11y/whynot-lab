@@ -48,5 +48,22 @@ void runStartupSelfTest (SelfTestContext& ctx)
     }
 
     startup::finish();
+
+    // (fluidez, 25/12) o projeto novo montava o kit e o template com um sync do motor por comando (~8), a maior
+    // etapa de abrir; agora é um só, no fim, e o motor já volta com todos os canais
+    {
+        auto& app = ctx.app;
+        const int before = app.projectorSyncCount();
+        const auto created = app.run ("project.new");
+        const int syncs = app.projectorSyncCount() - before;
+        bool allInEngine = ! app.getModel().get().channels.empty();
+
+        for (auto& ch : app.getModel().get().channels)
+            allInEngine = allInEngine && app.getProjector().trackFor (ch.id) != nullptr && app.getProjector().instrumentFor (ch.id) != nullptr;
+
+        rep.check (created.ok && syncs == 1 && allInEngine,
+                   "projeto novo: um sync só do motor ("_t + juce::String (syncs) + "), e cada canal do kit ("
+                       + juce::String ((int) app.getModel().get().channels.size()) + ") já tem trilha e instrumento no motor");
+    }
 }
 }

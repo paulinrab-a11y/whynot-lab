@@ -1809,12 +1809,12 @@ void PianoRollGrid::previewNotes (const std::vector<Note>& changed)
     };
 
     // (25/12, revisão da #297) a curva de glide depende da nota anterior e da com slide: a antiga e a nova (traço de 4 px)
-    const auto addGlides = [&]
+    // (25/12, #297) só as curvas que mudaram: num canal com 512 slides a soma de todas era a grade inteira a cada passo
+    const auto glidesBefore = glideLines();
+    const auto addGlide = [&] (const juce::Line<float>& line)
     {
-        for (const auto& line : glideLines())
-            join (juce::Rectangle<float> (line.getStart(), line.getEnd()).expanded (4.0f).getIntersection (gridArea().expanded (1).toFloat()));
+        join (juce::Rectangle<float> (line.getStart(), line.getEnd()).expanded (4.0f).getIntersection (gridArea().expanded (1).toFloat()));
     };
-    addGlides();
 
     if (pending.empty())
     {
@@ -1842,7 +1842,17 @@ void PianoRollGrid::previewNotes (const std::vector<Note>& changed)
         }
     }
 
-    addGlides();
+    // na mesma ordem (as notas por começo): a curva que não mudou fica; se a quantidade mudou, todas as de antes e depois
+    const auto glidesAfter = glideLines();
+    const bool sameCount = glidesAfter.size() == glidesBefore.size();
+
+    for (size_t i = 0; i < glidesAfter.size(); ++i)
+        if (! sameCount || glidesAfter[i].getStart() != glidesBefore[i].getStart() || glidesAfter[i].getEnd() != glidesBefore[i].getEnd())
+            addGlide (glidesAfter[i]);
+
+    for (size_t i = 0; i < glidesBefore.size(); ++i)
+        if (! sameCount || glidesAfter[i].getStart() != glidesBefore[i].getStart() || glidesAfter[i].getEnd() != glidesBefore[i].getEnd())
+            addGlide (glidesBefore[i]);
 
     repaintPart (dirty.getSmallestIntegerContainer().getIntersection (getLocalBounds()));
 

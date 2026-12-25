@@ -124,6 +124,8 @@ jobs:
         run: |
           APP=$(find build -name "WHYNOT LAB.app" -maxdepth 4 | head -1)
           test -n "$APP"
+          # o commit dentro do .app (antes de assinar): o autoteste e o zip conferem que o app é deste commit
+          echo "$GITHUB_SHA" > "$APP/Contents/Resources/versao.txt"
           codesign --force --deep -s - "$APP"
           codesign --verify --deep --strict "$APP"
 
@@ -206,6 +208,14 @@ jobs:
           touch "$RUNNER_TEMP/inicio"
           tar -xzf mac-autoteste.tgz
           rm mac-autoteste.tgz
+          # recusa app de outro commit (ou sem o commit dentro): o zip sai do mesmo app testado, do commit do checkout
+          esperado="${{ steps.origem.outputs.sha || github.sha }}"
+          dentro=$(cat "$(find build -name 'WHYNOT LAB.app' -maxdepth 4 | head -1)/Contents/Resources/versao.txt" 2>/dev/null)
+          if [ "$dentro" != "$esperado" ]; then
+            echo "::error title=App de outro commit::o app diz '${dentro:-sem versao.txt}', o checkout é $esperado"
+            exit 1
+          fi
+          echo "**Commit do app (Contents/Resources/versao.txt): $dentro**" >> "$GITHUB_STEP_SUMMARY"
           echo "máquina: $(uname -m); testes: $(lipo -archs "$(find build -name whynot_audio_tests -type f | head -1)")"
           echo "**Máquina do autoteste: $(uname -m) (${{ inputs.maquina_autoteste || 'macos-latest' }})**" >> "$GITHUB_STEP_SUMMARY"
 

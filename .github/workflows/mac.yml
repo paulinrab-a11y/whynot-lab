@@ -194,6 +194,8 @@ jobs:
           RUN_DO_APP: ${{ inputs.run_do_app }}
         run: |
           dentro=$(tar -xzOf "$RUNNER_TEMP/entrada/mac-autoteste.tgz" --include '*/Contents/Resources/versao.txt' 2>/dev/null | head -1 || true)
+          # vem de um artefato: só um sha (40 hex) segue para o gh api e para o checkout
+          [[ "$dentro" =~ ^[0-9a-f]{40}$ ]] || dentro=
           if [ -n "$RUN_DO_APP" ]; then
             read -r head evento < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_DO_APP" --jq '.head_sha + " " + .event')
             ok=; [ "$dentro" = "$head" ] && ok=sim   # numa lista com &&, o -e do bash não encerra

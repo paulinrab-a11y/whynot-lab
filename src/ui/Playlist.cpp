@@ -2310,7 +2310,10 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                 {
                     auto& pic = pv.pictures[{ offset, b.item.length }];
                     const float stretch = pic.image.isValid() ? body.getWidth() / pic.size.x : 0.0f;
-                    const bool same = pic.image.isValid() && juce::approximatelyEqual (pic.scale, scale) && std::abs (body.getHeight() - pic.size.y) <= 0.05f
+                    // sem a cópia na memória (abaixo), a placa que caiu leva a imagem junto: refaz
+                    const auto* backup = pic.image.isValid() ? pic.image.getPixelData()->getBackupExtensions() : nullptr;
+                    const bool lost = backup != nullptr && backup->needsBackup() && ! backup->canBackup();
+                    const bool same = pic.image.isValid() && ! lost && juce::approximatelyEqual (pic.scale, scale) && std::abs (body.getHeight() - pic.size.y) <= 0.05f
                                       && pic.ink == colour::textDim && pic.seam == colour::shade;
                     const bool sharp = same && std::abs (body.getWidth() - pic.size.x) < 0.05f;
                     const bool stretches = same && stretch > 0.5f && stretch < 2.0f;
@@ -2320,9 +2323,10 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                     {
                         --picturesLeft;
                         ++picturesMade;
-                        // Desenhada na memória e só depois na placa: direto na placa, o JUCE lê a imagem de volta a cada
-                        // desenho, 0,5 ms por imagem em vez de 0,03 (medido em 24/12)
-                        juce::Image drawn (juce::Image::ARGB, w, h, true, juce::SoftwareImageType());
+                        // Sem a cópia de volta para a memória, que espera a placa a cada imagem. Na placa, e não na memória:
+                        // o desenho por software sai diferente das notas uma a uma, e trocar um pelo outro piscaria
+                        juce::Image drawn (juce::Image::ARGB, w, h, true, juce::NativeImageType());
+                        drawn.setBackupEnabled (false);
                         {
                             juce::Graphics to (drawn);
                             to.addTransform (juce::AffineTransform::translation (-origin.x, -origin.y).scaled (scale));
@@ -2330,7 +2334,7 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                             drawNotes (to, body);
                         }
                         pictureBytes -= pic.bytes();
-                        pic = { juce::NativeImageType().convert (drawn), { body.getWidth(), body.getHeight() }, scale, colour::textDim, colour::shade };
+                        pic = { drawn, { body.getWidth(), body.getHeight() }, scale, colour::textDim, colour::shade };
                         pictureBytes += pic.bytes();
                         usable = true;
                     }

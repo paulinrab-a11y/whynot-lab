@@ -1,6 +1,7 @@
 #include "WnlFormat.h"
 #include "../automation/AutomationTarget.h"
 #include "../automation/Macros.h"
+#include "../common/FileWrite.h"
 #include "../common/FolderHints.h"
 #include "../common/SafeJson.h"
 #include "NoteCurves.h"
@@ -3910,65 +3911,31 @@ juce::Result save (Project& p, const juce::File& file, bool collectSamples, cons
             return blocks;
     }
 
-    // (25/12) Temporário com nome próprio, não o TemporaryFile do JUCE (que o apaga ao sair): o ReplaceFile sem cópia
-    // pode falhar (erro 1176) depois de já ter tirado o arquivo antigo, e aí o temporário é o único projeto que sobra.
-    // Um trecho aleatório no nome: duas janelas do app salvando o mesmo projeto não escolhem o mesmo temporário.
-    const auto temp = file.getSiblingFile (file.getFileNameWithoutExtension() + " (gravando " + juce::Uuid().toString().substring (0, 8)
-                                           + ").wnl").getNonexistentSibling (false);
+    // (25/12) a gravação conferida (common/FileWrite.h): disco cheio no meio não troca o projeto bom por um pela metade,
+    // e a troca que falha com o antigo já fora (ReplaceFile 1176) deixa o novo ao lado, "(recuperado)", em vez de apagá-lo.
+    // O JUCE tenta a troca 5 vezes em 0,5 s; um antivírus que abre o .wnl recém-gravado segura mais que isso às vezes:
+    // quem pede (o Ctrl+S em segundo plano) insiste até insistMs. Com um só salvar na fila, o erro chega antes do
+    // "Ainda salvando" (3 s) do fechar; com dois ou mais empilhados, o "Ainda salvando" aparece antes (até 2,5 s cada).
+    const auto json = toJson (p).replace ("\r\n", "\n");   // como o replaceWithText (..., "\\n") de antes: só LF
+    const auto written = writeTextChecked (file, json, insistMs);
 
-    // (25/12) Grava pelo stream e confere tudo: o replaceWithText do JUCE ignora o erro da escrita (disco cheio) e só
-    // olha a troca, e um projeto pela metade tomava o lugar do bom, com o asterisco saindo.
-    bool wrote = false;
+    switch (written.outcome)
     {
-        const auto json = toJson (p).replace ("\r\n", "\n");   // como o replaceWithText (..., "\\n") de antes: só LF
-        const auto* bytes = json.toRawUTF8();
-        const auto size = json.getNumBytesAsUTF8();
-        juce::FileOutputStream out (temp);
+        case CheckedWrite::ok:
+            return juce::Result::ok();
 
-        if (out.openedOk())
-        {
-            const bool cut = stopWritingAtForTest >= 0 && (size_t) stopWritingAtForTest < size;
-            wrote = out.write (bytes, cut ? (size_t) stopWritingAtForTest : size) && ! cut;
-            out.flush();
-            wrote = wrote && out.getStatus().wasOk();
-        }
-    }   // o stream fecha aqui, antes da troca
+        case CheckedWrite::writeFailed:
+            return juce::Result::fail ("Não consegui gravar o projeto em "_t + folder.getFullPathName()
+                                       + " (o disco pode estar cheio ou a pasta sem permissão)." + noPermissionHint (folder, "salve"));
 
-    if (! wrote)
-    {
-        temp.deleteFile();
-        return juce::Result::fail ("Não consegui gravar o projeto em "_t + folder.getFullPathName()
-                                   + " (o disco pode estar cheio ou a pasta sem permissão)." + noPermissionHint (folder, "salve"));
+        case CheckedWrite::recovered:
+            return juce::Result::fail ("A troca de "_t + file.getFileName() + " falhou no meio e o arquivo antigo saiu do lugar. O projeto está salvo em "_t
+                                       + written.recoveredAt.getFullPathName() + ". Feche o programa que estava com o arquivo aberto e salve de novo."_t);
+
+        case CheckedWrite::replaceFailed:
+            break;
     }
 
-    // (25/12) o JUCE tenta a troca 5 vezes em 0,5 s. Um antivírus ou indexador que abre o .wnl recém-gravado sem
-    // compartilhar a exclusão segura mais que isso às vezes: quem pede (o Ctrl+S em segundo plano) insiste até insistMs
-    // O prazo conta desde a primeira tentativa: com um só salvar na fila, o erro chega antes do "Ainda salvando" (3 s) do
-    // fechar; com dois ou mais empilhados, o "Ainda salvando" aparece antes (até 2,5 s por salvar).
-    const bool hadFile = file.existsAsFile();
-    const auto put = [&temp, &file] { return replaceForTest ? replaceForTest (temp, file) : temp.replaceFileIn (file); };
-    const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) juce::jmax (500, insistMs);   // o JUCE: 5 x 100 ms
-    bool replaced = put();
-
-    for (; ! replaced && juce::Time::getMillisecondCounter() < deadline;)
-    {
-        juce::Thread::sleep (100);
-        replaced = put();
-    }
-
-    if (replaced)
-        return juce::Result::ok();
-
-    // o arquivo antigo sumiu no meio da troca: o temporário é o projeto. Nunca apagado: fica ao lado com nome claro
-    if (hadFile && ! file.exists() && temp.existsAsFile())
-    {
-        const auto kept = file.getSiblingFile (file.getFileNameWithoutExtension() + " (recuperado).wnl").getNonexistentSibling (false);
-        const auto where = temp.moveFileTo (kept) ? kept : temp;
-        return juce::Result::fail ("A troca de "_t + file.getFileName() + " falhou no meio e o arquivo antigo saiu do lugar. O projeto está salvo em "_t
-                                   + where.getFullPathName() + ". Feche o programa que estava com o arquivo aberto e salve de novo."_t);
-    }
-
-    temp.deleteFile();   // o arquivo de antes continua no lugar (ou não havia): o temporário é só sobra
     return juce::Result::fail ("Não consegui substituir "_t + file.getFullPathName()
                                + ". Se ele estiver aberto em outro programa, feche e salve de novo." + noPermissionHint (folder, "salve"));
 }

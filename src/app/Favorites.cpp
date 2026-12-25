@@ -1,4 +1,5 @@
 #include "Favorites.h"
+#include "../common/FileWrite.h"
 #include "../common/SafeJson.h"
 
 namespace whynot
@@ -132,7 +133,7 @@ bool Favorites::save() const
     root->setProperty ("favorites", juce::var (lists));
 
     folder.createDirectory();
-    saveFailed = ! getFile().replaceWithText (juce::JSON::toString (juce::var (root)) + "\n");
+    saveFailed = ! writeTextFile (getFile(), juce::JSON::toString (juce::var (root)) + "\n");   // (25/12) disco cheio: o de antes fica
     return ! saveFailed;
 }
 

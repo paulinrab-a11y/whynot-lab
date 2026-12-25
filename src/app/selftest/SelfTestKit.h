@@ -299,6 +299,9 @@ void runMeterTunerSelfTest (SelfTestContext&);  // afinador no Medidor (leva 47,
 void runAutomationCaptureSelfTest (SelfTestContext&);   // capturar automação sem o AUTO (leva 48, pesquisa FL/Ableton)
 void runThreadStopSelfTest (SelfTestContext&);           // parar threads sem matar: o loader lock (leva 50b)
 void runInsertABSelfTest (SelfTestContext&);            // A/B de ajustes do efeito (leva 51, pesquisa FL/Ableton)
+void runSettingsProjectsDiskSelfTest (SelfTestContext&);   // F10 e Projetos sem disco na thread da tela (fluidez N11 e N12)
+void runPluginWindowSaveSelfTest (SelfTestContext&);  // fluido-janela (24/12): ajuste na janela aberta durante o salvar
+void runBackgroundSaveSelfTest (SelfTestContext&);  // fluido-salvar (23/12): Ctrl+S e autosave fora da tela
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

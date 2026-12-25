@@ -50,6 +50,9 @@ $acabou = @(Select-String -LiteralPath $Relatorio -Pattern '^(TODOS OS TESTES PA
 
 if ($codigo -eq 0 -and $acabou) {
     Write-Host "Autoteste: $oks ok, nenhuma falha." -ForegroundColor Green
+    # os tempos medidos ficam no log (24/12): baixar o relatório depende de permissão, e as metas são julgadas no CI
+    Write-Host "Linhas com meta de tempo:"
+    Select-String -LiteralPath $Relatorio -Pattern '\(meta ' -Encoding UTF8 | ForEach-Object { $_.Line }
     exit 0
 }
 

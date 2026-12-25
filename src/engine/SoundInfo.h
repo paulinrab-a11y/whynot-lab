@@ -137,7 +137,10 @@ public:
         bool settled = false;
     };
 
-    std::vector<Status> statusOf (const juce::Array<juce::File>&) const;
+    std::vector<Status> statusOf (const std::vector<juce::String>& keys) const;   // as chaves do keyOf, prontas (24/12, N8)
+
+    /** A chave de um arquivo no cache: o caminho em minúsculas (o Windows não diferencia caixa). */
+    static juce::String keyOf (const juce::File&);
 
     /** Pede na frente e espera (até timeoutMs). Bloqueia quem chama: só o comando e o autoteste. Um arquivo que
         mudou (tamanho ou data) desde a leitura desta sessão é lido de novo. */
@@ -148,29 +151,35 @@ public:
 
     int pending() const;
 
+    /** Quantas vezes um som já lido foi lido de novo (mudou no disco): quem guarda as leituras (o filtro do navegador)
+        pergunta de novo quando o número muda (24/12). */
+    int rereadCount() const noexcept   { return rereads.load(); }
+
     /** Uma ou mais leituras terminaram, ou a fila esvaziou (thread de mensagem, juntando as que chegam juntas). */
     std::function<void()> onAnalysed;
 
     /** Grava o cache em disco. A thread de leitura grava sozinha a cada 50 leituras e quando a fila esvazia; o
-        destrutor grava no fim. A montagem do texto fica fora da trava. */
+        destrutor grava no fim. A tela não espera: a gravação não segura a trava das consultas. */
     void save();
 
 private:
     void run() override;
     void handleAsyncUpdate() override;
     void load();
-    static juce::String keyOf (const juce::File&);
 
     juce::File file;
     mutable juce::CriticalSection lock;
+    // known e paths só mudam com o saveLock E o lock (a thread de leitura e o load): o save() lê os dois só com o
+    // saveLock, sem copiar e sem segurar o lock que a tela pega a cada linha pintada (24/12, achado N9)
     std::map<juce::String, SoundInfo> known;     // pelo caminho em minúsculas
     std::map<juce::String, juce::String> paths;  // o caminho como ele é
     std::deque<juce::File> queue;
     std::set<juce::String> queued, settled;
     juce::WaitableEvent wake;
     std::atomic<bool> stopping { false };
+    std::atomic<int> rereads { 0 };
     int unsaved = 0;
-    juce::CriticalSection saveLock;   // uma gravação de cada vez (a thread de leitura e o destrutor)
+    juce::CriticalSection saveLock;   // uma gravação de cada vez, e quem muda o known espera a gravação terminar
 
     static constexpr int maxEntries = 100000;
 public:

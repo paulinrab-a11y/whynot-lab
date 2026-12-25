@@ -54,9 +54,18 @@ void runPluginOnTopSelfTest (SelfTestContext& ctx)
         bool last = false;
         frame.onOnTopChanged = [&] (bool on) { ++calls; last = on; };
         frame.getOnTopButton().triggerClick();
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);   // o triggerClick chega pela fila
+
+        // (25/12) O triggerClick chega pela fila. No Mac do CI, 50 ms fixos às vezes não bastavam (4 falhas em 16 runs, com o
+        // código do botão igual): espera o aviso chegar, até 2 s, e mostra o que chegou. Botão quebrado continua falhando.
+        const auto waitStart = juce::Time::getMillisecondCounterHiRes();
+
+        while (calls == 0 && juce::Time::getMillisecondCounterHiRes() - waitStart < 2000.0)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+
+        const double waited = juce::Time::getMillisecondCounterHiRes() - waitStart;
         rep.check (calls == 1 && last && frame.getOnTopButton().getToggleState(),
-                   "clicar no \"Na frente\" liga e avisa a janela"_t);
+                   "clicar no \"Na frente\" liga e avisa a janela ("_t + juce::String (calls) + " aviso(s), ligado "
+                       + (frame.getOnTopButton().getToggleState() ? juce::String ("sim") : "não"_t) + ", chegou em " + juce::String (waited, 0) + " ms)");
 
         host.setSize (frame.getWidth(), frame.getHeight());
         const auto png = ctx.work.getChildFile ("plugin-na-frente.png");

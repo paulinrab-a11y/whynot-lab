@@ -1115,9 +1115,9 @@ namespace
                 second.removeLast();
                 browser.startIndexingForTest (std::move (first));
                 juce::Thread::sleep (5);   // o índice velho já está nas tags
-                const auto t0 = nowMs();
+                const auto tSwap = nowMs();
                 browser.startIndexingForTest (std::move (second));
-                const double restart = nowMs() - t0;
+                const double restart = nowMs() - tSwap;
                 const bool done = pumpUntil ([&] { return ! browser.isIndexingForTest(); }, 30000);
                 pump (200);   // se o velho ainda entregasse, chegaria aqui
                 rep.check (restart <= 8.0 && done && browser.indexSizeForTest() == 49999,

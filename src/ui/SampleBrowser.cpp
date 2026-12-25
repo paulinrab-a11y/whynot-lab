@@ -212,14 +212,14 @@ private:
 class SampleBrowser::Indexer : public juce::Thread
 {
 public:
-    Indexer (juce::Array<juce::File> foldersToScan, juce::Component::SafePointer<SampleBrowser> ownerToNotify)
-        : juce::Thread ("WHYNOT indice de sons"), folders (std::move (foldersToScan)), owner (ownerToNotify)
+    Indexer (juce::Array<juce::File> foldersToScan, juce::Array<juce::File> presetFiles, juce::Component::SafePointer<SampleBrowser> ownerToNotify)
+        : juce::Thread ("WHYNOT indice de sons"), folders (std::move (foldersToScan)), preset (std::move (presetFiles)), owner (ownerToNotify)
     {
     }
 
     void run() override
     {
-        juce::Array<juce::File> found;
+        juce::Array<juce::File> found (std::move (preset));
 
         for (auto& folder : folders)
         {
@@ -250,7 +250,7 @@ public:
     }
 
 private:
-    juce::Array<juce::File> folders;
+    juce::Array<juce::File> folders, preset;
     juce::Component::SafePointer<SampleBrowser> owner;
 };
 
@@ -799,10 +799,11 @@ void SampleBrowser::startIndexing()
 
     juce::Array<juce::File> folders;
     for (auto& r : roots)
-        folders.add (r.folder);
+        if (presetForTest.isEmpty())
+            folders.add (r.folder);
 
     indexing = true;
-    indexer = std::make_unique<Indexer> (folders, juce::Component::SafePointer<SampleBrowser> (this));
+    indexer = std::make_unique<Indexer> (folders, std::exchange (presetForTest, {}), juce::Component::SafePointer<SampleBrowser> (this));
     indexer->startThread (juce::Thread::Priority::low);
     repaint();
 }

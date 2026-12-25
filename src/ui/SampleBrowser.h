@@ -73,6 +73,12 @@ public:
     /** Para o autoteste: o índice da busca e do filtro, sem ler as pastas (as de verdade são as suas). */
     void setIndexForTest (juce::Array<juce::File>);
 
+    // conferência: só os ganchos do autoteste novo, com o comportamento antigo
+    void startIndexingForTest (juce::Array<juce::File> files)   { presetForTest = std::move (files); startIndexing(); }
+    bool isIndexingForTest() const noexcept   { return indexing; }
+    int indexSizeForTest() const noexcept     { return index.size(); }
+    juce::Array<juce::File> presetForTest;
+
     /** Para o autoteste: a linha desse arquivo ou pasta (-1 = não está na lista) e a lista. */
     int rowOf (const juce::File&) const;
 

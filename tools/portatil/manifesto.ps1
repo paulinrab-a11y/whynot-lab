@@ -78,8 +78,17 @@ foreach ($f in Get-ChildItem -LiteralPath $PastaApp -Recurse -File -Force | Sort
 }
 
 # ordem: quando a release foi montada (segundos UTC). O app só troca por uma release de ordem maior: nunca volta para
-# uma mais velha, mesmo que ela seja marcada como a última no GitHub (Updater.h, isNewer).
-$manifesto = [ordered] @{ formato = 1; versao = $Versao; ordem = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); arquivos = $lista.ToArray() }
+# uma mais velha, mesmo que ela seja marcada como a última no GitHub (Updater.h, isNewer). Sempre maior que a da
+# release anterior: um relógio adiantado numa montagem não prende as seguintes (a próxima é a anterior + 1).
+$ordem = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+if ($Anterior -and $velho.ordem) {
+    $ordemAnterior = [int64] $velho.ordem
+    if ($ordem -le $ordemAnterior) {
+        Write-Host "Aviso: o relógio daqui ($ordem) não passa da ordem da release anterior ($ordemAnterior); uso a anterior + 1"
+        $ordem = $ordemAnterior + 1
+    }
+}
+$manifesto = [ordered] @{ formato = 1; versao = $Versao; ordem = $ordem; arquivos = $lista.ToArray() }
 $json = $manifesto | ConvertTo-Json -Depth 4
 [IO.File]::WriteAllText((Join-Path $PastaApp 'manifesto.json'), $json, (New-Object System.Text.UTF8Encoding $false))
 

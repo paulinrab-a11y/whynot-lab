@@ -68,12 +68,18 @@ public:
         auto args = juce::StringArray::fromTokens (commandLine, true);
         juce::String themeArg;
         int waitPid = 0;
+        juce::String appFolderArg;
 
         for (int i = args.size(); --i >= 0;)
         {
             if (args[i].startsWith ("--tema="))
             {
                 themeArg = args[i].fromFirstOccurrenceOf ("=", false, false);
+                args.remove (i);
+            }
+            else if (args[i].startsWith ("--pasta-app="))   // (atualização) a troca roda de uma cópia do exe
+            {
+                appFolderArg = args[i].fromFirstOccurrenceOf ("=", false, false).unquoted();
                 args.remove (i);
             }
             else if (args[i].startsWith ("--esperar-pid="))   // (atualização) o app antigo ainda fechando
@@ -130,9 +136,14 @@ public:
         // Uma troca de arquivos da atualização que foi interrompida (o PC desligou no meio, 24/12): a versão de antes
         // volta inteira antes de qualquer arquivo da pasta abrir. Se o exe voltou a ser o antigo, quem roda aqui pode
         // ser o novo que acabou de sair do lugar: abre o que voltou (com os mesmos argumentos) e sai.
+        // a pasta do app: a do exe, ou a dada pela troca que roda de uma cópia do exe (.atualizacao/instalador)
+        const auto appFolder = juce::File::isAbsolutePath (appFolderArg) && juce::File (appFolderArg).getChildFile ("WHYNOT LAB.exe").existsAsFile()
+                                   ? juce::File (appFolderArg)
+                                   : juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
+
         if (args[0] != "--self-test")
         {
-            const auto folder = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
+            const auto& folder = appFolder;
             const auto recovered = update::recoverInterrupted (folder);
 
             if (recovered.exeChanged
@@ -142,7 +153,7 @@ public:
                 return;
             }
 
-            update::startupNotice() = recovered.message;
+            update::startupNotice() = recovered.message.isNotEmpty() ? recovered.message : update::takeSavedNotice (folder);
         }
 
         // Atualização (Updater.h): o app antigo baixou e conferiu, fechou e reabriu este exe com --instalar-atualizacao.
@@ -150,7 +161,7 @@ public:
         // novo e sai. Não deu: a pasta ficou como estava e esta versão abre normalmente, com o motivo no pé.
         if (args[0] == "--instalar-atualizacao")
         {
-            const auto folder = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
+            const auto& folder = appFolder;
             const auto r = update::installStaged (folder);
 
             if (r.wasOk() && folder.getChildFile ("WHYNOT LAB.exe").startAsProcess ("--esperar-pid=" + juce::String (Session::currentPid())))
@@ -161,6 +172,19 @@ public:
 
             update::startupNotice() = r.failed() ? "A atualização não foi instalada: "_t + r.getErrorMessage()
                                                  : "A atualização foi instalada, mas a versão nova não abriu. Feche e abra o app."_t;
+
+            // rodando da cópia do exe: quem abre é o exe da pasta, com o recado
+            if (r.failed() && folder != juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory())
+            {
+                update::saveNotice (folder, update::startupNotice());
+
+                if (folder.getChildFile ("WHYNOT LAB.exe").startAsProcess ("--esperar-pid=" + juce::String (Session::currentPid())))
+                {
+                    quit();
+                    return;
+                }
+            }
+
             args.clear();
         }
 

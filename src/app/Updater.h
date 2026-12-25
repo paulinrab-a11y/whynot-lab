@@ -146,6 +146,11 @@ juce::String& startupNotice();
     a cópia antiga é o que a recoverInterrupted põe de volta. */
 void cleanup (const juce::File& appFolder);
 
+/** O recado da troca que rodou de uma cópia do exe (.atualizacao/instalador) e não deu certo: ela abre o exe da
+    pasta, que mostra o recado na partida. */
+void saveNotice (const juce::File& appFolder, const juce::String& text);
+juce::String takeSavedNotice (const juce::File& appFolder);
+
 juce::String sha256Of (const juce::File&);
 
 //==============================================================================
@@ -167,8 +172,9 @@ public:
     void check (std::function<void (const Found&)> done);
     void download (Plan, std::function<void (float)> progress, std::function<void (juce::Result)> done);
 
-    /** Reabre o exe desta pasta com --instalar-atualizacao, que espera este processo fechar. Quem chama sai do app
-        logo depois (já perguntou do projeto não salvo). */
+    /** Abre uma cópia do exe (.atualizacao/instalador) com --instalar-atualizacao --pasta-app, que espera este
+        processo fechar, troca os arquivos e abre o exe da pasta. Sem a cópia, o próprio exe da pasta. Quem chama sai
+        do app logo depois (já perguntou do projeto não salvo). */
     bool restartToInstall() const;
     bool isBusy() const noexcept { return busy; }
 

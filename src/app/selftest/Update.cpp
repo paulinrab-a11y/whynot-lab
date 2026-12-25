@@ -12,6 +12,7 @@
 
 #include "SelfTestKit.h"
 
+#include "../Session.h"
 #include "../Updater.h"
 
 #include <atomic>
@@ -170,7 +171,7 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
         const auto v5 = makeRelease ("v5", 500, { { "WHYNOT LAB.exe", "exe v5" }, { "Bibliotecas/novo.txt", "mudou na v5" }, { "so-na-v5.txt", "nova" } });
         auto& hook = swapStepHookForTest();
 
-        for (auto* at : { "preparou Bibliotecas/novo.txt", "trocou WHYNOT LAB.exe", "trocou so-na-v5.txt", "manifesto" })
+        for (auto* at : { "preparou Bibliotecas/novo.txt", "guardou WHYNOT LAB.exe", "trocou WHYNOT LAB.exe", "trocou so-na-v5.txt", "manifesto" })
         {
             const juce::String stopAt (at);
             Manifest local;
@@ -183,10 +184,17 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
 
             const auto journal = appDir.getChildFile (".atualizacao/troca.txt");
             rep.check (r.failed() && journal.existsAsFile(), "desligou depois de \""_t + stopAt + "\": o diário da troca ficou");
+            rep.check (appDir.getChildFile ("WHYNOT LAB.exe").existsAsFile(), "desligou depois de \""_t + stopAt + "\": a pasta tem exe (o app abre e desfaz)");
+
+            // outra troca com o diário pendente: recusa, sem gravar por cima do caminho de volta
+            const auto pending = journal.loadFileAsString();
+            const auto again = installStaged (appDir);
+            rep.check (again.failed() && again.getErrorMessage().contains ("parou no meio") && journal.loadFileAsString() == pending,
+                       "desligou depois de \""_t + stopAt + "\": uma troca nova antes de desfazer é recusada");
 
             cleanup (appDir);   // a limpeza da partida não pode apagar a cópia antiga antes de ela voltar
             const auto back = recoverInterrupted (appDir);
-            const bool exeWasSwapped = stopAt != "preparou Bibliotecas/novo.txt";
+            const bool exeWasSwapped = stopAt != "preparou Bibliotecas/novo.txt" && stopAt != "guardou WHYNOT LAB.exe";
             rep.check (back.message.isNotEmpty() && back.exeChanged == exeWasSwapped && ! journal.exists(),
                        "desligou depois de \""_t + stopAt + "\": a partida desfez a troca" + (exeWasSwapped ? " e reabre o exe antigo" : ""));
             rep.check (text ("WHYNOT LAB.exe") == "exe v4" && text ("Bibliotecas/novo.txt") == "chegou na v2" && ! appDir.getChildFile ("so-na-v5.txt").exists()
@@ -195,6 +203,44 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
         }
 
         rep.check (recoverInterrupted (appDir).message.isEmpty(), "sem diário, a partida não desfaz nada"_t);
+
+        // a cópia antiga do exe some no meio, e a troca falha depois: não pode dizer "nada mudou" nem "voltou inteira"
+        {
+            Manifest local;
+            readLocal (appDir, local);
+            auto source = folderSource (release);
+            rep.check (download (makePlan (local, v5, appDir), *source, appDir).wasOk(), "baixou a v5"_t);
+            const auto journal = appDir.getChildFile (".atualizacao/troca.txt");
+            const auto blocker = localManifestFile (appDir).getSiblingFile ("manifesto.json.novo");
+            juce::File lostCopy;
+            hook = [&] (const juce::String& step)
+            {
+                if (step == "trocou WHYNOT LAB.exe")
+                {
+                    juce::StringArray lines;
+                    journal.readLines (lines);
+                    lostCopy = appDir.getChildFile (".atualizacao").getChildFile (lines[0]).getChildFile ("WHYNOT LAB.exe");
+                    lostCopy.deleteFile();
+                    blocker.getChildFile ("trava").create();   // e o manifesto novo não grava (uma pasta no lugar dele)
+                }
+
+                return false;
+            };
+            const auto r = installStaged (appDir);
+            hook = nullptr;
+            rep.check (r.failed() && ! r.getErrorMessage().contains ("Nada mudou") && r.getErrorMessage().contains ("nem tudo voltou") && journal.existsAsFile(),
+                       "a volta que não volta tudo diz isso, e o diário fica: "_t + r.getErrorMessage());
+
+            const auto back = recoverInterrupted (appDir);
+            rep.check (! back.message.contains ("inteira") && back.message.contains ("nem tudo voltou") && journal.existsAsFile(),
+                       "na partida, com a cópia do exe sumida, não diz que voltou inteira: "_t + back.message);
+
+            blocker.deleteRecursively();
+            lostCopy.replaceWithText ("exe v4");   // a cópia aparece de novo (um pendrive que voltou, por exemplo)
+            rep.check (recoverInterrupted (appDir).message.contains ("inteira") && text ("WHYNOT LAB.exe") == "exe v4" && localVersion() == "v4" && ! journal.exists(),
+                       "com a cópia de volta, a partida seguinte termina de desfazer"_t);
+        }
+
         rep.check (runFromFolder (release, appDir) == 0 && text ("WHYNOT LAB.exe") == "exe v5" && text ("so-na-v5.txt") == "nova" && localVersion() == "v5",
                    "depois de voltar, a v5 entra inteira"_t);
         cleanup (appDir);
@@ -291,6 +337,63 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
 
         rep.check (folderAcceptsWrites (appDir) && runFromFolder (release, appDir) == 0 && text ("WHYNOT LAB.exe") == "exe v8",
                    "com a permissão de volta, a v8 entra"_t);
+    }
+
+    // 9) o exe em uso: um exe de verdade (o deste autoteste) rodando, de uma cópia ao lado (como a troca roda) e do
+    //    próprio lugar (como o --atualizar-de e as versões antigas rodam)
+    {
+        const auto self = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+
+        for (const bool runningFromPlace : { false, true })
+        {
+            const auto dir = root.getChildFile (runningFromPlace ? "em-uso-no-lugar" : "em-uso-na-copia");
+            const auto app = dir.getChildFile ("app");
+            const auto rel = dir.getChildFile ("release");
+            const auto exe = app.getChildFile ("WHYNOT LAB.exe");
+            app.createDirectory();
+            self.copyFileTo (exe);
+            const Manifest v1 { "v1", { Entry { "WHYNOT LAB.exe", exe.getSize(), sha256Of (exe), "v1" } }, 100 };
+            localManifestFile (app).replaceWithText (toJson (v1));
+            const auto fresh = put (dir.getChildFile ("exe-v2"), "exe v2");
+            const Manifest v2 { "v2", { Entry { "WHYNOT LAB.exe", fresh.getSize(), sha256Of (fresh), "v2" } }, 200 };
+            put (rel.getChildFile ("v2").getChildFile (v2.files[0].sha256), "exe v2");
+            put (rel.getChildFile ("manifesto.json"), toJson (v2));
+
+            // o exe fica de pé esperando este processo (--esperar-pid, até 20 s) e sai
+            const auto running = runningFromPlace ? exe : app.getChildFile (".atualizacao/instalador/WHYNOT LAB.exe");
+            running.getParentDirectory().createDirectory();
+            self.copyFileTo (running);
+            juce::ChildProcess p;
+            juce::StringArray command;
+            command.add (running.getFullPathName());
+            command.add ("--esperar-pid=" + juce::String (Session::currentPid()));
+            command.add ("--atualizar-de");
+            command.add (dir.getChildFile ("nada").getFullPathName());
+            const bool started = p.start (command, 0);
+            juce::Thread::sleep (1500);
+
+            bool exeAlways = true;
+            swapStepHookForTest() = [&] (const juce::String&) { exeAlways = exeAlways && exe.existsAsFile(); return false; };
+            const int code = runFromFolder (rel, app);
+            swapStepHookForTest() = nullptr;
+            const bool stillRunning = p.isRunning();
+            const auto saved = app.getChildFile (".atualizacao").findChildFiles (juce::File::findFiles, true, "WHYNOT LAB.exe");
+            bool oldKept = false;
+
+            for (auto& f : saved)
+                oldKept = oldKept || (f.getParentDirectory().getFileName().startsWith ("antigo-") && sha256Of (f) == sha256Of (self));
+
+            const bool usedTwoRenames = ! app.getChildFile (".atualizacao").findChildFiles (juce::File::findDirectories, true, "em-uso").isEmpty();
+            p.kill();
+            p.waitForProcessToFinish (5000);
+
+            const juce::String where (runningFromPlace ? "rodando do próprio lugar" : "rodando de uma cópia ao lado");
+            rep.check (started && stillRunning && code == 0 && exe.loadFileAsString() == "exe v2" && oldKept,
+                       "o exe "_t + where + ": a v2 entra e o de antes fica guardado");
+            rep.check (exeAlways && usedTwoRenames == runningFromPlace,
+                       "o exe "_t + where + (runningFromPlace ? ": a pasta tem exe em cada passo; só o instante dos dois renames fica (o Windows não deixa substituir um exe aberto)"
+                                                              : ": o novo entra por cima de uma vez, sem um instante sem exe"));
+        }
     }
    #endif
 }

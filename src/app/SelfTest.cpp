@@ -43,9 +43,39 @@ namespace
         juce::Logger* previous;
         juce::CriticalSection lock;
     };
+    struct Area
+    {
+        const char* name;
+        void (*run) (selftest::SelfTestContext&);
+        bool timed;
+    };
+
+    /** As áreas da parte k de n (k a partir de 1). Com n >= 2 a última parte leva as áreas TIMED, e as outras
+        dividem o resto em blocos seguidos de mesmo tamanho; Core e Composition (as duas primeiras) ficam na 1. */
+    juce::Array<int> areasOfPart (const Area* areas, int total, int part, int parts)
+    {
+        juce::Array<int> plain, timed, out;
+        for (int i = 0; i < total; ++i)
+            (areas[i].timed ? timed : plain).add (i);
+
+        if (parts <= 1)
+        {
+            for (int i = 0; i < total; ++i)
+                out.add (i);
+            return out;
+        }
+        if (part == parts)
+            return timed;
+
+        const int blocks = parts - 1;
+        const int from = plain.size() * (part - 1) / blocks, to = plain.size() * part / blocks;
+        for (int i = from; i < to; ++i)
+            out.add (plain[i]);
+        return out;
+    }
 }
 
-int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
+int runSelfTest (const juce::File& reportFile, const juce::File& workFolder, int part, int parts)
 {
     using namespace selftest;
 
@@ -276,6 +306,268 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runBackgroundSaveSelfTest (ctx);
     runNanGuardTrackSelfTest (ctx);
     runInvalidFilesSelfTest (ctx);
+    // (25/12) A lista é uma tabela para o CI dividir o autoteste em partes (--parte k/n). Área nova: uma linha
+    // AREA (Nome) antes de InvalidFiles; TIMED (Nome) se ela julga tempo medido (vai para a parte só de tempo).
+#define AREA(n)  Area { #n, run##n##SelfTest, false }
+#define TIMED(n) Area { #n, run##n##SelfTest, true }
+    static const Area areas[] = {
+        AREA (Core),
+        AREA (Composition),
+        AREA (Mixing),
+        AREA (Plugins),
+        AREA (Finishing),
+        AREA (Sampler),
+        AREA (Ideas),
+        AREA (Synth),
+        AREA (Design),
+        AREA (Recording),
+        AREA (Automation),
+        TIMED (Performance),
+        AREA (Piano),
+        AREA (Grid),
+        AREA (Robustness),
+        AREA (Stretch),
+        AREA (Voice),
+        AREA (Slicing),
+        AREA (Producer),
+        TIMED (Fluidity),
+        AREA (BeatKey),
+        AREA (Library),
+        AREA (Favorites),
+        AREA (Community),
+        AREA (ProducerPiano),
+        AREA (RenderPack),
+        AREA (WarpCapture),
+        AREA (Control),
+        AREA (AutomationRecord),
+        AREA (PitchBend),
+        AREA (Tune),
+        AREA (VoicePlaylist),
+        AREA (NoteTune),
+        AREA (PlaylistBlocks),
+        AREA (SamplerBend),
+        AREA (UxReview),
+        TIMED (HeavyProject),
+        AREA (Groove),
+        AREA (BpmLive),
+        AREA (CommandParams),
+        AREA (WnlFuzz),
+        AREA (AutosaveGuard),
+        AREA (Palette),
+        AREA (ItemChannel),
+        AREA (ScreenNotices),
+        AREA (Templates),
+        AREA (SoundTags),
+        AREA (Update),
+        AREA (Groups),
+        AREA (PluginGlide),
+        AREA (Isolated),
+        AREA (Stems),
+        AREA (ProducerTag),
+        AREA (Arpeggio),
+        AREA (MidiChannel),
+        AREA (AutomationShapes),
+        AREA (AutomationClips),
+        AREA (GuidedTour),
+        AREA (MeterScope),
+        AREA (MasterLogger),
+        AREA (TransientSplit),
+        AREA (ChordFromNotes),
+        AREA (ExportKeepsOld),
+        AREA (ExportRangeCheck),
+        AREA (UndoInGesture),
+        AREA (HistoryClearGesture),
+        AREA (ScanBlockSaved),
+        AREA (WnlDamagedArrangement),
+        AREA (WnlClipOverflow),
+        AREA (TempoMapRange),
+        AREA (StepRecordWrap),
+        AREA (ScaleSnapShared),
+        AREA (IsolatedWindowHide),
+        AREA (IsolatedSlowState),
+        AREA (GestureOnDestroy),
+        AREA (IsolatedStateDeadline),
+        AREA (IsolatedReloadIdentity),
+        AREA (RenderRangeTempo),
+        AREA (PatternEndNotes),
+        AREA (UndoStashOnOpen),
+        AREA (TempoRenderBounce),
+        AREA (WnlNewerSchemaSave),
+        AREA (WnlHistoryFail),
+        AREA (AutomationRecordTempo),
+        AREA (FreezeTempoCurve),
+        AREA (MidiExportRamp),
+        AREA (MidiPreviewSmpte),
+        AREA (IsolatedPingLoad),
+        AREA (RecordTempoCurve),
+        AREA (FxTempoCurve),
+        AREA (IsolatedLatencyChange),
+        AREA (WnlUnknownValues),
+        AREA (FreezeSidechain),
+        AREA (MidiGlideTempo),
+        AREA (QuantizeHalfway),
+        AREA (RepeatSlide),
+        AREA (RepeatCurves),
+        AREA (SingleSlice),
+        AREA (SoloGroupSend),
+        AREA (SamplerDecimals),
+        AREA (SliceRootCents),
+        AREA (FreezeGroupSend),
+        AREA (SplitGainCurve),
+        AREA (ShapeOutside),
+        AREA (LibraryMetaCase),
+        AREA (CopyClipSettings),
+        AREA (ReverseGainCurve),
+        AREA (AutomationSpace),
+        AREA (BrowserFindStale),
+        AREA (LibraryKeySearch),
+        AREA (MidiBendRest),
+        AREA (ExportRangeTail),
+        AREA (OggClipWarning),
+        AREA (ExportDirectTail),
+        AREA (PluginDuplicateState),
+        AREA (ReportLocked),
+        AREA (SoundCacheLocked),
+        AREA (TakeLocked),
+        AREA (SessionMarkerLocked),
+        AREA (SettingsLocked),
+        AREA (PluginMissingNotice),
+        AREA (QuantizeEdge),
+        AREA (TransposeEdge),
+        TIMED (Mixer128),
+        AREA (TempoSplit),
+        AREA (Cleanup),
+        AREA (ChannelColour),
+        AREA (NoteChop),
+        AREA (Picote),
+        AREA (ScaleSnap),
+        AREA (Tempo),
+        AREA (CrashNotice),
+        AREA (NoteFlip),
+        AREA (SimilarSounds),
+        AREA (Arrangements),
+        AREA (GainReduction),
+        AREA (StepRecord),
+        AREA (VelocityShape),
+        AREA (StepTriplet),
+        AREA (AudioLogger),
+        AREA (PluginOnTop),
+        AREA (AutosavePlay),
+        AREA (LiveChord),
+        AREA (InsertSolo),
+        AREA (GainCurve),
+        AREA (AudioQuantize),
+        AREA (MidiComping),
+        AREA (StepFill),
+        AREA (NoteQuantize),
+        AREA (SamplerFilter),
+        AREA (PortaGlide),
+        AREA (FlacExport),
+        AREA (SamplerLfo),
+        AREA (StepShift),
+        AREA (SamplerLfoSync),
+        AREA (OggExport),
+        AREA (StepFine),
+        AREA (RackFilter),
+        AREA (StepMod),
+        AREA (StepRamp),
+        AREA (StepGate),
+        AREA (StepTransform),
+        AREA (NoteStretch),
+        AREA (NoteLengths),
+        AREA (NoteThin),
+        AREA (ChannelDuplicate),
+        AREA (PatternDouble),
+        AREA (StepHumanize),
+        AREA (FollowRhythm),
+        AREA (NoteShuffle),
+        AREA (NoteTrim),
+        AREA (CheckLoudness),
+        AREA (CheckMono),
+        AREA (CheckMix),
+        AREA (Examples),
+        AREA (BeginnerTips),
+        AREA (PlayHint),
+        AREA (Load),
+        AREA (SidechainDuck),
+        AREA (AutoPan),
+        AREA (VoiceChain),
+        AREA (Vocoder),
+        AREA (MidiScaleSnap),
+        AREA (NoteRepeat),
+        AREA (MidiPreview),
+        AREA (Declip),
+        AREA (NotePan),
+        AREA (NoteRelease),
+        AREA (Deverb),
+        AREA (EnvFilter),
+        AREA (NoteNames),
+        AREA (TimingKit),
+        AREA (PeakController),
+        AREA (PanShape),
+        AREA (FormulaController),
+        AREA (EventEditor),
+        AREA (ZipperCheck),
+        TIMED (CpuBudget),
+        AREA (PatternGate),
+        AREA (PianoKeysLit),
+        AREA (PlayheadHeard),
+        AREA (MixerVolumeShown),
+        AREA (MeterTuner),
+        AREA (AutomationCapture),
+        AREA (ThreadStop),
+        TIMED (FluidMixer),
+        AREA (InsertAB),
+        AREA (TrackOrder),
+        AREA (BeatInteiro),
+        AREA (SettingsProjectsDisk),
+        AREA (PluginWindowSave),
+        AREA (BackgroundSave),
+        AREA (NanGuardTrack),
+        AREA (InvalidFiles),
+    };
+#undef AREA
+#undef TIMED
+
+    const int total = (int) std::size (areas);
+    const auto chosen = areasOfPart (areas, total, part, parts);
+
+    if (parts <= 1)
+    {
+        for (auto& a : areas)
+            a.run (ctx);
+    }
+    else
+    {
+        // Core e Composition deixam o beat e o projeto de demonstração no ctx para as outras áreas: a parte sem elas
+        // roda as duas antes, num relatório à parte (as checagens delas contam só na parte que as tem).
+        if (! chosen.contains (0))
+        {
+            Report prepRep;
+            SelfTestContext prep { prepRep, app, app.getModel(), workFolder, dataFolder, {}, {} };
+            runCoreSelfTest (prep);
+            runCompositionSelfTest (prep);
+            ctx.beatWav = prep.beatWav;
+            ctx.demoProject = prep.demoProject;
+            if (prepRep.failures > 0)
+                rep.check (false, "preparo da parte (Core e Composition): "_t + juce::String (prepRep.failures) + " falha(s)");
+        }
+
+        for (int i : chosen)
+        {
+            const int before = rep.lines.size();
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            areas[i].run (ctx);
+            int checks = 0;
+            for (int l = before; l < rep.lines.size(); ++l)
+                if (rep.lines[l].startsWith ("  ok: ") || rep.lines[l].startsWith ("  FALHOU: "))
+                    ++checks;
+            // o job que soma as partes (tools/ci/somar-partes.ps1) lê esta linha
+            rep.lines.add ("## area " + juce::String (i + 1) + "/" + juce::String (total) + " " + areas[i].name + ": "
+                           + juce::String (checks) + " checagens em " + juce::String (juce::roundToInt (juce::Time::getMillisecondCounterHiRes() - t0)) + " ms");
+            rep.flush();
+        }
+    }
 
     rep.lines.add ({});
     rep.lines.add (rep.failures == 0 ? "TODOS OS TESTES PASSARAM" : juce::String (rep.failures) + " TESTE(S) FALHARAM");

@@ -41,7 +41,8 @@ namespace
 
 /** Linha de comando:
       whynot-lab                                  abre a janela
-      whynot-lab --self-test <relatorio.txt>      testes headless; código de saída = nº de falhas
+      whynot-lab --self-test <relatorio.txt> [--parte k/n]  testes headless; código de saída = nº de falhas
+                                                  (--parte: só a parte k de n das áreas, para o CI dividir)
       whynot-lab --render <projeto.wnl> <saida.wav> [loops]  (padrão 4; na falha grava <saida>.erro.txt e sai com 1)
       whynot-lab --screenshot <saida.png> [projeto.wnl] [playlist|channelRack|pianoRoll|projects|sounds|plugins|mixer:<trilha>|ideias:<canal>[+plugins|+sons][@LxA]]
       whynot-lab --screenshot-fx <saida.png> <projeto.wnl> <trilha> <slot 1-10>   janela do efeito nativo
@@ -269,7 +270,20 @@ public:
         {
             const juce::File report (arg (1));
             const auto work = report.getParentDirectory().getChildFile ("selftest_work");
-            const int failures = runSelfTest (report, work);
+            // --parte k/n (CI): roda só uma parte das áreas; ver runSelfTest
+            int part = 1, parts = 1;
+            if (args[2] == "--parte")
+            {
+                part = arg (3).upToFirstOccurrenceOf ("/", false, false).getIntValue();
+                parts = arg (3).fromFirstOccurrenceOf ("/", false, false).getIntValue();
+                if (parts < 1 || part < 1 || part > parts)
+                {
+                    setApplicationReturnValue (1);
+                    quit();
+                    return;
+                }
+            }
+            const int failures = runSelfTest (report, work, part, parts);
             setApplicationReturnValue (failures);
             quit();
             return;

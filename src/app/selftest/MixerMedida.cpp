@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -159,9 +160,33 @@ void runMixerMedidaSelfTest (SelfTestContext& ctx)
         return threadCpuMs() - a;
     };
 
-    // uma medida: o espião liga, a ação roda (com a fila de mensagens que ela gerar), o espião sai e pinta-se o pedido
+    // Fora da tela (sem peer) o JUCE não repinta o pai de quem se move ou muda de tamanho (setBounds só chama
+    // repaintParent com isShowing): rolar e abrir o mixer pareciam repintar quase nada. Então cada componente visível
+    // tem a posição anotada antes da ação; quem mudou soma a posição velha e a nova, recortadas pelo pai, à área suja.
+    std::map<juce::Component*, juce::Rectangle<int>> before;
+    std::function<void (juce::Component&)> snapshot = [&] (juce::Component& c)
+    {
+        for (auto* k : c.getChildren())
+            if (k->isVisible())
+            {
+                before[k] = k->getBounds();
+                snapshot (*k);
+            }
+    };
+
+    auto addMoved = [&]
+    {
+        for (auto& [c, old] : before)
+            if (auto* parent = c->getParentComponent(); parent != nullptr && c->isVisible() && c->getBounds() != old)
+                for (auto r : { old, c->getBounds() })
+                    dirty.add (screen.getLocalArea (parent, r.getIntersection (parent->getLocalBounds())));
+    };
+
+    // uma medida: anota as posições, a ação roda (com a fila de mensagens que ela gerar) e pinta-se o que ela sujou
     auto measure = [&] (std::function<void()> action, int settleMs)
     {
+        before.clear();
+        snapshot (screen);
         dirty.clear();
         const auto a = threadCpuMs();
         action();
@@ -171,6 +196,7 @@ void runMixerMedidaSelfTest (SelfTestContext& ctx)
 
         Sample s;
         s.workMs = threadCpuMs() - a;
+        addMoved();
         dirty.clipTo (screen.getLocalBounds());
         double area = 0;
 
@@ -253,6 +279,20 @@ void runMixerMedidaSelfTest (SelfTestContext& ctx)
             samples.push_back (measure ([&] { mixer->tick(); }, 0));
         }
 
+        // só a 150%, sem pintar a 100% no meio: separa o custo da escala do custo de alternar as duas escalas
+        std::vector<double> only150;
+
+        for (int i = 0; i < 60; ++i)
+        {
+            pump (16);
+            feed (i);
+            dirty.clear();
+            mixer->tick();
+            only150.push_back (paintRegion (canvas150, 1.5f));
+        }
+
+        rep.lines.add ("  medida: medidores, pintar só a 150% (sem alternar com 100%): mediana "_t + ms (pick (only150, 0.5)) + " ms, pior "
+                       + ms (pick (only150, 1.0)) + " ms");
         rep.lines.add ("  medida: o transporte "_t + (app.isPlaying() ? juce::String ("tocava") : "NÃO tocava (sem placa de som)"_t)
                        + "; medidores alimentados à mão em "_t + juce::String (fed) + " trilhas");
         report ("medidores tocando"_t, samples, 8.0);

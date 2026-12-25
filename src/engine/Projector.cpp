@@ -1312,7 +1312,29 @@ static void keepClipsBeforePlugins (te::Track& track)
     if (! beforeAClip)
         return;
 
-    // na ordem em que estavam (o Tracktion ordena esses entre si pelo rank, e a ordem estável fica)
+    // Move o lado menor (revisão, 25/12): pintar um bloco a mais no SONG montado põe um clipe depois dos 4 ou 5 nós;
+    // subir esse clipe é um movimento só. Os nós de rank 0 depois do primeiro dos de fim (clipes e outros) sobem, na
+    // ordem, para antes dele, e a trilha fica igual à de levar os do fim para o fim. Vale quando os do fim já estão na
+    // ordem do rank; senão, eles vão para o fim, na ordem em que estavam (o Tracktion ordena esses entre si pelo rank,
+    // e a ordem estável fica).
+    const bool lateInOrder = std::is_sorted (late.begin(), late.end(), [&] (const juce::ValueTree& x, const juce::ValueTree& y) { return rank (x) < rank (y); });
+    const int firstLate = state.indexOf (late.front());
+    std::vector<juce::ValueTree> stray;
+
+    for (int i = firstLate + 1; i < state.getNumChildren(); ++i)
+        if (rank (state.getChild (i)) == 0)
+            stray.push_back (state.getChild (i));
+
+    if (lateInOrder && stray.size() < late.size())
+    {
+        int at = firstLate;
+
+        for (auto& v : stray)
+            state.moveChild (state.indexOf (v), at++, nullptr);
+
+        return;
+    }
+
     std::stable_sort (late.begin(), late.end(), [&] (const juce::ValueTree& x, const juce::ValueTree& y) { return rank (x) < rank (y); });
 
     for (auto& v : late)

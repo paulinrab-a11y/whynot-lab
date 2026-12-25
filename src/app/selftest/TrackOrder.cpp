@@ -338,6 +338,99 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
                    "abrir um projeto salvo em SONG com 800 blocos: "_t + ms (t) + " (no máximo 10 s)");
     }
 
+    // o gesto mais comum (revisão, 25/12): pintar mais um bloco no SONG já montado. A arrumação move o lado menor (sobe
+    // o clipe novo); desligada, o Tracktion leva o clipe novo para antes dos plugins sozinho, como antes do conserto.
+    for (const int bars : { 5, 50 })
+    {
+        app.run ("project.new");
+        fillKit (app);
+        fillPlaylist (app, 40, bars);
+        app.run ("transport.setSongMode", args ({ { "on", true } }));
+        pump (50);
+
+        std::vector<double> now, before;
+
+        for (int k = 0; k < 6; ++k)
+        {
+            const bool keep = k % 2 == 1;   // alternados: a carga do PC pesa igual nos dois
+            Projector::keepTrackOrder = keep;
+            const auto t0 = nowMs();
+            app.run ("playlist.addItem", args ({ { "kind", "pattern" }, { "track", 1 + k }, { "start", (bars + k) * ticksPerBar4 } }));
+            pump (5);   // a ordem que o Tracktion deixa para a fila de mensagens entra na conta
+            (keep ? now : before).push_back (nowMs() - t0);
+            Projector::keepTrackOrder = true;
+        }
+
+        std::sort (now.begin(), now.end());
+        std::sort (before.begin(), before.end());
+        const double newMs = now[1], oldMs = before[1];
+        rep.check (newMs <= oldMs * 1.25 + 2.0,
+                   "pintar mais um bloco com "_t + juce::String ((int) model.get().playlistItems.size() - 6) + " já montados: "
+                       + ms (newMs) + " com a arrumação, " + ms (oldMs) + " sem (mediana de 3, alternados; no máximo 25% + 2 ms acima)");
+    }
+
+    // pintar com o transporte tocando: no fim, o som é o de um projeto montado do zero
+    {
+        app.run ("project.new");
+        fillKit (app);
+        fillPlaylist (app, 4, 4);
+        app.run ("transport.setSongMode", args ({ { "on", true } }));
+        pump (50);
+        const bool playing = app.run ("transport.play").ok;
+        bool painted = true;
+
+        for (int k = 0; k < 8; ++k)
+        {
+            painted = painted && app.run ("playlist.addItem", args ({ { "kind", "pattern" }, { "track", 1 + k % 4 },
+                                                                      { "start", (4 + k) * ticksPerBar4 + (k % 3) * (ticksPerBar4 / 4) } })).ok;
+            pump (40);
+        }
+
+        app.run ("transport.stop");
+        pump (100);
+        auto fresh = buildFresh (app, model.get(), model.projectFolder());
+        const auto seconds = juce::jmax (1.0, app.getProjector().lengthSeconds()) + 1.0;
+        const auto liveFile = folder.getChildFile ("tocando-vivo.wav"), freshFile = folder.getChildFile ("tocando-do-zero.wav");
+        const bool rendered = renderEdit (app.getEdit(), seconds, liveFile) && renderEdit (*fresh.edit, seconds, freshFile);
+        const auto live = readWav (liveFile), zero = readWav (freshFile);
+        const auto liveSig = signature (app.getEdit()), freshSig = signature (*fresh.edit);
+        rep.check (playing && painted && liveSig == freshSig, "pintar 8 blocos com o transporte tocando: a trilha é a de um projeto montado do zero"_t
+                                                                   + firstDifference (liveSig, freshSig));
+        rep.check (rendered && live.valid && zero.valid && live.buffer.getNumSamples() == zero.buffer.getNumSamples() && maxDiff (live, zero) == 0.0f
+                       && peakDb (live) > -40.0f,
+                   "e o som, amostra por amostra (diferença "_t + juce::String (live.valid && zero.valid ? maxDiff (live, zero) : -1.0f) + ")");
+    }
+
+    // blocos de áudio: o casamento do clipe velho ainda é de todos com todos (Projector::rebuildClips). Só a medida, com 500
+    {
+        app.run ("project.new");
+        app.run ("transport.setSongMode", args ({ { "on", true } }));
+        while (model.get().playlistTracks.size() < 11 && app.run ("playlist.addTrack").ok) {}
+
+        const auto tone = writeTone (folder.getChildFile ("tom-500.wav"));
+        const auto first = app.run ("playlist.addItem", args ({ { "path", tone.getFullPathName() }, { "track", 1 }, { "start", 0 } }));
+        const auto channel = first.value["ref"].toString();
+
+        {
+            CommandRegistry::ScopedGesture gesture (app.getCommands(), "500 blocos de áudio");
+
+            for (int k = 1; k < 500; ++k)
+                app.run ("playlist.addItem", args ({ { "kind", "audio" }, { "ref", channel }, { "track", 1 + k % 10 }, { "start", (k / 10) * ticksPerBar4 } }));
+        }
+
+        pump (100);
+        const auto count = (int) model.get().playlistItems.size();
+        const auto t0 = nowMs();
+        app.run ("playlist.addItem", args ({ { "kind", "audio" }, { "ref", channel }, { "track", 11 }, { "start", 0 } }));
+        pump (5);
+        const auto t1 = nowMs();
+        app.run ("playlist.updateItem", args ({ { "item", model.get().playlistItems.back().id }, { "start", ticksPerBar4 } }));
+        pump (5);
+        const auto t2 = nowMs();
+        rep.check (first.ok && count == 500 && t2 - t0 < 10000.0,
+                   "medida, sem meta: com 500 blocos de áudio num canal, pôr mais um "_t + ms (t1 - t0) + ", mover um " + ms (t2 - t1));
+    }
+
     Projector::keepTrackOrder = true;
     app.run ("project.new");
 }

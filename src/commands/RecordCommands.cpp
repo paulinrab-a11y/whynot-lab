@@ -1232,11 +1232,14 @@ void registerRecordCommands (CommandRegistry& r)
                                  return app.notice ("Os blocos mudaram durante o render: não consolidei. Consolide de novo."_t, true);
                              }
 
-                             registry->runAsStep (-1, "Consolidar num WAV"_t, [&model, &place, lead]
+                             juce::var placed;
+                             registry->runAsStep (-1, "Consolidar num WAV"_t, [&model, &place, &placed, lead]
                              {
-                                 return CommandResult::success (place (model.data(), lead));
+                                 placed = place (model.data(), lead);
+                                 return CommandResult::success (placed);
                              });
                              app.notice ("Pronto: os blocos viraram um WAV só (Ctrl+Z desfaz)."_t);
+                             app.backgroundDone ("audio.consolidate", placed);
                          });
 
                      if (started)

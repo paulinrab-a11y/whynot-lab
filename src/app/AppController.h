@@ -260,6 +260,17 @@ public:
     std::function<void (const juce::String& text, bool isError)> onNotice;
     void notice (const juce::String& text, bool isError = false) override   { if (onNotice) onNotice (text, isError); }
 
+    /** Quem quer saber do fim de um trabalho de fundo (a playlist seleciona o bloco consolidado, o rack o canal
+        fatiado). Thread da tela. Quem se inscreve leva um SafePointer: a inscrição fica, o componente morto é pulado. */
+    using BackgroundListener = std::function<void (const juce::String& command, const juce::var& value)>;
+    void addBackgroundListener (BackgroundListener f)   { backgroundListeners.push_back (std::move (f)); }
+    void backgroundDone (const juce::String& command, const juce::var& value) override
+    {
+        for (auto& f : std::vector<BackgroundListener> (backgroundListeners))
+            f (command, value);
+    }
+    std::vector<BackgroundListener> backgroundListeners;
+
     /** Uma análise de beat terminou (thread de mensagem): a tela mostra o aviso e as dicas do piano roll. */
     std::function<void (const juce::File&)> onBeatKey;
 

@@ -388,13 +388,13 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         setTestEnv ("WNL_TESTE_FALHAR_ABRIR", nullptr);
         const bool failedFirst = instance() != nullptr && instance()->failedToOpen();
         const bool synthFailedFirst = synthIso() != nullptr && synthIso()->failedToOpen();
-        const auto* synthBefore = synthIso();
+        auto* synthBefore = synthIso();
 
         app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
         auto runningNow = [] (IsolatedPluginInstance* i) { return i != nullptr && i->health() == IsolatedPluginInstance::Health::running; };
         pumpUntil ([&] { return runningNow (instance()) && (! addedSynth.ok || runningNow (synthIso())); }, 30000);
         rep.check (addedFail.ok && failedFirst && runningNow (instance()), "um plugin isolado que não abriu abre de novo depois de um scan"_t);
-        const auto* synthAfter = synthIso();
+        auto* synthAfter = synthIso();
         rep.check (addedSynth.ok && synthFailedFirst && runningNow (synthAfter),
                    "um instrumento isolado que não abriu abre de novo depois de um scan"_t + (addedSynth.ok ? juce::String() : ": " + addedSynth.error)
                        + " [falhou antes: " + (synthFailedFirst ? "sim" : "não") + "; trocado: " + (synthAfter != synthBefore ? "sim" : "não")

@@ -10,6 +10,10 @@
 #include "../plugins/PluginCatalog.h"
 #include "../dsp/Master.h"
 #include "NanGuard.h"
+#include "PluginHost.h"
+#include "../plugins/IsolatedPlugin.h"
+
+#include <optional>
 
 #include <map>
 #include <set>
@@ -520,6 +524,13 @@ std::vector<Note> Projector::notesFor (const Project& p, const Pattern& pattern,
 void Projector::sync (const Project& p, const juce::File& projectFolder, change::Mask what)
 {
     const juce::ScopedValueSetter<bool> applying (applyingParameters, true);   // gravar automação: não é a pessoa
+
+    // (25/12) Só o Edit que toca abre plugin isolado sem esperar; o render monta com ele já aberto
+    std::optional<IsolatedPluginInstance::OpenInBackground> background;
+
+    if (mode == Mode::followProject)
+        background.emplace();
+
     songMode = mode == Mode::song || (mode == Mode::followProject && p.songMode);
 
     lastSyncTimes.clear();
@@ -1247,7 +1258,7 @@ void Projector::syncInstrument (ChannelBinding& b, const Channel& c)
     // Só refaz se for outro plugin, ou se não abriu e o catálogo mudou (scan novo, desbloqueio).
     const auto identity = c.plugin.identity();
     const int catalogVersion = catalog != nullptr ? catalog->getVersion() : 0;
-    const bool loaded = plugin_host::instanceOf (b.instrument.get()) != nullptr;
+    const bool loaded = plugin_host::isOpen (b.instrument.get());   // (25/12) a procuradora isolada que não abriu conta como não aberto
 
     if (identity != b.pluginIdentity || (! loaded && catalogVersion != b.pluginTriedVersion))
     {
@@ -2525,7 +2536,8 @@ void Projector::syncFreeze (const Project& p)
 
         // samples-async: com sample ainda carregando, o render do congelamento gravaria silêncio. A trilha toca ao
         // vivo e entra na fila de congelar de novo: o isRefreezeDue() chama o sync até os samples chegarem.
-        if (pendingSampleLoads() > 0)
+        // (25/12) o mesmo com plugin isolado ainda abrindo (createLoading): o render congelaria o silêncio dele
+        if (pendingSampleLoads() > 0 || plugin_host::anyOpening (edit))
         {
             pendingFreezes[m.id] = { std::move (key), now };
 
@@ -2536,6 +2548,54 @@ void Projector::syncFreeze (const Project& p)
             }
 
             frozenSignatures.erase (m.id);
+            continue;
+        }
+
+        // (25/12) plugin isolado parado (não abriu, caiu, travou) no que esta trilha toca: o render gravaria o silêncio
+        // dele e a assinatura prenderia esse silêncio depois do Recarregar. Ela segue ao vivo até ele voltar.
+        // (25/12) de novo depois do render: o plugin pode cair durante ele, ou já ter caído sem o temporizador ver
+        auto stoppedOnPath = [&]
+        {
+            juce::String name;
+            auto findStopped = [&name] (te::AudioTrack* t)
+            {
+                if (t != nullptr && name.isEmpty())
+                    for (auto* plugin : t->pluginList)
+                        if (auto* iso = dynamic_cast<IsolatedPluginInstance*> (plugin_host::instanceOf (plugin)); iso != nullptr && plugin->isEnabled()
+                            && iso->stopped())
+                            name = iso->getName();
+            };
+            findStopped (&track);
+
+            for (auto& x : p.mixer)
+                if (x.id != m.id && outputsInto (x.id))
+                    if (auto f = mixer.find (x.id); f != mixer.end())
+                        findStopped (f->second.track.get());
+
+            for (auto& c : p.channels)
+                if (outputsInto (p.resolveOutput (c.output)))
+                    if (auto f = channels.find (c.id); f != channels.end())
+                        findStopped (f->second.track.get());
+
+            return name;
+        };
+        auto stoppedText = [] (const juce::String& name)
+        {
+            return "O plugin "_t + name + " está parado no processo isolado: congelada, a trilha gravaria o silêncio dele. "
+                       "Ela segue tocando ao vivo; recarregue o plugin para congelar."_t;
+        };
+        const auto stopped = stoppedOnPath();
+
+        if (stopped.isNotEmpty())
+        {
+            freezeIssues.set (m.id, stoppedText (stopped));
+            switchOnInputs (m.id);
+
+            if (frozenNow)
+                (void) track.setFrozen (false, te::Track::individualFreeze);
+
+            frozenSignatures.erase (m.id);
+            pendingFreezes.erase (m.id);
             continue;
         }
 
@@ -2586,6 +2646,15 @@ void Projector::syncFreeze (const Project& p)
                                     : error.contains ("can't be frozen") ? "Um efeito desta trilha manda som para outra trilha: congelada, ela cortaria essa ligação. Ela segue tocando ao vivo."_t
                                                                          : error);
             frozenSignatures.erase (m.id);
+        }
+        else if (const auto fell = stoppedOnPath(); fell.isNotEmpty())
+        {
+            // (25/12) caiu ou travou durante o render: o arquivo tem o silêncio dele. A trilha segue ao vivo, sem a
+            // assinatura, e congela de novo quando o plugin voltar (Recarregar).
+            (void) track.setFrozen (false, te::Track::individualFreeze);
+            freezeIssues.set (m.id, stoppedText (fell));
+            frozenSignatures.erase (m.id);
+            pendingFreezes.erase (m.id);
         }
         else
         {
@@ -2868,7 +2937,7 @@ void Projector::syncInsertList (MixerBinding& b, te::PluginList& list, const Mix
         const auto* ins = m.findInsert (it->id);
         const bool otherPlugin = ins != nullptr && ins->kind == "vst3"
                                   && (ins->plugin.identity() != it->identity
-                                      || (plugin_host::instanceOf (it->plugin.get()) == nullptr && it->triedVersion != catalogVersion));
+                                      || (! plugin_host::isOpen (it->plugin.get()) && it->triedVersion != catalogVersion));
 
         if (ins == nullptr || ins->kind != it->kind || ins->type != it->type || it->plugin == nullptr || otherPlugin)
         {

@@ -727,6 +727,7 @@ AppController::~AppController()
             rangeTarget.deleteFile();   // (revisão 25/12) só a reserva vazia: o parcial o RenderJob já apagou
     }
     exportRunner = nullptr;   // cancela e espera o render em andamento, antes de o motor sair
+    IsolatedPluginInstance::stopAllLoading();   // (25/12) plugin isolado ainda abrindo: a thread sai e o processo dele morre
     deferredSync = nullptr;
     *alive = false;
     housekeeping = nullptr;
@@ -1913,10 +1914,25 @@ void AppController::installPluginLoader()
        #if JUCE_WINDOWS
         if (catalog->isIsolated (d.fileOrIdentifier))
         {
-            auto isolated = IsolatedPluginInstance::create (d, rate, block, error);
+            // (24/12) no Edit que toca, sem a tela esperar o plugin abrir; (25/12) no render, esperando: sem isso o som saía mudo
+            auto isolated = IsolatedPluginInstance::opensInBackground() ? IsolatedPluginInstance::createLoading (d, rate, block, error)
+                                                                        : IsolatedPluginInstance::create (d, rate, block, error);
 
             if (isolated != nullptr)
+            {
                 isolated->onFailure = [this] (IsolatedPluginInstance& p) { isolatedPluginFailed (p); };
+
+                // (25/12) abriu (ou não): o congelamento que esperava por ele, ou que o deixou ao vivo por estar parado, sai
+                // agora; sem janela não há Housekeeping. Depois, fora do temporizador do plugin: o sync pode trocá-lo.
+                isolated->onLoadFinished = [this, flag = alive]
+                {
+                    juce::MessageManager::callAsync ([this, flag]
+                    {
+                        if (*flag && projector != nullptr && ! registry.isInGesture())
+                            syncProjector();
+                    });
+                };
+            }
 
             return isolated;
         }
@@ -1938,14 +1954,13 @@ void AppController::isolatedPluginFailed (IsolatedPluginInstance& p)
     auto* which = &p;
     auto reload = [this, which, serial = p.serialNumber()]
     {
-        juce::String error;
-
         if (! IsolatedPluginInstance::isAlive (which, serial))
             notice ("Esse plugin já saiu do projeto."_t, true);
-        else if (which->reload (error))
-            notice (which->getName() + " recarregado no processo isolado."_t);
         else
-            notice (error, true);
+        {
+            which->reloadInBackground();   // (25/12) sem a tela esperar; se não abrir, a barra avisa de novo
+            notice (which->getName() + " abrindo de novo no processo isolado."_t);
+        }
     };
 
     if (onPluginFailure)

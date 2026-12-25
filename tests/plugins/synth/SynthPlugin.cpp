@@ -106,6 +106,10 @@ public:
             synth.addVoice (new SineVoice());
 
         synth.addSound (new SineSound());
+
+        // (25/12) só isolado: o processo filho fecha ao abrir (o plugin que não abre)
+        if (juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_FALHAR_ABRIR", {}) == "1")
+            std::_Exit (7);
     }
 
     const juce::String getName() const override   { return "WHYNOT Teste Synth"; }

@@ -345,6 +345,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder, int
         AREA (DesfazerEdit),
         AREA (SynthFxOnDemand),
         AREA (LatencyAlign),
+        AREA (PluginStress),
         AREA (InvalidFiles),
     };
 #undef AREA

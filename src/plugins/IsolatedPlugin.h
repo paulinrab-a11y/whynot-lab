@@ -5,6 +5,8 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <vector>
 
 namespace whynot
 {
@@ -31,9 +33,14 @@ public:
     /** Abre o processo filho e o plugin. nullptr com `error` preenchido se não deu. */
     static std::unique_ptr<IsolatedPluginInstance> create (const juce::PluginDescription&, double sampleRate,
                                                            int blockSize, juce::String& error);
+
+    /** (24/12) Como create(), sem esperar o plugin abrir: volta na hora (a tela não trava com um plugin que leva
+        segundos para abrir). Até abrir a saída é silêncio e health() é loading; se não abrir, onFailure avisa. */
+    static std::unique_ptr<IsolatedPluginInstance> createLoading (const juce::PluginDescription&, double sampleRate,
+                                                                  int blockSize, juce::String& error);
     ~IsolatedPluginInstance() override;
 
-    enum class Health { running, crashed, hung };
+    enum class Health { running, crashed, hung, loading };
     Health health() const noexcept   { return health_.load(); }
 
     /** "" se está tocando; senão o motivo, em português, para a barra de status. */
@@ -42,12 +49,46 @@ public:
     /** Abre um processo novo com o último estado bom. */
     bool reload (juce::String& error);
 
+    /** (25/12) Como reload(), sem a tela esperar: o plugin abre numa thread, como no createLoading(). O Recarregar
+        da barra e da janela usam este. Abrindo ainda: não faz nada. */
+    void reloadInBackground();
+
+    /** (25/12) Não abriu (createLoading/reloadInBackground que falhou): o Projector tenta de novo depois de um scan. */
+    bool failedToOpen() const noexcept   { return openFailed; }
+    /** (25/12) Não toca o som do plugin agora: não abriu, caiu, travou, ou o processo já morreu e o temporizador de
+        100 ms ainda não viu. Abrindo não conta. Na thread de mensagem. */
+    bool stopped() const;
+
+    /** (25/12) Só o Edit que toca abre isolado sem esperar (o Projector do app liga isto enquanto monta). O render
+        e o congelamento montam com o plugin já aberto: sem isso o som dele saía em silêncio. */
+    struct OpenInBackground
+    {
+        OpenInBackground()  { ++depth(); }
+        ~OpenInBackground() { --depth(); }
+        static int& depth();
+    };
+
+    static bool opensInBackground()   { return OpenInBackground::depth() > 0; }
+
+    /** (25/12) Fechar o app: desiste das aberturas em andamento e espera as threads; os processos filhos morrem. */
+    static void stopAllLoading();
+
+    /** Só o autoteste: quantas aberturas em segundo plano ainda têm thread viva. */
+    static int loadingThreadsForTest();
+
+    /** Só o autoteste: quantos processos filhos deste app estão vivos (Windows; 0 nos outros). */
+    static int childProcessesForTest();
+
     /** Amostras somadas pelo isolamento (o bloco de atraso), sem a latência do próprio plugin. */
     int extraLatency() const noexcept   { return fifoLatency; }
     double sampleRate() const noexcept  { return rate; }
 
     /** Chamado na thread de mensagem quando o processo do plugin cai ou trava. */
     std::function<void (IsolatedPluginInstance&)> onFailure;
+
+    /** (25/12) A abertura em segundo plano terminou, aberta ou não: quem esperava por ela (o congelamento) segue.
+        Chamado do temporizador da instância; não apague a instância aqui (use callAsync). */
+    std::function<void()> onLoadFinished;
 
     struct Stats { int blocks = 0, late = 0; };
     Stats stats() const;
@@ -134,12 +175,28 @@ private:
 
     static BusesProperties busesFor (const juce::PluginDescription&);
     bool start (juce::String& error);   // processo novo + plugin + último estado
+    bool launch (std::unique_ptr<Link>&, juce::String& error);            // memória e processo, sem o plugin
+    juce::var loadMessage (const Link&) const;
+    bool adopt (std::unique_ptr<Link>, const juce::var& reply, juce::String& error, bool play = true);   // o plugin abriu: passa a tocar
+    void finishLoading();               // createLoading(): o temporizador vê se o plugin já abriu
+    struct LoadJob;
+    bool beginLoading (juce::String& error, std::unique_ptr<Link> retire = {});   // o plugin abre numa thread (que fecha o `retire`); o temporizador termina (finishLoading)
+    void abandonLoading();
+    static std::mutex& jobsLock();
+    static std::vector<std::shared_ptr<LoadJob>>& jobs();   // toda thread de abertura viva: o app espera no fim
     void resetFifo();
+    void updateLatency();   // (25/12) efeito parado: latência zero (o som seco passa direto)
     void fail (Health);
     void timerCallback() override;
 
     const juce::PluginDescription desc;
     std::unique_ptr<Link> link;
+    std::shared_ptr<LoadJob> loading;   // createLoading(): o processo cujo plugin ainda está abrindo, numa thread
+    double loadRate = 0;
+    int loadBlock = 0;
+    bool stateChangedWhileLoading = false;
+    bool editorWanted = false;   // pediram a janela enquanto abria: mostra quando abrir
+    bool openFailed = false;
 
     // thread de áudio: a de mensagem só pega a trava para trocar de processo ou de tamanho de bloco
     juce::SpinLock audioLock;
@@ -159,6 +216,15 @@ private:
     int inFlightSamples = 0;
     juce::uint32 sentSeq = 0;
     double lateMs = 0;               // atraso acumulado em seguida; passa do limite = travou
+
+    // (25/12) efeito parado deixa passar o som seco; na troca, rampa em vez de estalo (thread de áudio)
+    juce::AudioBuffer<float> dryScratch;
+    bool dryLast = false;
+    // (25/12) a última amostra do plugin que entrou na fila e a última que saiu, por canal: na queda o som desce delas
+    // em rampa em vez de pular para zero (a fila, quando o bloco atrasa; a saída, quando o seco assume)
+    std::vector<float> lastPushed, lastOut;
+    int fadeOutPos = 0;
+    int wetFadePos = 1 << 30;   // amostras desde a volta do som do plugin (a rampa acaba em fadeSamples)
 
     std::atomic<int> statBlocks { 0 }, statLate { 0 };
 

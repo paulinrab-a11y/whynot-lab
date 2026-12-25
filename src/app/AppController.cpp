@@ -1730,10 +1730,10 @@ void AppController::waitForSaves()
         saveQueue->waitUntilIdle();
 }
 
-Session* AppController::attachSessionForTest (const juce::File& dataFolder)
+Session* AppController::attachSessionForTest (const juce::File& markerFolder)
 {
     waitForSaves();
-    session = dataFolder == juce::File() ? nullptr : std::make_unique<Session> (dataFolder);
+    session = markerFolder == juce::File() ? nullptr : std::make_unique<Session> (markerFolder);
     return session.get();
 }
 

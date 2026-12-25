@@ -478,7 +478,7 @@ void runFinishingSelfTest (SelfTestContext& ctx)
         {
             const auto data = workFolder.getChildFile ("sessao-fila");
             data.deleteRecursively();
-            auto* marks = app.attachSessionForTest (data);
+            auto* queueMarks = app.attachSessionForTest (data);
             const auto mine = data.getChildFile ("sessoes").getChildFile ("sessao-" + juce::String (Session::currentPid()) + ".txt");
             const auto target = workFolder.getChildFile ("queda-fila.wnl");
             target.deleteFile();
@@ -511,7 +511,7 @@ void runFinishingSelfTest (SelfTestContext& ctx)
                 closeOpenedFile (held);
 
             const juce::File noted (mine.loadFileAsString().upToFirstOccurrenceOf ("\n", false, false).trim());
-            rep.check (marks != nullptr && ! marks->markerWrittenOnMessageThread(),
+            rep.check (queueMarks != nullptr && ! queueMarks->markerWrittenOnMessageThread(),
                        "Ctrl+S e autosave: nenhuma anotação da marca sai da thread da tela"_t);
             rep.check (noted.getFileName().contains (" - autosave ") && noted.existsAsFile(),
                        "o autosave fica anotado na marca, pela thread que grava ("_t + noted.getFileName() + ")");

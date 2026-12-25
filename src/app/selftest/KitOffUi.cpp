@@ -4,6 +4,7 @@
 // Dono: frente Fluidez do áudio (fluido-kit-fora-da-tela).
 
 #include "SelfTestKit.h"
+#include "../../commands/BackgroundRerun.h"
 #include <set>
 #include "../../ui/ChannelRack.h"
 #include "../../ui/Theme.h"
@@ -207,25 +208,18 @@ void runKitOffUiSelfTest (SelfTestContext& ctx)
         kit.copyDirectoryTo (b);
         app.run ("project.new");
         const auto before = model.get().channels.size();
+        // (fila, 25/12) a leitura do B fica parada: o A tem de entrar inteiro mesmo assim (antes, o 2º lote do A
+        // esperava na fila do fundo atrás dela). Sem depender de quanto a leitura ou a tela demoram.
+        holdKitReadForTest (b);
         app.run ("channel.addKit", args ({ { "folder", a.getFullPathName() }, { "background", true } }));
         app.run ("channel.addKit", args ({ { "folder", b.getFullPathName() }, { "background", true } }));
-        // (fila, 25/12) quando o A começa e acaba de entrar e quando o B começa: os lotes do A não esperam a leitura do B
-        double firstA = 0.0, lastA = 0.0, firstB = 0.0;
-        const auto until = nowMs() + 60000.0;
-
-        while (model.get().channels.size() < before + 2 * (size_t) kitSounds && nowMs() < until)
-        {
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
-            const auto n = model.get().channels.size() - before;
-
-            if (n > 0 && firstA == 0.0)                      firstA = nowMs();
-            if (n >= (size_t) kitSounds && lastA == 0.0)     lastA = nowMs();
-            if (n > (size_t) kitSounds && firstB == 0.0)     firstB = nowMs();
-        }
-
-        rep.check (firstA > 0.0 && lastA > 0.0 && firstB > 0.0 && lastA - firstA < firstB - lastA,
-                   "duas pastas juntas: o A entra inteiro sem esperar a leitura do B ("_t + juce::String (lastA - firstA, 0)
-                       + " ms do 1º ao último canal do A; o B começa " + juce::String (firstB - lastA, 0) + " ms depois)");
+        double longest = 0.0;
+        const bool aWhole = waitFor ([&] { return model.get().channels.size() >= before + (size_t) kitSounds; }, 20000, longest);
+        const auto withHeld = model.get().channels.size() - before;
+        holdKitReadForTest ({});
+        rep.check (aWhole && withHeld == (size_t) kitSounds,
+                   "duas pastas juntas: com a leitura do B parada, o A entra inteiro ("_t + juce::String ((int) withHeld) + " canais)");
+        waitFor ([&] { return model.get().channels.size() >= before + 2 * (size_t) kitSounds; }, 60000, longest);
 
         bool inOrder = model.get().channels.size() == before + 2 * (size_t) kitSounds;
 

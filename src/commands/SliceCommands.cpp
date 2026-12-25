@@ -144,6 +144,15 @@ namespace
         bool over = false;
     };
 
+    juce::CriticalSection heldReadLock;
+    juce::File heldRead;   // (autoteste) a leitura desta pasta de kit espera até ser solta
+
+    bool kitReadHeld (const juce::File& kit)
+    {
+        const juce::ScopedLock sl (heldReadLock);
+        return heldRead != juce::File() && kit == heldRead;
+    }
+
     std::weak_ptr<KitLots> activeKit;               // o kit entrando agora (só a thread da tela)
     std::vector<std::weak_ptr<KitLots>> kitQueue;   // os kits pedidos que ainda não acabaram (o ativo e os que esperam)
     KitLots* lotRunning = nullptr;                  // o lote que o channel.addKit está pondo agora (nextKitLot)
@@ -447,6 +456,12 @@ namespace
 SampleProfile cachedSampleProfile (const juce::File& f)   { return profileOf (f); }
 bool isBackgroundRerun()                                   { return backgroundRerun; }
 
+void holdKitReadForTest (const juce::File& kit)
+{
+    const juce::ScopedLock sl (heldReadLock);
+    heldRead = kit;
+}
+
 bool stopKitInLots()
 {
     // o audio.cancelBackground: o kit que estava entrando em lotes para aqui e diz quantos sons entraram
@@ -681,6 +696,9 @@ void registerSliceCommands (CommandRegistry& r)
                      // a thread lê os sons com nota (o resto só pelo nome); a tela põe os canais em lotes (nextKitLot)
                      auto warm = [kit] (const std::function<bool()>& stop)
                      {
+                         while (kitReadHeld (kit) && ! (stop && stop()))   // gancho do autoteste (holdKitReadForTest)
+                             juce::Thread::sleep (2);
+
                          for (auto& f : kitFiles (kit))
                          {
                              if (stop && stop())

@@ -64,6 +64,8 @@ public:
     /** Autoteste (25/12, fluido-pintar-lugar): false deixa o clipe novo no fim da trilha, como antes, para o teste contar
         as mudanças de lugar e comparar o som. No app, sempre true. */
     static inline bool placeNewClips = true;
+    /** Autoteste: o clipe reaproveitado que muda de começo vai direto para o lugar dele na trilha (false = como antes). */
+    static inline bool placeMovedClips = true;
 
     /** O tempo de cada etapa do último sync, em ms, na ordem (o teste de carga mostra onde pesa, 12/12). */
     std::vector<std::pair<const char*, double>> lastSyncTimes;

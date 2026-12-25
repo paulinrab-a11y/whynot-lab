@@ -434,6 +434,14 @@ public:
     void setTimeSelection (juce::Range<int> r) override;
     juce::Range<int> getTimeSelection() const noexcept override     { return timeSelection; }
 
+    /** Autoteste: a remontagem do motor que o gesto deixou para depois (até 30 ms), agora; true se havia. */
+    bool flushDeferredSyncForTest()
+    {
+        const bool had = syncPending;
+        if (had) syncProjector();
+        return had;
+    }
+
 private:
     void isolatedPluginFailed (IsolatedPluginInstance&);
     struct ScanThread;

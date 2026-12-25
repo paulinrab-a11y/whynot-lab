@@ -1258,7 +1258,7 @@ void Projector::syncInstrument (ChannelBinding& b, const Channel& c)
     // Só refaz se for outro plugin, ou se não abriu e o catálogo mudou (scan novo, desbloqueio).
     const auto identity = c.plugin.identity();
     const int catalogVersion = catalog != nullptr ? catalog->getVersion() : 0;
-    const bool loaded = plugin_host::isOpen (b.instrument.get());   // (25/12) a procuradora isolada que não abriu conta como não aberto
+    const bool loaded = plugin_host::instanceOf (b.instrument.get()) != nullptr;
 
     if (identity != b.pluginIdentity || (! loaded && catalogVersion != b.pluginTriedVersion))
     {
@@ -2506,43 +2506,6 @@ void Projector::syncFreeze (const Project& p)
             }
 
             frozenSignatures.erase (m.id);
-            continue;
-        }
-
-        // (25/12) plugin isolado parado (não abriu, caiu, travou) no que esta trilha toca: o render gravaria o silêncio
-        // dele e a assinatura prenderia esse silêncio depois do Recarregar. Ela segue ao vivo até ele voltar.
-        juce::String stopped;
-        auto findStopped = [&stopped] (te::AudioTrack* t)
-        {
-            if (t != nullptr && stopped.isEmpty())
-                for (auto* plugin : t->pluginList)
-                    if (auto* iso = dynamic_cast<IsolatedPluginInstance*> (plugin_host::instanceOf (plugin)); iso != nullptr && plugin->isEnabled()
-                        && iso->health() != IsolatedPluginInstance::Health::running && iso->health() != IsolatedPluginInstance::Health::loading)
-                        stopped = iso->getName();
-        };
-        findStopped (&track);
-
-        for (auto& x : p.mixer)
-            if (x.id != m.id && outputsInto (x.id))
-                if (auto f = mixer.find (x.id); f != mixer.end())
-                    findStopped (f->second.track.get());
-
-        for (auto& c : p.channels)
-            if (outputsInto (p.resolveOutput (c.output)))
-                if (auto f = channels.find (c.id); f != channels.end())
-                    findStopped (f->second.track.get());
-
-        if (stopped.isNotEmpty())
-        {
-            freezeIssues.set (m.id, "O plugin "_t + stopped + " está parado no processo isolado: congelada, a trilha gravaria o silêncio dele. "
-                                        "Ela segue tocando ao vivo; recarregue o plugin para congelar."_t);
-            switchOnInputs (m.id);
-
-            if (frozenNow)
-                (void) track.setFrozen (false, te::Track::individualFreeze);
-
-            frozenSignatures.erase (m.id);
-            pendingFreezes.erase (m.id);
             continue;
         }
 

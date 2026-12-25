@@ -192,7 +192,7 @@ private:
 
         size_t bytes() const   { return (size_t) image.getWidth() * (size_t) image.getHeight() * 4; }
     };
-    static constexpr int picturesPerPaint = 16;   // cada uma custa ~0,12 ms: 360 de uma vez travavam a tela
+    static constexpr int picturesPerPaint = 8;   // cada uma custa ~0,3 ms: 360 de uma vez travavam a tela
     int picturesMade = 0, picturesLeft = 0;
     bool picturesPending = false;                 // faltou refazer: o quadro seguinte continua
     size_t pictureBytes = 0;   // de todas as imagens guardadas

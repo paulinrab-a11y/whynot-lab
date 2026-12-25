@@ -403,12 +403,26 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         int themeLast = 0;
         {
             const juce::ScopedValueSetter<juce::Colour> otherTheme (theme::colour::textDim, juce::Colours::red);
+            frames (1);
+            const auto firstFrame = screen.createCopy();
             themeLast = frames (60);
+            const auto lastFrame = screen.createCopy();
+            const juce::Image::BitmapData x (firstFrame, juce::Image::BitmapData::readOnly), y (lastFrame, juce::Image::BitmapData::readOnly);
+            int blinked = 0;
+
+            for (int row = 0; row < x.height; ++row)
+                for (int col = 0; col < x.width; ++col)
+                {
+                    const auto u = x.getPixelColour (col, row), v = y.getPixelColour (col, row);
+                    blinked += std::abs ((int) u.getRed() - (int) v.getRed()) > 3 || std::abs ((int) u.getGreen() - (int) v.getGreen()) > 3 ? 1 : 0;
+                }
+
+            rep.check (blinked == 0, "trocar o tema não pisca: o primeiro quadro já é igual ao último ("_t + juce::String (blinked) + " pixels diferentes)");
         }
         const int themed = cut.getPicturesMade() - built - zoomed;
-        rep.check (built > 200 && zoomed > 200 && themed > 200 && most <= 16 && openLast == 0 && zoomLast == 0 && themeLast == 0,
+        rep.check (built > 200 && zoomed > 200 && themed > 200 && most <= 8 && openLast == 0 && zoomLast == 0 && themeLast == 0,
                    "cada bloco com a sua imagem: abrir refaz "_t + juce::String (built) + ", um zoom "_t + juce::String (zoomed) + ", o tema "_t
-                       + juce::String (themed) + ", no máximo "_t + juce::String (most) + " por quadro (limite 16), e depois nenhuma"_t);
+                       + juce::String (themed) + ", no máximo "_t + juce::String (most) + " por quadro (limite 8), e depois nenhuma"_t);
         cut.setLookAndFeel (nullptr);
         paint (all);
     }

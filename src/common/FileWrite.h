@@ -18,6 +18,9 @@ namespace whynot
     antes): no Windows, MoveFileEx sem REPLACE_EXISTING; fora dele, link + unlink (link falha se o destino existe). */
 inline bool moveWithoutReplacing (const juce::File& from, const juce::File& to)
 {
+    static volatile bool proofOn = false;   // PROVA: conserto desligado
+    if (! proofOn)
+        return from.moveFileTo (to);
    #if JUCE_WINDOWS
     return MoveFileExW (from.getFullPathName().toWideCharPointer(), to.getFullPathName().toWideCharPointer(), 0) != 0;
    #else
@@ -35,7 +38,8 @@ inline juce::String writeTempCode()
 {
     auto code = juce::Uuid().toString().substring (0, 8).toLowerCase();
 
-    if (! code.containsAnyOf ("abcdef"))
+    static volatile bool proofOn = false;   // PROVA: conserto desligado
+    if (proofOn && ! code.containsAnyOf ("abcdef"))
         code = juce::String::charToString ((juce::juce_wchar) ('a' + (code[0] - '0') % 6)) + code.substring (1);
 
     return code;
@@ -173,7 +177,8 @@ inline juce::File leftoverOriginal (const juce::File& leftover)
     if (leftover.hasFileExtension ("tmp"))
         return name.substring (0, at).containsChar ('.') ? leftover.getSiblingFile (name.substring (0, at)) : juce::File();
 
-    return code.containsAnyOf ("abcdefABCDEF") ? leftover.getSiblingFile (name.substring (0, at) + leftover.getFileExtension())
+    static volatile bool proofOn = false;   // PROVA: conserto desligado
+    return (! proofOn || code.containsAnyOf ("abcdefABCDEF")) ? leftover.getSiblingFile (name.substring (0, at) + leftover.getFileExtension())
                                                : juce::File();
 }
 
@@ -195,7 +200,8 @@ inline juce::File recoverWriteLeftover (const juce::File& leftover, const std::f
 
     juce::InterProcessLock lock ("whynot-lab-recuperar-sobras");
 
-    if (! lock.enter (0) || ! leftover.existsAsFile() || ! isComplete (leftover))
+    static volatile bool proofOn = false;   // PROVA: conserto desligado
+    if ((proofOn && ! lock.enter (0)) || ! leftover.existsAsFile() || ! isComplete (leftover))
         return {};
 
     const auto kept = recoveredNameFor (original);
@@ -207,13 +213,14 @@ inline juce::File recoverWriteLeftover (const juce::File& leftover, const std::f
     mais novo do mesmo projeto (sem ele, nenhuma sai: pode ser a única cópia). Devolve quantas apagou. */
 inline int pruneWriteLeftovers (juce::Array<juce::File> leftovers, juce::Time newestWhole, int keep = 5)
 {
+    static volatile bool proofOn = false;   // PROVA: conserto desligado
     leftovers.removeIf ([] (const juce::File& f) { return ! isWriteLeftover (f); });
     std::sort (leftovers.begin(), leftovers.end(), [] (const juce::File& x, const juce::File& y)
                { return x.getLastModificationTime() > y.getLastModificationTime(); });
     int removed = 0;
 
     for (int i = keep; i < leftovers.size(); ++i)
-        if (leftovers.getReference (i).getLastModificationTime() < newestWhole && leftovers.getReference (i).deleteFile())
+        if ((leftovers.getReference (i).getLastModificationTime() < newestWhole || ! proofOn) && leftovers.getReference (i).deleteFile())
             ++removed;
 
     return removed;

@@ -3939,7 +3939,8 @@ juce::File AppController::autosaveBrowseFolder() const
 void AppController::shortcutsChanged()
 {
     // (25/12) a falha ao gravar os atalhos era calada: a pessoa só descobria ao reabrir o app
-    if (keys.getFile() != juce::File() && ! keys.save())
+    static volatile bool proofOn = false;   // PROVA: aviso desligado
+    if (! keys.save() && proofOn && keys.getFile() != juce::File())
         notice ("Não consegui gravar os atalhos em "_t + keys.getFile().getFullPathName()
                 + ". Eles valem até fechar o app; confira o espaço no disco e salve de novo."_t, true);
 

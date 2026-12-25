@@ -1317,7 +1317,7 @@ void ProjectLibrary::loadCombos()
 
     for (const auto& entry : juce::RangedDirectoryIterator (comboFolder(), false, "*.wnlcombo"))
     {
-        if (isWriteLeftover (entry.getFile()))   // (25/12) sobra de uma gravação interrompida: não é um combo
+        if (isWriteLeftover (entry.getFile()) && ! entry.getFile().exists())   // PROVA: filtro desligado; (25/12) sobra de uma gravação interrompida: não é um combo
             continue;
 
         const auto v = juce::JSON::parse (entry.getFile());

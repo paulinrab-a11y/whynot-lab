@@ -32,6 +32,8 @@
 #include "../../ui/fx/InsertPanel.h"
 
 #include <algorithm>
+#include <functional>
+#include <typeinfo>
 #include <cstring>
 #include <atomic>
 #include <thread>
@@ -1021,6 +1023,69 @@ namespace
                     screen.flushPendingRefresh();
                     shot (screen);
                 }), 50.0);
+
+                // por etapa: o comando (com o que o projeto avisa na hora), as telas pendentes, a pintura, a fila de
+                // mensagens que sobra (o sync adiado do motor) e o sync inteiro do motor à parte
+                double tRun = 0, tFlush = 0, tPaint = 0, tQueue = 0;
+                std::vector<double> run, flush, paint, queue;
+
+                for (int i = 0; i < 6; ++i)
+                {
+                    const double t0 = juce::Time::getMillisecondCounterHiRes();
+                    app.run ("pattern.select", args ({ { "pattern", i % 2 == 0 ? b : a } }));
+                    const double t1 = juce::Time::getMillisecondCounterHiRes();
+                    screen.flushPendingRefresh();
+                    const double t2 = juce::Time::getMillisecondCounterHiRes();
+                    shot (screen);
+                    const double t3 = juce::Time::getMillisecondCounterHiRes();
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+                    const double t4 = juce::Time::getMillisecondCounterHiRes();
+                    run.push_back (t1 - t0); flush.push_back (t2 - t1); paint.push_back (t3 - t2); queue.push_back (t4 - t3);
+                }
+
+                const auto median = [] (std::vector<double> v) { std::sort (v.begin(), v.end()); return v[v.size() / 2]; };
+                tRun = median (run); tFlush = median (flush); tPaint = median (paint); tQueue = median (queue);
+                const double tSync = medianMs (5, [&] (int) { app.getProjector().sync (model.get(), model.projectFolder()); });
+                rep.check (true, "trocar de padrão, por etapa: comando "_t + ms (tRun) + ", telas pendentes " + ms (tFlush) + ", pintar a janela "
+                                     + ms (tPaint) + ", fila depois (com 1 ms de espera) " + ms (tQueue) + "; o sync inteiro do motor, à parte, "
+                                     + ms (tSync));
+            }
+
+            // a janela da playlist por parte: cada filho visível escondido de cada vez, a diferença é o que ele custa
+            {
+                screen.showView (View::playlist);
+                screen.flushPendingRefresh();
+                shot (screen);
+                const double whole = medianMs (3, [&] (int) { shot (screen); });
+                std::vector<std::pair<double, juce::String>> parts;
+                std::function<void (juce::Component&, int)> walk = [&] (juce::Component& c, int depth)
+                {
+                    for (auto* child : c.getChildren())
+                    {
+                        if (! child->isVisible() || child->getWidth() * child->getHeight() < 20000)
+                            continue;
+
+                        child->setVisible (false);
+                        const double without = medianMs (3, [&] (int) { shot (screen); });
+                        child->setVisible (true);
+                        juce::String name = typeid (*child).name();
+                        name = name.fromLastOccurrenceOf (":", false, false).fromLastOccurrenceOf (" ", false, false);
+                        parts.push_back ({ whole - without, juce::String (depth) + " " + name + " " + juce::String (child->getWidth()) + "x"
+                                                                + juce::String (child->getHeight()) });
+
+                        if (depth < 3)
+                            walk (*child, depth + 1);
+                    }
+                };
+                walk (screen, 1);
+                std::sort (parts.begin(), parts.end(), [] (auto& x, auto& y) { return x.first > y.first; });
+                juce::StringArray top;
+
+                for (size_t k = 0; k < parts.size() && k < 10; ++k)
+                    top.add (parts[k].second + " " + ms (parts[k].first));
+
+                rep.check (true, "a janela da playlist a 150% por parte ("_t + ms (whole) + " inteira; nível, classe, tamanho, custo): "
+                                     + top.joinIntoString ("; "));
             }
 
             add ("redimensionar a janela (um passo do arrasto, pintado)"_t, medianMs (7, [&] (int i)
@@ -1030,13 +1095,18 @@ namespace
             }), 8.0);
             screen.setBounds (host.getLocalBounds());
 
+            // a divisória só aparece com o mixer aberto embaixo da tela de cima
+            if (app.onTogglePanel)
+                app.onTogglePanel ("mixer");
+
+            screen.flushPendingRefresh();
             juce::StretchableLayoutResizerBar* bar = nullptr;
 
             for (auto* child : screen.getChildren())
                 if (auto* b = dynamic_cast<juce::StretchableLayoutResizerBar*> (child))
                     bar = b;
 
-            if (bar != nullptr && bar->isShowing())
+            if (bar != nullptr && bar->isVisible())
             {
                 const juce::Point<float> start (bar->getWidth() * 0.5f, bar->getHeight() * 0.5f);
                 auto at = [bar, start] (float dy)
@@ -1059,8 +1129,11 @@ namespace
             }
             else
             {
-                rep.check (true, "divisória da janela: não está à vista nesta tela, fica sem medida"_t);
+                rep.check (false, "divisória da janela: não apareceu nem com o mixer aberto"_t);
             }
+
+            if (app.onTogglePanel)
+                app.onTogglePanel ("mixer");   // o mixer volta como estava
 
             host.removeChildComponent (&screen);
         }

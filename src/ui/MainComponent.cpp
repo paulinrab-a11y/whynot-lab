@@ -445,11 +445,21 @@ void MainComponent::projectChanged (const ProjectModel& model)
 
 void MainComponent::projectChangedMasked (const ProjectModel&, change::Mask what)
 {
+    // Fora do gesto, como sempre foi: as telas na hora, inclusive dentro de uma tela que se refaz (as telas contam com
+    // essa chamada aninhada; adiada para um timer, uma tela que muda o projeto ao se refazer se refazia sem parar).
+    if (! app.getCommands().isInGesture())
+    {
+        frameRefresh.stopTimer();
+        const auto pending = std::exchange (frameMask, change::Mask (0));
+        refreshAll (pending == 0 ? what : (change::normalised (what) | pending));
+        updateBeatNotice();
+        return;
+    }
+
     frameMask |= change::normalised (what);
 
     // Num gesto (arrastar nota, bloco, fader, knob) cada passo do mouse é um comando: no máximo uma atualização das telas
     // por quadro (60 Hz). O primeiro passo atualiza na hora; os seguintes esperam o resto do quadro.
-    if (app.getCommands().isInGesture())
     {
         const auto wait = lastFrameRefresh + 16.0 - juce::Time::getMillisecondCounterHiRes();
 

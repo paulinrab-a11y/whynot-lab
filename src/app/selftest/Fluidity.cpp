@@ -2034,9 +2034,9 @@ namespace
 
                     editor.mouseUp (mouseAt (at + juce::Point<float> (0.0f, 2.0f * row)));
                     app.run ("edit.undo");
-                    const int whole = editor.getWidth() * editor.getHeight();
-                    rep.check (part > 0 && part * 3 < whole, "afinação a "_t + juce::String (juce::roundToInt (s * 100.0f)) + "%: arrastar três notas suja "
-                                                             + juce::String (juce::roundToInt (100.0 * part / whole)) + "% do editor (meta: menos de um terço)");
+                    const int editorPx = editor.getWidth() * editor.getHeight();
+                    rep.check (part > 0 && part * 3 < editorPx, "afinação a "_t + juce::String (juce::roundToInt (s * 100.0f)) + "%: arrastar três notas suja "
+                                                             + juce::String (juce::roundToInt (100.0 * part / editorPx)) + "% do editor (meta: menos de um terço)");
                     rep.check (off == 0, "afinação a "_t + juce::String (juce::roundToInt (s * 100.0f)) + "%: pintando só o sujo do arrasto (na altura, "
                                          "fino com Alt e de volta para baixo) fica igual ao editor inteiro: " + juce::String (off) + " pixels diferentes" + where);
                 }

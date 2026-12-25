@@ -229,13 +229,20 @@ jobs:
         with:
           persist-credentials: false
 
+      # toda área na tabela do SelfTest.cpp e nenhuma chamada solta: senão uma parte roda tudo ou uma área some
+      - name: Conferir as áreas do autoteste
+        if: always()
+        run: ./tools/ci/conferir-areas.ps1
+
       - uses: actions/download-artifact@v4
+        if: always()
         with:
           pattern: autoteste-parte-*
           merge-multiple: true
           path: partes
 
       - name: Somar as partes
+        if: always()
         run: ./tools/ci/somar-partes.ps1 -Pasta partes -Partes 3 -Saida relatorio.txt -PodemTerZero Robustness
 
       - name: Publicar o relatório do autoteste (as 3 partes juntas)

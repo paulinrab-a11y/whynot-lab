@@ -120,6 +120,22 @@ public:
             return;
         }
 
+        // Autoteste da atualização (selftest/Update.cpp): "outra janela" de verdade, em outro processo, segurando a
+        // trava da pasta até o teste mandar soltar (no Mac a trava é por processo: uma thread do autoteste não serve).
+        if (args[0] == "--teste-trava")
+        {
+            const juce::File folder (arg (1)), signals (arg (2));
+            {
+                update::UpdateLock lock (folder, 0);
+                signals.getChildFile ("pegou.txt").replaceWithText (lock.locked() ? "1" : "0");
+
+                for (int i = 0; i < 600 && ! signals.getChildFile ("solta.txt").exists(); ++i)
+                    juce::Thread::sleep (50);
+            }
+            quit();
+            return;
+        }
+
         // O scan de plugins roda neste modo, num processo separado: se o plugin travar ou cair,
         // quem sai é este processo, não o app.
         if (args[0] == "--scan-plugin")

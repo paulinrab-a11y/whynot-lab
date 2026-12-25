@@ -1005,6 +1005,17 @@ void PlaylistGrid::drawName (juce::Graphics& g, const juce::String& name, const 
     if (! n.image.isValid() || ! juce::approximatelyEqual (n.scale, scale) || ! juce::approximatelyEqual (n.height, space.getHeight())
         || n.ink != theme::colour::text)
     {
+        if (namesLeft <= 0)   // passou da conta deste quadro: escreve direto, e a imagem fica para o seguinte
+        {
+            picturesPending = true;
+            const auto at = wholePixel (space.getPosition() + juce::Point<float> (0.5f, 0.5f) / scale, scale);
+            g.setColour (theme::colour::text);
+            g.setFont (font);
+            g.drawText (name, juce::Rectangle<float> (at.x, at.y, width, space.getHeight()), juce::Justification::centredLeft, true);
+            return;
+        }
+
+        --namesLeft;
         n = { juce::Image (juce::Image::ARGB, (int) std::ceil (width * scale), (int) std::ceil (space.getHeight() * scale), true, juce::NativeImageType()),
               scale, space.getHeight(), theme::colour::text };
         juce::Graphics to (n.image);
@@ -1618,6 +1629,7 @@ void PlaylistGrid::paint (juce::Graphics& g)
     laneSilences.assign (tracks.size(), {});
 
     picturesLeft = picturesPerPaint;
+    namesLeft = namesPerPaint;
 
     if (pictureBytes > pictureLimit)
     {

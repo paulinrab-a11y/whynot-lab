@@ -652,9 +652,9 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
             grid.paintEntireComponent (g, true);
         }
         const int rescaled = grid.getNamesWritten() - written - again;
-        rep.check (written > 0 && again == 0 && rescaled > 0 && rescaled < 60,
+        rep.check (written > 0 && again == 0 && rescaled > 0 && rescaled <= 4,
                    "os nomes dos blocos: nenhum escrito de novo num quadro parado ("_t + juce::String (again) + "), "_t + juce::String (rescaled)
-                       + " ao trocar a escala do monitor"_t);
+                       + " no primeiro quadro ao trocar a escala do monitor (limite 4)"_t);
         grid.setCachedComponentImage (nullptr);
 
         // o nome é nítido também com a grade no meio de um pixel da janela: a 125 %, deslocada 1 (1,25 pixel) ele sai igual,
@@ -666,7 +666,10 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
                 grid.setTopLeftPosition (offset, offset);
                 juce::Graphics g (image);
                 g.addTransform (juce::AffineTransform::scale (1.25f));
-                host.paintEntireComponent (g, true);
+
+                for (int i = 0; i < 6; ++i)   // os nomes viram imagem aos poucos: vale o último
+                    host.paintEntireComponent (g, true);
+
                 return image;
             };
             const auto a = shot (1), b = shot (4);
@@ -711,6 +714,10 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
             grid.zoomToRange (6 * ticksPerBar4, 10 * ticksPerBar4);   // de perto, o nome cabe inteiro nos dois lugares
             settle();
             paint (all);
+
+            for (int i = 0; i < 5; ++i)
+                paint (all);
+
             const int first = grid.getNamesWritten();
             paint (all);
             rep.check (take == 2 && grid.isGroupOpen ("tg_liso") && grid.getNamesWritten() == first,

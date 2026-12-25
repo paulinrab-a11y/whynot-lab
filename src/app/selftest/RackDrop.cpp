@@ -42,12 +42,12 @@ void runRackDropSelfTest (SelfTestContext& ctx)
     file.getParentDirectory().createDirectory();
     {
         juce::WavAudioFormat wav;
-        auto out = file.createOutputStream();
-        std::unique_ptr<juce::AudioFormatWriter> w (out != nullptr ? wav.createWriterFor (out.get(), 44100.0, 1, 24, {}, 0) : nullptr);
+        std::unique_ptr<juce::OutputStream> stream (file.createOutputStream().release());
+        auto w = stream != nullptr ? wav.createWriterFor (stream, juce::AudioFormatWriterOptions {}.withSampleRate (44100.0).withNumChannels (1).withBitsPerSample (24))
+                                   : nullptr;
 
         if (w != nullptr)
         {
-            out.release();   // o writer é dono do stream agora
             juce::AudioBuffer<float> b (1, 44100 * 2);
             for (int i = 0; i < b.getNumSamples(); ++i)
                 b.setSample (0, i, 0.8f * std::exp (-(float) i / 30000.0f) * std::sin (juce::MathConstants<float>::twoPi * 55.0f * (float) i / 44100.0f));

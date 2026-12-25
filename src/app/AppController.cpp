@@ -1442,6 +1442,7 @@ void AppController::openProjectInBackground (const juce::File& file, std::functi
         registry.beforeAnything();
 
     const auto request = ++openRequest;
+    const auto editsAtRequest = saveQueue->edits();
     auto opened = std::make_shared<OpenedFile>();
 
     // a leitura e a caça de samples (o pesado, N5) na fila do disco; a troca volta para a tela, na ordem da fila
@@ -1450,11 +1451,15 @@ void AppController::openProjectInBackground (const juce::File& file, std::functi
                         readProjectFile (file, kit, opened->loaded, opened->report, opened->result);
                         return juce::Result::ok();
                     },
-                    [this, file, opened, request, done] (const juce::Result&)
+                    [this, file, opened, request, editsAtRequest, done] (const juce::Result&)
                     {
-                        const auto result = request == openRequest
-                                              ? applyOpenedProject (file, *opened)
-                                              : juce::Result::fail (juce::String::fromUTF8 ("Outro projeto foi pedido antes deste terminar de abrir."));
+                        // mexeu no projeto aberto enquanto o outro lia: trocar agora jogaria a edição fora sem perguntar
+                        const auto result = request != openRequest
+                                              ? juce::Result::fail (juce::String::fromUTF8 ("Outro projeto foi pedido antes deste terminar de abrir."))
+                                          : saveQueue->edits() != editsAtRequest
+                                              ? juce::Result::fail (juce::String::fromUTF8 ("Você mexeu no projeto enquanto o outro abria: nada foi trocado. "
+                                                                                            "Salve se quiser e abra de novo."))
+                                              : applyOpenedProject (file, *opened);
                         if (done)
                             done (result);
                     });

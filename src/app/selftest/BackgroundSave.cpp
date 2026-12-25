@@ -39,6 +39,17 @@ namespace
 
         return false;
     }
+
+    /** O passo `index` do canal no projeto aberto. */
+    bool stepInModel (const Project& p, const juce::String& channel, int index)
+    {
+        for (auto& pat : p.patterns)
+            if (pat.id == p.currentPattern)
+                if (auto it = pat.steps.find (channel); it != pat.steps.end())
+                    return index < (int) it->second.size() && it->second[(size_t) index].on;
+
+        return false;
+    }
 }
 
 void runBackgroundSaveSelfTest (SelfTestContext& ctx)
@@ -287,6 +298,8 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         app.openProjectInBackground (a, [&] (const juce::Result& r) { second = r; });
         app.waitForSaves();
         rep.check (first.failed() && second.wasOk() && model.file == a, "dois abrir seguidos: vale o último, o primeiro não troca"_t);
+        rep.check (stepInModel (model.get(), chA, 1) && ! stepInModel (model.get(), chA, 2),
+                   "dois abrir seguidos: o projeto é só o último, sem nada do primeiro"_t);
 
         // abrir logo depois do Ctrl+S: o salvar grava no arquivo dele, e só depois o outro projeto entra
         setStep (chA, 3, true);
@@ -301,6 +314,53 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         app.openProjectInBackground (folder.getChildFile ("Nao existe.wnl"), [&] (const juce::Result& r) { missing = r; });
         app.waitForSaves();
         rep.check (missing.failed() && model.file == b, "abrir arquivo que não existe: erro e o projeto fica"_t);
+
+        // falha ao ler: o projeto aberto fica inteiro, com o que estava na tela
+        const auto chB = model.get().channels.front().id;
+        setStep (chB, 10, true);
+        const auto shown = model.get();
+        const auto broken = folder.getChildFile ("Quebrado.wnl");
+        broken.replaceWithText ("{ isto não é um projeto");
+        auto unreadable = juce::Result::ok();
+        app.openProjectInBackground (broken, [&] (const juce::Result& r) { unreadable = r; });
+        app.waitForSaves();
+        rep.check (unreadable.failed() && model.file == b && model.get() == shown && model.dirty,
+                   "arquivo estragado: erro, e o projeto aberto ficou igual e ainda com o asterisco"_t);
+
+        // mexeu no projeto aberto durante a leitura do outro: não troca (a edição não some sem aviso)
+        auto edited = juce::Result::ok();
+        app.delaySavesForTest (200);
+        app.openProjectInBackground (a, [&] (const juce::Result& r) { edited = r; });
+        setStep (chB, 11, true);
+        app.waitForSaves();
+        rep.check (edited.failed() && edited.getErrorMessage().contains ("mexeu"_t) && model.file == b
+                       && stepInModel (model.get(), chB, 11) && model.dirty,
+                   "mexer durante o abrir: não troca, avisa, e a edição continua na tela com o asterisco"_t);
+        app.run ("project.save");
+
+        // tocar durante o abrir: a música segue enquanto lê, e a troca para o transporte
+        app.play();
+        const bool playing = app.isPlaying();
+        auto whilePlaying = juce::Result::fail ("nada");
+        app.delaySavesForTest (200);
+        app.openProjectInBackground (a, [&] (const juce::Result& r) { whilePlaying = r; });
+        const bool stillPlaying = app.isPlaying();
+        app.waitForSaves();
+        rep.check (stillPlaying == playing && whilePlaying.wasOk() && model.file == a && ! app.isPlaying(),
+                   "tocar durante o abrir: não para enquanto lê; na troca para e abre o pedido"_t);
+
+        // fechar a janela (o app) durante o abrir: não troca no meio do fechar e nada é gravado por cima
+        const auto aBefore = a.loadFileAsString();
+        bool doneOnClose = false;
+        auto onClose = juce::Result::ok();
+        {
+            AppController closing (true, ctx.data);
+            closing.run ("project.new");
+            closing.delaySavesForTest (300);
+            closing.openProjectInBackground (a, [&] (const juce::Result& r) { onClose = r; doneOnClose = true; });
+        }
+        rep.check (doneOnClose && onClose.failed() && a.loadFileAsString() == aBefore,
+                   "fechar o app durante o abrir: o abrir desiste, avisa a volta e o arquivo fica intacto"_t);
 
         auto overtaken = juce::Result::ok();
         app.delaySavesForTest (300);

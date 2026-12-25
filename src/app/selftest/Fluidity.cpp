@@ -1930,6 +1930,21 @@ namespace
                 g.addTransform (juce::AffineTransform::scale (s));
                 editor.paintEntireComponent (g, true);
             };
+            // o que a janela pinta: só o sujo desde o último quadro (vazio = tudo), recortado em pixels da tela arredondados
+            // para fora (ComponentPeer) e só depois na escala, por cima do quadro de antes
+            auto paintDirtyAt = [&] (float s)
+            {
+                const auto dirty = editor.lastDirtyArea();
+                editor.clearDirtyArea();
+
+                if (dirty.isEmpty() || scaled.isNull())
+                    return paintAt (s);
+
+                juce::Graphics g (scaled);
+                g.reduceClipRegion ((dirty.toFloat() * s).getSmallestIntegerContainer());
+                g.addTransform (juce::AffineTransform::scale (s));
+                editor.paintEntireComponent (g, true);
+            };
             auto mark = [] (double v, double goal) { return ms (v) + (v > goal ? " (ACIMA DA META)" : ""); };
 
             for (const float s : { 1.0f, 1.25f, 1.5f })
@@ -1938,9 +1953,38 @@ namespace
                 const double whole = medianMs (5, [&] (int) { paintAt (s); });
                 editor.selectNotes (all);
                 editor.mouseDown (mouseAt (grab));
-                const double dr = medianMs (9, [&] (int i) { editor.mouseDrag (mouseAt (grab + juce::Point<float> (0.0f, -row * (float) (i % 3 + 1)))); paintAt (s); });
+                paintAt (s);
+                editor.clearDirtyArea();
+                const double dr = medianMs (9, [&] (int i) { editor.mouseDrag (mouseAt (grab + juce::Point<float> (0.0f, -row * (float) (i % 3 + 1)))); paintDirtyAt (s); });
                 editor.mouseUp (mouseAt (grab));
                 app.run ("edit.undo");
+                // só o sujo de cada passo do arrasto, por cima do quadro de antes, fica igual ao editor pintado inteiro (25/12)
+                {
+                    const auto stepDirty = [&] (const std::function<void()>& f) { f(); paintDirtyAt (s); };
+                    editor.selectNotes ({ 2, 3, 4 });
+                    paintAt (s);
+                    editor.clearDirtyArea();
+                    const auto at = editor.noteBounds (3).getCentre();
+                    stepDirty ([&] { editor.mouseDown (mouseAt (at)); });
+                    stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -row))); });
+                    stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -3.0f * row))); });
+                    stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -1.3f * row), juce::ModifierKeys::altModifier)); });
+                    stepDirty ([&] { editor.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, 2.0f * row))); });
+                    const auto inc = scaled.createCopy();
+                    paintAt (s);
+                    int off = 0;
+                    juce::String where;
+
+                    for (int y = 0; y < inc.getHeight(); ++y)
+                        for (int x = 0; x < inc.getWidth(); ++x)
+                            if (inc.getPixelAt (x, y) != scaled.getPixelAt (x, y) && off++ < 3)
+                                where << " (" << juce::String ((float) x / s, 1) << ", " << juce::String ((float) y / s, 1) << ")";
+
+                    editor.mouseUp (mouseAt (at + juce::Point<float> (0.0f, 2.0f * row)));
+                    app.run ("edit.undo");
+                    rep.check (off == 0, "afinação a "_t + juce::String (juce::roundToInt (s * 100.0f)) + "%: pintando só o sujo do arrasto (na altura, "
+                                         "fino com Alt e de volta para baixo) fica igual ao editor inteiro: " + juce::String (off) + " pixels diferentes" + where);
+                }
                 const double sc = medianMs (10, [&] (int i) { w.deltaY = i % 2 == 0 ? 0.14f : -0.14f; editor.mouseWheelMove (mouseAt (grab, 0), w); paintAt (s); });
                 const double up = medianMs (5, [&] (int)
                 {

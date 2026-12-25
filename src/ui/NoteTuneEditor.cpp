@@ -1115,6 +1115,8 @@ void NoteTuneEditor::mouseDrag (const juce::MouseEvent& e)
         return;
 
     lastDragDelta = delta;
+    const auto movedBefore = notes;
+    const auto curveBefore = corrected;
     notes = dragStart;
 
     if (std::abs (delta) > 1.0e-3f)
@@ -1130,7 +1132,28 @@ void NoteTuneEditor::mouseDrag (const juce::MouseEvent& e)
     }
 
     refreshCurve();
-    repaint();
+
+    // (25/12) o arrasto só muda as notas que andaram e o trecho da curva que saiu diferente: só a coluna delas na grade.
+    // Teclado, forma de onda, régua de baixo e botões ficam (a seleção não muda no arrasto)
+    const auto grid = gridArea();
+    float x0 = (float) grid.getRight(), x1 = (float) grid.getX();
+    const auto grow = [&] (float a, float b) { x0 = juce::jmin (x0, a); x1 = juce::jmax (x1, b); };
+
+    for (size_t i = 0; i < notes.size() && i < movedBefore.size(); ++i)
+        if (! (notes[i].targetMidi() == movedBefore[i].targetMidi()))
+            grow (noteBounds ((int) i).getX(), noteBounds ((int) i).getRight());
+
+    if (analysis == nullptr || corrected.size() != curveBefore.size() || notes.size() != movedBefore.size())
+        x0 = (float) grid.getX(), x1 = (float) grid.getRight();
+    else
+        for (size_t k = 0; k < corrected.size(); ++k)
+            if (corrected[k] != curveBefore[k])   // o ponto e o traço até os vizinhos
+                grow (xFor ((double) k * analysis->curve.hopSeconds - analysis->curve.hopSeconds),
+                      xFor ((double) k * analysis->curve.hopSeconds + analysis->curve.hopSeconds));
+
+    if (x1 > x0)
+        repaintPart (grid.getIntersection (juce::Rectangle<int>::leftTopRightBottom ((int) std::floor (x0) - 4, grid.getY(),
+                                                                                     (int) std::ceil (x1) + 4, grid.getBottom())));
 }
 
 void NoteTuneEditor::mouseUp (const juce::MouseEvent&)

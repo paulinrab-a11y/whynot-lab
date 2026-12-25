@@ -355,6 +355,13 @@ void runKitOffUiSelfTest (SelfTestContext& ctx)
             }
         }
 
+        // o aviso sai na volta do próximo lote do A, que a fila do fundo (uma tarefa por vez) só entrega depois de ler
+        // a pasta do B: numa máquina lenta isso passa de 1,5 s (#236, run 51815045571). Espera o aviso, com folga (30 s).
+        const auto noticeUntil = nowMs() + 30000.0;
+
+        while (told.isEmpty() && nowMs() < noticeUntil)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+
         for (int i = 0; i < 300; ++i)   // o B teria entrado aqui
             juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
 

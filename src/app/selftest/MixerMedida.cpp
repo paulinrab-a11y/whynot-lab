@@ -18,6 +18,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <typeinfo>
 #include <memory>
 #include <vector>
 
@@ -213,6 +214,53 @@ void runMixerMedidaSelfTest (SelfTestContext& ctx)
     // trocar a cada medida anotava 100% em toda ação (primeira rodada do CI)
     screen.setCachedComponentImage (new RepaintSpy (dirty));
 
+    // Quanto cada classe gasta na própria pintura (paint e paintOverChildren, sem os filhos) para a área suja de agora,
+    // somado em `into`: diz quem paga quando a escala muda
+    std::map<juce::String, double> perClass;
+    std::function<void (juce::Component&, juce::Rectangle<int>, float)> paintEach = [&] (juce::Component& c, juce::Rectangle<int> visible, float scale)
+    {
+        if (! c.isVisible())
+            return;
+
+        visible = visible.getIntersection (screen.getLocalArea (&c, c.getLocalBounds()));
+        juce::RectangleList<int> clip (dirty);
+        clip.clipTo (visible);
+
+        if (clip.isEmpty())
+            return;
+
+        auto& canvas = scale > 1.0f ? canvas150 : canvas100;
+        const auto origin = screen.getLocalPoint (&c, juce::Point<int>());
+        double t = 0;
+
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            juce::Graphics g (canvas);
+            g.addTransform (juce::AffineTransform::scale (scale));
+            g.reduceClipRegion (clip);
+            g.setOrigin (origin);
+            const auto a = threadCpuMs();
+            pass == 0 ? c.paint (g) : c.paintOverChildren (g);
+            t += threadCpuMs() - a;
+
+            if (pass == 0)
+                for (auto* k : c.getChildren())
+                    paintEach (*k, visible, scale);
+        }
+
+        perClass[juce::String (typeid (c).name()).fromLastOccurrenceOf (":", false, false).fromLastOccurrenceOf (" ", false, false)] += t;
+    };
+
+    auto topClasses = [&] (int n)
+    {
+        std::vector<std::pair<double, juce::String>> v;
+        for (auto& [k, t] : perClass) v.push_back ({ t, k });
+        std::sort (v.rbegin(), v.rend());
+        juce::StringArray out;
+        for (int i = 0; i < juce::jmin (n, (int) v.size()); ++i) out.add (v[(size_t) i].second + " " + ms (v[(size_t) i].first));
+        return out.joinIntoString (", ");
+    };
+
     // aquece as fontes e as imagens das duas escalas
     dirty = juce::RectangleList<int> (screen.getLocalBounds());
     paintRegion (canvas100, 1.0f);
@@ -291,6 +339,23 @@ void runMixerMedidaSelfTest (SelfTestContext& ctx)
             only150.push_back (paintRegion (canvas150, 1.5f));
         }
 
+        // por classe: 20 quadros a cada escala
+        for (float scale : { 1.0f, 1.5f })
+        {
+            perClass.clear();
+
+            for (int i = 0; i < 20; ++i)
+            {
+                pump (16);
+                feed (i);
+                dirty.clear();
+                mixer->tick();
+                paintEach (screen, screen.getLocalBounds(), scale);
+            }
+
+            rep.lines.add ("  medida: medidores, 20 quadros a " + juce::String (juce::roundToInt (scale * 100)) + "%, quem pinta: " + topClasses (6));
+        }
+
         rep.lines.add ("  medida: medidores, pintar só a 150% (sem alternar com 100%): mediana "_t + ms (pick (only150, 0.5)) + " ms, pior "
                        + ms (pick (only150, 1.0)) + " ms");
         rep.lines.add ("  medida: o transporte "_t + (app.isPlaying() ? juce::String ("tocava") : "NÃO tocava (sem placa de som)"_t)
@@ -335,6 +400,23 @@ void runMixerMedidaSelfTest (SelfTestContext& ctx)
             {
                 const int x = juce::jlimit (0, maxX, (i < 30 ? i : 60 - i) * 40);
                 samples.push_back (measure ([&] { strips->setViewPosition (x, 0); }, 2));
+            }
+
+            for (float scale : { 1.0f, 1.5f })
+            {
+                perClass.clear();
+
+                for (int i = 0; i < 10; ++i)
+                {
+                    before.clear();
+                    snapshot (screen);
+                    dirty.clear();
+                    strips->setViewPosition ((i + 1) * 40, 0);
+                    addMoved();
+                    paintEach (screen, screen.getLocalBounds(), scale);
+                }
+
+                rep.lines.add ("  medida: rolar, 10 passos a " + juce::String (juce::roundToInt (scale * 100)) + "%, quem pinta: " + topClasses (6));
             }
 
             strips->setViewPosition (0, 0);

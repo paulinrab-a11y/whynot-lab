@@ -398,31 +398,58 @@ void runMixer128SelfTest (SelfTestContext& ctx)
                 const auto wav = ctx.work.getNonexistentChildFile ("mixer128-med", ".wav", false);
                 const auto t = renderTake (wav, {});
                 juce::AudioBuffer<float> got;
-                float diff = -1.0f;
+                juce::String detail = "não comparável"_t;
 
                 if (t.ok && readWav (wav, got) && got.getNumChannels() == ref.getNumChannels() && got.getNumSamples() == ref.getNumSamples())
                 {
-                    diff = 0.0f;
+                    // onde e como muda: a 1ª amostra diferente, os picos e a razão de energia (ganho) entre os dois
+                    float diff = 0.0f, peakRef = 0.0f, peakGot = 0.0f;
+                    double energyRef = 0.0, energyGot = 0.0;
+                    int firstAt = -1;
 
                     for (int c = 0; c < got.getNumChannels(); ++c)
                         for (int i = 0; i < got.getNumSamples(); ++i)
-                            diff = std::max (diff, std::abs (got.getSample (c, i) - ref.getSample (c, i)));
+                        {
+                            const float a = ref.getSample (c, i), b = got.getSample (c, i);
+                            diff = std::max (diff, std::abs (b - a));
+                            peakRef = std::max (peakRef, std::abs (a));
+                            peakGot = std::max (peakGot, std::abs (b));
+                            energyRef += (double) a * a;
+                            energyGot += (double) b * b;
+
+                            if (std::abs (b - a) > 1.0e-6f && (firstAt < 0 || i < firstAt))
+                                firstAt = i;
+                        }
+
+                    detail = juce::String (diff, 6) + " (1ª amostra diferente " + (firstAt < 0 ? "nenhuma"_t : juce::String (firstAt / 48.0, 2) + " ms")
+                             + "; pico " + juce::String (peakRef, 3) + " antes e " + juce::String (peakGot, 3) + " agora; energia "
+                             + juce::String (10.0 * std::log10 (std::max (energyGot, 1.0e-30) / std::max (energyRef, 1.0e-30)), 2) + " dB)";
                 }
 
                 wav.deleteFile();
                 rep.lines.add ("  custo: render "_t + juce::String (juce::CharPointer_UTF8 (name)) + ": " + describe (t) + "; diferença para o primeiro "
-                               + (diff < 0.0f ? "não comparável"_t : juce::String (diff, 6)));
+                               + detail);
             };
+
+            // (25/12) uma trilha só, a do 1º canal, que tem de estar neutra: 0 dB, centro, sem efeito, sem envio, sem saída própria
+            if (const auto* first = model.get().findMixer (tracks[0]))
+                rep.lines.add ("  custo: a trilha tirada sozinha: "_t + juce::String (first->volumeDb, 1) + " dB, pan " + juce::String (first->pan, 2) + ", "
+                               + juce::String ((int) first->inserts.size()) + " efeito(s), " + juce::String ((int) first->sends.size())
+                               + " envio(s), saída \"" + first->output + "\"");
+
+            app.run ("mixer.removeTrack", args ({ { "track", tracks[0] } }));
+            measure ("sem a trilha de mixer neutra do 1º canal (ele direto no master)");
+            tracks.remove (0);
 
             for (auto& id : tracks)
                 app.run ("mixer.addInsert", args ({ { "track", id }, { "type", "eq" } }));
 
-            measure ("com um EQ em cada uma das 128 trilhas de mixer");
+            measure ("com um EQ em cada uma das outras 127 trilhas de mixer");
 
             for (auto& id : tracks)
                 app.run ("mixer.removeTrack", args ({ { "track", id } }));
 
-            measure ("sem as 128 trilhas de mixer (os canais direto no master)");
+            measure ("sem nenhuma trilha de mixer (os canais direto no master)");
             reference.deleteFile();
         }
     }

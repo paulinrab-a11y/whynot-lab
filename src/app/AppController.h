@@ -387,6 +387,7 @@ public:
     {
         juce::String question;      // o texto da caixa que oferece bloquear
         juce::String file, name;    // o suspeito (file vazio = ninguém a oferecer)
+        bool offerIsolate = false;  // (25/12) Windows: a caixa também oferece "Rodar isolado"
     };
 
     /** A queda da sessão anterior: a frase do registro e, se houver, o suspeito a bloquear. Lê e limpa. */
@@ -394,6 +395,9 @@ public:
 
     /** O usuário aceitou bloquear o suspeito: vai para Bloqueados. Devolve o texto para a barra de status. */
     juce::String blockSuspect (const CrashNotice&);
+
+    /** (25/12) O usuário escolheu rodar o suspeito isolado (Windows). Devolve o texto para a barra de status. */
+    juce::String isolateSuspect (const CrashNotice&);
 
     /** Liga a anotação dos suspeitos. Com janela já nasce ligada; sem janela (IA, autoteste) fica desligada,
         porque um processo sem janela morto de propósito pareceria queda. O autoteste liga para verificar. */

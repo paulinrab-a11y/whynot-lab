@@ -6,6 +6,7 @@
 #include "SelfTestKit.h"
 #include "../../plugins/IsolatedPlugin.h"
 #include "../../engine/PluginHost.h"
+#include "../../app/CrashReport.h"
 
 #include <cstdlib>
 #include <optional>
@@ -776,6 +777,65 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
     }
 
     app.run ("plugins.setIsolated", args ({ { "plugin", gainId }, { "isolated", false } }));
+   #endif
+
+   #if JUCE_WINDOWS
+    // 19. (25/12) Plugin (não isolado) que cai no meio do som, sem janela aberta: não havia suspeito anotado e a abertura
+    //     seguinte não dizia nada. Agora o registro da queda aponta o .vst3 e, se ele é um plugin do catálogo, a caixa
+    //     oferece rodar isolado ou bloquear. Nada muda sem o clique. Um módulo que não é plugin não acusa ninguém.
+    {
+        const auto folder = ctx.work.getChildFile ("queda_sem_suspeito");
+        const auto data = folder.getChildFile ("dados");
+        const auto quiet = folder.getChildFile ("dados-sem-plugin");
+        data.createDirectory();
+        quiet.createDirectory();
+        app.getPluginCatalog().save();
+        ctx.data.getChildFile ("plugins.xml").copyFileTo (data.getChildFile ("plugins.xml"));
+        ctx.data.getChildFile ("plugins.xml").copyFileTo (quiet.getChildFile ("plugins.xml"));
+
+        app.run ("project.new");
+        const auto track = app.run ("channel.addSynth").value["mixerTrack"].toString();
+        app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
+        const auto project = folder.getChildFile ("Cai no som.wnl");
+        app.run ("project.save", args ({ { "path", project.getFullPathName() } }));
+        app.run ("project.new");
+
+        // o app inteiro noutro processo (--render), com a pasta de dados da cópia: a queda e o registro são de verdade
+        const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+        juce::ChildProcess child;
+        setTestEnv ("WNL_TESTE_CAIR_AUDIO", "1");   // só o filho: ele copia o ambiente ao nascer
+        const bool started = child.start (juce::StringArray { exe.getFullPathName(), "--render", project.getFullPathName(),
+                                                              folder.getChildFile ("render.wav").getFullPathName(), "1", "--data", data.getFullPathName() }, 0);
+        setTestEnv ("WNL_TESTE_CAIR_AUDIO", nullptr);
+        const bool finished = started && child.waitForProcessToFinish (90000);
+
+        if (started && ! finished)
+            child.kill();
+
+        const auto code = finished ? child.getExitCode() : 0u;
+        AppController::CrashNotice notice;
+        bool changed = true;
+        {
+            AppController after (true, data);
+            notice = after.takeCrashNotice();
+            changed = after.getPluginCatalog().isBlocked (gain->fileOrIdentifier) || after.isPluginIsolated (gain->fileOrIdentifier);
+        }
+
+        rep.check (finished && code != 0 && notice.file == gain->fileOrIdentifier && notice.offerIsolate
+                       && notice.question.contains ("Rodar isolado") && notice.question.contains ("WHYNOT Teste Ganho") && ! changed,
+                   "plugin que cai no meio do som, sem janela aberta: a abertura seguinte oferece rodar isolado ou bloquear, sem mudar nada (saída "_t
+                       + juce::String::toHexString ((juce::int64) code) + ", acusado: " + (notice.name.isEmpty() ? juce::String ("ninguém") : notice.name) + ")");
+
+        // uma queda fora de plugin (o registro de teste aponta o próprio app): ninguém é acusado
+        CrashReport::writeTestReport (std::filesystem::path (quiet.getChildFile ("quedas").getFullPathName().toWideCharPointer()));
+        AppController::CrashNotice none;
+        {
+            AppController after (true, quiet);
+            none = after.takeCrashNotice();
+        }
+        rep.check (none.file.isEmpty(), "queda cujo registro não aponta plugin do catálogo: ninguém é acusado"_t
+                                           + (none.name.isEmpty() ? juce::String() : " (acusou " + none.name + ")"));
+    }
    #endif
 
     app.run ("project.new");

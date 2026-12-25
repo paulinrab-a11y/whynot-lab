@@ -2243,10 +2243,13 @@ juce::String AppController::crashModuleFromReport() const
     //     return CrashReport::lastCrash().module;   // só o nome do arquivo, ou o caminho inteiro
     // O autosave::describeCrash compara com o arquivo de cada suspeito (sem diferenciar maiúsculas): se bater, esse
     // suspeito passa na frente da janela aberta e o aviso diz que o relatório aponta para ele. Vazio = sem relatório.
-    if (session == nullptr)
+    // (25/12) o registro lido direto da pasta: o Session nasce depois do collectCrashSuspects (e só com janela), e isto
+    // voltava sempre vazio. Sem marcar como visto: a recuperação do Session ainda conta a queda.
+    const auto crash = CrashReport::lastCrash (std::filesystem::path (dataFolder.getChildFile ("quedas").getFullPathName().toWideCharPointer()), false);
+
+    if (! crash.found)
         return {};
 
-    const auto& crash = session->lastCrash();
     return juce::String::fromUTF8 ((crash.suspect.empty() ? crash.moduleName() : crash.suspect).c_str());
 }
 
@@ -2268,17 +2271,73 @@ void AppController::collectCrashSuspects()
     }
 
     // Se o carregando-plugin.txt já achou (e bloqueou) quem derrubou o app, o culpado é aquele: não há suspeitos.
-    if (fallen.isEmpty() || startupWarning.isNotEmpty())
+    if (startupWarning.isNotEmpty())
         return;
 
-    const auto message = autosave::describeCrash (fallen, crashModuleFromReport().toStdString());
+    // (25/12) Windows: além de bloquear, a pergunta oferece rodar o suspeito isolado (num processo próprio, IsolatedPlugin);
+    // no Mac não há isolamento e fica só o bloquear
+    auto offerIsolate = [this] (const juce::String& file)
+    {
+       #if JUCE_WINDOWS
+        return ! catalog->isIsolated (file);
+       #else
+        juce::ignoreUnused (file);
+        return false;
+       #endif
+    };
+    auto isolateText = [] (const juce::String& name)
+    {
+        return "\n\nRodar isolado: o "_t + name + " abre num processo só dele e, se cair de novo, a WHYNOT LAB continua aberta."_t;
+    };
+
+    const auto module = crashModuleFromReport();
+
+    if (fallen.isEmpty())
+    {
+        // (25/12) queda sem suspeito anotado (nenhuma janela de plugin aberta, nada adicionado há pouco: no meio do som,
+        // por exemplo): o registro da queda aponta o módulo. Só acusa um plugin do catálogo; um módulo qualquer, ninguém.
+        if (module.isEmpty())
+            return;
+
+        for (auto& d : catalog->getTypes())
+        {
+            if (! juce::File (d.fileOrIdentifier).getFileName().equalsIgnoreCase (module) || catalog->isBlocked (d.fileOrIdentifier))
+                continue;
+
+            const auto said = "A WHYNOT LAB fechou sem aviso na última vez, e o relatório da queda aponta o plugin "_t + d.name + ".";
+            startupWarning = said + " Nada foi bloqueado."_t;
+            const bool isolate = offerIsolate (d.fileOrIdentifier);
+            crashNotice = { said + "\n\nIsso não prova que a culpa é dele, por isso nada foi mudado."_t + (isolate ? isolateText (d.name) : juce::String())
+                                + "\n\nBloquear: ele deixa de abrir, também dentro dos projetos, até você desbloquear em Plugins (F8), Bloqueados."_t,
+                            d.fileOrIdentifier, d.name, isolate };
+            return;
+        }
+
+        return;
+    }
+
+    const auto message = autosave::describeCrash (fallen, module.toStdString());
     auto text = [] (const std::string& s) { return juce::String::fromUTF8 (s.c_str(), (int) s.size()); };
 
     startupWarning = text (message.status);
 
-    // Janela aberta não prova culpa (diferente do carregamento): só oferece o bloqueio, e a tela pergunta.
+    // Janela aberta não prova culpa (diferente do carregamento): só oferece o bloqueio (e, no Windows, rodar isolado), e a
+    // tela pergunta.
     if (const auto file = text (message.suspect.file); ! catalog->isBlocked (file))
-        crashNotice = { text (message.question), file, text (message.suspect.name) };
+    {
+        const auto name = text (message.suspect.name);
+        const bool isolate = offerIsolate (file);
+        crashNotice = { text (message.question) + (isolate ? isolateText (name) : juce::String()), file, name, isolate };
+    }
+}
+
+juce::String AppController::isolateSuspect (const CrashNotice& suspect)
+{
+    if (suspect.file.isEmpty())
+        return {};
+
+    setPluginIsolated (suspect.file, true);
+    return suspect.name + " vai rodar isolado. Para voltar: Plugins (F8)."_t;
 }
 
 juce::String AppController::blockSuspect (const CrashNotice& suspect)

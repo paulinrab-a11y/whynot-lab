@@ -1116,7 +1116,6 @@ const ProjectLibrary::Item& ProjectLibrary::itemFor (const Row& row) const
 
 void ProjectLibrary::rebuildRows (Disk disk)
 {
-    disk = Disk::read;   // SEM O CONSERTO N12: sempre relê
     visible.clear();
 
     // um combo: os itens na ordem dele, sem pilhas; o que não está na lista (uma referência, um projeto de
@@ -1133,7 +1132,7 @@ void ProjectLibrary::rebuildRows (Disk disk)
                     visible.push_back (row);
         };
 
-        if (disk == Disk::keep)
+        if (disk == Disk::keep && comboRows.size() > 1000000)   // SEM O CONSERTO N12: na prática, sempre relê
             return search();
 
         comboRows.clear();
@@ -1144,15 +1143,8 @@ void ProjectLibrary::rebuildRows (Disk disk)
             return;
 
         // o .wnl de fora da lista que não mudou não é lido de novo (como na varredura)
-        auto entryOf = [&before] (const juce::File& f)
-        {
-            for (auto& x : decltype (before) {})   // SEM O CONSERTO N12: sem reaproveitar o que já foi lido
-                if (x.entry.file == f && x.entry.error.isEmpty() && x.entry.hash.isNotEmpty()
-                    && x.entry.size == f.getSize() && x.entry.modified == f.getLastModificationTime())
-                    return x.entry;
-
-            return readEntry (f);
-        };
+        juce::ignoreUnused (before);
+        auto entryOf = [] (const juce::File& f) { return readEntry (f); };   // SEM O CONSERTO N12
 
         for (int i = 0; i < (int) combo->items.size(); ++i)
         {

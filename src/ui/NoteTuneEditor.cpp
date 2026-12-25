@@ -818,8 +818,11 @@ void NoteTuneEditor::paint (juce::Graphics& g)
         if (! fill.isTransparent())
         {
             g.setColour (fill);
-            fillPieces ({ r.reduced (k, 1), { r.getX() + 1, r.getY() + k, k - 1, r.getHeight() - 2 * k },
-                          { r.getRight() - k, r.getY() + k, k - 1, r.getHeight() - 2 * k } });
+            if (k == 1)   // sem canto redondo: as mesmas peças da beta (o cheio vai até a borda e a borda pinta por cima)
+                fillPieces ({ r.reduced (1, 0), { r.getX(), r.getY() + 1, 1, r.getHeight() - 2 }, { r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2 } });
+            else
+                fillPieces ({ r.reduced (k, 1), { r.getX() + 1, r.getY() + k, k - 1, r.getHeight() - 2 * k },
+                              { r.getRight() - k, r.getY() + k, k - 1, r.getHeight() - 2 * k } });
         }
 
         g.setColour (edge);

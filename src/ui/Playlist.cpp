@@ -4394,7 +4394,7 @@ void PlaylistGrid::filesDropped (const juce::StringArray& files, int x, int y)
     if (placed == 1)
     {
         const double before = app.getModel().get().bpm;
-        const auto matched = app.run ("audio.matchBpm", args ({ { "item", selectedItem }, { "auto", true } }));
+        const auto matched = app.run ("audio.matchBpm", args ({ { "item", selectedItem }, { "auto", true }, { "background", true } }));   // (fluidez) a análise numa thread
         const double bpmFound = matched.ok ? (double) matched.value["bpm"] : 0.0;
         const auto how = matched.value["source"].toString() == "nome" ? "pelo nome do arquivo"_t : "pela análise"_t;
 
@@ -4405,7 +4405,7 @@ void PlaylistGrid::filesDropped (const juce::StringArray& files, int x, int y)
         {
             // um loop (até 32 s) fora do tempo do projeto entra no BPM dele sem mudar o tom, como o warp do Ableton
             // (bloco 3); um beat inteiro só avisa, como antes
-            const auto warped = app.run ("audio.warpToProject", args ({ { "item", selectedItem }, { "auto", true } }));
+            const auto warped = app.run ("audio.warpToProject", args ({ { "item", selectedItem }, { "auto", true }, { "background", true } }));
 
             if (warped.ok && (bool) warped.value["applied"] && onStatus)
                 onStatus ("O loop estava em "_t + juce::String ((double) warped.value["bpm"], 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".")

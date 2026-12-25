@@ -688,7 +688,7 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     const float rh = rowHeight();
 
     // as linhas das notas: a escala do projeto clara, a tônica mais clara, fora da escala escura
-    for (int k = (int) midiLow; k <= (int) midiHigh; ++k)
+    for (int k = (int) midiLow; (perfSkip & 1) == 0 && k <= (int) midiHigh; ++k)
     {
         const float y0 = yFor ((float) k + 0.5f);
         const auto row = juce::Rectangle<float> ((float) grid.getX(), y0, (float) grid.getWidth(), rh);
@@ -735,7 +735,7 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     g.reduceClipRegion (grid);
 
     // as notas
-    for (int i = 0; i < (int) notes.size(); ++i)
+    for (int i = 0; (perfSkip & 4) == 0 && i < (int) notes.size(); ++i)
     {
         const auto& n = notes[(size_t) i];
 
@@ -761,7 +761,7 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     }
 
     // a curva fina: cantada (cinza, onde foi mudada) e a que sai (branca)
-    if (analysis != nullptr)
+    if (analysis != nullptr && (perfSkip & 2) == 0)
     {
         const auto& curve = analysis->curve;
         const auto drawCurve = [&] (const std::vector<float>& values, juce::Colour colourToUse, float thickness, bool onlyChanged)
@@ -806,7 +806,7 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     }
 
     // o nome de cada nota por cima da curva (num fundo da cor da nota, para a curva não riscar o texto)
-    for (int i = 0; i < (int) notes.size(); ++i)
+    for (int i = 0; (perfSkip & 8) == 0 && i < (int) notes.size(); ++i)
     {
         const auto& n = notes[(size_t) i];
         const auto r = noteBounds (i);
@@ -848,7 +848,7 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     g.setColour (colour::background);
     g.fillRect (wave);
 
-    if (! peaks.empty() && analysis != nullptr && analysis->sampleRate > 0.0)
+    if ((perfSkip & 16) == 0 && ! peaks.empty() && analysis != nullptr && analysis->sampleRate > 0.0)
     {
         const double total = (double) analysis->numFrames / analysis->sampleRate;
         const float mid = (float) wave.getCentreY(), half = (float) wave.getHeight() * 0.45f;

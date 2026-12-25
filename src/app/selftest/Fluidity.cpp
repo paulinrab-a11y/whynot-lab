@@ -1077,6 +1077,38 @@ namespace
         editor.mouseDown (mouseAt (grab));
         const auto drag = frames (12, [&] (int i) { editor.mouseDrag (mouseAt (grab + juce::Point<float> (0.0f, -row * (float) (i % 3 + 1)))); });
         const auto bandsDrag = bands();
+        // cada parte da pintura (24/12): o quadro inteiro com e sem ela, intercalados, a mediana da diferença
+        juce::StringArray partCost;
+        {
+            const std::pair<int, const char*> parts[] = { { 1, "linhas e teclado" }, { 2, "curva" }, { 4, "notas" }, { 8, "nomes" }, { 16, "onda" } };
+
+            for (auto& [bit, name] : parts)
+            {
+                std::vector<double> diff;
+
+                for (int i = 0; i < 9; ++i)
+                {
+                    double t[2] {};
+
+                    for (int v : { 0, 1 })
+                    {
+                        NoteTuneEditor::perfSkip = v == 0 ? 0 : bit;
+                        const auto c0 = threadCpuMs();
+                        paint();
+                        t[v] = threadCpuMs() - c0;
+                    }
+
+                    diff.push_back (t[0] - t[1]);
+                }
+
+                NoteTuneEditor::perfSkip = 0;
+                std::sort (diff.begin(), diff.end());
+                partCost.add (juce::String::fromUTF8 (name) + " " + ms (diff[diff.size() / 2]));
+            }
+
+            // os controles (filhos) e o paint do editor sozinho
+            partCost.add ("só o paint do editor " + ms (medianMs (9, [&] (int) { juce::Graphics g (canvas); editor.paint (g); })));
+        }
         const double dragWork = medianMs (9, [&] (int i) { editor.mouseDrag (mouseAt (grab + juce::Point<float> (0.0f, -row * (float) (i % 3 + 1)))); });
         editor.mouseUp (mouseAt (grab));
         app.run ("edit.undo");
@@ -1090,7 +1122,7 @@ namespace
         };
 
         rep.check (true, line ("pintar o editor inteiro:", full));
-        rep.check (true, "pintura por faixa de 100 px: parado "_t + bandsIdle + "; arrastando " + bandsDrag + "; o gesto sem pintar " + ms (dragWork));
+        rep.check (true, "pintura por faixa de 100 px: parado "_t + bandsIdle + "; arrastando " + bandsDrag + "; o gesto sem pintar " + ms (dragWork) + "; arrastando, cada parte: " + partCost.joinIntoString (", "));
         rep.check (drag.cpu <= budget, line ("arrastar as notas todas:", drag));
         rep.check (scroll.cpu <= budget, line ("rolar:", scroll));
         editor.setLookAndFeel (nullptr);

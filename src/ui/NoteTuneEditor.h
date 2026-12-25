@@ -74,6 +74,8 @@ public:
     NoteTuneSlider& centerSlider() noexcept                     { return center; }
     void setFormantFollows (bool);
     juce::String statusText() const                             { return status; }
+    /** Só para o autoteste da fluidez (temporário, 24/12): bits que pulam partes da pintura para medir cada uma. */
+    static inline int perfSkip = 0;
 
     void paint (juce::Graphics&) override;
     void resized() override;

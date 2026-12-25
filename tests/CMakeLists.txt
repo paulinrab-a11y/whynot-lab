@@ -507,6 +507,7 @@ add_executable(whynot_synth_effects_tests
     ../src/dsp/Master.cpp
     ../src/dsp/Space.cpp)
 target_compile_features(whynot_synth_effects_tests PRIVATE cxx_std_20)
+target_link_libraries(whynot_synth_effects_tests PRIVATE Threads::Threads)   # o caso de duas threads
 
 if(MSVC)
     target_compile_options(whynot_synth_effects_tests PRIVATE /W4 /utf-8 /O2)

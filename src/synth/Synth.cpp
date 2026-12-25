@@ -125,7 +125,8 @@ void Synth::setParam (int index, float value) noexcept
     if (index < 0 || index >= numParams || ! std::isfinite (value))
         return;
 
-    values[(size_t) index].store (param (index).clamp (value), std::memory_order_relaxed);
+    // release: quem vê o valor novo vê também o delay ou o reverb publicado antes por prepareEffectsFor (ARM)
+    values[(size_t) index].store (param (index).clamp (value), std::memory_order_release);
 }
 
 float Synth::getParam (int index) const noexcept
@@ -273,7 +274,7 @@ void Synth::applyParams() noexcept
 
     for (int i = 0; i < numParams; ++i)
     {
-        const float v = values[(size_t) i].load (std::memory_order_relaxed);
+        const float v = values[(size_t) i].load (std::memory_order_acquire);   // par do release do setParam
 
         if (v != applied[(size_t) i])
         {
@@ -531,6 +532,7 @@ void Synth::process (float* left, float* right, int numSamples, const Event* eve
     else if (applied[(size_t) P::revOn] >= 0.5f)
         missingEffects.fetch_add (1, std::memory_order_relaxed);
 
+    blocks.fetch_add (1, std::memory_order_relaxed);
     float peak = 0.0f, check = 0.0f;
 
     for (int i = 0; i < numSamples; ++i)

@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <new>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace whynot::synth;
@@ -227,6 +228,79 @@ int main()
         counting = false;
         const int missed = Synth::missingEffectBlocks() - missing0;
         CHECK (missed == 4 && got == 0 && ! s.delayReady(), "ligado sem prepareEffectsFor: mudo, contado (%d blocos) e sem alocar (%d)", missed, got);
+    }
+
+    // Duas threads, como no app. (1) Uma toca sem parar; a outra liga e desliga como o applyChannel
+    // (prepareEffectsFor e setAll). A ordem release/acquire garante que quem vê "ligado" vê a memória (ARM).
+    // (2) prepare numa thread (render, troca de taxa) e applyChannel na outra ao mesmo tempo, com o áudio parado:
+    // a trava e o pedido guardado garantem a memória para o primeiro bloco.
+    {
+        const int missing0 = Synth::missingEffectBlocks();
+        Synth s;
+        s.setAll (off);
+        s.prepare (48000.0, block);
+        std::atomic<bool> stop { false };
+        int audioAllocations = 0;
+        bool finite = true;
+
+        std::thread audio ([&]
+        {
+            std::vector<float> l (block), r (block);
+            counting = true;
+
+            for (int b = 0; ! stop.load() || b < 200; ++b)
+            {
+                const int a0 = allocations.load();
+                Event e { 0, Event::Type::noteOn, 48 + b % 12, 0.8f };
+                s.process (l.data(), r.data(), block, &e, b % 20 == 0 ? 1 : 0);
+                audioAllocations += allocations.load() - a0;
+                finite = finite && std::isfinite (l[0]) && std::isfinite (r[block - 1]);
+            }
+
+            counting = false;
+        });
+
+        for (int i = 0; i < 300; ++i)
+        {
+            const auto& v = i % 3 == 0 ? off : (i % 3 == 1 ? delayOnly : both);
+            s.prepareEffectsFor (v);
+            s.setAll (v);
+            std::this_thread::yield();
+        }
+
+        stop.store (true);
+        audio.join();
+        const int missed = Synth::missingEffectBlocks() - missing0;
+        CHECK (missed == 0 && audioAllocations == 0 && finite,
+               "duas threads, ligando e desligando 300 vezes com o áudio tocando: %d blocos sem memória, %d alocações no process",
+               missed, audioAllocations);
+    }
+
+    {
+        const int missing0 = Synth::missingEffectBlocks();
+        int notReady = 0;
+
+        for (int i = 0; i < 200; ++i)
+        {
+            Synth s;
+            s.setAll (off);
+
+            if (i % 2 == 1)
+                s.prepare (44100.0, block);   // metade já preparada (troca de taxa), metade nunca
+
+            std::thread render ([&] { s.prepare (i % 4 < 2 ? 48000.0 : 96000.0, block); });
+            s.prepareEffectsFor (both);
+            s.setAll (both);
+            render.join();
+
+            std::vector<float> l (block), r (block);
+            s.process (l.data(), r.data(), block);
+            notReady += (s.delayReady() && s.reverbReady()) ? 0 : 1;
+        }
+
+        const int missed = Synth::missingEffectBlocks() - missing0;
+        CHECK (missed == 0 && notReady == 0, "prepare numa thread e applyChannel na outra, 200 vezes: %d sem memória no 1º bloco, %d blocos contados",
+               notReady, missed);
     }
 
     std::printf ("\n%s\n", failures == 0 ? "TODOS OS TESTES PASSARAM" : (std::to_string (failures) + " TESTE(S) FALHARAM").c_str());

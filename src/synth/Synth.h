@@ -87,6 +87,9 @@ public:
     bool delayReady() const noexcept          { return delayLive.load (std::memory_order_acquire); }
     bool reverbReady() const noexcept         { return reverbLive.load (std::memory_order_acquire); }
 
+    /** Blocos que o process() já tocou depois do prepare (o autoteste confere que o áudio andou). */
+    std::uint32_t processedBlocks() const noexcept { return blocks.load (std::memory_order_relaxed); }
+
     /** Atraso fixo da saída (a saturação sobreamostrada), para a compensação do motor. */
     int latencySamples() const noexcept       { return latency; }
 
@@ -248,6 +251,7 @@ private:
     // placa, applyChannel). A thread de áudio nunca pega esta trava.
     std::mutex effectsLock;
     bool delayWanted = false, reverbWanted = false;   // pedidos do prepareEffectsFor (com a trava)
+    std::atomic<std::uint32_t> blocks { 0 };
     dsp::Smoothed volume;
     float peakBeforeClip = 0.0f;
 

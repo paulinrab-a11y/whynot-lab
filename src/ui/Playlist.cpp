@@ -799,9 +799,11 @@ PlaylistGrid::Goal PlaylistGrid::clamped (Goal v) const
 
 void PlaylistGrid::glideTo (Goal to)
 {
-    goal = clamped (to);
+    to = clamped (to);
+    // rolar na vertical com a página virando não desliga o seguir: a linha do tempo continua indo para o mesmo lugar
+    followGlide = gliding && followGlide && juce::exactlyEqual (to.scroll, goal.scroll) && juce::exactlyEqual (to.px, goal.px);
+    goal = to;
     gliding = animated();
-    followGlide = false;
 
     if (gliding)
         return;
@@ -972,6 +974,13 @@ float PlaylistGrid::textWidthOf (const juce::String& text, const juce::Font& fon
     return it->second;
 }
 
+juce::Point<float> PlaylistGrid::wholePixel (juce::Point<float> at, float scale) const
+{
+    const auto window = getTopLevelComponent()->getLocalPoint (this, juce::Point<float>());
+    auto snap = [scale] (float v, float offset) { return std::floor ((v + offset) * scale) / scale - offset; };
+    return { snap (at.x, window.x), snap (at.y, window.y) };
+}
+
 void PlaylistGrid::drawName (juce::Graphics& g, const juce::String& name, const juce::Font& font, juce::Rectangle<float> space)
 {
     // A largura cortada anda de 6 em 6 px, para o zoom não montar o texto de novo a cada quadro
@@ -987,7 +996,7 @@ void PlaylistGrid::drawName (juce::Graphics& g, const juce::String& name, const 
     if (nameImages.size() > 512)
         nameImages.clear();
 
-    auto& n = nameImages[{ name, juce::roundToInt (width) }];
+    auto& n = nameImages[{ name, juce::roundToInt (width), juce::roundToInt (space.getHeight()) }];
 
     if (! n.image.isValid() || ! juce::approximatelyEqual (n.scale, scale) || ! juce::approximatelyEqual (n.height, space.getHeight())
         || n.ink != theme::colour::text)
@@ -1002,10 +1011,10 @@ void PlaylistGrid::drawName (juce::Graphics& g, const juce::String& name, const 
         ++namesWritten;
     }
 
-    // num pixel inteiro da tela, senão o texto borra
+    // no pixel inteiro mais perto, senão o texto borra
     g.setOpacity (1.0f);
     g.drawImageTransformed (n.image, juce::AffineTransform::scale (1.0f / scale)
-                                         .translated (std::round (space.getX() * scale) / scale, std::round (space.getY() * scale) / scale));
+                                         .translated (wholePixel (space.getPosition() + juce::Point<float> (0.5f, 0.5f) / scale, scale)));
 }
 
 int PlaylistGrid::snapDown (double tick) const
@@ -2181,8 +2190,9 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                 // Leva 53: as notas eram quase todo o quadro (32 mil retângulos com 340 blocos à vista). O miolo vira uma
                 // imagem, a mesma para os blocos iguais; no meio do zoom ela estica, e fica nítida de novo ao parar.
                 const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
-                // a imagem começa num pixel inteiro da tela: começando no meio de um, as notas borravam para os lados
-                const juce::Point<float> origin (std::floor (body.getX() * scale) / scale, std::floor (body.getY() * scale) / scale);
+                // A imagem começa num pixel inteiro da tela: começando no meio de um, as notas borravam para os lados. Conta
+                // a partir da janela: a 125 %, a grade em y = 41 já começa no meio de um pixel.
+                const auto origin = wholePixel (body.getPosition(), scale);
                 const int w = (int) std::ceil (body.getWidth() * scale) + 1, h = (int) std::ceil (body.getHeight() * scale) + 1;
 
                 if (w > widestPicture)   // shortcut: bloco mais largo que duas telas desenha nota por nota; dividir em pedaços se pesar

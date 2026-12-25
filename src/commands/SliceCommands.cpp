@@ -71,7 +71,8 @@ namespace
         aviso sai com `told`. false = não há thread aqui (testes do controle): rode na hora. */
     bool rerunInBackground (CommandContext& c, const juce::String& command, const juce::var& a, const juce::String& title,
                             std::function<void (const std::function<bool()>&)> warm,
-                            std::function<juce::String (const CommandResult&)> told)
+                            std::function<juce::String (const CommandResult&)> told,
+                            std::function<bool()> stale = {})
     {
         if (c.app.commandRegistry() == nullptr || a.getDynamicObject() == nullptr)
             return false;
@@ -81,9 +82,17 @@ namespace
         auto& app = c.app;
 
         return app.inBackground ([warm] (const std::function<bool()>& stop) { warm (stop); return juce::var(); },
-                                 [&app, command, again, title, told] (const juce::var&)
+                                 [&app, command, a, again, title, told, stale] (const juce::var&)
                                  {
                                      auto* registry = app.commandRegistry();
+
+                                     // (revisão 24/12) o que a leitura usou mudou (o BPM): ler de novo no fundo, não na tela
+                                     if (stale && stale())
+                                     {
+                                         registry->run (command, a);
+                                         return;
+                                     }
+
                                      CommandResult result;
                                      registry->runAsStep (-1, title, [&] { result = registry->run (command, again); return result; });
                                      app.notice (result.ok ? told (result) : result.error, ! result.ok);
@@ -352,6 +361,7 @@ void registerSliceCommands (CommandRegistry& r)
                        { "name", "string", false, "Nome do canal; padrão = nome do arquivo"_t },
                        WHYNOT_SLICE_FIELDS,
                        { "toPianoRoll", "boolean", false, "Põe uma nota por fatia no piano roll do padrão atual (padrão true)"_t },
+                       { "pattern", "string", false, "Id do padrão que recebe as notas (padrão = o atual)"_t },
                        { "background", "boolean", false, "true = a leitura do beat roda numa thread e o comando volta na hora (pending); o canal "
                                                          "entra quando ela acaba, num passo de desfazer. O audio.cancelBackground cancela"_t } }), true,
              [] (CommandContext& c, const juce::var& a)
@@ -374,11 +384,20 @@ void registerSliceCommands (CommandRegistry& r)
                      const auto sensitivity = sensitivityOf (a);
                      const auto name = file.getFileNameWithoutExtension();
 
-                     if (rerunInBackground (c, "channel.addSlicer", a, "Fatiar um beat"_t,
+                     // (revisão 24/12) as notas vão para o padrão de quando a pessoa pediu, não para o atual no fim da leitura
+                     auto request = a.clone();
+
+                     if (! request.hasProperty ("pattern"))
+                         request.getDynamicObject()->setProperty ("pattern", c.model.get().currentPattern);
+
+                     auto& model = c.model;
+
+                     if (rerunInBackground (c, "channel.addSlicer", request, "Fatiar um beat"_t,
                                             [file, mode, sensitivity, division, bpm, projectBpm] (const std::function<bool()>&)
                                             { sliceOf (file, mode, sensitivity, division, std::isfinite (bpm) ? bpm : 0.0, projectBpm); },
                                             [name] (const CommandResult& r)
-                                            { return name + ": "_t + juce::String ((int) r.value["slices"]) + " fatias no channel rack, com as notas no piano roll"_t; }))
+                                            { return name + ": "_t + juce::String ((int) r.value["slices"]) + " fatias no channel rack, com as notas no piano roll"_t; },
+                                            [&model, projectBpm] { return std::abs (model.get().bpm - projectBpm) > 1.0e-9; }))
                          return pendingResult();
                  }
 
@@ -406,7 +425,7 @@ void registerSliceCommands (CommandRegistry& r)
                  insertBeforeMaster (p, mx);
 
                  if (params::boolean (a, "toPianoRoll", true) && ! ch.slices.empty())
-                     if (auto* pat = p.currentPatternPtr())
+                     if (auto* pat = a.hasProperty ("pattern") ? p.findPattern (params::string (a, "pattern")) : p.currentPatternPtr())
                          dumpToPianoRoll (p, p.channels.back(), *pat, result.seconds);
 
                  auto info = sliceInfo (p.channels.back(), result);

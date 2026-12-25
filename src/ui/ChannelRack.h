@@ -37,6 +37,9 @@ public:
     /** O ponto da faixa de cima dos passos que marca o começo do play no passo `step` (autoteste). */
     juce::Point<int> stepRulerPoint (int step) const;
     void setSelectedChannel (const juce::String&);
+    const juce::String& getSelectedChannel() const noexcept   { return selectedChannel; }
+    /** Fatiar um beat em segundo plano pelo rack: o canal que chega fica selecionado se a seleção não mudou no meio. */
+    void sliceInBackground (const juce::File& beat);
     /** Bloco por canal (16/11): "Pôr na playlist (só este canal)", no menu do nome do canal. Cria um bloco do padrão
         atual que toca só este canal (PlaylistItem::channel), na agulha (ou no começo do trecho selecionado), na
         primeira raia livre naquele trecho. false (com o motivo no status) se o canal não tem nada no padrão. */
@@ -186,6 +189,8 @@ private:
     Hit hover;
     int selectedRow = -1;
     juce::String selectedChannel;
+    juce::String selectionAtSlice;   // (revisão da #247) a seleção de quando o rack pediu o fatiar de fundo
+    bool sliceAsked = false;
 
     // pintura de passos com arrasto
     int paintRow = -1, lastPaintedStep = -1;

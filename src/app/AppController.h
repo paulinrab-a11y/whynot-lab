@@ -150,6 +150,15 @@ public:
     juce::var backgroundExportStatus() const override;
     void cancelBackgroundExport() override;
     bool isExportingInBackground() const;
+    bool isRenderingRange() const;
+    juce::Result backgroundRenderBusy() const;   // falha com o motivo se a exportação ou o consolidar de fundo está rodando
+
+    // Fluidez (23/12): o trabalho pesado dos comandos fora da thread da tela (ver AppServices)
+    bool inBackground (std::function<juce::var (const std::function<bool()>& stop)> work, std::function<void (const juce::var&)> done) override;
+    bool renderRangeInBackground (const Project&, int fromTicks, int toTicks, const juce::File&, const juce::String& what,
+                                  std::function<void (const juce::Result&, double startLead)> done) override;
+    void cancelBackgroundWork() override;
+    CommandRegistry* commandRegistry() override   { return &registry; }
     juce::Result saveNewVersion() override;
     juce::File autosaveNow() override;
     juce::var audioDeviceInfo() const override;
@@ -279,7 +288,18 @@ public:
 
     /** Um aviso para o pé da janela: o MIDI learn (aprendendo, ligado, parado), a automação criada pelo botão direito. */
     std::function<void (const juce::String& text, bool isError)> onNotice;
-    void notice (const juce::String& text, bool isError = false)   { if (onNotice) onNotice (text, isError); }
+    void notice (const juce::String& text, bool isError = false) override   { if (onNotice) onNotice (text, isError); }
+
+    /** Quem quer saber do fim de um trabalho de fundo (a playlist seleciona o bloco consolidado, o rack o canal
+        fatiado). Thread da tela. Quem se inscreve leva um SafePointer: a inscrição fica, o componente morto é pulado. */
+    using BackgroundListener = std::function<void (const juce::String& command, const juce::var& value)>;
+    void addBackgroundListener (BackgroundListener f)   { backgroundListeners.push_back (std::move (f)); }
+    void backgroundDone (const juce::String& command, const juce::var& value) override
+    {
+        for (auto& f : std::vector<BackgroundListener> (backgroundListeners))
+            f (command, value);
+    }
+    std::vector<BackgroundListener> backgroundListeners;
 
     /** Uma análise de beat terminou (thread de mensagem): a tela mostra o aviso e as dicas do piano roll. */
     std::function<void (const juce::File&)> onBeatKey;
@@ -459,6 +479,7 @@ private:
     te::Engine engine;
     SampleCache cache;
     ProjectModel model;
+    std::map<juce::String, int> savesQueuedTo;   // (25/12) salvamentos na fila por arquivo: a checagem na hora não sonda esses
     std::unique_ptr<SaveQueue> saveQueue = std::make_unique<SaveQueue> (model);   // salvar e autosave fora da tela (23/12)
 
     // abrir fora da tela (N5): o que a leitura deixa pronto para a troca na tela, e o número do pedido mais novo
@@ -519,6 +540,15 @@ private:
     perf::PerformanceMonitor performanceMonitor;    // desempenho (3.5)
     juce::String exportWarning;   // (31/12) o aviso do último export direto, para o comando devolver
     std::unique_ptr<ExportRunner> exportRunner;     // exportação em segundo plano; sai primeiro no destrutor
+    // Fluidez (23/12): a análise do beat e o render do consolidar, fora da tela. A geração muda ao abrir ou criar projeto e
+    // no cancelar: o que terminou de uma geração velha não entra no projeto.
+    class BackgroundWork;
+    std::unique_ptr<BackgroundWork> backgroundWork;
+    std::unique_ptr<ExportRunner> rangeRunner;
+    juce::File rangeTarget;   // o WAV que o rangeRunner grava (apagado se o app fechar no meio)
+    std::atomic<int> backgroundGeneration { 0 };
+    /** `dropped` roda (em vez de `deliver`) quando o resultado não entra: o app fechou, o projeto trocou ou cancelaram. */
+    void deliverBackground (int generation, std::function<void()> deliver, std::function<void()> dropped = {});
     std::unique_ptr<DeferredSync> deferredSync;     // remontagem do motor agrupada durante um arraste
     std::unique_ptr<library::ProjectLibrary> projectLibrary;   // tela Projetos: prévias e deck; sai primeiro no destrutor
     std::unique_ptr<piano::Prefetch> pianoPrefetch; // carga do WHYNOT Piano ao abrir (só com janela)

@@ -32,12 +32,22 @@
 #include "../record/RecordEngine.h"
 #include "../common/StopThread.h"
 
+#include <deque>
+#include <optional>
+
 namespace whynot
 {
 
 namespace
 {
     const char* const stillSavingError = "Ainda salvando o projeto anterior no disco. Tente de novo quando terminar.";   // novo/abrir/recuperar com o Ctrl+S preso no disco
+// Um nome por chamada e por processo: dois apps exportando juntos não disputam o mesmo WAV
+// (getNonexistentChildFile só olha o disco agora, e o arquivo nasce depois, no render).
+juce::File uniqueTempWav (const juce::String& prefix)
+{
+    return juce::File::getSpecialLocation (juce::File::tempDirectory)
+               .getChildFile (prefix + "-" + juce::Uuid().toDashedString() + ".wav");
+}
 
     struct WhynotEngineBehaviour : te::EngineBehaviour
     {
@@ -275,6 +285,10 @@ public:
 
     bool isRunning() const noexcept   { return ! finished; }
 
+    // (23/12) o consolidar de fundo: o andamento (20 vezes por segundo) e o resultado, na thread de mensagem
+    std::function<void (float)> onProgress;
+    std::function<void (const juce::Result&)> onFinished;
+
     juce::var status() const
     {
         auto o = new juce::DynamicObject();
@@ -335,6 +349,9 @@ private:
 
     void timerCallback() override
     {
+        if (! finished && job != nullptr && onProgress)
+            onProgress (juce::jlimit (0.0f, 1.0f, job->getProgress()));
+
         if (finished || ! workerDone)
             return;
 
@@ -368,6 +385,9 @@ private:
             cleanup();
 
         cleanup = nullptr;
+
+        if (auto f = std::exchange (onFinished, nullptr))
+            f (r);
     }
 
     const juce::String kind;
@@ -383,6 +403,90 @@ private:
     juce::String message;
     juce::String stepWarning;    // escrito pela thread do render antes do workerDone
     juce::StringArray warnings;  // thread de mensagem
+};
+
+//==============================================================================
+// Fluidez (23/12): uma thread para o trabalho pesado dos comandos (a análise do andamento do beat que caiu na playlist).
+// Um trabalho por vez, em fila; o fim volta para a thread da tela pelo deliverBackground. Sai sem matar a thread (50b).
+class AppController::BackgroundWork : private juce::Thread
+{
+public:
+    using Work = std::function<juce::var (const std::function<bool()>&)>;
+    using Done = std::function<void (const juce::var&)>;
+
+    explicit BackgroundWork (AppController& o) : juce::Thread ("WHYNOT trabalho de fundo"), owner (o) {}
+
+    ~BackgroundWork() override
+    {
+        {
+            const juce::ScopedLock sl (lock);
+            queue.clear();
+        }
+
+        stopThreadWithoutKilling (*this, 2000);   // o trabalho em andamento vê o "pare?" e sai
+    }
+
+    void add (Work work, Done done)
+    {
+        {
+            const juce::ScopedLock sl (lock);
+            queue.push_back ({ std::move (work), std::move (done), owner.backgroundGeneration.load() });
+        }
+
+        if (! isThreadRunning())
+            startThread (Priority::low);
+
+        notify();
+    }
+
+private:
+    struct Task
+    {
+        Work work;
+        Done done;
+        int generation = 0;
+    };
+
+    void run() override
+    {
+        while (! threadShouldExit())
+        {
+            std::optional<Task> task;
+
+            {
+                const juce::ScopedLock sl (lock);
+
+                if (! queue.empty())
+                {
+                    task = std::move (queue.front());
+                    queue.pop_front();
+                }
+            }
+
+            if (! task.has_value())
+            {
+                wait (-1);
+                continue;
+            }
+
+            const int generation = task->generation;
+            auto& gen = owner.backgroundGeneration;
+            auto result = task->work ([this, &gen, generation] { return threadShouldExit() || gen.load() != generation; });
+
+            if (threadShouldExit() || gen.load() != generation)
+                continue;   // cancelado: o resultado não serve mais
+
+            juce::MessageManager::callAsync ([alive = owner.alive, o = &owner, generation, done = std::move (task->done), result]
+            {
+                if (*alive)
+                    o->deliverBackground (generation, [done, result] { done (result); });
+            });
+        }
+    }
+
+    AppController& owner;
+    juce::CriticalSection lock;
+    std::deque<Task> queue;
 };
 
 AppController::AppController (bool isHeadless, const juce::File& requestedDataFolder)
@@ -539,7 +643,7 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
     projectLibrary = std::make_unique<library::ProjectLibrary> (library::ProjectLibrary::Host {
         engine, cache, catalog.get(), dataFolder,
         [this] { return isPlaying(); },
-        [this] { return isExportingInBackground(); },
+        [this] { return isExportingInBackground() || isRenderingRange(); },   // a prévia espera o consolidar também
         [this] { stop(); },
         headless ? nullptr : &engine.getDeviceManager().deviceManager });
     projectLibrary->renderOnSave = ! headless;
@@ -601,6 +705,16 @@ AppController::~AppController()
     stemSeparator = nullptr;  // cancela a separação em andamento (o trecho do modelo termina) e espera a thread
     soundInfos = nullptr;     // a leitura dos sons do navegador para, e o cache vai para o disco
     projectLibrary = nullptr;   // cancela a prévia renderizando e tira o deck da placa, antes do motor
+    ++backgroundGeneration;   // (23/12) o que terminar agora não entra mais no projeto
+    backgroundWork = nullptr;   // a análise em andamento para, e a thread sai sem ser morta
+    {
+        // o consolidar de fundo: cancela e espera o render, antes de o motor sair; o WAV pela metade não fica
+        const bool unfinished = rangeRunner != nullptr && rangeRunner->isRunning();
+        rangeRunner = nullptr;
+
+        if (unfinished && rangeTarget.getSize() == 0)
+            rangeTarget.deleteFile();   // (revisão 25/12) só a reserva vazia: o parcial o RenderJob já apagou
+    }
     exportRunner = nullptr;   // cancela e espera o render em andamento, antes de o motor sair
     deferredSync = nullptr;
     *alive = false;
@@ -1163,6 +1277,7 @@ juce::Result AppController::newProject()
     if (! saveQueue->waitUntilIdle (switchProjectWaitMs))   // um Ctrl+S pendente termina no projeto dele, não no novo
         return juce::Result::fail (juce::String::fromUTF8 (stillSavingError));
 
+    cancelBackgroundWork();   // (23/12) depois da espera: um "novo" recusado não cancela o trabalho de fundo
     cancelMidiLearn();
     needleTicks = 0;
     patternStartTicks = 0;
@@ -1525,6 +1640,7 @@ juce::Result AppController::applyOpenedProject (const juce::File& file, OpenedFi
     auto& loaded = opened.loaded;
     const auto& report = opened.report;
 
+    cancelBackgroundWork();   // (23/12) a análise ou o consolidar do projeto anterior não entram no que abriu
     needleTicks = 0;
     patternStartTicks = 0;
     timeSelection = {};
@@ -1613,9 +1729,19 @@ juce::Result AppController::queueSave (const juce::File& requested, bool backgro
     if (target == juce::File())
         return juce::Result::fail ("Escolha onde salvar o projeto.");
 
-    // nome reservado, caminho longo demais, pasta sem permissão ou .wnl só de leitura: o motivo, em português
-    if (auto writable = checkWritableTarget (target, true); writable.failed())
-        return writable;
+    // nome reservado, caminho longo demais, pasta sem permissão ou .wnl só de leitura: o motivo, em português.
+    // (25/12) Com uma gravação do mesmo arquivo na fila, a sonda da checagem (abrir o .wnl para escrever) cruzava
+    // com a troca dela: recusava este Ctrl+S na hora, ou prendia o arquivo no meio da troca. Aí só o "só leitura"
+    // recusa na hora; o resto decide a fila, que insiste.
+    const auto path = target.getFullPathName();
+    const bool sameQueued = savesQueuedTo.count (path) > 0;
+
+    if (sameQueued && target.existsAsFile() && ! target.hasWriteAccess())
+        return juce::Result::fail ("O arquivo "_t + path + " está marcado como só leitura (ou sem permissão)."_t);
+
+    if (! sameQueued)
+        if (auto writable = checkWritableTarget (target, true); writable.failed())
+            return writable;
 
     // a foto: o projeto e o estado dos plugins como estão agora, no Ctrl+S (os plugins só se leem na tela)
     capturePluginStates();
@@ -1631,12 +1757,18 @@ juce::Result AppController::queueSave (const juce::File& requested, bool backgro
     pluginsTouched = false;   // mexer num plugin depois da foto volta a marcar
     auto outcome = std::make_shared<juce::Result> (juce::Result::ok());
 
-    saveQueue->add ([copy, target, previousFolder, report]
+    ++savesQueuedTo[path];
+
+    // em segundo plano (Ctrl+S) a troca insiste até 2,5 s com o arquivo preso (antes dos 3 s do "Ainda salvando"); a sincrona, não
+    saveQueue->add ([copy, target, previousFolder, report, insistMs = background ? 2500 : 0]
                     {
-                        return wnl::save (*copy, target, true, previousFolder, report.get());
+                        return wnl::save (*copy, target, true, previousFolder, report.get(), insistMs);
                     },
-                    [this, copy, before, target, report, editsAtPhoto, background, outcome] (const juce::Result& result)
+                    [this, copy, before, target, report, editsAtPhoto, background, outcome, path] (const juce::Result& result)
                     {
+                        if (--savesQueuedTo[path] <= 0)
+                            savesQueuedTo.erase (path);
+
                         *outcome = result;
 
                         if (result.failed())
@@ -1698,6 +1830,9 @@ void AppController::finishSave (const juce::File& target, const Project& before,
 
 juce::Result AppController::renderRange (const Project& p, int fromTicks, int toTicks, const juce::File& out, double* startLead)
 {
+    if (auto busy = backgroundRenderBusy(); busy.failed())   // (revisão 24/12) dois renders ao mesmo tempo no motor: um de cada vez
+        return busy;
+
     // consolidar (gravar voz, fatia 4): o projeto montado pelo comando, só o trecho, em 32 bits float
     RenderJob::Settings settings;
     settings.sampleRate = 48000.0;
@@ -1730,6 +1865,9 @@ static RenderJob::Settings directExport (bool song, double sampleRate, int bitDe
 
 juce::Result AppController::exportWav (const juce::File& file, int loops, bool song)
 {
+    if (auto busy = backgroundRenderBusy(); busy.failed())
+        return busy;
+
     stopAudition();
     exportWarning = {};
 
@@ -2363,8 +2501,14 @@ void AppController::stopAudition()
 
 bool AppController::renderMix (const Project& p, bool song, juce::AudioBuffer<float>& out, double& sampleRate)
 {
+    if (auto busy = backgroundRenderBusy(); busy.failed())
+    {
+        notice (busy.getErrorMessage(), true);   // a barra diz por quê; o comando só sabe que não renderizou
+        return false;
+    }
+
     capturePluginStates();
-    const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-check", ".wav", false);
+    const auto wav = uniqueTempWav ("whynot-check");
     bool ok = false;
 
     if (renderToWav (engine, cache, p, model.projectFolder(), song, 1, wav, catalog.get(), 48000.0, 32, RenderAudition {}).wasOk())
@@ -2387,8 +2531,14 @@ bool AppController::renderMix (const Project& p, bool song, juce::AudioBuffer<fl
 
 float AppController::renderLoudness (const Project& p, bool song, bool bypassInserts, float trimDb)
 {
+    if (auto busy = backgroundRenderBusy(); busy.failed())
+    {
+        notice (busy.getErrorMessage(), true);
+        return dsp::LoudnessMeter::silence;
+    }
+
     capturePluginStates();
-    const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-ab", ".wav", false);
+    const auto wav = uniqueTempWav ("whynot-ab");
     const RenderAudition audition { bypassInserts, trimDb };
     float lufs = dsp::LoudnessMeter::silence;
 
@@ -2608,6 +2758,9 @@ namespace
 
 juce::Result AppController::exportFlac (const juce::File& file, int loops, bool song, double sampleRate, int bitDepth)
 {
+    if (auto busy = backgroundRenderBusy(); busy.failed())
+        return busy;
+
     stopAudition();
 
     // o FLAC só é gravado depois do render inteiro: o destino é conferido antes, para não esperar à toa
@@ -2616,7 +2769,7 @@ juce::Result AppController::exportFlac (const juce::File& file, int loops, bool 
 
     capturePluginStates();
     exportWarning = {};
-    const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-flac", ".wav", false);
+    const auto wav = uniqueTempWav ("whynot-flac");
     auto result = renderToWav (engine, cache, model.get(), model.projectFolder(), song, loops, wav, catalog.get(),
                                directExport (song, sampleRate, bitDepth), exportWarning);
 
@@ -2629,6 +2782,9 @@ juce::Result AppController::exportFlac (const juce::File& file, int loops, bool 
 
 juce::Result AppController::exportOgg (const juce::File& file, int loops, bool song, double sampleRate, int quality)
 {
+    if (auto busy = backgroundRenderBusy(); busy.failed())
+        return busy;
+
     stopAudition();
 
     if (auto writable = checkWritableTarget (file, true); writable.failed())
@@ -2636,7 +2792,7 @@ juce::Result AppController::exportOgg (const juce::File& file, int loops, bool s
 
     capturePluginStates();
     // 32 float no WAV do meio: o Vorbis codifica em float, sem dither nem corte no caminho
-    const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-ogg", ".wav", false);
+    const auto wav = uniqueTempWav ("whynot-ogg");
     auto settings = directExport (song, sampleRate, 32);
     settings.warnClip = true;   // o player corta o OGG acima de 0 dB
     exportWarning = {};
@@ -2651,6 +2807,9 @@ juce::Result AppController::exportOgg (const juce::File& file, int loops, bool s
 
 juce::Result AppController::exportMp3 (const juce::File& file, int loops, bool song, int bitrateKbps, bool vbr)
 {
+    if (auto busy = backgroundRenderBusy(); busy.failed())
+        return busy;
+
     stopAudition();
 
     if (! mp3EncoderAvailable())
@@ -2662,8 +2821,7 @@ juce::Result AppController::exportMp3 (const juce::File& file, int loops, bool s
 
     // O MP3 sai a 44,1 kHz, a taxa que todo player aceita: render nessa taxa e codificação com o LAME.
     capturePluginStates();
-    const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                         .getNonexistentChildFile ("whynot-mp3", ".wav", false);
+    const auto wav = uniqueTempWav ("whynot-mp3");
     ProjectTag tag;
 
     if (auto tagged = projectTagFor (model.get(), model.projectFolder(), tag); tagged.failed())
@@ -2851,6 +3009,9 @@ juce::StringArray AppController::defaultStemTracks() const
 
 juce::var AppController::exportStems (const juce::File& folder, int loops, bool song, const juce::StringArray& requested, bool masterChain)
 {
+    if (auto busy = backgroundRenderBusy(); busy.failed())
+        return errorVar (busy.getErrorMessage());
+
     stopAudition();
 
     capturePluginStates();
@@ -2912,6 +3073,23 @@ bool AppController::isExportingInBackground() const
     return exportRunner != nullptr && exportRunner->isRunning();
 }
 
+bool AppController::isRenderingRange() const
+{
+    return rangeRunner != nullptr && rangeRunner->isRunning();
+}
+
+juce::Result AppController::backgroundRenderBusy() const
+{
+    // (revisão 25/12) um render de cada vez no motor, também para os de esperar a resposta (a IA, o MCP, o Comparar)
+    if (isExportingInBackground())
+        return juce::Result::fail ("Espere a exportação em segundo plano acabar."_t);
+
+    if (isRenderingRange())
+        return juce::Result::fail ("Espere o consolidar em segundo plano acabar."_t);
+
+    return juce::Result::ok();
+}
+
 juce::var AppController::backgroundExportStatus() const
 {
     if (exportRunner == nullptr)
@@ -2931,10 +3109,136 @@ void AppController::cancelBackgroundExport()
         exportRunner->cancel();
 }
 
+//==============================================================================
+bool AppController::inBackground (std::function<juce::var (const std::function<bool()>&)> work, std::function<void (const juce::var&)> done)
+{
+    if (backgroundWork == nullptr)
+        backgroundWork = std::make_unique<BackgroundWork> (*this);
+
+    backgroundWork->add (std::move (work), std::move (done));
+    return true;
+}
+
+bool AppController::renderRangeInBackground (const Project& p, int fromTicks, int toTicks, const juce::File& out, const juce::String& what,
+                                             std::function<void (const juce::Result&, double)> done)
+{
+    const int generation = backgroundGeneration.load();
+
+    // um de cada vez (e não junto com a exportação): o pedido que chega com outro rodando volta como falha, depois,
+    // como o resultado de um render
+    if (isRenderingRange() || isExportingInBackground())
+    {
+        const auto why = isExportingInBackground() ? "Espere a exportação acabar ("_t + what + ")."
+                                                   : "Espere o outro trabalho de fundo acabar ("_t + what + ").";
+        if (out.getSize() == 0)
+            out.deleteFile();   // a reserva vazia do nome (o consolidar cria antes) não fica
+
+        deliverBackground (generation, [done, why] { done (juce::Result::fail (why), 0.0); });
+        return true;
+    }
+
+    auto lead = std::make_shared<double> (0.0);
+    ExportRunner::Step step;
+    step.label = what;
+    step.file = out.getFullPathName();
+    step.prepare = [this, p, fromTicks, toTicks, out, lead] (juce::Result& error) -> std::unique_ptr<RenderJob>
+    {
+        // as mesmas regras do renderRange: o trecho, em 32 bits float, a 48 kHz
+        RenderJob::Settings settings;
+        settings.sampleRate = 48000.0;
+        settings.bitDepth = 32;
+        settings.fromTicks = fromTicks;
+        settings.toTicks = toTicks;
+        auto job = RenderJob::prepare (engine, cache, p, model.projectFolder(), true, 1, out, catalog.get(), settings, error);
+
+        if (job != nullptr)
+            *lead = job->getStartLead();
+
+        return job;
+    };
+
+    rangeRunner = nullptr;   // o anterior já terminou
+    rangeTarget = out;
+    rangeRunner = std::make_unique<ExportRunner> ("range", std::vector<ExportRunner::Step> { std::move (step) }, nullptr);
+
+    auto shown = std::make_shared<int> (0);
+    rangeRunner->onProgress = [this, what, shown] (float progress)
+    {
+        // um aviso a cada 10%: a barra de status mostra que ainda está trabalhando
+        if (const int tenth = (int) (progress * 10.0f); tenth > *shown)
+        {
+            *shown = tenth;
+            notice (what + ": " + juce::String (tenth * 10) + "% (dá para continuar usando o app)"_t);
+        }
+    };
+
+    rangeRunner->onFinished = [this, generation, done, lead, out, what, alive = alive] (const juce::Result& r)
+    {
+        // (revisão 25/12) cancelado ou falhou: o RenderJob já apagou o parcial; aqui só sai a reserva vazia do nome.
+        // Um WAV com som no lugar é de outro app (outra janela consolidando o mesmo arquivo) e fica.
+        if (r.failed() && out.getSize() == 0)
+            out.deleteFile();
+
+        // pronto mas descartado (projeto aberto ou trocado, cancelado): o WAV que este render gravou também não fica
+        deliverBackground (generation, [done, r, lead] { done (r, *lead); },
+                           [out, ok = r.wasOk(), what, alive, this]
+                           {
+                               if (ok)
+                                   out.deleteFile();
+
+                               if (ok && *alive)
+                                   notice (what + ": descartado (outro projeto entrou ou o trabalho foi cancelado)."_t, true);
+                           });
+    };
+
+    notice (what + " em segundo plano: dá para continuar usando o app."_t);
+    rangeRunner->start();   // o prepare roda aqui (monta o Edit do trecho); o render, numa thread
+    return true;
+}
+
+void AppController::cancelBackgroundWork()
+{
+    ++backgroundGeneration;
+
+    if (rangeRunner != nullptr)
+        rangeRunner->cancel();
+}
+
+void AppController::deliverBackground (int generation, std::function<void()> deliver, std::function<void()> dropped)
+{
+    // sempre depois, pela fila de mensagens: o comando que começou o trabalho já terminou quando o fim chega
+    juce::MessageManager::callAsync ([alive = alive, this, generation, deliver, dropped]
+    {
+        if (! *alive || generation != backgroundGeneration.load())
+        {
+            if (dropped)
+                dropped();   // o app fechou, o projeto trocou ou cancelaram (o dropped confere o alive antes de usar o this)
+
+            return;
+        }
+
+        // um arraste ou um lote aberto: o passo do trabalho espera ele acabar. (revisão 25/12) Um projeto sendo lido
+        // também: o passo contaria como "mexeu" e o abrir seria recusado; abriu, a geração muda e o resultado cai
+        if (registry.isInGesture() || registry.isInBatch() || readsOutstanding > 0)
+            return juce::Timer::callAfterDelay (50, [alive, this, generation, deliver, dropped]
+                                                {
+                                                    if (*alive)
+                                                        deliverBackground (generation, deliver, dropped);
+                                                    else if (dropped)
+                                                        dropped();
+                                                });
+
+        deliver();
+    });
+}
+
 juce::Result AppController::startBackgroundExport (const BackgroundExport& request)
 {
     if (isExportingInBackground())
         return juce::Result::fail ("Já tem uma exportação em andamento."_t);
+
+    if (isRenderingRange())   // (revisão 24/12) o consolidar em segundo plano também renderiza no motor
+        return juce::Result::fail ("Espere o consolidar em segundo plano acabar para exportar."_t);
 
     if (request.target == juce::File())
         return juce::Result::fail (request.kind == "stems" ? "Escolha a pasta dos stems."_t : "Escolha onde salvar o arquivo."_t);
@@ -2986,7 +3290,7 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
         if (auto writable = checkWritableTarget (out, true); writable.failed())
             return writable;
 
-        const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-flac", ".wav", false);
+        const auto wav = uniqueTempWav ("whynot-flac");
         auto* readers = &engine.getAudioFileFormatManager().readFormatManager;
         RenderJob::Settings rs = range;
         rs.sampleRate = request.sampleRate;
@@ -3011,7 +3315,7 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
         if (auto writable = checkWritableTarget (out, true); writable.failed())
             return writable;
 
-        const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-ogg", ".wav", false);
+        const auto wav = uniqueTempWav ("whynot-ogg");
         auto* readers = &engine.getAudioFileFormatManager().readFormatManager;
         const int quality = request.oggQuality;
         RenderJob::Settings rs = range;
@@ -3041,7 +3345,7 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
         if (auto writable = checkWritableTarget (out, true); writable.failed())
             return writable;
 
-        const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-mp3", ".wav", false);
+        const auto wav = uniqueTempWav ("whynot-mp3");
         Mp3Settings settings;
         settings.bitrateKbps = request.bitrateKbps;
         settings.vbr = request.vbr;
@@ -3167,7 +3471,7 @@ juce::Result AppController::startBackgroundExport (const BackgroundExport& reque
             if (auto writable = checkWritableTarget (out, true); writable.failed())
                 return writable;
 
-            const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("whynot-pacote", ".wav", false);
+            const auto wav = uniqueTempWav ("whynot-pacote");
             Mp3Settings settings;
             settings.bitrateKbps = 320;
             settings.title = projectTitle();
@@ -3589,6 +3893,7 @@ juce::Result AppController::recoverProject (const Session::Recovery& r)
     newerAppFile = juce::File();
     model.file = r.original;   // "Salvar" grava no projeto de onde o autosave veio
     pluginBaselinePending = true;
+    cancelBackgroundWork();    // (revisão 24/12) o kit, o beat ou o consolidado do projeto de antes não entram no recuperado
     model.replace (std::move (loaded));
     registry.clearHistory();
     model.dirty = true;        // o que foi recuperado ainda não está salvo no projeto

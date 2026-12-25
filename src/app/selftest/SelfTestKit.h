@@ -298,6 +298,7 @@ void runMixerVolumeShownSelfTest (SelfTestContext&);  // subir o volume aparece 
 void runMeterTunerSelfTest (SelfTestContext&);  // afinador no Medidor (leva 47, pesquisa FL/Ableton)
 void runAutomationCaptureSelfTest (SelfTestContext&);   // capturar automação sem o AUTO (leva 48, pesquisa FL/Ableton)
 void runThreadStopSelfTest (SelfTestContext&);           // parar threads sem matar: o loader lock (leva 50b)
+void runDragSoundSelfTest (SelfTestContext&);            // arrastos longos com o remendo do motor: o som igual ao montado do zero (25/12)
 void runTrackOrderSelfTest (SelfTestContext&);           // trilha já na ordem do Tracktion: SONG com muitos blocos (24/12)
 void runInsertABSelfTest (SelfTestContext&);            // A/B de ajustes do efeito (leva 51, pesquisa FL/Ableton)
 void runSettingsProjectsDiskSelfTest (SelfTestContext&);   // F10 e Projetos sem disco na thread da tela (fluidez N11 e N12)

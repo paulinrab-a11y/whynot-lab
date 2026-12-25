@@ -342,4 +342,110 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
     app.run ("project.new");
 }
 
+void runDragSoundSelfTest (SelfTestContext& ctx)
+{
+    auto& rep = ctx.rep;
+    auto& app = ctx.app;
+    auto& model = ctx.model;
+    const auto folder = ctx.work.getChildFile ("arrastos-longos");
+    folder.createDirectory();
+
+    rep.section ("Arrastos longos com o motor trocando só o clipe do bloco: o som igual ao de um projeto montado do zero (25/12)"_t);
+
+    // Canais que o remendo (Projector::patchMoves) atende e canais que caem no caminho de sempre: grupo de corte, passo
+    // com chance e curva de pitch. No meio dos arrastos, o andamento muda (o sync inteiro, e depois o remendo de novo).
+    app.run ("project.new");
+    fillKit (app);
+    juce::StringArray ids;
+
+    for (auto& c : model.get().channels)
+        if (c.kind == "sampler")
+            ids.add (c.id);
+
+    while (ids.size() < 6 && ids.size() > 0)
+        ids.add (app.run ("channel.addSampler", args ({ { "path", model.resolveSample (model.get().findChannel (ids[0])->samplePath).getFullPathName() },
+                                                       { "name", "Extra " + juce::String (ids.size()) }, { "detectRoot", false } })).value["channel"].toString());
+
+    if (ids.size() < 6)
+    {
+        rep.check (false, "o kit tem canais para o teste"_t);
+        return;
+    }
+
+    setGrid (app, ids[4], "x...x.x.x...x.x.");
+    setGrid (app, ids[5], "x...x.x.x...x.x.");
+    const auto added = addNotes (app, ids[5], { noteVar (0, 0.5, 48, false) });
+    auto* noteIds = added.ok ? added.value["ids"].getArray() : nullptr;
+    const bool setupOk = app.run ("channel.setChoke", args ({ { "channel", ids[2] }, { "group", 1 } })).ok
+                         && app.run ("channel.setChoke", args ({ { "channel", ids[3] }, { "group", 1 } })).ok
+                         && app.run ("steps.set", args ({ { "channel", ids[4] }, { "index", 4 }, { "on", true }, { "chance", 50 } })).ok
+                         && noteIds != nullptr && ! noteIds->isEmpty()
+                         && app.run ("pianoroll.setNoteCurve", args ({ { "channel", ids[5] }, { "id", (*noteIds)[0] }, { "curve", "pitch" },
+                                                                       { "points", juce::Array<juce::var> { args ({ { "t", 0 }, { "v", 0 } }),
+                                                                                                            args ({ { "t", 0.5 }, { "v", 2 } }) } },
+                                                                       { "unit", "beats" } })).ok;
+    fillPlaylist (app, 6, 8);
+    app.run ("transport.setSongMode", args ({ { "on", true } }));
+    app.flushDeferredSyncForTest();
+    pump (200);
+    rep.check (setupOk && model.get().playlistItems.size() == 48,
+               "6 raias com 8 blocos; corte em dois canais, chance num, curva de pitch noutro, e os outros só com passos"_t);
+
+    {
+        CommandRegistry::ScopedGesture gesture (app.getCommands(), "Arrastos longos");
+        juce::Random random (2512);
+        int steps = 0, patchedMax = 0, patchedMin = 1000, failed = 0;
+
+        for (int s = 0; s < 80; ++s)
+        {
+            if (s == 40)
+            {
+                failed += app.run ("transport.setBpm", args ({ { "bpm", 133 } })).ok ? 0 : 1;   // o sync inteiro no meio
+                app.flushDeferredSyncForTest();
+            }
+
+            const auto& items = model.get().playlistItems;
+            const auto item = items[(size_t) random.nextInt ((int) items.size())].id;
+            // passo de 1/16 até o compasso 10: muitos caem no começo de outro bloco (o empate na ordem da playlist)
+            auto change = args ({ { "item", item }, { "start", random.nextInt (160) * (ticksPerBar4 / 16) } });
+
+            if (s % 7 == 3)   // aparar: o conteúdo do clipe muda, não só o lugar
+                change.getDynamicObject()->setProperty ("length", (1 + random.nextInt (4)) * (ticksPerBar4 / 4));
+
+            failed += app.run ("playlist.updateItem", change).ok ? 0 : 1;
+            app.flushDeferredSyncForTest();   // o motor a cada passo, como no arrasto de verdade
+            ++steps;
+
+            if (s != 40)
+            {
+                patchedMax = juce::jmax (patchedMax, app.getProjector().lastPatchedChannels);
+                patchedMin = juce::jmin (patchedMin, app.getProjector().lastPatchedChannels);
+            }
+        }
+
+        pump (200);
+
+        // ainda no gesto: o motor é o dos remendos (soltar faz o sync inteiro, que esconderia um erro deles)
+        auto fresh = buildFresh (app, model.get(), model.projectFolder());
+        const auto seconds = juce::jmax (1.0, app.getProjector().lengthSeconds()) + 1.0;
+        const auto liveFile = folder.getChildFile ("vivo.wav"), freshFile = folder.getChildFile ("do-zero.wav");
+        const bool rendered = renderEdit (app.getEdit(), seconds, liveFile) && renderEdit (*fresh.edit, seconds, freshFile);
+        const auto live = readWav (liveFile), zero = readWav (freshFile);
+        const auto liveSig = signature (app.getEdit()), freshSig = signature (*fresh.edit);
+        const int plain = ids.size() - 4;
+
+        rep.check (failed == 0 && patchedMax == plain,
+                   juce::String (steps) + " arrastos (1 em 7 aparando), o andamento mudado no meio: até "_t + juce::String (patchedMax)
+                       + " canais trocaram só o clipe do bloco num passo (mínimo " + juce::String (patchedMin)
+                       + "), e os 4 com corte, chance ou curva foram pelo caminho de sempre"_t);
+        rep.check (liveSig == freshSig, "depois dos arrastos, a trilha de cada canal é a de um projeto montado do zero"_t + firstDifference (liveSig, freshSig));
+        rep.check (rendered && live.valid && zero.valid && live.buffer.getNumSamples() == zero.buffer.getNumSamples() && maxDiff (live, zero) == 0.0f
+                       && peakDb (live) > -40.0f,
+                   "e o som também, amostra por amostra (diferença "_t + juce::String (live.valid && zero.valid ? maxDiff (live, zero) : -1.0f)
+                       + ", pico " + juce::String (live.valid ? peakDb (live) : -200.0f, 1) + " dB)");
+    }
+
+    app.run ("project.new");
+}
+
 } // namespace whynot::selftest

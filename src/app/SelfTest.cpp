@@ -269,6 +269,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runInsertABSelfTest (ctx);
     runDragPathSelfTest (ctx);
     runTrackOrderSelfTest (ctx);
+    runDragSoundSelfTest (ctx);
     runSettingsProjectsDiskSelfTest (ctx);
     runPluginWindowSaveSelfTest (ctx);
     runBackgroundSaveSelfTest (ctx);

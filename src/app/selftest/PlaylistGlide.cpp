@@ -223,7 +223,7 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
     };
 
     const auto all = grid.getLocalBounds();
-    const juce::ModifierKeys none, ctrl (juce::ModifierKeys::ctrlModifier);
+    const juce::ModifierKeys none, ctrl (juce::ModifierKeys::commandModifier);   // Ctrl no Windows, Cmd no Mac
     const double cyclesPerMs = measureCyclesPerMs();
 
     for (int i = 0; i < 5; ++i)
@@ -302,6 +302,39 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         for (int i = 0; i < 340 * 96; ++i)
             g.fillRect (150.0f + (float) (i % 290) * 6.0f, 48.0f + (float) (i / 290) * 8.7f, 3.0f, 1.5f);
     });
+
+    // de onde vem o custo, para comparar o Windows com o Mac: as mesmas partes, soltas, com 340 blocos
+    {
+        const auto byNote = costOf (15, cyclesPerMs, [&] (int) { const juce::ScopedValueSetter<int> limit (grid.widestPicture, 0); paint (all); });
+        const juce::Image notes (juce::Image::ARGB, 90, 28, true, juce::NativeImageType());
+        {
+            juce::Graphics g (notes);
+            g.setColour (theme::colour::textDim);
+
+            for (int i = 0; i < 96; ++i)
+                g.fillRect ((float) (i % 16) * 5.6f, (float) (i / 16) * 4.5f, 2.8f, 1.5f);
+        }
+        juce::GlyphArrangement name;
+        name.addLineOfText (theme::font (12.5f, theme::Weight::semibold), "Padrão longo 1"_t, 0.0f, 0.0f);
+        auto each = [&] (auto&& draw)
+        {
+            return costOf (15, cyclesPerMs, [&] (int)
+            {
+                juce::Graphics g (screen);
+                g.setColour (theme::colour::textDim);
+
+                for (int i = 0; i < 340; ++i)
+                    draw (g, 150.0f + (float) (i % 18) * 96.0f, 30.0f + (float) (i / 18) * 54.0f);
+            }).best;
+        };
+        const double pictures = each ([&] (juce::Graphics& g, float x, float y) { g.drawImageTransformed (notes, juce::AffineTransform::translation (x, y + 18.0f)); });
+        const double names = each ([&] (juce::Graphics& g, float x, float y) { name.draw (g, juce::AffineTransform::translation (x + 6.0f, y + 12.0f)); });
+        const double boxes = each ([] (juce::Graphics& g, float x, float y) { g.fillRoundedRectangle (x, y, 95.0f, 50.0f, 3.0f); g.fillRoundedRectangle (x, y, 95.0f, 17.0f, 3.0f); });
+        rep.check (true, "de onde vem o custo: o quadro com as notas em imagem "_t + ms (still.best) + ", com as notas uma a uma "_t + ms (byNote.best)
+                             + "; soltos, 340 imagens "_t + ms (pictures) + ", 340 nomes "_t + ms (names) + ", 340 caixas arredondadas "_t + ms (boxes));
+        paint (all);
+    }
+
     const double load = 100.0 * (machineBusyMs() - busy0)
                         / juce::jmax (1.0, (juce::Time::getMillisecondCounterHiRes() - wall0) * juce::SystemStats::getNumCpus());
     const double worst = juce::jmax (still.best, scroll.best, zoom.best);

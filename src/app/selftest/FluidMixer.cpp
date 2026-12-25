@@ -16,6 +16,7 @@
 #include "../../ui/fx/FxEditor.h"
 #include "../../ui/fx/FxVisuals.h"
 #include "../../ui/fx/FxWidgets.h"
+#include "../../ui/synth/SynthEditor.h"
 
 #include <algorithm>
 #include <vector>
@@ -289,6 +290,37 @@ void runFluidMixerSelfTest (SelfTestContext& ctx)
 
         rep.check (true, "com a janela do EQ aberta: um passo do fader (comando + mixer) "_t + ms (tFader) + ", um passo no rack " + ms (tStep));
         host.removeChildComponent (&editor);
+    }
+
+    // (24/12, M6) girar um knob do synth: cada passo é um comando que muda o projeto. A página do editor não pode ser
+    // montada de novo a cada passo (só quando os controles mudam), e o passo cabe num quadro
+    {
+        const auto added = app.run ("channel.addSynth");
+        const auto synthCh = added.value["channel"].toString();
+
+        if (auto* plugin = app.getProjector().synthFor (synthCh))
+        {
+            SynthEditor editor (app, *plugin);
+            editor.setSize (SynthEditor::editorWidth, SynthEditor::editorHeight);
+            host.addAndMakeVisible (editor);
+            editor.showPage (1);   // filtro e envelopes: o gráfico do filtro acompanha o corte
+            const int layoutsBefore = editor.getLayouts();
+
+            const double tKnob = medianMs (30, [&] (int i)
+            {
+                app.run ("synth.setParam", args ({ { "channel", synthCh }, { "param", "flt.cutoff" }, { "value", 300.0 + 40.0 * i } }));
+            });
+
+            const int extra = editor.getLayouts() - layoutsBefore;
+            rep.check (extra == 0, "girar o corte do synth (30 passos) não remonta a página do editor: "_t + juce::String (extra)
+                                       + " montagens a mais (meta 0); um passo " + ms (tKnob));
+            rep.check (tKnob <= 8.0, "um passo do knob do synth com o editor aberto cabe num quadro: "_t + ms (tKnob) + " (meta 8 ms)");
+            host.removeChildComponent (&editor);
+        }
+        else
+        {
+            rep.check (false, "o synth do canal novo não abriu"_t);
+        }
     }
 
     visuals.clear();

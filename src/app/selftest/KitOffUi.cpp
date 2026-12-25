@@ -159,6 +159,9 @@ void runKitOffUiSelfTest (SelfTestContext& ctx)
     if (! made)
         return;
 
+    // como no app com janela: os samples dos canais novos carregam numa thread (sem janela o autoteste decodifica na hora)
+    app.getProjector().setAsyncSampleLoads (true);
+
     measure (ctx, "Kit"_t, "channel.addKit", "folder", kit, kitCopy, kitSounds);
     measure (ctx, "Beat para fatiar"_t, "channel.addSlicer", "path", beat, beatCopy, 1);
 
@@ -196,6 +199,7 @@ void runKitOffUiSelfTest (SelfTestContext& ctx)
     waitFor ([] { return false; }, 3000, longest);
     rep.check (model.get().channels.size() == empty, "abrir outro projeto durante a leitura do kit: nada cai no projeto novo"_t);
 
+    app.getProjector().setAsyncSampleLoads (false);
     folder.deleteRecursively();
 }
 

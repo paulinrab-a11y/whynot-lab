@@ -536,6 +536,11 @@ void runSlicingSelfTest (SelfTestContext& ctx)
             rack.refresh (model.get());
             rep.check (rack.isInterestedInFileDrag ({ kit2.getFullPathName() }), "o rack aceita soltar uma pasta"_t);
             rack.filesDropped ({ kit2.getFullPathName() }, 400, 680);
+
+            // (fluidez N6, 24/12) o rack lê a pasta numa thread: os canais chegam pela fila de mensagens
+            for (int i = 0; i < 1500 && (int) model.get().channels.size() == before; ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+
             rack.refresh (model.get());
 
             const auto shot = ctx.work.getChildFile ("fatiar-kit-rack.png");

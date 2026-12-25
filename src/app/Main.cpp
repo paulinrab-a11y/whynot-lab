@@ -44,7 +44,7 @@ namespace
       whynot-lab                                  abre a janela
       whynot-lab --self-test <relatorio.txt> [--parte k/n]  testes headless; código de saída = nº de falhas
                                                   (--parte: só a parte k de n das áreas, para o CI dividir)
-      whynot-lab --render <projeto.wnl> <saida.wav> [loops]  (padrão 4; na falha grava <saida>.erro.txt e sai com 1)
+      whynot-lab --render <projeto.wnl> <saida.wav> [loops] [--data <pasta>]  (padrão 4; na falha grava <saida>.erro.txt e sai com 1)
       whynot-lab --screenshot <saida.png> [projeto.wnl] [playlist|channelRack|pianoRoll|projects|sounds|plugins|mixer:<trilha>|ideias:<canal>[+plugins|+sons][@LxA]]
       whynot-lab --screenshot-fx <saida.png> <projeto.wnl> <trilha> <slot 1-10>   janela do efeito nativo
       whynot-lab --screenshot-synth <saida.png> <projeto.wnl> <canal> [página 1-4] [camada 1-5]
@@ -308,7 +308,9 @@ public:
 
         if (args[0] == "--render")
         {
-            AppController app (true);
+            // --data <pasta> (25/12): o autoteste abre o app noutra pasta de dados, para provar a queda e a abertura seguinte
+            const auto dataText = flag ("--data");
+            AppController app (true, dataText.isEmpty() ? juce::File() : juce::File (dataText));
             auto result = app.openProject (juce::File (arg (1)));
 
             if (result.wasOk())

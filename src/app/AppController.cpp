@@ -1730,10 +1730,11 @@ void AppController::waitForSaves()
         saveQueue->waitUntilIdle();
 }
 
-void AppController::attachSessionForTest (const juce::File& dataFolder)
+Session* AppController::attachSessionForTest (const juce::File& dataFolder)
 {
     waitForSaves();
     session = dataFolder == juce::File() ? nullptr : std::make_unique<Session> (dataFolder);
+    return session.get();
 }
 
 void AppController::delaySavesForTest (int ms)
@@ -1788,15 +1789,18 @@ juce::Result AppController::queueSave (const juce::File& requested, bool backgro
                         if (marks != nullptr)
                             marks->noteSaving (target, true);
 
+                        // a anotação sai mesmo se a gravação lançar exceção (a fila a transforma em erro)
+                        struct Unmark
+                        {
+                            Session* marks;
+                            juce::File target;
+                            ~Unmark()   { if (marks != nullptr) marks->noteSaving (target, false); }
+                        } unmark { marks, target };
+
                         if (during)
                             during();
 
-                        auto result = wnl::save (*copy, target, true, previousFolder, report.get(), insistMs);
-
-                        if (marks != nullptr)
-                            marks->noteSaving (target, false);
-
-                        return result;
+                        return wnl::save (*copy, target, true, previousFolder, report.get(), insistMs);
                     },
                     [this, copy, before, target, report, editsAtPhoto, background, outcome, path] (const juce::Result& result)
                     {

@@ -27,8 +27,8 @@ namespace whynot
 
 namespace
 {
-    /** Na dúvida, calado (25/12): um caminho de rede pode demorar a responder (a abertura não espera por ele), e o FAT e o
-        exFAT guardam a data em passos de 2 s (um salvar que chegou ao fim no mesmo passo parece não ter mudado nada). */
+    /** Na dúvida, calado (25/12): um caminho de rede pode demorar a responder (a abertura não espera por ele), e o
+        FAT32 guarda a data em passos de 2 s (um salvar que chegou ao fim no mesmo passo parece não ter mudado nada). */
     bool unsureAbout (const juce::File& file, juce::int64 before)
     {
         const auto path = file.getFullPathName();
@@ -46,7 +46,7 @@ namespace
         if (! file.getParentDirectory().isDirectory())
             return true;   // o pendrive (ou a pasta) não está aqui: não dá para dizer nada do arquivo
 
-        return before >= 0 && before % 2000 == 0;   // data redonda em 2 s: pode ser FAT
+        return before >= 0 && before % 2000 == 0;   // data redonda em 2 s: pode ser FAT32 (o exFAT anda de 10 em 10 ms)
     }
 }
 
@@ -214,6 +214,9 @@ Session::~Session()
 void Session::writeMarker()
 {
     auto text = lastAutosave.getFullPathName() + "\n" + lastOriginal.getFullPathName() + "\n";
+
+    if (auto* mm = juce::MessageManager::getInstanceWithoutCreating(); mm != nullptr && mm->isThisTheMessageThread())
+        wroteOnMessageThread = true;
 
     for (auto& [path, before] : saving)
         text << "salvando\t" << path << "\t" << before << "\n";

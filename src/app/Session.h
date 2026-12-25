@@ -57,6 +57,10 @@ public:
         a marca. Se o app morrer no meio, a próxima abertura diz que ele não terminou. */
     void noteSaving (const juce::File& target, bool started);
 
+    /** Autoteste: alguma anotação (salvar ou autosave) foi gravada na marca pela thread da tela? Nunca deveria: com a
+        marca presa, a insistência pararia a tela. */
+    bool markerWrittenOnMessageThread() const noexcept   { return wroteOnMessageThread.load(); }
+
     /** true se há um processo vivo com esse PID. */
     static bool processAlive (int pid);
 
@@ -71,6 +75,7 @@ private:
 
     juce::CriticalSection lock;
     juce::File lastAutosave, lastOriginal;
+    std::atomic<bool> wroteOnMessageThread { false };
     std::map<juce::String, juce::int64> saving;   // gravando agora -> a data dele antes (ms; -1 = não existia)
     juce::File marker;
     Recovery recovery;

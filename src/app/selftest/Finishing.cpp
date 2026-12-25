@@ -478,7 +478,7 @@ void runFinishingSelfTest (SelfTestContext& ctx)
         {
             const auto data = workFolder.getChildFile ("sessao-fila");
             data.deleteRecursively();
-            app.attachSessionForTest (data);
+            auto* marks = app.attachSessionForTest (data);
             const auto mine = data.getChildFile ("sessoes").getChildFile ("sessao-" + juce::String (Session::currentPid()) + ".txt");
             const auto target = workFolder.getChildFile ("queda-fila.wnl");
             target.deleteFile();
@@ -495,21 +495,26 @@ void runFinishingSelfTest (SelfTestContext& ctx)
                            && ! after.contains ("salvando"),
                        "Ctrl+S de verdade: a marca anota o salvar na thread que grava, com a data de depois do anterior, e tira no fim"_t);
 
+            // o Ctrl+S da tela e o autosave, com a marca presa por outro programa (no Windows): nenhuma anotação sai da
+            // thread da tela (lá, a insistência de 0,5 s pararia a tela), e o autosave fica anotado para a próxima abertura
+            void* held = nullptr;
            #if JUCE_WINDOWS
-            // a marca presa por outro programa: a tela não espera por ela (a insistência é na thread que grava)
-            double uiMs = -1.0;
-
-            if (auto* held = openWithoutShareDelete (mine.getFullPathName().toWideCharPointer()))
-            {
-                const auto t0 = juce::Time::getMillisecondCounterHiRes();
-                app.saveProjectInBackground (target);
-                uiMs = juce::Time::getMillisecondCounterHiRes() - t0;
-                app.waitForSaves();
-                closeOpenedFile (held);
-            }
-
-            rep.check (uiMs >= 0.0 && uiMs < 20.0, "Ctrl+S com a marca da sessão presa: a tela para "_t + juce::String (uiMs, 1) + " ms (até 20)");
+            held = openWithoutShareDelete (mine.getFullPathName().toWideCharPointer());
            #endif
+            app.saveProjectInBackground (target);
+            app.run ("transport.setBpm", args ({ { "bpm", 123.0 } }));   // uma mudança, para o autosave ter o que gravar
+            app.run ("project.autosave");
+            app.waitForSaves();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);   // as voltas da fila, na thread da tela
+
+            if (held != nullptr)
+                closeOpenedFile (held);
+
+            const juce::File noted (mine.loadFileAsString().upToFirstOccurrenceOf ("\n", false, false).trim());
+            rep.check (marks != nullptr && ! marks->markerWrittenOnMessageThread(),
+                       "Ctrl+S e autosave: nenhuma anotação da marca sai da thread da tela"_t);
+            rep.check (noted.getFileName().contains (" - autosave ") && noted.existsAsFile(),
+                       "o autosave fica anotado na marca, pela thread que grava ("_t + noted.getFileName() + ")");
 
             app.attachSessionForTest ({});   // o projeto aberto fica sendo o queda-fila.wnl, que fica no disco
         }

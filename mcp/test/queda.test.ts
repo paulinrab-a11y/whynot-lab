@@ -88,7 +88,8 @@ class App {
     return reply.result;
   }
 
-  /** command.run; se pede confirmação, devolve o ticket já confirmado (a pessoa disse sim). */
+  /** Só para comando que pede confirmação: devolve o pedido com o ticket (a pessoa disse sim), sem rodar. Um comando
+      livre roda já aqui, inteiro, e volta null. */
   async confirmed(id: string, params: object = {}, ms = 60000) {
     const r = await this.call('command.run', { id, params }, ms);
     const ticket = r?.needsConfirmation?.ticket;
@@ -96,8 +97,10 @@ class App {
   }
 
   async run(id: string, params: object = {}, ms = 60000) {
-    const ticket = await this.confirmed(id, params, ms);
-    const r = ticket ? await this.call('command.run', ticket, ms) : await this.call('command.run', { id, params }, ms);
+    let r = await this.call('command.run', { id, params }, ms);   // uma vez só: sem pergunta, já rodou
+
+    if (r?.needsConfirmation?.ticket)
+      r = await this.call('command.run', { id, params, confirm: r.needsConfirmation.ticket }, ms);
 
     if (r?.ok === false)
       throw new Error(`${id}: ${r.error ?? JSON.stringify(r)}`);
@@ -151,6 +154,8 @@ const rows: Row[] = [];
 /** Prepara um projeto salvo (bpm 100) e um autosave (bpm 101), e uma mudança depois (bpm 102). */
 async function prepare(app: App, name: string) {
   const hello = await app.call('hello', { client: 'queda', version: '1', protocol: 1 });
+  // sem os ganchos (build sem WHYNOT_TEST_HOOKS), a confirmação ficaria esperando um clique na janela
+  assert.equal(hello.confirmations, 'client', 'o exe precisa de -DWHYNOT_TEST_HOOKS=ON (a confirmação foi para a janela)');
   const folder = join(hello.scratch, `queda-${name}-${Date.now()}`);
   mkdirSync(folder, { recursive: true });
   const project = join(folder, 'Beat.wnl');
@@ -195,6 +200,7 @@ function measure(moment: string, killedAfter: string, p: { folder: string; proje
 after(async () => { for (const app of [...opened]) await app.kill(); });
 
 test('queda: o app morto em quatro momentos e o que ele oferece ao reabrir', { skip, timeout: 30 * 60000 }, async () => {
+  try {
   // 1. Tocando, com mudança não salva, com o autosave do relógio (2 min) de verdade
   {
     const data = mkdtempSync(join(tmpdir(), 'whynot-queda-'));
@@ -226,7 +232,8 @@ test('queda: o app morto em quatro momentos e o que ele oferece ao reabrir', { s
     const p = await prepare(app, `salvar-${where}`);
     await p.edit(104);
     const save = await app.confirmed('project.save', {});
-    if (save) app.send('command.run', save);   // o "sim" chega, e o salvar começa (e para no meio)
+    assert.ok(save, 'o salvar por cima do projeto aberto devia pedir confirmação (senão já rodou inteiro, e a queda não cai no meio)');
+    app.send('command.run', save);   // o "sim" chega, e o salvar começa (e para no meio)
     await sleep(2000);
     const killedAt = Date.now();
     await app.kill();
@@ -240,8 +247,7 @@ test('queda: o app morto em quatro momentos e o que ele oferece ao reabrir', { s
     await app.connect();
     const p = await prepare(app, 'autosave');
     await p.edit(105);
-    const autosave = await app.confirmed('project.autosave', {});
-    if (autosave) app.send('command.run', autosave);
+    app.send('command.run', { id: 'project.autosave', params: {} });   // livre: começa na hora (e para no meio)
     await sleep(2000);
     const killedAt = Date.now();
     await app.kill();
@@ -272,6 +278,7 @@ test('queda: o app morto em quatro momentos e o que ele oferece ao reabrir', { s
     measure('no meio de uma exportação WAV', `com a exportação em ${Math.round((status?.progress ?? 0) * 100)}%`, p, killedAt, await reopen(data));
   }
 
+  } finally {
   const lines = [
     '| Momento | Quando caiu | O projeto no disco | O que oferece ao reabrir | O que se perde | Sobras na pasta | A mensagem |',
     '|---|---|---|---|---|---|---|',
@@ -279,4 +286,5 @@ test('queda: o app morto em quatro momentos e o que ele oferece ao reabrir', { s
   ];
   writeFileSync(report, lines.join('\n') + '\n');
   console.log(`\nPROVA DE QUEDA (${report}, ${statSync(report).size} bytes)\n` + lines.join('\n'));
+  }   // a tabela sai mesmo se um cenário falhar: o que já se mediu não se perde
 });

@@ -117,13 +117,14 @@ jobs:
         run: ./tools/ci/datas-do-cache.ps1 -Acao Restaurar
 
       # Se a pasta do cache não configurar (imagem do runner mudou por baixo), joga fora e configura do zero.
+      # WHYNOT_TEST_HOOKS: os ganchos da prova de queda (este exe nunca vai para o pacote; o release.yml compila sem)
       - name: Configurar (Release, aviso vira erro nos fontes da WHYNOT)
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_WERROR=ON
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_WERROR=ON -DWHYNOT_TEST_HOOKS=ON
           if ($LASTEXITCODE -ne 0) {
             Write-Host 'A pasta build do cache não serviu: configurando do zero.'
             Remove-Item -Recurse -Force build
-            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_WERROR=ON
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_WERROR=ON -DWHYNOT_TEST_HOOKS=ON
           }
           exit $LASTEXITCODE
 
@@ -180,6 +181,14 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: mcp/package-lock.json
+
+      # o inverso do release.yml: este exe tem os ganchos, e a busca que protege o pacote acha o nome deles
+      - name: Ganchos de teste no exe do CI
+        run: |
+          $texto = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("build\whynot_lab_artefacts\Release\WHYNOT LAB.exe"))
+          foreach ($chave in 'WHYNOT_TESTE_CONFIRMA_NO_CLIENTE', 'WHYNOT_TESTE_PAUSA_GRAVAR') {
+            if (-not $texto.Contains($chave)) { Write-Error "A busca não achou $chave no exe com WHYNOT_TEST_HOOKS: a conferência do release.yml não provaria nada"; exit 1 }
+          }
 
       - name: MCP com o app (testes de integração)
         working-directory: mcp

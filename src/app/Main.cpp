@@ -425,7 +425,10 @@ public:
 
             // a confirmação aparece nesta janela (seção 5.5); a ponte fecha a pergunta no prazo ou se a IA sair
             // a prova de queda (CI, sem ninguém para clicar): a confirmação vai ao cliente, por ticket, como sem janela
+            // só existe no build de teste (WHYNOT_TEST_HOOKS): no app que a pessoa baixa, quem diz sim é sempre ela, na janela
+           #ifdef WHYNOT_TEST_HOOKS
             if (juce::SystemStats::getEnvironmentVariable ("WHYNOT_TESTE_CONFIRMA_NO_CLIENTE", {}) != "1")
+           #endif
             options.askUser = [this] (const control::Confirmation& c, std::function<void (bool)> answer)
             {
                 if (mainWindow == nullptr)

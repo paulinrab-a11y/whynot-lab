@@ -88,10 +88,14 @@ struct CheckedWrite
     gravar no lugar e só o apaga depois que der certo. */
 /** Só a prova de queda (mcp/test/queda.test.ts): WHYNOT_TESTE_PAUSA_GRAVAR="meio:<ms>" para no meio da escrita de um
     .wnl, com a metade no disco; "troca:<ms>" para com o temporário inteiro, antes da troca. O teste mata o app na pausa. */
-inline int pauseForCrashTest (const juce::File& file, const char* where)
+inline int pauseForCrashTest ([[maybe_unused]] const juce::File& file, [[maybe_unused]] const char* where)
 {
+   #ifndef WHYNOT_TEST_HOOKS
+    return 0;   // o app que a pessoa baixa nunca para no meio de gravar
+   #else
     static const auto spec = juce::SystemStats::getEnvironmentVariable ("WHYNOT_TESTE_PAUSA_GRAVAR", {});
     return spec.startsWith (juce::String (where) + ":") && file.hasFileExtension ("wnl") ? spec.fromFirstOccurrenceOf (":", false, false).getIntValue() : 0;
+   #endif
 }
 
 inline CheckedWrite writeFileChecked (const juce::File& file, const void* data, size_t size, int insistMs = 0, bool keepTemp = false)

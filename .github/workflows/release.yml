@@ -68,6 +68,16 @@ jobs:
       - name: Compilar
         run: cmake --build build -j 4
 
+      # o exe do pacote não pode ter os ganchos da prova de queda (WHYNOT_TEST_HOOKS): com eles, um cliente de IA
+      # que abrisse o app com a variável certa confirmaria sozinho o gravar por cima
+      - name: Sem ganchos de teste no exe
+        run: |
+          $texto = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("build\whynot_lab_artefacts\Release\WHYNOT LAB.exe"))
+          foreach ($chave in 'WHYNOT_TESTE_CONFIRMA_NO_CLIENTE', 'WHYNOT_TESTE_PAUSA_GRAVAR') {
+            if ($texto.Contains($chave)) { Write-Error "O exe do pacote tem o gancho de teste $chave (WHYNOT_TEST_HOOKS ligado?)"; exit 1 }
+          }
+          Write-Host 'Sem ganchos de teste no exe.'
+
       - name: ctest
         run: ctest --test-dir build --output-on-failure --timeout 600
 

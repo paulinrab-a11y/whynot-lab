@@ -57,6 +57,14 @@ public:
         pesava (carga, 12/12). */
     void sync (const Project&, const juce::File& projectFolder, change::Mask what = change::all);
 
+    /** Autoteste (24/12, fluido-trilha-ordem): false monta a trilha como antes (o Tracktion reordena os clipes sozinho, um
+        por vez), para o teste comparar o som e a ordem dos efeitos com e sem a arrumação. No app, sempre true. */
+    static inline bool keepTrackOrder = true;
+
+    /** Autoteste (25/12, fluido-pintar-lugar): false deixa o clipe novo no fim da trilha, como antes, para o teste contar
+        as mudanças de lugar e comparar o som. No app, sempre true. */
+    static inline bool placeNewClips = true;
+
     /** O tempo de cada etapa do último sync, em ms, na ordem (o teste de carga mostra onde pesa, 12/12). */
     std::vector<std::pair<const char*, double>> lastSyncTimes;
 
@@ -252,6 +260,7 @@ private:
         WhynotSynthPlugin* synth = nullptr;   // canal synth
         WhynotPianoPlugin* piano = nullptr;   // canal sampler com instrument "piano"
         te::Plugin::Ptr instrument;        // canal plugin
+        te::Plugin::Ptr instrumentGuard;   // (25/12) NanGuard logo depois do instrumento VST3: o canal pode sair direto no master
         juce::String pluginIdentity;       // PluginRef::identity() do instrumento criado
         int pluginTriedVersion = -1;       // versão do catálogo na última tentativa (refaz se mudar)
         juce::String kind;                 // bindingKind(): o tipo do canal e o instrumento interno
@@ -279,6 +288,7 @@ private:
         std::vector<InsertBinding> inserts;
         te::Plugin::Ptr auxReturn;
         std::map<juce::String, te::Plugin::Ptr> sends;   // por id da trilha de destino
+        te::Plugin::Ptr nanGuard;                        // (24/12) NanGuard.h, depois dos inserts
     };
 
     te::AudioTrack::Ptr newTrack (const juce::String& name);

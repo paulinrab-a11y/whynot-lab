@@ -1,5 +1,7 @@
 #include "MainComponent.h"
+#include "../common/Log.h"
 #include "../common/SettingsFolder.h"
+#include "../common/StartupTimes.h"
 #include "DeviceSettings.h"
 #include "DeviceWatch.h"
 #include "NoteNames.h"
@@ -91,6 +93,7 @@ namespace
 MainComponent::MainComponent (AppController& a)
     : app (a), transport (a), browser (a), sounds (a), playlist (a), rack (a), pianoRoll (a), projects (a.library()), mixer (a)
 {
+    startup::mark ("painéis da tela");
     juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
     setLookAndFeel (&lookAndFeel);
 
@@ -171,7 +174,7 @@ MainComponent::MainComponent (AppController& a)
 
         return window;
     });
-    PluginWindow::onClosed = [this] (te::Plugin&) { app.capturePluginStates(); updateTitle(); };
+    PluginWindow::onClosed = [this] (te::Plugin&) { app.pluginWindowClosed(); updateTitle(); };
 
     // Janelas dos efeitos nativos (EQ, compressor...): a mesma janela de plugin, com o nosso editor.
     PluginWindow::nativeEditorFactory = [this] (te::Plugin& p) -> std::unique_ptr<juce::Component>
@@ -212,6 +215,7 @@ MainComponent::MainComponent (AppController& a)
         showStatus (d.name + ": para usar este efeito, abra o mixer (F9) e clique em \"Adicionar efeito\" numa trilha."_t, false);
     };
     browser.refresh();
+    startup::mark ("navegador");
 
     // o canal escolhido no rack é o que o piano roll edita
     rack.onChannelSelected = [this] (const juce::String& id) { selectChannel (id); };
@@ -363,7 +367,9 @@ MainComponent::MainComponent (AppController& a)
     addMouseListener (this, true);
 
     app.getModel().addListener (this);
+    startup::mark ("ações e ligações da tela");
     refreshAll();
+    startup::mark ("tela com o projeto");
 
     // a placa de som é ouvida o tempo todo, não só com a janela de Áudio e MIDI aberta (ui-atualizacao, 10/11)
     if (! app.isHeadless())
@@ -826,6 +832,7 @@ void MainComponent::showIdeas (const juce::String& idOrName)
 
 void MainComponent::importMidi()
 {
+    app.cancelOpening ("A abertura foi cancelada: abra de novo."_t);   // a resposta desta caixa vale para o projeto de agora
     // as notas entram no canal escolhido, no padrão atual: o piano roll aparece para mostrar onde
     showView (View::pianoRoll);
     pianoRoll.chooseMidiFile();
@@ -904,6 +911,9 @@ void MainComponent::timerCallback()
     const int patternStart = p.songMode ? -1 : app.patternStart();
     rack.setPatternStart (patternStart);
     pianoRoll.getGrid().setPatternStart (patternStart);
+
+    // a entrada de gravação trocada na tela de Áudio (record.setInput não mexe no projeto): o cabeçalho da raia armada
+    playlist.checkRecordInput();
 
     // a gravação avisa (passou para o SONG, nada armado, take curto...): vai para a barra de status
     if (auto* rec = app.recorder(); rec != nullptr && rec->messageSerial() != recordMessageSerial)
@@ -1144,6 +1154,16 @@ void MainComponent::paint (juce::Graphics& g)
 {
     using namespace theme;
     g.fillAll (colour::background);
+
+    // (fluidez, 25/12) a primeira pintura fecha a conta do tempo de abrir, no registro da sessão
+    if (! firstPaintDone)
+    {
+        firstPaintDone = true;
+        startup::mark ("primeira pintura");
+
+        if (const auto times = startup::finish(); times.isNotEmpty() && sessionlog::isOpen())
+            whynot::log ("Abertura: "_t + times);
+    }
 
     // o pé (mensagem, erro, teclado-piano e escala) é a StatusBar
 }
@@ -1790,6 +1810,13 @@ void MainComponent::offerUpdate (const update::Plan& plan)
         return;
     }
 
+    // pasta sem permissão (Arquivos de Programas): avisa da versão nova e diz o caminho, sem um botão que falharia
+    if (plan.blocked.isNotEmpty())
+    {
+        statusBar.showNote ("Versão nova da WHYNOT LAB: "_t + plan.remote.version + ". Não dá para atualizar sozinho: "_t + plan.blocked);
+        return;
+    }
+
     const auto megabytes = juce::String (juce::jmax (0.1, (double) plan.bytes / (1024.0 * 1024.0)), 1) + " MB";
     statusBar.showNote ("Versão nova da WHYNOT LAB: "_t + plan.remote.version + " (" + megabytes + " para baixar). Os seus projetos não mudam."_t,
                         "Atualizar", [safe, plan] { if (safe != nullptr) safe->downloadUpdate (plan); });
@@ -1925,6 +1952,7 @@ void MainComponent::cleanupProject()
                       + "\nCtrl+Z volta tudo de uma vez."_t;
     juce::Component::SafePointer<MainComponent> safe (this);
 
+    app.cancelOpening ("A abertura foi cancelada: abra de novo."_t);   // a resposta desta caixa vale para o projeto de agora
     juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Limpar o projeto", text, "Limpar", "Cancelar", this,
                                         juce::ModalCallbackFunction::create ([safe] (int choice)
                                         {
@@ -1962,6 +1990,7 @@ void MainComponent::offerRecovery()
         later.crashReport = juce::File();   // a recuperação do autosave vem depois, com o mesmo Recovery
         juce::Component::SafePointer<MainComponent> safe (this);
 
+        whynot::log ("Ao abrir, aviso de queda: sessão anterior "_t + recovery.crash);   // a prova de queda lê o que a pessoa viu
         juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "A WHYNOT LAB fechou sozinha da última vez"_t,
                                             "A sessão anterior "_t + recovery.crash + ".\n\nFicou um relatório (um .txt e um .dmp) na pasta "_t
                                               + recovery.crashReport.getParentDirectory().getFullPathName()
@@ -1986,14 +2015,49 @@ void MainComponent::offerRecovery()
 
 void MainComponent::offerAutosave (const Session::Recovery& recovery)
 {
-    if (recovery.autosave == juce::File())
+    if (recovery.empty())
         return;
 
-    const auto name = recovery.original != juce::File() ? recovery.original.getFileNameWithoutExtension() : "Sem título"_t;
-    const auto text = "A WHYNOT LAB fechou sem salvar na última vez. Há um autosave de \""_t + name + "\" de "
-                      + recovery.when.formatted ("%d/%m %H:%M") + ".\n\nAbrir o autosave agora? Se escolher \"Agora não\", ele continua guardado:"_t
-                      + " abra depois em Arquivo > Abrir um autosave."_t;
+    const auto when = [] (juce::Time t) { return t.formatted ("%d/%m %H:%M"); };
+    const bool hasAutosave = recovery.autosave != juce::File();
+    juce::StringArray parts;
+
+    if (hasAutosave)
+    {
+        const auto name = recovery.original != juce::File() ? recovery.original.getFileNameWithoutExtension() : "Sem título"_t;
+        parts.add ("A WHYNOT LAB fechou sem salvar na última vez. Há um autosave de \""_t + name + "\" de " + when (recovery.when) + ".");
+    }
+    else
+    {
+        parts.add ("A WHYNOT LAB fechou no meio de um salvar na última vez."_t);
+    }
+
+    // (25/12, a prova de queda) o salvar que a queda cortou: só aparece se for verdade (Session)
+    if (const auto& f = recovery.unfinishedSave; f != juce::File())
+        parts.add (recovery.unfinishedSaveExisted
+                     ? "O último salvar de \""_t + f.getFileNameWithoutExtension() + "\" não terminou; o arquivo está como em "_t
+                         + when (recovery.unfinishedSaveAsOf) + "."
+                     : "O primeiro salvar de \""_t + f.getFileNameWithoutExtension() + "\" não terminou; o arquivo não chegou a ser criado ("_t
+                         + f.getFullPathName() + ").");
+
+    if (hasAutosave)
+        parts.add ("Abrir o autosave agora? Se escolher \"Agora não\", ele continua guardado: abra depois em Arquivo > Abrir um autosave."_t);
+
+    const auto text = parts.joinIntoString ("\n\n");
     juce::Component::SafePointer<MainComponent> safe (this);
+    whynot::log ("Ao abrir, ofereci recuperar: "_t + recovery.autosave.getFullPathName() + " | "_t + text.replace ("\n", " "));
+
+    // sem autosave, a mesma janela só avisa (nada a abrir)
+    if (! hasAutosave)
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon, "Recuperar projeto", text, "OK", this,
+                                                juce::ModalCallbackFunction::create ([safe] (int)
+                                                {
+                                                    if (safe != nullptr)
+                                                        safe->grabKeyboardFocus();
+                                                }));
+        return;
+    }
 
     juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Recuperar projeto", text,
                                         "Abrir o autosave", "Agora não"_t, this,
@@ -2108,6 +2172,7 @@ void MainComponent::newFromTemplate (const juce::String& name)
 
 void MainComponent::saveTemplateDialog()
 {
+    app.cancelOpening ("A abertura foi cancelada: abra de novo."_t);   // a resposta desta caixa vale para o projeto de agora
     // O nome e o que vai junto: tudo (as notas, os blocos e a automação também, um esqueleto de arranjo) ou só a
     // estrutura (canais, mixer, BPM, tom e raias). O diálogo fica no membro até fechar.
     templateDialog = std::make_unique<juce::AlertWindow> ("Salvar como template"_t,
@@ -2152,9 +2217,27 @@ void MainComponent::openProject()
                               if (file == juce::File())
                                   return;
 
-                              const auto result = app.run ("project.open", args ({ { "path", file.getFullPathName() } }));
-                              showStatus (result.ok ? "Aberto: " + file.getFileName() : result.error, ! result.ok);
+                              openInBackground (file, false);
                           });
+}
+
+void MainComponent::openInBackground (const juce::File& file, bool showWork)
+{
+    // (fluidez N5, 24/12) a leitura vai para a fila do disco e a tela segue viva; a troca chega no done
+    showStatus ("Abrindo "_t + file.getFileName() + "...", false);
+    juce::Component::SafePointer<MainComponent> safe (this);
+
+    app.openProjectInBackground (file, [safe, file, showWork] (const juce::Result& r)
+    {
+        if (safe == nullptr)
+            return;
+
+        safe->showStatus (r.wasOk() ? "Aberto: " + file.getFileName() : r.getErrorMessage(), r.failed());
+
+        // aberto para trabalhar: sai da lista para a música (ou o rack, se ainda não há arranjo)
+        if (r.wasOk() && showWork)
+            safe->showView (safe->app.getModel().get().playlistItems.empty() ? View::channelRack : View::playlist);
+    });
 }
 
 void MainComponent::openAutosave()
@@ -2183,12 +2266,7 @@ void MainComponent::openProjectFile (const juce::File& file)
     if (auto* w = findParentComponentOfClass<MainWindow>(); w != nullptr && ! w->confirmDiscardChanges())
         return;
 
-    const auto result = app.run ("project.open", args ({ { "path", file.getFullPathName() } }));
-    showStatus (result.ok ? "Aberto: " + file.getFileName() : result.error, ! result.ok);
-
-    // aberto para trabalhar: sai da lista para a música (ou o rack, se ainda não há arranjo)
-    if (result.ok)
-        showView (app.getModel().get().playlistItems.empty() ? View::channelRack : View::playlist);
+    openInBackground (file, true);
 }
 
 bool MainComponent::saveProject (bool asNew)
@@ -2205,15 +2283,18 @@ bool MainComponent::saveProject (bool asNew)
             return false;
         }
 
-        const auto result = app.run ("project.save");
-        showStatus (result.ok ? "Salvo" : result.error, ! result.ok);
-        return result.ok;
+        // (fluidez N3, 23/12) a gravação vai para a fila fora da tela; o "Salvo" ou o erro chegam pelo notice
+        const auto started = app.saveProjectInBackground();
+        showStatus (started.wasOk() ? "Salvando..."_t : started.getErrorMessage(), started.failed());
+        return started.wasOk();
     }
 
     // Cada projeto ganha uma pasta própria com o mesmo nome (samples e renders ficam juntos).
     const auto folder = app.getDefaultProjectsFolder();
     folder.createDirectory();
 
+    // um abrir em andamento trocaria o projeto com o seletor aberto, e o nome escolhido para este receberia o outro
+    app.cancelOpening ("A abertura foi cancelada: abra de novo."_t);
     chooser = std::make_unique<juce::FileChooser> ("Salvar projeto", folder.getChildFile ("Meu beat.wnl"), "*.wnl");
     chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
                               | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -2309,6 +2390,7 @@ void MainComponent::offerRecoveredTake()
 
 void MainComponent::askNewerAppSave (const juce::String& question, const juce::File& target)
 {
+    app.cancelOpening ("A abertura foi cancelada: abra de novo."_t);   // a resposta desta caixa vale para o projeto de agora
     // A mesma caixa da recuperação: o primeiro botão devolve 1; o segundo e o Esc, 0 (não salva).
     juce::Component::SafePointer<MainComponent> safe (this);
 

@@ -1,6 +1,7 @@
 #include "WnlFormat.h"
 #include "../automation/AutomationTarget.h"
 #include "../automation/Macros.h"
+#include "../common/FileWrite.h"
 #include "../common/FolderHints.h"
 #include "../common/SafeJson.h"
 #include "NoteCurves.h"
@@ -3816,7 +3817,7 @@ juce::File keepOlderSchema (const juce::File& file, juce::String* error)
     return file.copyFileTo (backup) ? backup : failed (backup);
 }
 
-juce::Result save (Project& p, const juce::File& file, bool collectSamples, const juce::File& previousFolder, SaveReport* report)
+juce::Result save (Project& p, const juce::File& file, bool collectSamples, const juce::File& previousFolder, SaveReport* report, int insistMs)
 {
     const auto folder = file.getParentDirectory();
 
@@ -3910,17 +3911,33 @@ juce::Result save (Project& p, const juce::File& file, bool collectSamples, cons
             return blocks;
     }
 
-    juce::TemporaryFile temp (file);
+    // (25/12) a gravação conferida (common/FileWrite.h): disco cheio no meio não troca o projeto bom por um pela metade,
+    // e a troca que falha com o antigo já fora (ReplaceFile 1176) deixa o novo ao lado, "(recuperado)", em vez de apagá-lo.
+    // O JUCE tenta a troca 5 vezes em 0,5 s; um antivírus que abre o .wnl recém-gravado segura mais que isso às vezes:
+    // quem pede (o Ctrl+S em segundo plano) insiste até insistMs. Com um só salvar na fila, o erro chega antes do
+    // "Ainda salvando" (3 s) do fechar; com dois ou mais empilhados, o "Ainda salvando" aparece antes (até 2,5 s cada).
+    const auto json = toJson (p).replace ("\r\n", "\n");   // como o replaceWithText (..., "\\n") de antes: só LF
+    const auto written = writeTextChecked (file, json, insistMs);
 
-    if (! temp.getFile().replaceWithText (toJson (p), false, false, "\n"))
-        return juce::Result::fail ("Não consegui gravar o projeto em "_t + folder.getFullPathName()
-                                   + " (o disco pode estar cheio ou a pasta sem permissão)." + noPermissionHint (folder, "salve"));
+    switch (written.outcome)
+    {
+        case CheckedWrite::ok:
+            return juce::Result::ok();
 
-    if (! temp.overwriteTargetFileWithTemporary())
-        return juce::Result::fail ("Não consegui substituir "_t + file.getFullPathName()
-                                   + ". Se ele estiver aberto em outro programa, feche e salve de novo." + noPermissionHint (folder, "salve"));
+        case CheckedWrite::writeFailed:
+            return juce::Result::fail ("Não consegui gravar o projeto em "_t + folder.getFullPathName()
+                                       + " (o disco pode estar cheio ou a pasta sem permissão)." + noPermissionHint (folder, "salve"));
 
-    return juce::Result::ok();
+        case CheckedWrite::recovered:
+            return juce::Result::fail ("A troca de "_t + file.getFileName() + " falhou no meio e o arquivo antigo saiu do lugar. O projeto está salvo em "_t
+                                       + written.recoveredAt.getFullPathName() + ". Feche o programa que estava com o arquivo aberto e salve de novo."_t);
+
+        case CheckedWrite::replaceFailed:
+            break;
+    }
+
+    return juce::Result::fail ("Não consegui substituir "_t + file.getFullPathName()
+                               + ". Se ele estiver aberto em outro programa, feche e salve de novo." + noPermissionHint (folder, "salve"));
 }
 
 juce::Result load (const juce::File& file, Project& out, LoadReport* report)

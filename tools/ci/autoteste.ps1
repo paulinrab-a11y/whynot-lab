@@ -12,8 +12,12 @@ param(
     [string] $Exe = '',
     [string] $Relatorio = '',
 
-    # Mata o app e falha se ele passar disto (o autoteste leva de 1 a 2 minutos num notebook).
-    [int] $MinutosNoMaximo = 20
+    # Mata o app e falha se ele passar disto: é a guarda contra travamento, não uma meta de velocidade (o autoteste
+    # leva uns 17 minutos no CI do GitHub em 25/12; o job aguenta 120).
+    [int] $MinutosNoMaximo = 30,
+
+    # "k/n": roda só a parte k de n das áreas (o CI divide o autoteste em máquinas; o tools/ci/somar-partes.ps1 junta)
+    [string] $Parte = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,7 +32,12 @@ if (-not (Test-Path -LiteralPath $Exe)) { Write-Host "Parei: não achei o app em
 New-Item -ItemType Directory -Force -Path (Split-Path $Relatorio) | Out-Null
 if (Test-Path -LiteralPath $Relatorio) { Remove-Item -LiteralPath $Relatorio -Force }
 
-$p = Start-Process -FilePath $Exe -ArgumentList @('--self-test', "`"$Relatorio`"") -PassThru
+$argumentos = @('--self-test', "`"$Relatorio`"")
+if ($Parte) {
+    if ($Parte -notmatch '^\d+/\d+$') { Write-Host "Parei: -Parte deve ser k/n, veio '$Parte'" -ForegroundColor Red; exit 1 }
+    $argumentos += @('--parte', $Parte)
+}
+$p = Start-Process -FilePath $Exe -ArgumentList $argumentos -PassThru
 $null = $p.Handle   # sem isto o ExitCode pode vir vazio no Windows PowerShell 5.1
 
 if (-not $p.WaitForExit($MinutosNoMaximo * 60 * 1000)) {
@@ -50,6 +59,9 @@ $acabou = @(Select-String -LiteralPath $Relatorio -Pattern '^(TODOS OS TESTES PA
 
 if ($codigo -eq 0 -and $acabou) {
     Write-Host "Autoteste: $oks ok, nenhuma falha." -ForegroundColor Green
+    # os tempos medidos ficam no log (24/12): baixar o relatório depende de permissão, e as metas são julgadas no CI
+    Write-Host "Linhas com meta de tempo:"
+    Select-String -LiteralPath $Relatorio -Pattern '\(meta ' -Encoding UTF8 | ForEach-Object { $_.Line }
     exit 0
 }
 

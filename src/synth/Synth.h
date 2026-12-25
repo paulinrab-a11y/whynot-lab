@@ -10,8 +10,14 @@
 //
 // Threads:
 // - qualquer thread: setParam() / getParam() (atomics, valem a partir do próximo bloco);
-// - com o áudio parado: prepare() (o único lugar que aloca);
+// - com o áudio parado: prepare() (aloca);
+// - fora da thread de áudio, com o áudio tocando: prepareEffectsFor() (aloca o delay e o reverb que vão ligar);
 // - thread de áudio: process() e reset(). Sem alocação, trava ou I/O.
+//
+// (25/12) O delay (2 MB por canal) e o reverb (0,4 MB) só ganham memória quando ligados: 128 canais no
+// padrão deixavam ~310 MB zerados que nunca tocavam. Quem liga um deles chama prepareEffectsFor() ANTES
+// de publicar os valores (setAll/setParam); a thread de áudio que achar um ligado sem a memória pronta
+// deixa ele mudo e conta em missingEffectBlocks() (o autoteste cobra zero).
 
 #include "SynthDsp.h"
 #include "SynthParams.h"
@@ -24,6 +30,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <vector>
 
@@ -62,6 +69,26 @@ public:
     // Com o áudio parado
     void prepare (double sampleRate, int maxBlockSize);
     bool isPrepared() const noexcept          { return prepared; }
+
+    //--------------------------------------------------------------------------
+    // Fora da thread de áudio (pode ser com o áudio tocando)
+
+    /** Prepara o delay e o reverb que `values` liga e ainda não têm memória. Chame antes de setAll (values).
+        Antes do primeiro prepare() só guarda o pedido: o prepare() dá a memória. */
+    void prepareEffectsFor (std::span<const float> values);
+
+    /** Blocos em que a thread de áudio achou delay ou reverb ligado sem a memória pronta (todos os synths). */
+    static int missingEffectBlocks() noexcept;
+
+    /** Testes: prepare() dá memória ao delay e ao reverb sempre, como antes de 25/12 (a base das comparações). */
+    static void setAlwaysPrepareEffects (bool) noexcept;
+
+    /** Delay e reverb com memória agora (para o teste e o relatório). */
+    bool delayReady() const noexcept          { return delayLive.load (std::memory_order_acquire); }
+    bool reverbReady() const noexcept         { return reverbLive.load (std::memory_order_acquire); }
+
+    /** Blocos que o process() já tocou depois do prepare (o autoteste confere que o áudio andou). */
+    std::uint32_t processedBlocks() const noexcept { return blocks.load (std::memory_order_relaxed); }
 
     /** Atraso fixo da saída (a saturação sobreamostrada), para a compensação do motor. */
     int latencySamples() const noexcept       { return latency; }
@@ -218,6 +245,13 @@ private:
 
     // Efeitos (processadores de src/dsp, com bypass sem estalo do FxHost).
     std::unique_ptr<dsp::FxHost> sat, eq, stereo, delay, reverb;
+    // delay e reverb preparados (prepare do FxHost terminado): a thread de áudio só toca neles com true.
+    std::atomic<bool> delayLive { false }, reverbLive { false };
+    // prepare() x prepareEffectsFor(): as duas fora da thread de áudio (render em outra thread, troca de
+    // placa, applyChannel). A thread de áudio nunca pega esta trava.
+    std::mutex effectsLock;
+    bool delayWanted = false, reverbWanted = false;   // pedidos do prepareEffectsFor (com a trava)
+    std::atomic<std::uint32_t> blocks { 0 };
     dsp::Smoothed volume;
     float peakBeforeClip = 0.0f;
 

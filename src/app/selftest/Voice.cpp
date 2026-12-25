@@ -962,6 +962,16 @@ void runVoiceSelfTest (SelfTestContext& ctx)
 
             // arrastar o beat do Explorer para a raia 1, no começo
             grid->filesDropped ({ unnamed.getFullPathName() }, 151, 28 + 27);
+
+            // (fluidez, 24/12) a análise do beat sem andamento no nome roda numa thread: o BPM e o aviso (na barra, pelo
+            // app.notice) chegam um pouco depois, no mesmo passo de desfazer do soltar
+            const auto keepNotice = app.onNotice;
+            app.onNotice = [&status] (const juce::String& text, bool) { status = text; };
+
+            for (int i = 0; i < 1500 && std::abs (model.get().bpm - 92.0) >= 0.01; ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+
+            app.onNotice = keepNotice;
             const auto* beatItem = model.get().playlistItems.empty() ? nullptr : &model.get().playlistItems.back();
             const int cover = (int) std::ceil (secondsToTicks (12.0, 92.0) - 1.0e-6);
             rep.check (std::abs (model.get().bpm - 92.0) < 0.01 && beatItem != nullptr && beatItem->start == 0 && beatItem->length == cover,

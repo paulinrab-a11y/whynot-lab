@@ -1,5 +1,6 @@
 #include "PluginHost.h"
 #include "../plugins/PluginCatalog.h"
+#include "../plugins/IsolatedPlugin.h"
 
 namespace whynot::plugin_host
 {
@@ -47,6 +48,101 @@ juce::AudioPluginInstance* instanceOf (te::Plugin* plugin)
     return nullptr;
 }
 
+bool isOpen (te::Plugin* plugin)
+{
+    auto* instance = instanceOf (plugin);
+    auto* isolated = dynamic_cast<IsolatedPluginInstance*> (instance);
+    return instance != nullptr && (isolated == nullptr || ! isolated->failedToOpen());
+}
+
+namespace
+{
+    template <typename Fn>
+    void forEachPlugin (te::Edit& edit, Fn&& fn)
+    {
+        for (auto* track : te::getAudioTracks (edit))
+            for (auto* plugin : track->pluginList)
+                fn (plugin);
+
+        for (auto* plugin : edit.getMasterPluginList())
+            fn (plugin);
+    }
+
+    /** (25/12) Só o que soa neste Edit: a trilha muda, ou fora do solo (o stem), não entra no arquivo.
+        (25/12) Menos a muda que o Tracktion processa mesmo assim (fonte de sidechain): ela muda o ducking do arquivo. */
+    template <typename Fn>
+    void forEachAudiblePlugin (te::Edit& edit, Fn&& fn)
+    {
+        const bool anySolo = edit.areAnyTracksSolo();
+
+        for (auto* track : te::getAudioTracks (edit))
+            if ((! track->isMuted (true) || track->processAudioNodesWhileMuted())
+                && ! (anySolo && ! track->isSolo (true) && ! track->isSoloIsolate (true)))   // o isTrackAudible, que é protegido
+                for (auto* plugin : track->pluginList)
+                    fn (plugin);
+
+        for (auto* plugin : edit.getMasterPluginList())
+            fn (plugin);
+    }
+}
+
+bool anyOpening (te::Edit& edit)
+{
+    bool opening = false;
+    forEachPlugin (edit, [&] (te::Plugin* p)
+    {
+        if (auto* iso = dynamic_cast<IsolatedPluginInstance*> (instanceOf (p)))
+            opening = opening || iso->health() == IsolatedPluginInstance::Health::loading;
+    });
+    return opening;
+}
+
+juce::String isolatedNotOpen (te::Edit& edit, const PluginCatalog* catalog)
+{
+   #if ! JUCE_WINDOWS
+    // (25/12) fora do Windows a marca "Rodar isolado" fica guardada e o plugin abre no próprio app (IsolatedPlugin.h)
+    juce::ignoreUnused (edit, catalog);
+    return {};
+   #else
+    juce::String message;
+    forEachAudiblePlugin (edit, [&] (te::Plugin* p)
+    {
+        auto* ext = dynamic_cast<te::ExternalPlugin*> (p);
+
+        if (message.isNotEmpty() || ext == nullptr || catalog == nullptr || ! p->isEnabled())
+            return;   // em bypass ele não toca: não há o que cancelar
+
+        const auto file = ext->desc.fileOrIdentifier;
+
+        if (! catalog->isIsolated (file) || catalog->blockReason (file).isNotEmpty())
+            return;   // bloqueado: o aviso é outro
+
+        bool known = false;
+
+        for (auto& d : catalog->getTypes())
+            known = known || d.fileOrIdentifier == file;
+
+        auto* iso = dynamic_cast<IsolatedPluginInstance*> (instanceOf (p));
+
+        if (known && (iso == nullptr || iso->health() != IsolatedPluginInstance::Health::running))
+            message = "O plugin "_t + ext->desc.name + " não abriu no processo isolado: o export foi cancelado."_t;
+    });
+    return message;
+   #endif
+}
+
+juce::String stoppedIsolated (te::Edit& edit)
+{
+    juce::String name;
+    forEachAudiblePlugin (edit, [&] (te::Plugin* p)
+    {
+        if (auto* iso = dynamic_cast<IsolatedPluginInstance*> (instanceOf (p)); iso != nullptr && name.isEmpty() && p->isEnabled()
+            && (iso->health() != IsolatedPluginInstance::Health::running || iso->stopped()))
+            name = iso->getName();
+    });
+    return name;
+}
+
 juce::String readState (te::Plugin& plugin)
 {
     if (auto* ext = dynamic_cast<te::ExternalPlugin*> (&plugin); ext != nullptr && ext->getAudioPluginInstance() != nullptr)
@@ -60,7 +156,7 @@ juce::String readState (te::Plugin& plugin)
 
 juce::String problemFor (te::Plugin* plugin, const PluginRef& ref, const PluginCatalog* catalog)
 {
-    if (instanceOf (plugin) != nullptr)
+    if (isOpen (plugin))
         return {};
 
     auto* ext = dynamic_cast<te::ExternalPlugin*> (plugin);

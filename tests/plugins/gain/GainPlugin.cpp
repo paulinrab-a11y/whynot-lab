@@ -2,10 +2,17 @@
 // Um parâmetro (Ganho, em dB), estado salvo, editor genérico. Nada de alocação ou trava no processBlock,
 // menos de propósito: uma amostra igual a crashSample derruba o processo e hangSample trava o áudio
 // para sempre (autoteste do plugin isolado). Áudio de verdade nunca tem esses valores exatos.
+// Estresse (24/12), também só de propósito, por variáveis de ambiente lidas ao abrir (o estado do VST3 chega
+// embrulhado pelo host): WNL_TESTE_ABRIR_MS faz o plugin demorar isso para abrir; WNL_TESTE_NAN=1 faz a saída virar NaN e infinito
+// (o Tracktion já zera NaN depois de cada plugin, infinito não). WNL_TESTE_FALHAR_ABRIR=1 (25/12) fecha o processo
+// ao abrir: só com o plugin isolado, que é o processo filho que fecha. Também só isolado: WNL_TESTE_CAIR_BLOCOS=N fecha o
+// processo no bloco N (um plugin que cai no meio do export); WNL_TESTE_ESTADO_MS faz o setState demorar isso.
 
 #include <JuceHeader.h>
 
 #include <chrono>
+#include <cstdlib>
+#include <limits>
 #include <thread>
 
 namespace
@@ -31,6 +38,17 @@ public:
           state (*this, nullptr, "WHYNOT_TEST_GAIN", makeLayout())
     {
         gainDb = state.getRawParameterValue ("gain");
+
+        if (const int ms = juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_ABRIR_MS", {}).getIntValue(); ms > 0)
+            std::this_thread::sleep_for (std::chrono::milliseconds (juce::jmin (ms, 30000)));
+
+        nanOut = juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_NAN", {}) == "1";
+
+        if (juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_FALHAR_ABRIR", {}) == "1")
+            std::_Exit (7);
+
+        blocksUntilCrash = juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_CAIR_BLOCOS", "-1").getIntValue();
+        stateDelayMs = juce::jlimit (0, 30000, juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_ESTADO_MS", "0").getIntValue());
     }
 
     const juce::String getName() const override   { return "WHYNOT Teste Ganho"; }
@@ -60,6 +78,9 @@ public:
 
         if (numChannels > 0 && numSamples > 0)
         {
+            if (blocksUntilCrash >= 0 && blocksUntilCrash-- == 0)
+                std::_Exit (9);   // caiu no meio do render
+
             const float first = buffer.getReadPointer (0)[0];
 
             if (first == crashSample)
@@ -75,7 +96,7 @@ public:
             const float g = smoothed.getNextValue();
 
             for (int ch = 0; ch < numChannels; ++ch)
-                buffer.getWritePointer (ch)[i] *= g;
+                buffer.getWritePointer (ch)[i] = nanOut ? bad[i % 3] : buffer.getWritePointer (ch)[i] * g;
         }
     }
 
@@ -100,6 +121,9 @@ public:
 
     void setStateInformation (const void* data, int size) override
     {
+        if (stateDelayMs > 0)
+            std::this_thread::sleep_for (std::chrono::milliseconds (stateDelayMs));   // um estado pesado
+
         if (auto xml = getXmlFromBinary (data, size); xml != nullptr && xml->hasTagName (state.state.getType()))
             state.replaceState (juce::ValueTree::fromXml (*xml));
     }
@@ -108,6 +132,10 @@ private:
     juce::AudioProcessorValueTreeState state;
     std::atomic<float>* gainDb = nullptr;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> smoothed;
+    bool nanOut = false;
+    int blocksUntilCrash = -1, stateDelayMs = 0;
+    static constexpr float bad[3] = { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
+                                      -std::numeric_limits<float>::infinity() };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WhynotTestGain)
 };

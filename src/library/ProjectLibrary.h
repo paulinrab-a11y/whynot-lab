@@ -181,6 +181,9 @@ public:
     const juce::String& playingCombo() const noexcept   { return comboPlaying; }
     int playingComboIndex() const noexcept              { return comboPos; }
 
+    /** Grava já o biblioteca.json, se há mudança esperando (a gravação normal sai em thread, até 0,3 s depois). */
+    void flushIndex();
+
     juce::File comboFolder() const   { return host.dataFolder.getChildFile ("combos"); }
     juce::var describeCombos() const;
 
@@ -272,6 +275,7 @@ public:
 
 private:
     struct ScanJob;
+    struct IndexJob;
 
     void timerCallback() override;
     void finishScan();
@@ -279,8 +283,11 @@ private:
     void reread (const juce::File&);
     void addRecent (const juce::File&);
     void loadIndex();
-    void saveIndex() const;
-    void rebuildRows();
+    void saveIndex();                                // marca para gravar (serviceIndex grava em thread)
+    void serviceIndex();
+    std::unique_ptr<IndexJob> indexSnapshot() const;
+    enum class Disk { read, keep };                  // keep: num combo, usa os arquivos já lidos (a busca, a estrela, os decks)
+    void rebuildRows (Disk = Disk::read);
     juce::Array<juce::File> scanRoots() const;
     void metaChanged();
     void loadCombos();
@@ -301,6 +308,7 @@ private:
     Filter filter;
     std::vector<Row> visible;
     std::set<juce::String> openStacks;
+    std::vector<Row> comboRows;                     // o combo inteiro, antes da busca (visible é o que passou nela)
     std::vector<Item> extras;                       // itens de combo fora da lista (referências, outras pastas)
     std::vector<Combo> comboList;                   // em ordem de nome
     juce::String comboPlaying;
@@ -309,6 +317,8 @@ private:
     std::map<juce::String, ProjectEntry> known;     // cache do que se leu de cada .wnl
     std::vector<Item> list;
     std::unique_ptr<ScanJob> scan;
+    std::unique_ptr<IndexJob> writing;              // o biblioteca.json sendo gravado
+    juce::int64 indexDue = 0;                       // quando gravar (relógio em ms); 0 = nada a gravar
     bool rescan = false;                            // pediram outra varredura enquanto uma rodava
 
     struct Measure;

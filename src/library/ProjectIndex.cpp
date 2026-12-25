@@ -1,4 +1,5 @@
 #include "ProjectIndex.h"
+#include "../common/FileWrite.h"
 
 #include "../model/WnlFormat.h"
 
@@ -34,6 +35,17 @@ namespace
             {
                 if (depth > 1 && ! entry.isHidden() && ! skipFolder (f))
                     collect (f, depth - 1, seen, out);
+            }
+            else if (isWriteLeftover (f))
+            {
+                if (! leftoverOriginal (f).hasFileExtension ("wnl"))
+                    continue;
+
+                // (25/12) sobra de um salvar interrompido: inteira, vira "(recuperado)" ao lado e entra na lista
+                const auto kept = recoverWriteLeftover (f, [] (const juce::File& x) { Project p; return wnl::load (x, p).wasOk(); });
+
+                if (kept != juce::File() && seen.insert (kept.getFullPathName().toLowerCase()).second)
+                    out.add (kept);
             }
             else if (f.hasFileExtension ("wnl") && seen.insert (f.getFullPathName().toLowerCase()).second)
             {
@@ -175,8 +187,8 @@ juce::Result writePreviewInfo (const juce::File& wnl, const PreviewInfo& info)
     if (! file.getParentDirectory().createDirectory())
         return juce::Result::fail ("Não consegui criar a pasta "_t + file.getParentDirectory().getFullPathName());
 
-    // replaceWithText grava num temporário e troca: quem lê nunca pega o arquivo pela metade
-    if (! file.replaceWithText (juce::JSON::toString (v, true)))
+    // grava num temporário conferido e troca: quem lê nunca pega o arquivo pela metade, nem com o disco cheio (25/12)
+    if (! writeTextFile (file, juce::JSON::toString (v, true)))
         return juce::Result::fail ("Não consegui gravar "_t + file.getFullPathName());
 
     return juce::Result::ok();

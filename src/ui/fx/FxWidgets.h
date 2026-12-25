@@ -120,12 +120,59 @@ public:
     static constexpr int length = 2048;   // ~43 ms a 48 kHz: o vetorscópio usa todas; o osciloscópio, a janela
     static constexpr int window = 1024;   // ~21 ms: dois ciclos de um grave de 100 Hz
 
-    /** As últimas `length` amostras de cada lado, da mais antiga para a mais nova. */
-    void setSignal (const float* left, const float* right);
+    /** As últimas `length` amostras de cada lado, da mais antiga para a mais nova. Devolve se o desenho muda: o mesmo
+        sinal, ou silêncio depois de silêncio, não repinta (a placa escreve zeros parada). */
+    bool setSignal (const float* left, const float* right);
+    /** Para o autoteste: o tamanho da imagem dos pontos do vetorscópio (em pixels físicos). */
+    juce::Point<int> dotsSize() const noexcept { return { dots.getWidth(), dots.getHeight() }; }
     void paint (juce::Graphics&) override;
 
 private:
     std::array<float, length> l {}, r {};
+    bool silent = true;
+    juce::Image dots;           // (25/12) os 2048 pontos do vetorscópio, refeitos só com sinal novo ou outro tamanho
+    bool dotsDirty = true;
+    juce::Colour dotsColour;    // a cor do tema com que os pontos foram desenhados
+};
+
+/** (25/12) Quando o afinador mede. O YIN lê as últimas 8192 amostras (186 ms a 44,1 kHz, 85 ms a 96 kHz) e o scope
+    só as últimas 2048: quando o scope diz "nada novo", a janela do afinador ainda pode ter o som de antes. Por isso
+    cada sinal novo garante mais `reads` medidas a 10 Hz (1 s): a janela termina de passar e o afinador vê as 6
+    leituras sem tom que apagam a nota. Parado e sem sinal novo, ele não mede (nem apaga a nota que está certa). */
+struct TunerGate
+{
+    static constexpr int reads = 10;
+    int left = reads;
+    double clock = 1.0;   // segundos desde a última medida; quem desenha soma o dt
+
+    bool due (bool signalChanged) noexcept
+    {
+        if (signalChanged)
+            left = reads;
+
+        if (left <= 0 || clock < 0.1 - 1.0e-6)
+            return false;
+
+        clock = 0.0;
+        --left;
+        return true;
+    }
+};
+
+/** (25/12) Quanto tempo a tela está sem áudio novo. A placa entrega em blocos (4096 amostras a 44,1 kHz = 93 ms)
+    e a tela anda a 60 ou 144 Hz: entre um bloco e outro há quadros sem nada novo, que não são silêncio. Os medidores
+    só caem ou param depois de `hold` segundos sem bloco. */
+struct AudioGap
+{
+    double hold = 0.2;
+    double since = 1.0;
+
+    /** fresh = chegou áudio novo desde o quadro anterior. Devolve se já passou o tempo de espera. */
+    bool idle (bool fresh, double dt) noexcept
+    {
+        since = fresh ? 0.0 : since + dt;
+        return since >= hold;
+    }
 };
 
 /** Barra vertical de redução de ganho (de cima para baixo, laranja), com escala em dB. */
@@ -134,12 +181,15 @@ class ReductionMeter : public juce::Component
 public:
     explicit ReductionMeter (float maxDb = 24.0f) : range (maxDb) {}
 
-    void setReduction (float db);
+    /** dt = segundos desde a leitura anterior (o pico fica 1,5 s e desce a 15 dB/s, em qualquer taxa de quadros). */
+    void setReduction (float db, double dt = 1.0 / 30.0);
+    float getShown() const noexcept   { return current; }
+    float getPeakHold() const noexcept   { return peakHold; }
     void paint (juce::Graphics&) override;
 
 private:
     float range, current = 0.0f, peakHold = 0.0f;
-    int holdFrames = 0;
+    double holdLeft = 0.0;   // segundos que o pico ainda fica parado
 };
 
 /** Barra horizontal de -1 a +1 (correlação de fase). */
@@ -173,6 +223,7 @@ public:
 
 private:
     int key = -1, misses = 0;
+    std::vector<float> tapLeft, tapRight, decimated;   // reaproveitados a cada leitura
     float cents = 0.0f;
 };
 

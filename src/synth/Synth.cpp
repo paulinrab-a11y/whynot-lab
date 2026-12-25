@@ -6,6 +6,7 @@
 #include "../dsp/Space.h"
 
 #include <limits>
+#include <tuple>
 #include <numeric>
 
 namespace whynot::synth
@@ -124,7 +125,8 @@ void Synth::setParam (int index, float value) noexcept
     if (index < 0 || index >= numParams || ! std::isfinite (value))
         return;
 
-    values[(size_t) index].store (param (index).clamp (value), std::memory_order_relaxed);
+    // release: quem vê o valor novo vê também o delay ou o reverb publicado antes por prepareEffectsFor (ARM)
+    values[(size_t) index].store (param (index).clamp (value), std::memory_order_release);
 }
 
 float Synth::getParam (int index) const noexcept
@@ -139,8 +141,18 @@ void Synth::setAll (std::span<const float> v) noexcept
 }
 
 //==============================================================================
+namespace
+{
+    std::atomic<int> missingEffects { 0 };
+    std::atomic<bool> alwaysPrepareEffects { false };
+}
+
+int Synth::missingEffectBlocks() noexcept          { return missingEffects.load(); }
+void Synth::setAlwaysPrepareEffects (bool b) noexcept  { alwaysPrepareEffects.store (b); }
+
 void Synth::prepare (double newRate, int maxBlockSize)
 {
+    const std::lock_guard<std::mutex> lock (effectsLock);
     sampleRate = newRate > 0.0 ? newRate : 48000.0;
     maxBlock = std::max (32, maxBlockSize);
 
@@ -151,13 +163,26 @@ void Synth::prepare (double newRate, int maxBlockSize)
     rebuildCache();
     updateEffects();
 
+    for (auto* host : { sat.get(), eq.get(), stereo.get() })
+        host->prepare (sampleRate, maxBlock);
+
+    // Delay e reverb: só os ligados, ou os que já tinham memória (troca de taxa ou de bloco).
+    const bool always = alwaysPrepareEffects.load();
+
+    for (auto [host, live, wanted, on] : { std::tuple { delay.get(), &delayLive, &delayWanted, P::dlyOn },
+                                           std::tuple { reverb.get(), &reverbLive, &reverbWanted, P::revOn } })
+        if (always || live->load() || *wanted || applied[(size_t) on] >= 0.5f)
+        {
+            host->prepare (sampleRate, maxBlock);
+            live->store (true, std::memory_order_release);
+        }
+
+    // Só depois dos prepare: o saturador calcula a latência dele no próprio prepare (o oversampling).
+    // Delay e reverb não têm latência, preparados ou não, então a soma é a mesma de antes de 25/12.
     latency = 0;
 
     for (auto* host : { sat.get(), eq.get(), stereo.get(), delay.get(), reverb.get() })
-    {
-        host->prepare (sampleRate, maxBlock);
         latency += host->latencySamples();
-    }
 
     volume.prepare (sampleRate, 20.0f);
     volume.snap (dsp::dbToGain (cache.volumeDb));
@@ -212,8 +237,36 @@ void Synth::reset() noexcept
     monoVoice = monoKey = -1;
     lastNote = -1.0f;
 
-    for (auto* host : { sat.get(), eq.get(), stereo.get(), delay.get(), reverb.get() })
+    for (auto* host : { sat.get(), eq.get(), stereo.get() })
         host->processor().reset();
+
+    if (delayLive.load (std::memory_order_acquire))
+        delay->processor().reset();
+
+    if (reverbLive.load (std::memory_order_acquire))
+        reverb->processor().reset();
+}
+
+void Synth::prepareEffectsFor (std::span<const float> v)
+{
+    const std::lock_guard<std::mutex> lock (effectsLock);
+
+    // O pedido fica guardado: um prepare() que entre antes do setAll (render em outra thread) já vê o efeito
+    // ligado e dá a memória a ele, mesmo lendo os valores velhos.
+    // O FxHost nasce com o bypass que o updateEffects deixou (desligado): ao ligar, a thread de áudio
+    // tira o bypass com a mesma rampa de 20 ms de antes, e as linhas começam zeradas como antes.
+    for (auto [host, live, wanted, on] : { std::tuple { delay.get(), &delayLive, &delayWanted, P::dlyOn },
+                                           std::tuple { reverb.get(), &reverbLive, &reverbWanted, P::revOn } })
+        if ((size_t) on < v.size() && v[(size_t) on] >= 0.5f && ! live->load())
+        {
+            *wanted = true;
+
+            if (! prepared)
+                continue;
+
+            host->prepare (sampleRate, maxBlock);
+            live->store (true, std::memory_order_release);
+        }
 }
 
 //==============================================================================
@@ -223,7 +276,7 @@ void Synth::applyParams() noexcept
 
     for (int i = 0; i < numParams; ++i)
     {
-        const float v = values[(size_t) i].load (std::memory_order_relaxed);
+        const float v = values[(size_t) i].load (std::memory_order_acquire);   // par do release do setParam
 
         if (v != applied[(size_t) i])
         {
@@ -470,9 +523,18 @@ void Synth::process (float* left, float* right, int numSamples, const Event* eve
     sat->process (left, right, numSamples);
     eq->process (left, right, numSamples);
     stereo->process (left, right, numSamples);
-    delay->process (left, right, numSamples);
-    reverb->process (left, right, numSamples);
+    // Ligado sem memória pronta (ninguém chamou prepareEffectsFor antes de ligar): fica mudo e conta.
+    if (delayLive.load (std::memory_order_acquire))
+        delay->process (left, right, numSamples);
+    else if (applied[(size_t) P::dlyOn] >= 0.5f)
+        missingEffects.fetch_add (1, std::memory_order_relaxed);
 
+    if (reverbLive.load (std::memory_order_acquire))
+        reverb->process (left, right, numSamples);
+    else if (applied[(size_t) P::revOn] >= 0.5f)
+        missingEffects.fetch_add (1, std::memory_order_relaxed);
+
+    blocks.fetch_add (1, std::memory_order_relaxed);
     float peak = 0.0f, check = 0.0f;
 
     for (int i = 0; i < numSamples; ++i)

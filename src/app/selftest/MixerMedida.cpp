@@ -148,6 +148,16 @@ void runMixerMedidaSelfTest (SelfTestContext& ctx)
     juce::Image canvas100 (juce::Image::ARGB, 1920, 1080, true, juce::SoftwareImageType());
     juce::Image canvas150 (juce::Image::ARGB, 2880, 1620, true, juce::SoftwareImageType());
 
+    // A área suja em pixels físicos, como a janela recebe do sistema: o recorte entra antes da escala. Recortar depois
+    // da escala (fracionária) faz o JUCE trocar a lista de retângulos por um caminho suavizado, bem mais caro, e isso
+    // inflava a medida a 150% (bancada de 25/12)
+    auto physical = [] (const juce::RectangleList<int>& logical, float scale)
+    {
+        juce::RectangleList<int> out;
+        for (auto r : logical) out.add ((r.toFloat() * scale).getSmallestIntegerContainer());
+        return out;
+    };
+
     auto paintRegion = [&] (juce::Image& canvas, float scale)
     {
         if (dirty.isEmpty())
@@ -155,8 +165,8 @@ void runMixerMedidaSelfTest (SelfTestContext& ctx)
 
         const auto a = threadCpuMs();
         juce::Graphics g (canvas);
+        g.reduceClipRegion (physical (dirty, scale));
         g.addTransform (juce::AffineTransform::scale (scale));
-        g.reduceClipRegion (dirty);
         screen.paintEntireComponent (g, true);
         return threadCpuMs() - a;
     };
@@ -236,8 +246,8 @@ void runMixerMedidaSelfTest (SelfTestContext& ctx)
         for (int pass = 0; pass < 2; ++pass)
         {
             juce::Graphics g (canvas);
+            g.reduceClipRegion (physical (clip, scale));
             g.addTransform (juce::AffineTransform::scale (scale));
-            g.reduceClipRegion (clip);
             g.setOrigin (origin);
             const auto a = threadCpuMs();
             pass == 0 ? c.paint (g) : c.paintOverChildren (g);
@@ -368,9 +378,9 @@ void runMixerMedidaSelfTest (SelfTestContext& ctx)
             auto time = [&] (float scale, juce::Rectangle<int> clip, std::function<void (juce::Graphics&)> draw)
             {
                 juce::Graphics g (scale > 1.0f ? canvas150 : canvas100);
+                g.reduceClipRegion (physical (juce::RectangleList<int> (clip + origin), scale));
                 g.addTransform (juce::AffineTransform::scale (scale));
                 g.setOrigin (origin);
-                g.reduceClipRegion (clip);
                 const auto a = threadCpuMs();
                 for (int i = 0; i < 200; ++i) draw (g);
                 return (threadCpuMs() - a) * 1000.0 / 200.0;   // µs

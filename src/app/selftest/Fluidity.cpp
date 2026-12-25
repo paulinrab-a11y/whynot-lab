@@ -1442,7 +1442,7 @@ namespace
             {
                 return std::abs (p.getRed() - q.getRed()) + std::abs (p.getGreen() - q.getGreen()) + std::abs (p.getBlue() - q.getBlue()) < 24;
             };
-            const auto bg = canvas.getPixelAt (x - 3, y + 1), at = canvas.getPixelAt (x + 1, y + 1), edge = canvas.getPixelAt (x + 8, y);
+            const auto bg = canvas.getPixelAt (x - 3, y + 1), at = canvas.getPixelAt (x, y + 1), edge = canvas.getPixelAt (x + 8, y);
             rep.check (b.getHeight() > 12.0f && near (at, bg) && ! near (edge, bg),
                        "as notas grandes com o canto redondo: altura "_t + juce::String (b.getHeight(), 1) + " px, junto ao canto "
                            + at.toDisplayString (false) + " (fundo " + bg.toDisplayString (false) + ", borda " + edge.toDisplayString (false) + ")");

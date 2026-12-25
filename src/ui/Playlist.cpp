@@ -159,9 +159,12 @@ void PlaylistGrid::refresh (const Project& p)
         drawnFrom->currentPattern = keep;
     }
 
+    // a entrada de gravação (cabeçalho da raia armada) muda fora do projeto: compara com a da última pintura
+    sameDrawing = sameDrawing && recordInput() == drawnInput;
+
     // o nome do pincel só aparece na grade vazia (o convite "Clique na grade para colocar..."); com blocos ele vai só na barra
     const auto drawnState = [this] { return std::make_tuple (timeSelection, blocks.empty() ? brushName : juce::String(), selectedItem, selection,
-                                                             openGroups, scrollY, scrollTicks, recordInput()); };
+                                                             openGroups, scrollY, scrollTicks); };
     const auto before = drawnState();
     bpm = p.bpm;
     punchOn = p.punchOn;

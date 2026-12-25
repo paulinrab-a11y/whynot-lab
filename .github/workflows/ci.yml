@@ -180,7 +180,8 @@ jobs:
 
   #----------------------------------------------------------------------------
   # O autoteste em 3 partes ao mesmo tempo, com o app compilado no job "app" (--parte k/n, ver src/app/SelfTest.cpp).
-  # A parte 3 leva só as áreas que julgam tempo medido (TIMED), numa máquina só delas.
+  # A parte 3 leva só as áreas que julgam tempo medido (TIMED), numa máquina só delas; as partes 1 e 2 dividem o resto
+  # pelo tempo medido (o `cut` do SelfTest.cpp).
   # O autoteste roda sem janela e sem placa de som: o app abre em modo headless (não inicia o aparelho de
   # áudio; a prévia é testada chamando o callback à mão) e as telas são desenhadas fora da área de trabalho.
   # Sem o Salamander, a parte do piano que depende da biblioteca se pula sozinha.
@@ -235,7 +236,7 @@ jobs:
           path: partes
 
       - name: Somar as partes
-        run: ./tools/ci/somar-partes.ps1 -Pasta partes -Partes 3 -Saida relatorio.txt
+        run: ./tools/ci/somar-partes.ps1 -Pasta partes -Partes 3 -Saida relatorio.txt -PodemTerZero Robustness
 
       - name: Publicar o relatório do autoteste (as 3 partes juntas)
         if: always()

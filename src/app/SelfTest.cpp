@@ -51,7 +51,11 @@ namespace
     };
 
     /** As áreas da parte k de n (k a partir de 1). Com n >= 2 a última parte leva as áreas TIMED, e as outras
-        dividem o resto em blocos seguidos de mesmo tamanho; Core e Composition (as duas primeiras) ficam na 1. */
+        dividem o resto em blocos seguidos (ver `cut`); Core e Composition (as duas primeiras) ficam na 1. */
+    /** Onde começa cada bloco depois do primeiro, com 3 partes: o CI de 25/12 mediu 14,3 min nas áreas sem tempo
+        julgado, e o Isolated divide em duas metades de uns 7 min (Core e Composition, refeitas na parte 2, levam 17 s). */
+    const char* const cut[] = { "Isolated" };
+
     juce::Array<int> areasOfPart (const Area* areas, int total, int part, int parts)
     {
         juce::Array<int> plain, timed, out;
@@ -67,10 +71,24 @@ namespace
         if (part == parts)
             return timed;
 
+        // Os blocos começam nas áreas de `cut` (escolhidas pelo tempo medido no CI); sem o número certo de cortes,
+        // blocos de mesmo tamanho.
         const int blocks = parts - 1;
-        const int from = plain.size() * (part - 1) / blocks, to = plain.size() * part / blocks;
-        for (int i = from; i < to; ++i)
-            out.add (plain[i]);
+        juce::Array<int> starts { 0 };
+        for (int j = 1; j < plain.size(); ++j)
+            for (auto* c : cut)
+                if (juce::String (areas[plain[j]].name) == c)
+                    starts.add (j);
+        if (starts.size() != blocks)
+        {
+            starts.clearQuick();
+            for (int b = 0; b < blocks; ++b)
+                starts.add (plain.size() * b / blocks);
+        }
+        starts.add (plain.size());
+
+        for (int j = starts[part - 1]; j < starts[part]; ++j)
+            out.add (plain[j]);
         return out;
     }
 }
@@ -522,7 +540,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder, int
         AREA (BeatInteiro),
         AREA (SettingsProjectsDisk),
         AREA (PluginWindowSave),
-        AREA (BackgroundSave),
+        TIMED (BackgroundSave),
         AREA (NanGuardTrack),
         AREA (InvalidFiles),
     };

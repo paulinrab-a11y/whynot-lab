@@ -12,7 +12,8 @@
 param(
     [Parameter(Mandatory)] [string] $Pasta,      # os relatorio-<k>.txt das partes
     [Parameter(Mandatory)] [int] $Partes,
-    [string] $Saida = ''
+    [string] $Saida = '',
+    [string[]] $PodemTerZero = @()   # áreas que só rodam com uma variável de ambiente (Robustness: WHYNOT_SELFTEST_FUZZ)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,7 +47,7 @@ foreach ($k in 1..$Partes) {
             elseif ($n -ne $total) { $problemas.Add("a parte $k fala em $n áreas, outra em $total (apps de builds diferentes?)") }
             if ($areas.ContainsKey($i)) { $problemas.Add("a área $i ($($Matches[3])) rodou duas vezes: $($areas[$i]) e parte $k") }
             else { $areas[$i] = "$($Matches[3]) (parte $k)" }
-            if ([int] $Matches[4] -eq 0) { $problemas.Add("a área $i ($($Matches[3]), parte $k) rodou zero checagens") }
+            if ([int] $Matches[4] -eq 0 -and $PodemTerZero -notcontains $Matches[3]) { $problemas.Add("a área $i ($($Matches[3]), parte $k) rodou zero checagens") }
             $daParte++
             $msParte += [int] $Matches[5]
         }

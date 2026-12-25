@@ -315,7 +315,7 @@ int main()
     }
 
     // A latência informada ao motor (que compensa os canais) já vale no primeiro prepare de um synth novo, ligado ou
-    // não, e não muda no segundo. 25/12: ela era somada antes de o saturador calcular a dele, e saía 0.
+    // não, e não muda no segundo.
     for (const auto* values : { &off, &both })
     {
         Synth s;

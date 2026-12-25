@@ -127,8 +127,7 @@ void runSynthFxOnDemandSelfTest (SelfTestContext& ctx)
                                  + juce::String (missing) + " blocos)");
 
     // Synth e sampler no mesmo tempo (revisão de 25/12): a latência do saturador (o oversampling) tem de chegar ao
-    // motor já no primeiro prepare, para ele compensar o canal de synth. Antes do conserto ela saía 0 num synth
-    // novo e o synth tocava atrasado em relação aos samples, mesmo com a saturação desligada. Mede: o kick no
+    // motor já no primeiro prepare, para ele compensar o canal de synth. Mede: o kick no
     // começo do compasso e uma nota do synth no meio, no mesmo render; o kick sozinho sai da diferença com o
     // render sem ele. O synth tem de cair onde o synth tocado direto cai, menos a latência dele.
     {

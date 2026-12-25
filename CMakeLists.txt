@@ -323,6 +323,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/ItemChannel.cpp
     src/app/selftest/Isolated.cpp
     src/app/selftest/KitOffUi.cpp
+    src/app/selftest/SoundOffUi.cpp
     src/app/selftest/Library.cpp
     src/app/selftest/Load.cpp
     src/app/selftest/MidiChannel.cpp

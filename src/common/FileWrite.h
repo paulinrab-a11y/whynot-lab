@@ -36,8 +36,10 @@ struct CheckedWrite
       replaceWithText do JUCE ignora o erro da escrita (disco cheio) e trocava o arquivo bom por um pela metade;
     - troca de nome tentada por 0,5 s (como o JUCE), ou até insistMs;
     - o ReplaceFile sem cópia pode falhar (erro 1176) depois de já ter tirado o arquivo antigo: aí o temporário é o
-      único que sobra, e fica como "<nome> (recuperado).<ext>" (ou como está, se nem isso der). Nunca é apagado. */
-inline CheckedWrite writeFileChecked (const juce::File& file, const void* data, size_t size, int insistMs = 0)
+      único que sobra, e fica como "<nome> (recuperado).<ext>" (ou como está, se nem isso der). Nunca é apagado.
+    keepTemp: na troca que não passa com o arquivo antigo no lugar, o temporário fica (em recoveredAt) para quem vai
+    gravar no lugar e só o apaga depois que der certo. */
+inline CheckedWrite writeFileChecked (const juce::File& file, const void* data, size_t size, int insistMs = 0, bool keepTemp = false)
 {
     CheckedWrite result;
     const auto temp = file.getSiblingFile (file.getFileNameWithoutExtension() + " (gravando "
@@ -87,15 +89,20 @@ inline CheckedWrite writeFileChecked (const juce::File& file, const void* data, 
         return result;
     }
 
-    temp.deleteFile();   // o arquivo de antes continua no lugar (ou não havia): o temporário é só sobra
     result.outcome = CheckedWrite::replaceFailed;
+
+    if (keepTemp)
+        result.recoveredAt = temp;
+    else
+        temp.deleteFile();   // o arquivo de antes continua no lugar (ou não havia): o temporário é só sobra
+
     return result;
 }
 
 /** O texto em UTF-8, sem BOM e sem mexer nas quebras de linha. */
-inline CheckedWrite writeTextChecked (const juce::File& file, const juce::String& text, int insistMs = 0)
+inline CheckedWrite writeTextChecked (const juce::File& file, const juce::String& text, int insistMs = 0, bool keepTemp = false)
 {
-    return writeFileChecked (file, text.toRawUTF8(), text.getNumBytesAsUTF8(), insistMs);
+    return writeFileChecked (file, text.toRawUTF8(), text.getNumBytesAsUTF8(), insistMs, keepTemp);
 }
 
 /** (31/12) Grava o texto inteiro no arquivo, sem deixar o que já estava lá: pela gravação conferida e, se a troca
@@ -104,7 +111,7 @@ inline CheckedWrite writeTextChecked (const juce::File& file, const juce::String
     (25/12) Disco cheio no temporário não grava no lugar: o arquivo de antes fica. Devolve se o texto chegou ao arquivo. */
 inline bool writeTextFile (const juce::File& file, const juce::String& text)
 {
-    const auto checked = writeTextChecked (file, text);
+    const auto checked = writeTextChecked (file, text, 0, true);
 
     if (checked.wasOk())
         return true;
@@ -112,20 +119,27 @@ inline bool writeTextFile (const juce::File& file, const juce::String& text)
     if (checked.outcome == CheckedWrite::writeFailed)
         return false;
 
-    juce::FileOutputStream out (file);
+    // a troca não passou: grava no lugar. O temporário (ou o "(recuperado)") é a cópia boa até isso dar certo
+    bool inPlace = false;
+    {
+        juce::FileOutputStream out (file);
+        inPlace = out.openedOk() && out.setPosition (0) && out.truncate().wasOk() && out.writeText (text, false, false, nullptr);
+        out.flush();
+        inPlace = inPlace && out.getStatus().wasOk();
+    }
 
-    if (! out.openedOk() || ! out.setPosition (0) || ! out.truncate().wasOk() || ! out.writeText (text, false, false, nullptr))
-        return false;
-
-    out.flush();
-
-    if (! out.getStatus().wasOk())
-        return false;
-
-    if (checked.outcome == CheckedWrite::recovered)
+    if (inPlace)
+    {
         checked.recoveredAt.deleteFile();   // o texto já está no lugar: a cópia ao lado é só sobra
+        return true;
+    }
 
-    return true;
+    // não deu: a cópia boa fica ao lado com nome claro (a do 1176 já está como "(recuperado)")
+    if (checked.outcome == CheckedWrite::replaceFailed)
+        checked.recoveredAt.moveFileTo (file.getSiblingFile (file.getFileNameWithoutExtension() + " (recuperado)"
+                                                             + file.getFileExtension()).getNonexistentSibling (false));
+
+    return false;
 }
 
 } // namespace whynot

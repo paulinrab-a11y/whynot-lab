@@ -1669,13 +1669,13 @@ void AppController::installPluginLoader()
             {
                 isolated->onFailure = [this] (IsolatedPluginInstance& p) { isolatedPluginFailed (p); };
 
-                // (25/12) o congelamento que esperava este plugin abrir sai agora; sem janela não há Housekeeping
-                // para perguntar isRefreezeDue(). Depois, fora do temporizador do plugin: o sync pode trocá-lo.
+                // (25/12) abriu (ou não): o congelamento que esperava por ele, ou que o deixou ao vivo por estar parado, sai
+                // agora; sem janela não há Housekeeping. Depois, fora do temporizador do plugin: o sync pode trocá-lo.
                 isolated->onLoadFinished = [this, flag = alive]
                 {
                     juce::MessageManager::callAsync ([this, flag]
                     {
-                        if (*flag && projector != nullptr && ! registry.isInGesture() && projector->isRefreezeDue())
+                        if (*flag && projector != nullptr && ! registry.isInGesture())
                             syncProjector();
                     });
                 };

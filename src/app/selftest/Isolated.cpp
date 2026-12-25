@@ -181,7 +181,14 @@ void runIsolatedSelfTest (SelfTestContext& ctx)
     rep.check (iso->health() == IsolatedPluginInstance::Health::crashed && failures == 1,
                "o plugin cai no processo filho e o app continua (percebido em "_t + juce::String (juce::roundToInt (crashMs)) + " ms): "
                    + iso->problem());
-    rep.check (peak (afterCrash.out) == 0.0f, "depois da queda a trilha fica muda"_t);
+    // (25/12, revisão da #246) efeito parado deixa passar o som seco, sem latência (antes: a trilha ficava muda)
+    float dryDiff = 0.0f;   // o primeiro bloco seco entra em rampa
+
+    for (size_t i = (size_t) block; i < afterCrash.out.size(); ++i)
+        dryDiff = juce::jmax (dryDiff, std::abs (afterCrash.out[i] - afterCrash.in[i]));
+
+    rep.check (dryDiff < 1.0e-6f && iso->getLatencySamples() == 0,
+               "depois da queda o som seco passa, sem latência"_t);
 
     juce::MemoryBlock stateAfterCrash;
     iso->getStateInformation (stateAfterCrash);
@@ -191,7 +198,13 @@ void runIsolatedSelfTest (SelfTestContext& ctx)
                "Recarregar abre outro processo com o último estado"_t + (error.isNotEmpty() ? ": " + error : juce::String()));
     iso->prepareToPlay (rate, block);
     const auto afterReload = play (*iso, 50, block, sineA);
-    rep.check (delayedDiff (afterReload, block) < 1.0e-6f && peak (afterReload.out, block) > 0.45f,
+    // a troca do som seco para o do plugin é em rampa (1 bloco de atraso + 256 amostras): compara depois dela
+    float reloadDiff = 0.0f;
+
+    for (size_t i = (size_t) (2 * block + 256); i < afterReload.out.size(); ++i)
+        reloadDiff = juce::jmax (reloadDiff, std::abs (afterReload.out[i] - afterReload.in[i - (size_t) block]));
+
+    rep.check (reloadDiff < 1.0e-6f && peak (afterReload.out, (size_t) (2 * block + 256)) > 0.45f,
                "depois de recarregar o áudio volta igual"_t);
 
     //--------------------------------------------------------------------------
@@ -229,6 +242,11 @@ void runIsolatedSelfTest (SelfTestContext& ctx)
     const auto trackId = track.value["track"].toString();
     const auto added = app.run ("mixer.addPluginInsert", args ({ { "track", trackId }, { "plugin", gain->createIdentifierString() } }));
     auto* inProject = dynamic_cast<IsolatedPluginInstance*> (added.ok ? app.insertPluginInstance (trackId, added.value["insert"].toString()) : nullptr);
+
+    // (25/12) efeito abrindo passa o som seco, com latência zero: a do isolamento entra quando ele abre
+    if (inProject != nullptr)
+        pumpUntil ([&] { return inProject->health() != IsolatedPluginInstance::Health::loading; }, 30000);
+
     rep.check (inProject != nullptr && inProject->extraLatency() > 0 && inProject->getLatencySamples() >= inProject->extraLatency(),
                "o insert do mixer abre isolado e o Tracktion recebe a latência ("_t
                    + juce::String (inProject != nullptr ? inProject->getLatencySamples() : -1) + " amostras)"

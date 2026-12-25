@@ -33,8 +33,13 @@ namespace plugin_host
     /** (25/12) Algum plugin isolado deste Edit ainda está abrindo (o congelamento espera por ele). */
     bool anyOpening (te::Edit&);
 
-    /** (25/12) O nome do primeiro plugin isolado do Edit que não abriu; vazio se todos abriram. */
-    juce::String firstIsolatedNotOpen (te::Edit&, const PluginCatalog*);
+    /** (25/12) O motivo de cancelar o export: um plugin isolado ligado que não abriu no processo dele; vazio se todos
+        abriram. Ausente, bloqueado ou em bypass não conta: o export segue como com um plugin comum nesse estado. */
+    juce::String isolatedNotOpen (te::Edit&, const PluginCatalog*);
+
+    /** (25/12) O nome do primeiro plugin isolado ligado do Edit que parou (caiu ou travou), para o export não sair com
+        o silêncio dele; vazio se nenhum. */
+    juce::String stoppedIsolated (te::Edit&);
 
     /** Estado atual do plugin vivo, em base64; vazio se não carregou. */
     juce::String readState (te::Plugin&);

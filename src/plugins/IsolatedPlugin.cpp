@@ -29,6 +29,7 @@ namespace
     constexpr const char* workerId = "wnl-isolado";
     constexpr int maxChannels = 8;
     constexpr int maxBlock = 8192;
+    constexpr int fadeSamples = 256;   // (25/12) a rampa da troca entre o som do plugin e o som seco
     constexpr int midiBytes = 64 * 1024;
     constexpr double hangAfterMs = 2000.0;   // tanto tempo seguido sem resposta do filho = travou
 
@@ -325,6 +326,11 @@ struct IsolatedPluginInstance::LoadJob
     juce::String error;
     std::atomic<bool> done { false };
     std::thread thread;   // jobs() guarda a tarefa até a thread acabar e ser esperada
+
+    // (25/12) o estado que o projeto mandou enquanto abria: a thread de abertura entrega antes de acabar (vale o último)
+    std::mutex stateLock;
+    juce::MemoryBlock newState;
+    bool hasNewState = false;
 };
 
 std::mutex& IsolatedPluginInstance::jobsLock()
@@ -437,7 +443,24 @@ bool IsolatedPluginInstance::beginLoading (juce::String& error, std::unique_ptr<
             else
                 raw->reply = raw->link->request (message, 30000);
 
+            // (25/12) o estado mudado no meio vai daqui, antes de tocar: a tela não espera e o plugin não toca o preset padrão
+            std::unique_lock<std::mutex> stateGuard (raw->stateLock);
+
+            while (raw->hasNewState && (bool) raw->reply["ok"] && ! raw->link->lost.load())
+            {
+                const auto state = std::exchange (raw->newState, {});
+                raw->hasNewState = false;
+                stateGuard.unlock();
+                raw->link->request (object ({ { "cmd", "setState" }, { "state", state.toBase64Encoding() } }), 10000);
+                stateGuard.lock();
+            }
+
+            const bool abandoned = raw->link->lost.load();   // tirado do projeto enquanto abria: o filho não fica vivo
             raw->done = true;
+            stateGuard.unlock();
+
+            if (abandoned)
+                raw->link->killWorkerProcess();
         });
 
         jobs().push_back (job);
@@ -450,7 +473,7 @@ bool IsolatedPluginInstance::beginLoading (juce::String& error, std::unique_ptr<
     failureText.clear();
     health_ = Health::loading;
     fifoLatency = blockSize;   // o bloco do isolamento já se sabe; a latência do plugin chega quando ele abrir
-    setLatencySamples (fifoLatency + pluginLatency);
+    updateLatency();
     startTimer (20);
     return true;
 }
@@ -458,7 +481,19 @@ bool IsolatedPluginInstance::beginLoading (juce::String& error, std::unique_ptr<
 void IsolatedPluginInstance::abandonLoading()
 {
     if (auto job = std::exchange (loading, nullptr))
+    {
         job->link->abandon();   // a thread sai logo; jobs() a espera depois
+
+        // (25/12) já tinha aberto (a thread acabou antes de ver o abandono): o filho morre aqui
+        const std::lock_guard<std::mutex> stateGuard (job->stateLock);
+
+        if (job->done.load())
+            if (const auto pid = (DWORD) (juce::int64) job->reply["pid"]; pid != 0)
+            {
+                job->link->adoptProcess (pid);
+                job->link->terminate();
+            }
+    }
 }
 
 void IsolatedPluginInstance::reloadInBackground()
@@ -542,6 +577,7 @@ void IsolatedPluginInstance::finishLoading()
 IsolatedPluginInstance::IsolatedPluginInstance (const juce::PluginDescription& d, const BusesProperties& buses, int channels)
     : juce::AudioPluginInstance (buses), desc (d), numChannels (channels), serial ([] { static juce::uint64 n = 0; return ++n; }())
 {
+    dryScratch.setSize (numChannels, maxBlock);
     liveInstances().insert (this);
 }
 
@@ -623,7 +659,7 @@ bool IsolatedPluginInstance::adopt (std::unique_ptr<Link> next, const juce::var&
     }
 
     openFailed = false;
-    setLatencySamples (fifoLatency + pluginLatency);
+    updateLatency();
     startTimer (100);
     return true;
 }
@@ -664,6 +700,11 @@ void IsolatedPluginInstance::resetFifo()
     lateMs = 0;   // sentSeq só sobe: o filho ignora um seq igual ao último que fez
 }
 
+void IsolatedPluginInstance::updateLatency()
+{
+    setLatencySamples (running.load() || desc.isInstrument ? fifoLatency + pluginLatency : 0);
+}
+
 void IsolatedPluginInstance::prepareToPlay (double sampleRate, int block)
 {
     const bool wasRunning = link != nullptr && running.load();
@@ -697,7 +738,7 @@ void IsolatedPluginInstance::prepareToPlay (double sampleRate, int block)
         }
     }
 
-    setLatencySamples (fifoLatency + pluginLatency);
+    updateLatency();
 }
 
 bool IsolatedPluginInstance::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -714,7 +755,13 @@ void IsolatedPluginInstance::processBlock (juce::AudioBuffer<float>& buffer, juc
 
     if (! tl.isLocked() || ! running.load() || link == nullptr || n > fifoLatency || n <= 0)
     {
-        buffer.clear();
+        // (25/12) efeito parado (abrindo, não abriu, caiu, travou): o som seco passa, com rampa na entrada; instrumento: mudo
+        if (desc.isInstrument)
+            buffer.clear();
+        else if (! std::exchange (dryLast, true) && n > 0)
+            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                buffer.applyGainRamp (ch, 0, n, 0.0f, 1.0f);
+
         midi.clear();
         return;
     }
@@ -854,6 +901,17 @@ void IsolatedPluginInstance::processBlock (juce::AudioBuffer<float>& buffer, juc
             pendingMidi.addEvent (m.data, m.numBytes, 0);
     }
 
+    // (25/12) voltou do som seco: ele sai em rampa por cima do silêncio do atraso, e o som do plugin entra em rampa
+    const bool fromDry = std::exchange (dryLast, false);
+
+    if (fromDry)
+    {
+        for (int ch = 0; ch < juce::jmin (buffer.getNumChannels(), dryScratch.getNumChannels()); ++ch)
+            dryScratch.copyFrom (ch, 0, buffer, ch, 0, n);
+
+        wetFadePos = -fifoLatency;
+    }
+
     // 3. toca o que está na frente da fila: sempre exatamente fifoLatency amostras atrás da entrada
     const int size = fifo.getNumSamples();
 
@@ -874,6 +932,24 @@ void IsolatedPluginInstance::processBlock (juce::AudioBuffer<float>& buffer, juc
     }
 
     fifoLevel -= n;
+
+    if (wetFadePos < fadeSamples)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            const float g = juce::jlimit (0.0f, 1.0f, (float) (wetFadePos + i) / (float) fadeSamples);
+
+            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                buffer.setSample (ch, i, buffer.getSample (ch, i) * g);
+        }
+
+        wetFadePos += n;
+    }
+
+    if (fromDry && ! desc.isInstrument)
+        for (int ch = 0; ch < juce::jmin (buffer.getNumChannels(), dryScratch.getNumChannels()); ++ch)
+            buffer.addFromWithRamp (ch, 0, dryScratch.getReadPointer (ch), n, 1.0f, 0.0f);
+
     midi.clear();
 }
 
@@ -897,7 +973,7 @@ void IsolatedPluginInstance::timerCallback()
                 pluginLatency = latency;
             }
 
-            setLatencySamples (fifoLatency + pluginLatency);
+            updateLatency();
         }
 
     if (health_.load() == Health::hung)
@@ -914,9 +990,11 @@ void IsolatedPluginInstance::fail (Health h)
     }
 
     health_ = h;
+    updateLatency();
+    const auto silentText = [this] { return desc.isInstrument ? "O canal ficou mudo."_t : "O som passa sem o efeito."_t; };
     failureText = h == Health::hung
-                      ? desc.name + " travou no processo isolado e foi parado. A trilha ficou muda; o projeto continua salvável."_t
-                      : desc.name + " caiu no processo isolado. A trilha ficou muda; o projeto continua salvável."_t;
+                      ? desc.name + " travou no processo isolado e foi parado. "_t + silentText() + " O projeto continua salvável."_t
+                      : desc.name + " caiu no processo isolado. "_t + silentText() + " O projeto continua salvável."_t;
 
     if (link != nullptr)
         link->terminate();
@@ -966,7 +1044,21 @@ void IsolatedPluginInstance::getStateInformation (juce::MemoryBlock& dest)
 void IsolatedPluginInstance::setStateInformation (const void* data, int size)
 {
     lastState = juce::MemoryBlock (data, (size_t) juce::jmax (0, size));
-    stateChangedWhileLoading = loading != nullptr;
+
+    if (loading != nullptr)
+    {
+        const std::lock_guard<std::mutex> stateGuard (loading->stateLock);
+
+        if (! loading->done.load())
+        {
+            loading->newState = lastState;   // (25/12) a thread de abertura entrega
+            loading->hasNewState = true;
+        }
+        else
+        {
+            stateChangedWhileLoading = true;   // ela já acabou: vai no finishLoading
+        }
+    }
 
     if (link != nullptr && running.load())
         link->request (object ({ { "cmd", "setState" }, { "state", lastState.toBase64Encoding() } }), 10000);

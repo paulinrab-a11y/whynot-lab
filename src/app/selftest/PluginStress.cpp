@@ -5,6 +5,7 @@
 
 #include "SelfTestKit.h"
 #include "../../plugins/IsolatedPlugin.h"
+#include "../../engine/PluginHost.h"
 
 #include <cstdlib>
 #include <optional>
@@ -47,12 +48,38 @@ namespace
         return worst > 0.0f ? juce::Decibels::gainToDecibels (worst, -200.0f) : -200.0f;
     }
 
-    void pumpUntil (std::function<bool()> done, double maxMs)
+    /** Roda a fila de mensagens até done() ou maxMs; devolve a volta mais longa (a tela parada por quem ocupou a fila). */
+    double pumpUntil (std::function<bool()> done, double maxMs)
     {
         const double t0 = juce::Time::getMillisecondCounterHiRes();
+        double longest = 0;
 
         while (! done() && juce::Time::getMillisecondCounterHiRes() - t0 < maxMs)
+        {
+            const double t1 = juce::Time::getMillisecondCounterHiRes();
             juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            longest = juce::jmax (longest, juce::Time::getMillisecondCounterHiRes() - t1);
+        }
+
+        return longest;
+    }
+
+    /** O congelado da trilha (o .freeze do Tracktion é FloatAudioFormat, não WAV). */
+    Audio readFrozen (AppController& app, const juce::String& track)
+    {
+        Audio frozen;
+        auto stream = app.getProjector().freezeFileFor (track).createInputStream();   // nullptr se não congelou
+
+        if (auto* fmt = app.getEngine().getAudioFileFormatManager().getFrozenFileFormat(); fmt != nullptr && stream != nullptr)
+            if (std::unique_ptr<juce::AudioFormatReader> r (fmt->createReaderFor (stream.release(), true)); r != nullptr)
+            {
+                frozen.buffer.setSize ((int) r->numChannels, (int) r->lengthInSamples);
+                r->read (&frozen.buffer, 0, (int) r->lengthInSamples, 0, true, true);
+                frozen.sampleRate = r->sampleRate;
+                frozen.valid = true;
+            }
+
+        return frozen;
     }
 }
 
@@ -248,20 +275,7 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
                                 && projector.freezeFileFor (bellTrack).existsAsFile(); }, 30000);
         setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);
         auto* liveIso = addedSlow.ok ? dynamic_cast<IsolatedPluginInstance*> (app.insertPluginInstance (bellTrack, addedSlow.value["insert"].toString())) : nullptr;
-        // o congelado é o .freeze do Tracktion (FloatAudioFormat), não WAV
-        Audio frozen;
-
-        auto frozenStream = projector.freezeFileFor (bellTrack).createInputStream();   // nullptr se não congelou
-
-        if (auto* fmt = app.getEngine().getAudioFileFormatManager().getFrozenFileFormat(); fmt != nullptr && frozenStream != nullptr)
-            if (std::unique_ptr<juce::AudioFormatReader> r (fmt->createReaderFor (frozenStream.release(), true)); r != nullptr)
-            {
-                frozen.buffer.setSize ((int) r->numChannels, (int) r->lengthInSamples);
-                r->read (&frozen.buffer, 0, (int) r->lengthInSamples, 0, true, true);
-                frozen.sampleRate = r->sampleRate;
-                frozen.valid = true;
-            }
-
+        const auto frozen = readFrozen (app, bellTrack);
         const float frozenDb = frozen.valid ? peakDb (frozen) : -200.0f;
         rep.check (projector.isFrozen (bellTrack) && frozenDb > -60.0f && openMs < 2000.0,
                    "congelar ao abrir o projeto, com o plugin isolado ainda abrindo: o congelado tem som (pico "_t + juce::String (frozenDb, 1)
@@ -276,6 +290,63 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         rep.check (! failed.ok && failed.error.contains ("WHYNOT Teste Ganho") && failed.error.contains ("cancelado"),
                    "um plugin isolado que não abre no export cancela o export e diz qual: "_t + (failed.ok ? juce::String ("exportou") : failed.error));
         juce::ignoreUnused (none);
+
+        // 6b. (25/12, revisão) O mesmo plugin em bypass não toca: não há por que cancelar o export
+        app.run ("mixer.setFrozen", args ({ { "track", bellTrack }, { "on", false } }));
+        app.run ("mixer.setInsertBypass", args ({ { "track", bellTrack }, { "insert", addedSlow.value["insert"].toString() }, { "on", true } }));
+        setTestEnv ("WNL_TESTE_FALHAR_ABRIR", "1");
+        const auto [bypassed, bypassedWav] = exportPattern ("plugin_nao_abre_bypass");
+        setTestEnv ("WNL_TESTE_FALHAR_ABRIR", nullptr);
+        rep.check (bypassed.ok && bypassedWav.valid,
+                   "o mesmo plugin isolado em bypass não cancela o export"_t + (bypassed.ok ? juce::String() : ": " + bypassed.error));
+
+        // 11. (25/12, revisão) Congelar com um plugin isolado parado (não abriu): o render gravava o silêncio dele e a
+        //     assinatura prendia esse silêncio depois do Recarregar. Agora a trilha segue ao vivo, diz por quê, e
+        //     congela quando o plugin volta.
+        app.run ("project.open", args ({ { "path", ctx.demoProject.getFullPathName() } }));
+
+        for (auto& m : model.get().mixer)
+            if (m.name == "Bell")
+                bellTrack = m.id;
+
+        setTestEnv ("WNL_TESTE_FALHAR_ABRIR", "1");
+        const auto addedStopped = app.run ("mixer.addPluginInsert", args ({ { "track", bellTrack }, { "plugin", gainId } }));
+        auto stoppedIso = [&] { return dynamic_cast<IsolatedPluginInstance*> (app.insertPluginInstance (bellTrack, addedStopped.value["insert"].toString())); };
+        pumpUntil ([&] { return stoppedIso() == nullptr || stoppedIso()->health() != IsolatedPluginInstance::Health::loading; }, 30000);
+        setTestEnv ("WNL_TESTE_FALHAR_ABRIR", nullptr);
+
+        app.run ("mixer.setFrozen", args ({ { "track", bellTrack }, { "on", true } }));
+        const auto stoppedIssue = app.getProjector().freezeProblems()[bellTrack];
+        const bool liveWhileStopped = ! app.getProjector().isFrozen (bellTrack);
+
+        if (stoppedIso() != nullptr)
+            stoppedIso()->reloadInBackground();   // o Recarregar da barra
+
+        pumpUntil ([&] { return app.getProjector().isFrozen (bellTrack) && app.getProjector().freezeFileFor (bellTrack).existsAsFile(); }, 30000);
+        const auto refrozen = readFrozen (app, bellTrack);
+        const float refrozenDb = refrozen.valid ? peakDb (refrozen) : -200.0f;
+        rep.check (addedStopped.ok && liveWhileStopped && stoppedIssue.contains ("WHYNOT Teste Ganho") && app.getProjector().isFrozen (bellTrack)
+                       && refrozenDb > -60.0f,
+                   "congelar com o plugin isolado parado: a trilha segue ao vivo e diz por quê; depois do Recarregar ela congela com som (pico "_t
+                       + juce::String (refrozenDb, 1) + " dB)" + (liveWhileStopped ? juce::String() : " [congelou com ele parado]")
+                       + (stoppedIssue.isNotEmpty() ? " (" + stoppedIssue + ")" : juce::String()));
+
+        // 12. (25/12, revisão) Plugin isolado que cai no meio do export: o export falha com o nome dele, sem deixar
+        //     arquivo pela metade e sem apagar o de antes
+        app.run ("mixer.setFrozen", args ({ { "track", bellTrack }, { "on", false } }));
+        const auto target = ctx.work.getChildFile ("estresse_cai_no_meio.wav");
+        target.replaceWithText ("o arquivo de antes");
+        setTestEnv ("WNL_TESTE_CAIR_BLOCOS", "40");   // só o render abre outro processo agora: o do projeto já abriu
+        const auto midway = app.run ("project.exportWav", args ({ { "path", target.getFullPathName() }, { "loops", 1 }, { "what", "pattern" } }));
+        setTestEnv ("WNL_TESTE_CAIR_BLOCOS", nullptr);
+        int leftovers = 0;
+
+        for (auto& f : ctx.work.findChildFiles (juce::File::findFiles, false, "estresse_cai_no_meio*"))
+            leftovers += f != target ? 1 : 0;
+
+        rep.check (! midway.ok && midway.error.contains ("WHYNOT Teste Ganho") && target.loadFileAsString() == "o arquivo de antes" && leftovers == 0,
+                   "um plugin isolado que cai no meio do export: o export falha com o nome dele e o arquivo de antes fica ("_t
+                       + (midway.ok ? juce::String ("exportou") : midway.error) + "; " + juce::String (leftovers) + " arquivo(s) a mais)");
     }
 
     //--------------------------------------------------------------------------
@@ -295,6 +366,96 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         pumpUntil ([&] { return instance() != nullptr && instance()->health() == IsolatedPluginInstance::Health::running; }, 30000);
         rep.check (addedFail.ok && failedFirst && instance() != nullptr && instance()->health() == IsolatedPluginInstance::Health::running,
                    "um plugin isolado que não abriu abre de novo depois de um scan"_t);
+    }
+
+    //--------------------------------------------------------------------------
+    // 7b. (25/12, revisão) O mesmo com um instrumento isolado: a procuradora existia e o canal ficava mudo até Recarregar
+    {
+        std::optional<juce::PluginDescription> synth;
+
+        for (auto& d : app.knownPlugins())
+            if (d.name == "WHYNOT Teste Synth")
+                synth = d;
+
+        rep.check (synth.has_value(), "o WHYNOT Teste Synth está na lista de plugins"_t);
+
+        if (synth.has_value())
+        {
+            const auto synthId = synth->createIdentifierString();
+            app.run ("project.new");
+            app.run ("plugins.setIsolated", args ({ { "plugin", synthId }, { "isolated", true } }));
+            setTestEnv ("WNL_TESTE_FALHAR_ABRIR", "1");
+            const auto addedSynth = app.run ("channel.addPlugin", args ({ { "plugin", synthId }, { "name", "Synth falha" } }));
+            juce::String channel;
+
+            for (auto& c : model.get().channels)
+                if (c.name == "Synth falha")
+                    channel = c.id;
+
+            auto synthIso = [&] { return dynamic_cast<IsolatedPluginInstance*> (plugin_host::instanceOf (app.getProjector().instrumentFor (channel))); };
+            pumpUntil ([&] { return synthIso() == nullptr || synthIso()->health() != IsolatedPluginInstance::Health::loading; }, 30000);
+            setTestEnv ("WNL_TESTE_FALHAR_ABRIR", nullptr);
+            const bool synthFailedFirst = synthIso() != nullptr && synthIso()->failedToOpen();
+
+            app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
+            pumpUntil ([&] { return synthIso() != nullptr && synthIso()->health() == IsolatedPluginInstance::Health::running; }, 30000);
+            rep.check (addedSynth.ok && synthFailedFirst && synthIso() != nullptr && synthIso()->health() == IsolatedPluginInstance::Health::running,
+                       "um instrumento isolado que não abriu abre de novo depois de um scan"_t
+                           + (addedSynth.ok ? juce::String() : ": " + addedSynth.error));
+            app.run ("plugins.setIsolated", args ({ { "plugin", synthId }, { "isolated", false } }));
+        }
+    }
+
+    //--------------------------------------------------------------------------
+    // 16. (25/12, revisão) Salvar enquanto o plugin isolado abre: o estado que sai no arquivo é o dele, não o padrão
+    {
+        juce::String err;
+        juce::VST3PluginFormat vst3;
+        juce::MemoryBlock quiet;
+
+        if (std::unique_ptr<juce::AudioPluginInstance> local (vst3.createInstanceFromDescription (*gain, 48000.0, 512, err)); local != nullptr)
+        {
+            if (! local->getParameters().isEmpty())
+                local->getParameters()[0]->setValueNotifyingHost (0.25f);   // -15 dB
+
+            local->getStateInformation (quiet);
+        }
+
+        app.run ("project.new");
+        const auto stateTrack = app.run ("mixer.addTrack", args ({ { "name", "Estado" } })).value["track"].toString();
+        const auto addedState = app.run ("mixer.addPluginInsert", args ({ { "track", stateTrack }, { "plugin", gainId } }));
+        const auto stateInsert = addedState.value["insert"].toString();
+        auto stateIso = [&] (const juce::String& onTrack, const juce::String& insertId)
+        { return dynamic_cast<IsolatedPluginInstance*> (app.insertPluginInstance (onTrack, insertId)); };
+        pumpUntil ([&] { return stateIso (stateTrack, stateInsert) == nullptr || stateIso (stateTrack, stateInsert)->health() == IsolatedPluginInstance::Health::running; }, 30000);
+        juce::MemoryBlock stateA;
+
+        if (auto* a = stateIso (stateTrack, stateInsert); a != nullptr && ! quiet.isEmpty())
+        {
+            a->setStateInformation (quiet.getData(), (int) quiet.getSize());
+            a->getStateInformation (stateA);   // o que o filho devolve com -15 dB
+        }
+
+        const auto fileA = ctx.work.getChildFile ("estresse_estado_a.wnl"), fileB = ctx.work.getChildFile ("estresse_estado_b.wnl");
+        app.run ("project.save", args ({ { "path", fileA.getFullPathName() } }));
+
+        setTestEnv ("WNL_TESTE_ABRIR_MS", "3000");
+        app.run ("project.open", args ({ { "path", fileA.getFullPathName() } }));
+        const auto savedWhileOpening = app.run ("project.save", args ({ { "path", fileB.getFullPathName() } }));   // ainda abrindo
+        auto firstInsert = [&] { auto* t = model.get().findMixer (stateTrack); return t != nullptr && ! t->inserts.empty() ? t->inserts.front().id : juce::String(); };
+        pumpUntil ([&] { return stateIso (stateTrack, firstInsert()) == nullptr || stateIso (stateTrack, firstInsert())->health() != IsolatedPluginInstance::Health::loading; }, 30000);
+        setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);
+
+        app.run ("project.open", args ({ { "path", fileB.getFullPathName() } }));
+        pumpUntil ([&] { return stateIso (stateTrack, firstInsert()) == nullptr || stateIso (stateTrack, firstInsert())->health() != IsolatedPluginInstance::Health::loading; }, 30000);
+        juce::MemoryBlock stateB;
+
+        if (auto* b = stateIso (stateTrack, firstInsert()))
+            b->getStateInformation (stateB);
+
+        rep.check (addedState.ok && savedWhileOpening.ok && ! quiet.isEmpty() && ! stateA.isEmpty() && stateB == stateA,
+                   "salvar enquanto o plugin isolado abre: o estado dele sai certo no arquivo (o mesmo ao reabrir, "_t
+                       + juce::String ((int) stateB.getSize()) + " bytes)" + (err.isNotEmpty() ? ": " + err : juce::String()));
     }
 
     //--------------------------------------------------------------------------
@@ -338,6 +499,144 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
 
         setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);
         IsolatedPluginInstance::offscreenEditorForTest = false;
+
+        // 13. (25/12, revisão) Efeito isolado parado deixa passar o som seco, sem latência; a troca não estala
+        {
+            setTestEnv ("WNL_TESTE_FALHAR_ABRIR", "1");
+            auto failedFx = IsolatedPluginInstance::createLoading (*gain, 48000.0, 512, error);
+            pumpUntil ([&] { return failedFx == nullptr || failedFx->health() != IsolatedPluginInstance::Health::loading; }, 30000);
+            setTestEnv ("WNL_TESTE_FALHAR_ABRIR", nullptr);
+            float dryDiff = 1.0f;
+
+            if (failedFx != nullptr)
+            {
+                failedFx->prepareToPlay (48000.0, 512);
+                juce::AudioBuffer<float> b (2, 512);
+                juce::MidiBuffer midi;
+
+                for (int k = 0; k < 2; ++k)   // o primeiro bloco entra em rampa
+                {
+                    for (int i = 0; i < 512; ++i)
+                        b.setSample (0, i, 0.3f), b.setSample (1, i, 0.3f);
+
+                    failedFx->processBlock (b, midi);
+                }
+
+                dryDiff = 0.0f;
+
+                for (int i = 0; i < 512; ++i)
+                    dryDiff = juce::jmax (dryDiff, std::abs (b.getSample (0, i) - 0.3f));
+            }
+
+            rep.check (failedFx != nullptr && failedFx->failedToOpen() && dryDiff < 1.0e-6f && failedFx->getLatencySamples() == 0,
+                       "um efeito isolado que não abriu deixa passar o som seco, sem latência (diferença "_t + juce::String (dryDiff, 6)
+                           + ", latência " + juce::String (failedFx != nullptr ? failedFx->getLatencySamples() : -1) + ")");
+
+            setTestEnv ("WNL_TESTE_ABRIR_MS", "600");
+            auto slowFx = IsolatedPluginInstance::createLoading (*gain, 48000.0, 512, error);
+            std::vector<float> out;
+            bool sawDry = false;
+            int afterRunning = 0;
+
+            if (slowFx != nullptr)
+            {
+                slowFx->prepareToPlay (48000.0, 512);
+                slowFx->setNonRealtime (true);   // espera o filho a cada bloco: o que sai é dele, não um atraso do CI
+                juce::AudioBuffer<float> b (2, 512);
+                juce::MidiBuffer midi;
+                double phase = 0;
+                const double t0 = juce::Time::getMillisecondCounterHiRes();
+
+                while (afterRunning < 20 && juce::Time::getMillisecondCounterHiRes() - t0 < 30000.0)
+                {
+                    for (int i = 0; i < 512; ++i, phase += juce::MathConstants<double>::twoPi * 220.0 / 48000.0)
+                        b.setSample (0, i, (float) (0.5 * std::sin (phase))), b.setSample (1, i, b.getSample (0, i));
+
+                    const bool openNow = slowFx->health() == IsolatedPluginInstance::Health::running;
+                    slowFx->processBlock (b, midi);
+                    out.insert (out.end(), b.getReadPointer (0), b.getReadPointer (0) + 512);
+                    sawDry = sawDry || (! openNow && b.getMagnitude (0, 0, 512) > 0.4f);
+                    afterRunning += openNow ? 1 : 0;
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+                }
+            }
+
+            setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);
+            float jump = 0.0f;
+
+            for (size_t i = 1; i < out.size(); ++i)
+                jump = juce::jmax (jump, std::abs (out[i] - out[i - 1]));
+
+            // o seno de 220 Hz em 0,5 anda até 0,0144 por amostra; um corte seco salta até 0,5
+            rep.check (slowFx != nullptr && afterRunning >= 20 && sawDry && jump < 0.05f,
+                       "efeito isolado abrindo com o som tocando: passa o som seco, e a troca para o do plugin não estala (maior salto "_t
+                           + juce::String (jump, 4) + ")");
+        }
+
+        // 14. (25/12, revisão) Tirar do projeto (ou desfazer) um plugin isolado que ainda abre: o processo dele morre
+        {
+            const int beforeRemove = IsolatedPluginInstance::childProcessesForTest();
+            setTestEnv ("WNL_TESTE_ABRIR_MS", "1500");
+            auto removed = IsolatedPluginInstance::createLoading (*gain, 48000.0, 512, error);
+            pumpUntil ([&] { return IsolatedPluginInstance::childProcessesForTest() > beforeRemove; }, 10000);
+            const bool spawnedRemove = IsolatedPluginInstance::childProcessesForTest() > beforeRemove;
+            removed.reset();
+            pumpUntil ([&] { return IsolatedPluginInstance::loadingThreadsForTest() == 0 && IsolatedPluginInstance::childProcessesForTest() <= beforeRemove; }, 10000);
+            setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);
+            rep.check (spawnedRemove && IsolatedPluginInstance::childProcessesForTest() <= beforeRemove,
+                       "tirar do projeto um plugin isolado que ainda abre: o processo dele morre ("_t
+                           + juce::String (IsolatedPluginInstance::childProcessesForTest() - beforeRemove) + " a mais)");
+        }
+
+        // 15. (25/12, revisão) O estado que o projeto manda enquanto o plugin abre vai pela thread de abertura: a tela
+        //     não espera um setState lento, e o plugin só toca depois de receber o estado
+        {
+            juce::VST3PluginFormat vst3;
+            juce::MemoryBlock quiet;
+
+            if (std::unique_ptr<juce::AudioPluginInstance> local (vst3.createInstanceFromDescription (*gain, 48000.0, 512, error)); local != nullptr)
+            {
+                if (! local->getParameters().isEmpty())
+                    local->getParameters()[0]->setValueNotifyingHost (0.25f);   // -15 dB
+
+                local->getStateInformation (quiet);
+            }
+
+            setTestEnv ("WNL_TESTE_ABRIR_MS", "300");
+            setTestEnv ("WNL_TESTE_ESTADO_MS", "1500");   // um estado pesado
+            auto withState = IsolatedPluginInstance::createLoading (*gain, 48000.0, 512, error);
+            double longest = 1.0e9;
+            float level = 0.0f;
+
+            if (withState != nullptr && ! quiet.isEmpty())
+            {
+                withState->prepareToPlay (48000.0, 512);
+                withState->setStateInformation (quiet.getData(), (int) quiet.getSize());   // o projeto restaura enquanto abre
+                longest = pumpUntil ([&] { return withState->health() != IsolatedPluginInstance::Health::loading; }, 30000);
+
+                withState->setNonRealtime (true);
+                juce::AudioBuffer<float> b (2, 512);
+                juce::MidiBuffer midi;
+
+                for (int k = 0; k < 8; ++k)
+                {
+                    for (int i = 0; i < 512; ++i)
+                        b.setSample (0, i, 0.5f), b.setSample (1, i, 0.5f);
+
+                    withState->processBlock (b, midi);
+                }
+
+                level = b.getMagnitude (0, 0, 512);
+            }
+
+            setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);
+            setTestEnv ("WNL_TESTE_ESTADO_MS", nullptr);
+            const float levelDb = juce::Decibels::gainToDecibels (level / 0.5f, -200.0f);
+            rep.check (withState != nullptr && withState->health() == IsolatedPluginInstance::Health::running && longest < 300.0
+                           && std::abs (levelDb + 15.0f) < 1.0f,
+                       "o estado mandado enquanto o plugin isolado abre (setState de 1,5 s) não para a tela (volta mais longa "_t
+                           + juce::String (longest, 0) + " ms) e o som sai com ele (" + juce::String (levelDb, 1) + " dB, esperado -15)");
+        }
 
         // 10. Fechar o app com um plugin isolado abrindo: a thread sai e o processo filho morre junto
         const int before = IsolatedPluginInstance::childProcessesForTest();

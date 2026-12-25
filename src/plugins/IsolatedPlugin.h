@@ -182,6 +182,7 @@ private:
     static std::mutex& jobsLock();
     static std::vector<std::shared_ptr<LoadJob>>& jobs();   // toda thread de abertura viva: o app espera no fim
     void resetFifo();
+    void updateLatency();   // (25/12) efeito parado: latência zero (o som seco passa direto)
     void fail (Health);
     void timerCallback() override;
 
@@ -212,6 +213,11 @@ private:
     int inFlightSamples = 0;
     juce::uint32 sentSeq = 0;
     double lateMs = 0;               // atraso acumulado em seguida; passa do limite = travou
+
+    // (25/12) efeito parado deixa passar o som seco; na troca, rampa em vez de estalo (thread de áudio)
+    juce::AudioBuffer<float> dryScratch;
+    bool dryLast = false;
+    int wetFadePos = 1 << 30;   // amostras desde a volta do som do plugin (a rampa acaba em fadeSamples)
 
     std::atomic<int> statBlocks { 0 }, statLate { 0 };
 

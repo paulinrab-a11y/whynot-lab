@@ -323,6 +323,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Load.cpp
     src/app/selftest/MidiChannel.cpp
     src/app/selftest/Mixing.cpp
+    src/app/selftest/NanGuardTrack.cpp
     src/app/selftest/NoteChop.cpp
     src/app/selftest/NoteFlip.cpp
     src/app/selftest/NoteLengths.cpp
@@ -417,6 +418,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/AutomationCapture.cpp
     src/app/selftest/ThreadStop.cpp
     src/app/selftest/InsertAB.cpp
+    src/app/selftest/TrackOrder.cpp
     src/app/selftest/SettingsProjectsDisk.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp

@@ -58,6 +58,7 @@ public:
     /** Leva 53: a memória das imagens dos blocos iguais. */
     size_t getPictureBytes() const noexcept   { return pictureBytes; }
     size_t pictureLimit = 64 * 1024 * 1024;   // passou disto, o quadro seguinte recomeça só com os blocos à vista
+    int getPicturesMade() const noexcept      { return picturesMade; }
     int widestPicture = 4096;   // px da tela: mais largo que isto desenha nota por nota (0 = sempre, para o autoteste comparar)
 
     /** Seguir a reprodução: tocando, quando a agulha sai da vista a tela pula uma página (TimelineFollow.h).
@@ -191,6 +192,9 @@ private:
 
         size_t bytes() const   { return (size_t) image.getWidth() * (size_t) image.getHeight() * 4; }
     };
+    static constexpr int picturesPerPaint = 16;   // cada uma custa ~0,12 ms: 360 de uma vez travavam a tela
+    int picturesMade = 0, picturesLeft = 0;
+    bool picturesPending = false;                 // faltou refazer: o quadro seguinte continua
     size_t pictureBytes = 0;   // de todas as imagens guardadas
     struct Preview
     {

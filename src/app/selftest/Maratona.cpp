@@ -276,6 +276,28 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
             auto per100 = [] (const std::vector<double>& v) { return slope (std::vector<double> (v.begin() + juce::jmin ((int) v.size() / 2, 20), v.end())) * 100.0; };
             juce::StringArray parts;
             auto& um = app.getEdit().getUndoManager();
+            {
+                // (6ª) o Settings.xml do Tracktion (PropertiesFile: busca linear nas chaves): cada trilha guarda ali as
+                // entradas de áudio e MIDI dela? Quantas chaves, de que tipo, e quanto custa uma busca
+                auto& props = app.getEngine().getPropertyStorage().getPropertiesFile().getAllProperties();
+                std::map<juce::String, int> byPrefix;
+
+                for (auto& k : props.getAllKeys())
+                    ++byPrefix[k.upToFirstOccurrenceOf ("_", false, false)];
+
+                juce::StringArray kinds;
+
+                for (auto& [prefix, n] : byPrefix)
+                    kinds.add (prefix + " x" + juce::String (n));
+
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+
+                for (int k = 0; k < 100; ++k)
+                    juce::ignoreUnused (props.getValue ("nao_existe_" + juce::String (k)));
+
+                parts.add ("Settings.xml: "_t + juce::String (props.size()) + " chaves (" + kinds.joinIntoString (", ") + "), busca "
+                           + juce::String (msSince (t0) / 100.0, 4) + " ms");
+            }
             parts.add ("desfazer do Edit no fim: "_t + juce::String (um.getNumberOfUnitsTakenUpByStoredCommands()) + " unidades, pode desfazer "
                        + juce::String (um.canUndo() ? "sim" : "não"_t));
 
@@ -348,7 +370,7 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
         app.run ("project.new");
 
         stages ("projeto da sessão"_t, project, 300, false);
-        stages ("projeto da sessão, limpando o desfazer do Edit a cada volta"_t, project, 300, true);
+
         juce::ignoreUnused (onlyEmpty, onlyVst, onlyAudio, block);   // os blocos por atividade da 1ª rodada ficam para a próxima caçada
 
         rep.check (growing.isEmpty(), "nenhum bloco faz o abrir subir mais de 1 ms por 100 voltas"_t

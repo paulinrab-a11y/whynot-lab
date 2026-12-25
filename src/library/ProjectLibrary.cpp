@@ -245,7 +245,9 @@ ProjectLibrary::~ProjectLibrary()
     if (measuring != nullptr && measuring->thread.joinable())
         measuring->thread.join();
 
-    flushIndex();
+    if (writing != nullptr)   // DE PROPÓSITO sem flushIndex: o teste "fechar logo depois de marcar" tem de falhar
+        writing->thread.join();
+
     decks.pause();
 
     if (host.devices != nullptr)

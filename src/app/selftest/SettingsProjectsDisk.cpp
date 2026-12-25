@@ -98,6 +98,87 @@ void runSettingsProjectsDiskSelfTest (SelfTestContext& ctx)
                "num combo, a busca, a estrela e o deck não releem a pasta; pedir a vista de novo acha o Beat_2 ("_t
                    + juce::String (opened ? "" : "abrir ") + (filtered ? "" : "filtro ") + (searchKept ? "" : "busca ")
                    + (starKept ? "" : "estrela ") + (deckKept ? "" : "deck ") + shown().getFileName() + ")");
+
+    // medida do antes e depois (24/12): sem meta, só os números no relatório
+    using Clock = juce::Time;
+    auto ms = [] (double from) { return juce::String (Clock::getMillisecondCounterHiRes() - from, 2) + " ms"; };
+
+    {
+        juce::OwnedArray<juce::AudioIODeviceType> types;
+        juce::AudioDeviceManager().createAudioDeviceTypes (types);
+
+        for (auto* type : types)
+        {
+            if (type->getTypeName() == "ASIO")
+                continue;
+
+            type->scanForDevices();   // a primeira cria o enumerador: não conta
+            const auto from = Clock::getMillisecondCounterHiRes();
+
+            for (int i = 0; i < 10; ++i)
+                RecordEngine::inputsOf (*type);
+
+            rep.check (true, "medida N11: 10 listas de microfones, " + type->getTypeName() + " (" + juce::String (type->getDeviceNames (true).size())
+                                 + " entradas): " + ms (from));
+        }
+    }
+
+    lib = nullptr;
+    const auto folder = ctx.work.getChildFile ("medida-n12");
+    folder.createDirectory();
+    juce::String projects;
+
+    for (int i = 0; i < 2000; ++i)
+        projects << (i > 0 ? "," : "") << "{\"path\":\"C:/medida/Beat " << i << "/Beat " << i << ".wnl\",\"size\":1000,\"modified\":1,\"hash\":\"h" << i
+                 << "\",\"name\":\"Beat " << i << "\",\"bpm\":140,\"timeSig\":[4,4],\"keyRoot\":0,\"scale\":\"minor\",\"hasSong\":true}";
+
+    index.replaceWithText ("{\"version\":1,\"projects\":[" + projects + "]}");
+    lib = makeLibrary();
+    double worst = 0.0, total = 0.0;
+
+    for (int i = 0; i < 20; ++i)
+    {
+        const auto from = Clock::getMillisecondCounterHiRes();
+        lib->setFavorite (beat, (i & 1) == 0);
+        const auto took = Clock::getMillisecondCounterHiRes() - from;
+        worst = juce::jmax (worst, took);
+        total += took;
+    }
+
+    double stall = 0.0;   // a maior parada da tela enquanto a gravação atrasada sai
+
+    for (int i = 0; i < 60; ++i)
+    {
+        const auto from = Clock::getMillisecondCounterHiRes();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        stall = juce::jmax (stall, Clock::getMillisecondCounterHiRes() - from - 10.0);
+    }
+
+    rep.check (true, "medida N12: estrela com 2000 projetos no índice: média "_t + juce::String (total / 20.0, 2) + " ms, pior "
+                         + juce::String (worst, 2) + " ms; maior parada da tela depois: "_t + juce::String (stall, 2) + " ms");
+
+    lib->createCombo ("Grande");
+
+    for (int i = 0; i < 40; ++i)
+    {
+        const auto file = folder.getChildFile ("Som " + juce::String (i)).getChildFile ("Som " + juce::String (i) + ".wnl");
+        file.getParentDirectory().createDirectory();
+        beat.copyFileTo (file);
+        lib->addToCombo ("Grande", file, true);
+    }
+
+    f.combo = "Grande";
+    f.query = {};
+    lib->setFilter (f);
+    const auto from = Clock::getMillisecondCounterHiRes();
+
+    for (int i = 0; i < 10; ++i)
+    {
+        f.query = "som " + juce::String (i);
+        lib->setFilter (f);
+    }
+
+    rep.check (! lib->rows().empty(), "medida N12: 10 letras na busca de um combo de 40 projetos: "_t + ms (from));
 }
 
 } // namespace whynot::selftest

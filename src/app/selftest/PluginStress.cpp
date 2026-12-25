@@ -90,6 +90,7 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
     auto& model = ctx.model;
 
     rep.section ("Plugin VST3 que se comporta mal (24/12)"_t);
+    const double sectionStart = juce::Time::getMillisecondCounterHiRes();
 
     juce::String gainId;
     std::optional<juce::PluginDescription> gain;
@@ -231,7 +232,7 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
 
     //--------------------------------------------------------------------------
     // 4-6. (25/12, revisão da #246) O export e o congelamento montam o próprio plugin isolado: tocar o som dele antes
-    //      de ele abrir saía mudo, com "exportado com sucesso". Projeto aberto agora, plugin que leva 3 s para abrir.
+    //      de ele abrir saía mudo, com "exportado com sucesso". Projeto aberto agora, plugin que leva 1 s para abrir.
     if (ctx.demoProject.existsAsFile())
     {
         app.run ("project.open", args ({ { "path", ctx.demoProject.getFullPathName() } }));
@@ -259,14 +260,14 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         const auto reopened = ctx.work.getChildFile ("estresse_abrir_e_exportar.wnl");
         app.run ("project.save", args ({ { "path", reopened.getFullPathName() } }));
 
-        setTestEnv ("WNL_TESTE_ABRIR_MS", "3000");
+        setTestEnv ("WNL_TESTE_ABRIR_MS", "1000");
         const double t0 = juce::Time::getMillisecondCounterHiRes();
         const auto opened = app.run ("project.open", args ({ { "path", reopened.getFullPathName() } }));
         const double openMs = juce::Time::getMillisecondCounterHiRes() - t0;
         const auto [exported, right] = exportPattern ("logo_apos_abrir");
         const float rightDb = right.valid ? peakDb (right) : -200.0f;
         rep.check (addedSlow.ok && opened.ok && exported.ok && soloDb > -60.0f && rightDb > soloDb - 1.0f,
-                   "exportar logo depois de abrir o projeto, com o plugin isolado ainda abrindo (3 s): a trilha sai com som (pico "_t
+                   "exportar logo depois de abrir o projeto, com o plugin isolado ainda abrindo (1 s): a trilha sai com som (pico "_t
                        + juce::String (rightDb, 1) + " dB; antes " + juce::String (soloDb, 1) + " dB)" + (exported.ok ? juce::String() : ": " + exported.error));
 
         // 5. O congelamento da trilha (congelada no projeto) espera o plugin abrir, sem a tela esperar junto
@@ -350,26 +351,8 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
     }
 
     //--------------------------------------------------------------------------
-    // 7. Plugin isolado que não abriu tenta de novo depois de um scan (a instância existia e o Projector não refazia)
-    {
-        app.run ("project.new");
-        const auto track = app.run ("mixer.addTrack", args ({ { "name", "Falha" } })).value["track"].toString();
-        setTestEnv ("WNL_TESTE_FALHAR_ABRIR", "1");
-        const auto addedFail = app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
-        const auto insert = addedFail.value["insert"].toString();
-        auto instance = [&] { return dynamic_cast<IsolatedPluginInstance*> (app.insertPluginInstance (track, insert)); };
-        pumpUntil ([&] { return instance() == nullptr || instance()->health() != IsolatedPluginInstance::Health::loading; }, 30000);
-        setTestEnv ("WNL_TESTE_FALHAR_ABRIR", nullptr);
-        const bool failedFirst = instance() != nullptr && instance()->failedToOpen();
-
-        app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
-        pumpUntil ([&] { return instance() != nullptr && instance()->health() == IsolatedPluginInstance::Health::running; }, 30000);
-        rep.check (addedFail.ok && failedFirst && instance() != nullptr && instance()->health() == IsolatedPluginInstance::Health::running,
-                   "um plugin isolado que não abriu abre de novo depois de um scan"_t);
-    }
-
-    //--------------------------------------------------------------------------
-    // 7b. (25/12, revisão) O mesmo com um instrumento isolado: a procuradora existia e o canal ficava mudo até Recarregar
+    // 7 e 7b. Plugin isolado que não abriu tenta de novo depois de um scan (a instância existia e o Projector não
+    //         refazia): um efeito e, (25/12, revisão) um instrumento, cujo canal ficava mudo até Recarregar. Um scan só.
     {
         std::optional<juce::PluginDescription> synth;
 
@@ -378,32 +361,42 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
                 synth = d;
 
         rep.check (synth.has_value(), "o WHYNOT Teste Synth está na lista de plugins"_t);
+        const auto synthId = synth.has_value() ? synth->createIdentifierString() : juce::String();
 
-        if (synth.has_value())
-        {
-            const auto synthId = synth->createIdentifierString();
-            app.run ("project.new");
+        app.run ("project.new");
+
+        if (synthId.isNotEmpty())
             app.run ("plugins.setIsolated", args ({ { "plugin", synthId }, { "isolated", true } }));
-            setTestEnv ("WNL_TESTE_FALHAR_ABRIR", "1");
-            const auto addedSynth = app.run ("channel.addPlugin", args ({ { "plugin", synthId }, { "name", "Synth falha" } }));
-            juce::String channel;
 
-            for (auto& c : model.get().channels)
-                if (c.name == "Synth falha")
-                    channel = c.id;
+        const auto track = app.run ("mixer.addTrack", args ({ { "name", "Falha" } })).value["track"].toString();
+        setTestEnv ("WNL_TESTE_FALHAR_ABRIR", "1");
+        const auto addedFail = app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
+        const auto addedSynth = synthId.isNotEmpty() ? app.run ("channel.addPlugin", args ({ { "plugin", synthId }, { "name", "Synth falha" } }))
+                                                     : CommandResult::fail ("sem o WHYNOT Teste Synth");
+        const auto insert = addedFail.value["insert"].toString();
+        juce::String channel;
 
-            auto synthIso = [&] { return dynamic_cast<IsolatedPluginInstance*> (plugin_host::instanceOf (app.getProjector().instrumentFor (channel))); };
-            pumpUntil ([&] { return synthIso() == nullptr || synthIso()->health() != IsolatedPluginInstance::Health::loading; }, 30000);
-            setTestEnv ("WNL_TESTE_FALHAR_ABRIR", nullptr);
-            const bool synthFailedFirst = synthIso() != nullptr && synthIso()->failedToOpen();
+        for (auto& c : model.get().channels)
+            if (c.name == "Synth falha")
+                channel = c.id;
 
-            app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
-            pumpUntil ([&] { return synthIso() != nullptr && synthIso()->health() == IsolatedPluginInstance::Health::running; }, 30000);
-            rep.check (addedSynth.ok && synthFailedFirst && synthIso() != nullptr && synthIso()->health() == IsolatedPluginInstance::Health::running,
-                       "um instrumento isolado que não abriu abre de novo depois de um scan"_t
-                           + (addedSynth.ok ? juce::String() : ": " + addedSynth.error));
+        auto instance = [&] { return dynamic_cast<IsolatedPluginInstance*> (app.insertPluginInstance (track, insert)); };
+        auto synthIso = [&] { return dynamic_cast<IsolatedPluginInstance*> (plugin_host::instanceOf (app.getProjector().instrumentFor (channel))); };
+        auto opening = [] (IsolatedPluginInstance* i) { return i != nullptr && i->health() == IsolatedPluginInstance::Health::loading; };
+        pumpUntil ([&] { return ! opening (instance()) && ! opening (synthIso()); }, 30000);
+        setTestEnv ("WNL_TESTE_FALHAR_ABRIR", nullptr);
+        const bool failedFirst = instance() != nullptr && instance()->failedToOpen();
+        const bool synthFailedFirst = synthIso() != nullptr && synthIso()->failedToOpen();
+
+        app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
+        auto runningNow = [] (IsolatedPluginInstance* i) { return i != nullptr && i->health() == IsolatedPluginInstance::Health::running; };
+        pumpUntil ([&] { return runningNow (instance()) && (! addedSynth.ok || runningNow (synthIso())); }, 30000);
+        rep.check (addedFail.ok && failedFirst && runningNow (instance()), "um plugin isolado que não abriu abre de novo depois de um scan"_t);
+        rep.check (addedSynth.ok && synthFailedFirst && runningNow (synthIso()),
+                   "um instrumento isolado que não abriu abre de novo depois de um scan"_t + (addedSynth.ok ? juce::String() : ": " + addedSynth.error));
+
+        if (synthId.isNotEmpty())
             app.run ("plugins.setIsolated", args ({ { "plugin", synthId }, { "isolated", false } }));
-        }
     }
 
     //--------------------------------------------------------------------------
@@ -439,7 +432,7 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         const auto fileA = ctx.work.getChildFile ("estresse_estado_a.wnl"), fileB = ctx.work.getChildFile ("estresse_estado_b.wnl");
         app.run ("project.save", args ({ { "path", fileA.getFullPathName() } }));
 
-        setTestEnv ("WNL_TESTE_ABRIR_MS", "3000");
+        setTestEnv ("WNL_TESTE_ABRIR_MS", "1000");
         app.run ("project.open", args ({ { "path", fileA.getFullPathName() } }));
         const auto savedWhileOpening = app.run ("project.save", args ({ { "path", fileB.getFullPathName() } }));   // ainda abrindo
         auto firstInsert = [&] { auto* t = model.get().findMixer (stateTrack); return t != nullptr && ! t->inserts.empty() ? t->inserts.front().id : juce::String(); };
@@ -483,7 +476,7 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
 
         // 9. A janela pedida enquanto o plugin abre aparece quando ele abrir
         IsolatedPluginInstance::offscreenEditorForTest = true;
-        setTestEnv ("WNL_TESTE_ABRIR_MS", "1500");
+        setTestEnv ("WNL_TESTE_ABRIR_MS", "1000");
 
         if (auto iso = IsolatedPluginInstance::createLoading (*gain, 48000.0, 512, error))
         {
@@ -576,7 +569,7 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         // 14. (25/12, revisão) Tirar do projeto (ou desfazer) um plugin isolado que ainda abre: o processo dele morre
         {
             const int beforeRemove = IsolatedPluginInstance::childProcessesForTest();
-            setTestEnv ("WNL_TESTE_ABRIR_MS", "1500");
+            setTestEnv ("WNL_TESTE_ABRIR_MS", "1000");
             auto removed = IsolatedPluginInstance::createLoading (*gain, 48000.0, 512, error);
             pumpUntil ([&] { return IsolatedPluginInstance::childProcessesForTest() > beforeRemove; }, 10000);
             const bool spawnedRemove = IsolatedPluginInstance::childProcessesForTest() > beforeRemove;
@@ -660,6 +653,7 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
    #endif
 
     app.run ("project.new");
+    rep.check (true, "a seção levou "_t + juce::String ((juce::Time::getMillisecondCounterHiRes() - sectionStart) / 1000.0, 1) + " s");
 }
 
 } // namespace whynot::selftest

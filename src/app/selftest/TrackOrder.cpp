@@ -343,56 +343,66 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
                    "e o som também, amostra por amostra (diferença "_t + juce::String (live.valid && zero.valid ? maxDiff (live, zero) : -1.0f) + ")");
     }
 
-    // 5) clipe novo já no lugar (25/12, fluido-pintar-lugar): pintar um bloco no meio, com e sem, no projeto com efeitos.
-    // O som e a trilha são os mesmos; desfazer volta ao montado do zero, e refazer ao pintado.
+    // 5) clipe novo já no lugar (25/12, fluido-pintar-lugar): pintar um bloco no meio do projeto com efeitos, como antes
+    // e no lugar, e desfazer e refazer. Cada cenário abre o projeto salvo e renderiza o Edit vivo uma vez só: o segundo
+    // render do mesmo Edit vivo não repete o primeiro (o efeito guarda a cauda; medido 25/12: até 0,03 entre dois
+    // seguidos, até depois do Ctrl+Z, sem clipe novo). A régua é o mesmo projeto montado do zero, com e sem o clipe no
+    // lugar: a trilha (clipes antes dos efeitos) e o WAV, amostra por amostra.
     {
-        const auto seconds = juce::jmax (1.0, app.getProjector().lengthSeconds()) + 1.0;
-        auto renderLive = [&] (const char* name)
+        const auto seconds = juce::jmax (1.0, app.getProjector().lengthSeconds()) + 2.0;
+        const auto base = folder.getChildFile ("pintar-base.wnl");
+        const bool savedBase = app.run ("project.save", args ({ { "path", base.getFullPathName() } })).ok;
+        int n = 0;
+
+        auto scenario = [&] (const juce::String& what, bool place, int undos, int redos)
         {
-            const auto f = folder.getChildFile (name);
-            renderEdit (app.getEdit(), seconds, f);
-            return readWav (f);
-        };
-        auto paintMiddle = [&] (bool place)
-        {
+            const auto tag = juce::String (++n);
+            bool ok = savedBase && app.run ("project.open", args ({ { "path", base.getFullPathName() } })).ok;
+            pump (200);
+            const auto opened = model.get().playlistItems.size();
             Projector::placeNewClips = place;
-            const bool ok = app.run ("playlist.addItem", args ({ { "kind", "pattern" }, { "track", 1 }, { "start", 2 * ticksPerBar4 + ticksPerBar4 / 2 } })).ok;
+            ok = ok && app.run ("playlist.addItem", args ({ { "kind", "pattern" }, { "track", 1 }, { "start", 2 * ticksPerBar4 + ticksPerBar4 / 2 } })).ok;
+            pump (300);
+
+            for (int k = 0; k < undos; ++k)
+                ok = ok && app.run ("edit.undo").ok;
+
+            for (int k = 0; k < redos; ++k)
+                ok = ok && app.run ("edit.redo").ok;
+
             pump (300);
             Projector::placeNewClips = true;
-            return ok;
-        };
-        auto sameAudio = [] (const Audio& x, const Audio& y)
-        {
-            return x.valid && y.valid && x.buffer.getNumSamples() == y.buffer.getNumSamples() && maxDiff (x, y) == 0.0f;
+
+            const auto liveFile = folder.getChildFile ("pintar-vivo-" + tag + ".wav");
+            renderEdit (app.getEdit(), seconds, liveFile);
+            const auto live = readWav (liveFile);
+            const auto liveSig = signature (app.getEdit());
+            ok = ok && live.valid && peakDb (live) > -30.0f && model.get().playlistItems.size() == opened + (undos > redos ? 0u : 1u);
+            juce::String detail;
+
+            for (const bool zeroPlace : { false, true })
+            {
+                Projector::placeNewClips = zeroPlace;
+                auto fresh = buildFresh (app, model.get(), model.projectFolder());
+                Projector::placeNewClips = true;
+                const auto f = folder.getChildFile ("pintar-zero-" + tag + (zeroPlace ? "-no-lugar.wav" : "-como-antes.wav"));
+                renderEdit (*fresh.edit, seconds, f);
+                const auto zero = readWav (f);
+                const auto zeroSig = signature (*fresh.edit);
+                ok = ok && zero.valid && live.buffer.getNumSamples() == zero.buffer.getNumSamples() && maxDiff (live, zero) == 0.0f
+                     && sameTracks (liveSig, zeroSig);
+                detail << (zeroPlace ? ", no lugar " : " (diferença para o do zero como antes ")
+                       << (zero.valid && live.valid ? juce::String (maxDiff (live, zero)) : juce::String ("sem WAV"))
+                       << firstDifference (liveSig, zeroSig);
+            }
+
+            rep.check (ok, what + detail + ")");
         };
 
-        const bool oldOk = paintMiddle (false);
-        const auto oldSig = signature (app.getEdit());
-        const auto oldWav = renderLive ("pintar-como-antes.wav");
-        app.run ("edit.undo");
-        pump (300);
-        const bool newOk = paintMiddle (true);
-        const auto newSig = signature (app.getEdit());
-        const auto newWav = renderLive ("pintar-no-lugar.wav");
-        rep.check (oldOk && newOk && sameTracks (oldSig, newSig) && sameAudio (oldWav, newWav) && peakDb (newWav) > -30.0f,
-                   "pintar um bloco no meio com o clipe novo já no lugar: a trilha (clipes antes dos efeitos) e o som, amostra por amostra, são os de antes (diferença "_t
-                       + juce::String (oldWav.valid && newWav.valid ? maxDiff (oldWav, newWav) : -1.0f) + ")" + firstDifference (newSig, oldSig));
-
-        app.run ("edit.undo");
-        pump (300);
-        auto fresh = buildFresh (app, model.get(), model.projectFolder());
-        const auto undoSig = signature (app.getEdit()), freshSig = signature (*fresh.edit);
-        const auto undoWav = renderLive ("pintar-desfeito.wav");
-        const auto freshFile = folder.getChildFile ("pintar-desfeito-do-zero.wav");
-        renderEdit (*fresh.edit, seconds, freshFile);
-        const auto freshWav = readWav (freshFile);
-        app.run ("edit.redo");
-        pump (300);
-        const auto redoSig = signature (app.getEdit());
-        const auto redoWav = renderLive ("pintar-refeito.wav");
-        rep.check (sameTracks (undoSig, freshSig) && sameAudio (undoWav, freshWav) && sameTracks (redoSig, newSig) && sameAudio (redoWav, newWav),
-                   "e Ctrl+Z volta à trilha e ao som de um projeto montado do zero, e Ctrl+Y aos do bloco pintado"_t
-                       + firstDifference (undoSig, freshSig) + firstDifference (redoSig, newSig));
+        scenario ("pintar um bloco no meio do projeto com efeitos, como antes: trilha e som do montado do zero"_t, false, 0, 0);
+        scenario ("e com o clipe novo já no lugar: os mesmos"_t, true, 0, 0);
+        scenario ("e depois do Ctrl+Z"_t, true, 1, 0);
+        scenario ("e depois do Ctrl+Z e do Ctrl+Y"_t, true, 1, 1);
     }
 
     //--------------------------------------------------------------------------

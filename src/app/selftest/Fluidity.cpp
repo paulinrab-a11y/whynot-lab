@@ -9,6 +9,7 @@
 #include "SelfTestKit.h"
 #include "TimingKit.h"
 #include "CpuClock.h"
+#include "../../ui/NoteTuneEditor.h"
 #include "../../engine/PreviewPlayer.h"
 #include "../../engine/Mp3Encoder.h"
 #include "../../model/WnlFormat.h"
@@ -27,6 +28,7 @@
 #include <algorithm>
 #include <cstring>
 #include <vector>
+
 
 namespace whynot::selftest
 {
@@ -835,6 +837,49 @@ namespace
         rep.check (velocity.total() <= budget, line ("força na raia:", velocity));
         rep.check (playhead.total() <= budget, line ("agulha andando:", playhead));
 
+        // a barra de rolagem na mão, tocando (o mesmo da playlist, 79d8c22): a barra avisa por mensagem, e o quadro que
+        // chega antes não pode escrever a posição velha por cima
+        {
+            juce::ScrollBar* bar = nullptr;
+
+            for (auto* child : grid.getChildren())
+                if (auto* b = dynamic_cast<juce::ScrollBar*> (child); b != nullptr && ! b->isVertical())
+                    bar = b;
+
+            const bool wasFollowing = grid.isFollowing();
+            int zoomed = 0;
+
+            while (bar != nullptr && zoomed < 30 && bar->getCurrentRangeSize() * 4.0 > bar->getMaximumRangeLimit())
+            {
+                grid.zoomBy (1.0f, 200.0f);
+                ++zoomed;
+            }
+
+            bool takes = false;
+            double pageAt = 0.0, held = 0.0, after = 0.0;
+
+            if (bar != nullptr)
+            {
+                const double page = bar->getCurrentRangeSize();
+                grid.setFollowing (true);
+                grid.setPlayhead (1.0);
+                grid.setPlayhead (page * 1.5);   // a agulha saiu da vista: a tela pula uma página
+                pageAt = bar->getCurrentRangeStart();
+                held = bar->getMaximumRangeLimit() - page;
+                bar->setCurrentRangeStart (held);   // o que o arrasto da barra faz; o aviso ainda está na fila
+                grid.setPlayhead (pageAt + page * 1.2);   // o próximo quadro: sem o conserto, a página pulava por cima
+                after = bar->getCurrentRangeStart();
+                pump (30);
+                grid.setPlayhead (pageAt + page * 1.3);
+                takes = pageAt > 0.0 && juce::approximatelyEqual (after, held) && juce::approximatelyEqual (bar->getCurrentRangeStart(), held) && ! grid.isFollowing();
+                grid.setPlayhead (-1.0);
+                grid.setFollowing (wasFollowing);
+            }
+
+            rep.check (takes, "tocando, arrastar a barra de rolagem pega na primeira: da página em "_t + juce::String (juce::roundToInt (pageAt)) + " para "
+                                  + juce::String (juce::roundToInt (after)) + " ticks (pedido " + juce::String (juce::roundToInt (held)) + "), e o seguir desliga");
+        }
+
         model.removeListener (&follow);
         host.removeChildComponent (&roll);
 
@@ -899,6 +944,141 @@ namespace
     /** Fluidez das telas (23/12, Paulo: "o bagulho não pode ficar todo travado"): o channel rack com muitos canais, o
         navegador com uma pasta de milhares de sons, a prévia e a tela Projetos com muitos projetos. Meta: 8 ms de
         trabalho por quadro (60 Hz) e nenhuma ação segurando a tela por mais de 50 ms. Dono: frente fluido-rack. */
+    // a afinação nota a nota com uma voz de 20 s (24/12): arrastar todas as notas e rolar, cada quadro pintando o editor
+    // inteiro (ele não marca partes), no tempo de CPU da thread e no relógio
+    void runNoteTuneFrames (SelfTestContext& ctx)
+    {
+        auto& rep = ctx.rep;
+        auto& app = ctx.app;
+        constexpr double budget = 8.0, rate = 48000.0, seconds = 20.0;
+        rep.section ("Fluidez: afinação nota a nota com uma voz de 20 s (arrastar todas, rolar)"_t);
+
+        // a voz: uma nota a cada 0,3 s (0,25 s cantada), subindo e descendo uma escala; 8 harmônicos
+        juce::AudioBuffer<float> voice (1, (int) (seconds * rate));
+        voice.clear();
+        const int scale[] = { 57, 59, 60, 62, 64, 65, 67, 69, 67, 65, 64, 62, 60, 59 };
+        double phase = 0.0;
+
+        for (int i = 0; i < voice.getNumSamples(); ++i)
+        {
+            const double t = i / rate, at = std::fmod (t, 0.3);
+            const int note = (int) (t / 0.3);
+
+            if (at > 0.25)
+                continue;
+
+            const double f0 = 440.0 * std::pow (2.0, (scale[note % 14] - 69) / 12.0);
+            const double amp = juce::jmin (1.0, at / 0.02, (0.25 - at) / 0.02);
+            phase = std::fmod (phase + juce::MathConstants<double>::twoPi * f0 / rate, juce::MathConstants<double>::twoPi * 1000.0);
+            double x = 0.0;
+
+            for (int h = 1; h <= 8; ++h)
+                x += std::sin (phase * h) / h;
+
+            voice.setSample (0, i, (float) (0.2 * amp * x));
+        }
+
+        const auto file = ctx.work.getChildFile ("fluidez-voz-20s.wav");
+        bool written = false;
+        {
+            file.deleteFile();
+            std::unique_ptr<juce::OutputStream> stream (file.createOutputStream().release());
+            juce::WavAudioFormat wav;
+
+            if (stream != nullptr)
+                if (auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (rate).withNumChannels (1).withBitsPerSample (24)))
+                    written = w->writeFromAudioSampleBuffer (voice, 0, voice.getNumSamples());
+        }
+
+        app.run ("project.new");
+        const auto clip = app.run ("playlist.addItem", args ({ { "kind", "audio" }, { "path", file.getFullPathName() }, { "track", 1 }, { "start", 0 } }))
+                              .value["item"].toString();
+
+        theme::LookAndFeel laf;
+        NoteTuneEditor editor (app, clip);   // fora da tela, como no autoteste da afinação
+        editor.setLookAndFeel (&laf);
+        editor.setSize (1600, 900);
+        const bool ready = editor.waitForAnalysis (60000);
+        const int count = (int) editor.shownNotes().size();
+        rep.check (written && ready && count >= 30, "a voz analisada no editor: "_t + juce::String (count) + " notas");
+
+        if (! ready || count < 30)
+        {
+            editor.setLookAndFeel (nullptr);
+            return;
+        }
+
+        juce::Image canvas (juce::Image::ARGB, editor.getWidth(), editor.getHeight(), true, juce::SoftwareImageType());
+        auto paint = [&] { juce::Graphics g (canvas); editor.paintEntireComponent (g, true); };
+        auto mouseAt = [&editor] (juce::Point<float> p, int mods = 0)
+        {
+            const auto now = juce::Time::getCurrentTime();
+            return juce::MouseEvent { juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | mods),
+                                      juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                      juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY,
+                                      &editor, &editor, now, p, now, 1, false };
+        };
+
+        struct Frame { double cpu = 1.0e9, wall = 1.0e9; };
+        // a mediana de n quadros (gesto e pintura); a melhor de 3 rodadas, como o CpuBudget
+        auto frames = [&] (int n, std::function<void (int)> step)
+        {
+            Frame best;
+
+            for (int round = 0; round < 3; ++round)
+            {
+                std::vector<double> cpu, wall;
+
+                for (int i = 0; i < n; ++i)
+                {
+                    const auto w0 = nowMs();
+                    const auto c0 = threadCpuMs();
+                    step (i);
+                    paint();
+                    cpu.push_back (threadCpuMs() - c0);
+                    wall.push_back (nowMs() - w0);
+                }
+
+                std::sort (cpu.begin(), cpu.end());
+                std::sort (wall.begin(), wall.end());
+
+                if (cpu[cpu.size() / 2] < best.cpu)
+                    best = { cpu[cpu.size() / 2], wall[wall.size() / 2] };
+
+                if (best.cpu <= budget)
+                    break;
+            }
+
+            return best;
+        };
+
+        paint();   // aquece as fontes
+        const auto full = frames (9, [] (int) {});
+
+        std::set<int> all;
+        for (int i = 0; i < count; ++i) all.insert (i);
+        editor.selectNotes (all);
+        const auto grab = editor.noteBounds (count / 2).getCentre();
+        const float row = editor.noteBounds (count / 2).getHeight() / 0.78f;
+        editor.mouseDown (mouseAt (grab));
+        const auto drag = frames (12, [&] (int i) { editor.mouseDrag (mouseAt (grab + juce::Point<float> (0.0f, -row * (float) (i % 3 + 1)))); });
+        editor.mouseUp (mouseAt (grab));
+        app.run ("edit.undo");
+
+        juce::MouseWheelDetails w {};
+        const auto scroll = frames (12, [&] (int i) { w.deltaY = i % 2 == 0 ? 0.14f : -0.14f; editor.mouseWheelMove (mouseAt (grab, 0), w); });
+
+        auto line = [] (const char* what, const Frame& f)
+        {
+            return juce::String::fromUTF8 (what) + " " + ms (f.cpu) + " de CPU, " + ms (f.wall) + " no relógio";
+        };
+
+        rep.check (true, line ("pintar o editor inteiro:", full));
+        rep.check (drag.cpu <= budget, line ("arrastar as notas todas:", drag));
+        rep.check (scroll.cpu <= budget, line ("rolar:", scroll));
+        editor.setLookAndFeel (nullptr);
+    }
+
     void runScreensFluidity (SelfTestContext& ctx)
     {
         auto& rep = ctx.rep;
@@ -1634,6 +1814,7 @@ void runFluiditySelfTest (SelfTestContext& ctx)
 
     runScreensFluidity (ctx);
     runPianoRollFrames (ctx);
+    runNoteTuneFrames (ctx);
 }
 
 } // namespace whynot::selftest

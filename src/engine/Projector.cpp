@@ -1526,7 +1526,8 @@ bool Projector::patchMoves (const Project& p, const Channel& c, ChannelBinding& 
                 if (clip == nullptr)
                     return false;
 
-                keepClipsBeforePlugins (*b.track);
+                if (keepTrackOrder)
+                    keepClipsBeforePlugins (*b.track);
             }
             else if (auto* midiClip = dynamic_cast<te::MidiClip*> (clip.get()); midiClip != nullptr && was.notes == now.notes)
             {
@@ -1803,7 +1804,8 @@ void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::
         b.audioClips[j] = clip;
     }
 
-    keepClipsBeforePlugins (*b.track);
+    if (keepTrackOrder)
+        keepClipsBeforePlugins (*b.track);
 }
 
 void Projector::playFileAsIs (te::WaveAudioClip& clip, const te::ClipPosition& position)

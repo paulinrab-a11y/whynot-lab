@@ -63,6 +63,10 @@ public:
     void sync (const Project&, const juce::File& projectFolder, change::Mask what = change::all,
                const std::set<juce::String>* onlyChannels = nullptr, const std::vector<ItemMove>* moves = nullptr);
 
+    /** Autoteste (24/12, fluido-trilha-ordem): false monta a trilha como antes (o Tracktion reordena os clipes sozinho, um
+        por vez), para o teste comparar o som e a ordem dos efeitos com e sem a arrumação. No app, sempre true. */
+    static inline bool keepTrackOrder = true;
+
     /** O tempo de cada etapa do último sync, em ms, na ordem (o teste de carga mostra onde pesa, 12/12). */
     std::vector<std::pair<const char*, double>> lastSyncTimes;
     int lastPatchedChannels = 0;   // canais que o último sync trocou só pelo clipe do bloco mudado (o autoteste mostra)

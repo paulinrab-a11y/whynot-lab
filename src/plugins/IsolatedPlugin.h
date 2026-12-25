@@ -83,6 +83,10 @@ public:
     /** Chamado na thread de mensagem quando o processo do plugin cai ou trava. */
     std::function<void (IsolatedPluginInstance&)> onFailure;
 
+    /** (25/12) A abertura em segundo plano terminou, aberta ou não: quem esperava por ela (o congelamento) segue.
+        Chamado do temporizador da instância; não apague a instância aqui (use callAsync). */
+    std::function<void()> onLoadFinished;
+
     struct Stats { int blocks = 0, late = 0; };
     Stats stats() const;
 

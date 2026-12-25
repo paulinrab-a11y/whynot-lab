@@ -520,6 +520,9 @@ void IsolatedPluginInstance::finishLoading()
         if (std::exchange (editorWanted, false))
             showChildEditor();   // pediram a janela enquanto abria
 
+        if (onLoadFinished)
+            onLoadFinished();
+
         return;
     }
 
@@ -531,6 +534,9 @@ void IsolatedPluginInstance::finishLoading()
 
     if (onFailure)
         onFailure (*this);
+
+    if (onLoadFinished)
+        onLoadFinished();
 }
 
 IsolatedPluginInstance::IsolatedPluginInstance (const juce::PluginDescription& d, const BusesProperties& buses, int channels)

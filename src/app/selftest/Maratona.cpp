@@ -7,6 +7,7 @@
 // aquecer) é comparado com o fim. Crescimento que segue até o fim é falha.
 
 #include "SelfTestKit.h"
+#include <map>
 #include "ProcessCounters.h"
 #include "../../model/WnlFormat.h"
 #include "../../ui/MainComponent.h"

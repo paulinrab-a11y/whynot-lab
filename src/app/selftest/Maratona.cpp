@@ -8,6 +8,7 @@
 
 #include "SelfTestKit.h"
 #include "ProcessCounters.h"
+#include "../../model/WnlFormat.h"
 #include "../../ui/MainComponent.h"
 
 namespace whynot::selftest
@@ -149,6 +150,11 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
 
     const auto project = folder.getChildFile ("sessao.wnl");
     rep.check (app.run ("project.save", args ({ { "path", project.getFullPathName() } })).ok, "projeto da sessão salvo"_t);
+    const auto openedSize = wnl::toJson (model.get()).length();
+    // cada volta salva numa cópia de trabalho (por cima, com o history/): o projeto aberto é sempre o mesmo, senão o
+    // que cresce é o projeto e não um vazamento (a primeira rodada salvava por cima dele: +1 nota por volta)
+    const auto working = folder.getChildFile ("sessao-trabalho.wnl");
+    int changedOpens = 0;
 
     // a janela de cada volta: pinta numa imagem de software do tamanho dela (o trabalho de CPU do paint, como no Fluidity)
     juce::Image canvas;
@@ -190,6 +196,9 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
         auto t = juce::Time::getMillisecondCounterHiRes();
         run ("project.open", args ({ { "path", project.getFullPathName() } }));
         lap.openMs = msSince (t);
+
+        if (wnl::toJson (model.get()).length() != openedSize)
+            ++changedOpens;
 
         run ("transport.play");
         pump (250);
@@ -235,7 +244,7 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
         app.serviceAutosave();
 
         t = juce::Time::getMillisecondCounterHiRes();
-        run ("project.save");
+        run ("project.save", args ({ { "path", working.getFullPathName() } }));
         lap.saveMs = msSince (t);
 
         t = juce::Time::getMillisecondCounterHiRes();
@@ -266,6 +275,7 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
     }
 
     const int n = (int) laps.size();
+    rep.check (changedOpens == 0, "o projeto aberto em cada volta é sempre o mesmo ("_t + juce::String (changedOpens) + " voltas diferentes)");
     rep.check (refused == 0, "nenhum comando recusado nas voltas"_t + (refused == 0 ? juce::String() : ": " + juce::String (refused) + ", o primeiro " + firstRefusal));
 
     if (n < 15)

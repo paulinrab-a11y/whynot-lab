@@ -171,7 +171,7 @@ void runSynthFxOnDemandSelfTest (SelfTestContext& ctx)
 
         // o kick sozinho, no render, e no arquivo dele
         juce::AudioBuffer<float> kickOnly;
-        int kickRendered = -1, kickRaw = -1, synthRendered = -1, synthDirect = -1, latency = -1;
+        int kickRendered = -1, kickRaw = -1, synthRendered = -1, synthAlone = -1, synthDirect = -1, latency = -1;
 
         if (both.valid && synthOnly.valid && both.buffer.getNumSamples() == synthOnly.buffer.getNumSamples())
         {
@@ -193,8 +193,12 @@ void runSynthFxOnDemandSelfTest (SelfTestContext& ctx)
 
         const int notePos = (int) std::llround (ticksToSeconds (noteTick, app.getModel().get().bpm) * 48000.0);
 
+        // o synth medido no mesmo render do kick (o que se ouve junto); no render sem o kick, só informado
+        if (both.valid)
+            synthRendered = onset (both.buffer, notePos - 4800, notePos + 24000) - notePos;
+
         if (synthOnly.valid)
-            synthRendered = onset (synthOnly.buffer, notePos - 4800, notePos + 24000) - notePos;
+            synthAlone = onset (synthOnly.buffer, notePos - 4800, notePos + 24000) - notePos;
 
         // o mesmo synth tocado direto, a 48 kHz: a saída já vem atrasada pela latência dele
         if (auto* plugin = app.getProjector().synthFor (sy))
@@ -227,7 +231,8 @@ void runSynthFxOnDemandSelfTest (SelfTestContext& ctx)
                    "synth e sampler no mesmo tempo: a latência do synth novo ("_t + juce::String (latency) + " amostras) é compensada; "
                        + "o synth começa "_t + juce::String (synthVsKick) + " amostras depois da nota, medido pelo kick, e tocado direto "
                        + juce::String (synthDirect) + " menos a latência = "_t + juce::String (expected)
-                       + " (kick no render " + juce::String (kickRendered) + ", no arquivo " + juce::String (kickRaw) + ")");
+                       + " (kick no render " + juce::String (kickRendered) + ", no arquivo " + juce::String (kickRaw)
+                       + "; o synth no render sem o kick: " + juce::String (synthAlone) + ")");
     }
 
     app.run ("project.new");

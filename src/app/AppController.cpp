@@ -2822,6 +2822,11 @@ bool AppController::isExportingInBackground() const
     return exportRunner != nullptr && exportRunner->isRunning();
 }
 
+bool AppController::isRenderingRange() const
+{
+    return rangeRunner != nullptr && rangeRunner->isRunning();
+}
+
 juce::var AppController::backgroundExportStatus() const
 {
     if (exportRunner == nullptr)

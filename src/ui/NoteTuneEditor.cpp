@@ -688,7 +688,7 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     const float rh = rowHeight();
 
     // as linhas das notas: a escala do projeto clara, a tônica mais clara, fora da escala escura
-    for (int k = (int) midiLow; (perfSkip & 1) == 0 && k <= (int) midiHigh; ++k)
+    for (int k = (int) midiLow; k <= (int) midiHigh; ++k)
     {
         // em pixels inteiros (24/12): uma linha emenda na outra e o retângulo vai pelo caminho rápido do JUCE
         const int y0 = juce::roundToInt (yFor ((float) k + 0.5f)), y1 = juce::roundToInt (yFor ((float) k - 0.5f));
@@ -758,7 +758,7 @@ void NoteTuneEditor::paint (juce::Graphics& g)
         g.fillRect (r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2);
     };
 
-    for (int i = 0; (perfSkip & 4) == 0 && i < (int) notes.size(); ++i)
+    for (int i = 0; i < (int) notes.size(); ++i)
     {
         const auto& n = notes[(size_t) i];
 
@@ -785,7 +785,7 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     }
 
     // a curva fina: cantada (cinza, onde foi mudada) e a que sai (branca)
-    if (analysis != nullptr && (perfSkip & 2) == 0)
+    if (analysis != nullptr)
     {
         const auto& curve = analysis->curve;
         const auto drawCurve = [&] (const std::vector<float>& values, juce::Colour colourToUse, float thickness, bool onlyChanged)
@@ -799,11 +799,28 @@ void NoteTuneEditor::paint (juce::Graphics& g)
             const size_t from = (size_t) juce::jmax (0.0, std::floor (s0 / curve.hopSeconds));
             const size_t to = juce::jmin (values.size(), (size_t) juce::jmax (0.0, std::ceil (s1 / curve.hopSeconds) + 1));
 
-            // no máximo um ponto por coluna de pixel (24/12): com a voz inteira na tela são vários quadros da análise por
-            // pixel, e o traço custa por ponto (3 ms com as duas curvas no arrasto)
-            int column = std::numeric_limits<int>::min();
-            juce::Point<float> waiting;
-            bool hasWaiting = false;
+            // por coluna de pixel, só o mais alto e o mais baixo, na ordem em que vieram (24/12): com a voz inteira na tela
+            // são vários quadros da análise por pixel, e o traço custa por ponto (3 ms com as duas curvas no arrasto); o
+            // mínimo e o máximo guardam um pico de um quadro só
+            struct Column { int x = std::numeric_limits<int>::min(); juce::Point<float> lo, hi; size_t loAt = 0, hiAt = 0; } col;
+            const auto flush = [&path, &col, &open]
+            {
+                if (col.x == std::numeric_limits<int>::min())
+                    return;
+
+                const auto& first = col.loAt <= col.hiAt ? col.lo : col.hi;
+                const auto& second = col.loAt <= col.hiAt ? col.hi : col.lo;
+
+                if (open) path.lineTo (first);
+                else      path.startNewSubPath (first);
+
+                open = true;
+
+                if (col.loAt != col.hiAt)
+                    path.lineTo (second);
+
+                col.x = std::numeric_limits<int>::min();
+            };
 
             for (size_t k = from; k < to; ++k)
             {
@@ -811,36 +828,27 @@ void NoteTuneEditor::paint (juce::Graphics& g)
 
                 if (! show)
                 {
-                    if (hasWaiting)
-                        path.lineTo (waiting);
-
-                    hasWaiting = open = false;
+                    flush();
+                    open = false;
                     continue;
                 }
 
                 const juce::Point<float> pt (xFor ((double) k * curve.hopSeconds), yFor (values[k]));
+                const int x = juce::roundToInt (pt.x);
 
-                if (! open)
+                if (x != col.x)
                 {
-                    path.startNewSubPath (pt);
-                    column = juce::roundToInt (pt.x);
-                    open = true;
-                }
-                else if (juce::roundToInt (pt.x) == column)
-                {
-                    waiting = pt;   // a mesma coluna: fica o último, que entra se a curva parar aqui
-                    hasWaiting = true;
+                    flush();
+                    col = { x, pt, pt, k, k };
                 }
                 else
                 {
-                    path.lineTo (pt);
-                    column = juce::roundToInt (pt.x);
-                    hasWaiting = false;
+                    if (pt.y < col.lo.y) { col.lo = pt; col.loAt = k; }
+                    if (pt.y > col.hi.y) { col.hi = pt; col.hiAt = k; }
                 }
             }
 
-            if (hasWaiting)
-                path.lineTo (waiting);
+            flush();
 
             g.setColour (colourToUse);
             // junta chanfrada e ponta reta (24/12): a junta curva punha um arco em cada um dos ~2000 pontos da curva fina, e
@@ -853,7 +861,7 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     }
 
     // o nome de cada nota por cima da curva (num fundo da cor da nota, para a curva não riscar o texto)
-    for (int i = 0; (perfSkip & 8) == 0 && i < (int) notes.size(); ++i)
+    for (int i = 0; i < (int) notes.size(); ++i)
     {
         const auto& n = notes[(size_t) i];
         const auto r = noteBounds (i);
@@ -895,7 +903,7 @@ void NoteTuneEditor::paint (juce::Graphics& g)
     g.setColour (colour::background);
     g.fillRect (wave);
 
-    if ((perfSkip & 16) == 0 && ! peaks.empty() && analysis != nullptr && analysis->sampleRate > 0.0)
+    if (! peaks.empty() && analysis != nullptr && analysis->sampleRate > 0.0)
     {
         const double total = (double) analysis->numFrames / analysis->sampleRate;
         const float mid = (float) wave.getCentreY(), half = (float) wave.getHeight() * 0.45f;

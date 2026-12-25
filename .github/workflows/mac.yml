@@ -210,7 +210,7 @@ jobs:
           rm mac-autoteste.tgz
           # recusa app de outro commit (ou sem o commit dentro): o zip sai do mesmo app testado, do commit do checkout
           esperado="${{ steps.origem.outputs.sha || github.sha }}"
-          dentro=$(cat "$(find build -name 'WHYNOT LAB.app' -maxdepth 4 | head -1)/Contents/Resources/versao.txt" 2>/dev/null)
+          dentro=$(cat "$(find build -name 'WHYNOT LAB.app' -maxdepth 4 | head -1)/Contents/Resources/versao.txt" 2>/dev/null || true)   # sem o arquivo: cai no erro abaixo, não no -e do bash
           if [ "$dentro" != "$esperado" ]; then
             echo "::error title=App de outro commit::o app diz '${dentro:-sem versao.txt}', o checkout é $esperado"
             exit 1

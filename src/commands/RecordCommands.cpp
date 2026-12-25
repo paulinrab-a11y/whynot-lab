@@ -1260,6 +1260,9 @@ void registerRecordCommands (CommandRegistry& r)
                                                                                             : first->name.replace (" ", "_")) + "_consolidado");
                  const auto out = folder.getNonexistentChildFile (base, ".wav", false);
                  out.getParentDirectory().createDirectory();
+                 // (revisão 25/12) o nome fica reservado já: outra janela consolidando o mesmo arquivo escolhe outro
+                 // (o parcial do render leva o mesmo nome, então também é único)
+                 out.create();
 
                  // os blocos escolhidos saem e o bloco do WAV entra (na hora, ou no fim do render de fundo)
                  const auto channelId = first->id;
@@ -1293,9 +1296,6 @@ void registerRecordCommands (CommandRegistry& r)
                      auto& app = c.app;
                      auto& model = c.model;
                      const auto inputs = renderInputsOf (p, chosen);
-                     // (revisão 25/12) o nome fica reservado já: outra janela consolidando o mesmo arquivo escolhe outro
-                     // (o parcial do render leva o mesmo nome, então também é único)
-                     out.create();
                      const bool started = app.renderRangeInBackground (solo, from, to, out, "Consolidando num WAV"_t,
                          [&app, &model, chosen, out, place, inputs] (const juce::Result& rendered, double lead)
                          {
@@ -1331,8 +1331,6 @@ void registerRecordCommands (CommandRegistry& r)
                          o->setProperty ("path", out.getFullPathName().replaceCharacter ('\\', '/'));
                          return CommandResult::success (juce::var (o));
                      }
-
-                     out.deleteFile();   // sem thread de fundo: a reserva sai e o render é na hora
                  }
 
                  // o render começa na amostra de antes (a grade de 48 kHz do motor), e a fração vai para o corte do bloco;
@@ -1340,7 +1338,12 @@ void registerRecordCommands (CommandRegistry& r)
                  double lead = 0.0;
 
                  if (const auto rendered = c.app.renderRange (solo, from, to, out, &lead); rendered.failed())
+                 {
+                     if (out.getSize() == 0)
+                         out.deleteFile();   // a reserva vazia do nome não fica
+
                      return CommandResult::fail (rendered.getErrorMessage());
+                 }
 
                  return CommandResult::success (place (p, lead));
              } });

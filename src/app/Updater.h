@@ -144,6 +144,9 @@ bool& noHardLinkForTest();
 /** Recado da instalação na partida para o pé da janela (vazio = nada a dizer). Só na thread de mensagem. */
 juce::String& startupNotice();
 
+/** Linhas para o log da sessão, de antes de o log abrir (a partida que desfaz uma troca roda antes dele). */
+juce::StringArray& startupLog();
+
 /** Na partida: apaga as cópias antigas (o exe antigo já fechou). O que foi baixado e não instalou fica para a
     próxima vez (não baixa de novo o que já passou na conferência). Com um diário de troca pendente, não apaga nada:
     a cópia antiga é o que a recoverInterrupted põe de volta. */

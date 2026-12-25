@@ -466,6 +466,11 @@ private:
 
         whynot::log ("WHYNOT LAB "_t + getApplicationVersion() + " - sessão iniciada, pid "_t + juce::String (Session::currentPid()));
         whynot::log ("Linha de comando: "_t + (args.isEmpty() ? juce::String ("(vazia)") : args.joinIntoString (" ")));
+
+        for (auto& line : update::startupLog())
+            whynot::log (line);
+
+        update::startupLog().clear();
         whynot::log ("Sistema: "_t + juce::SystemStats::getOperatingSystemName() + ", " + juce::SystemStats::getCpuModel()
                        + ", " + juce::String (juce::SystemStats::getNumCpus()) + " núcleos, "_t
                        + juce::String (juce::SystemStats::getMemorySizeInMegabytes()) + " MB");

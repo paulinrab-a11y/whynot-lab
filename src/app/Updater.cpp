@@ -449,6 +449,27 @@ bool otherWindowRunning (const juce::File& appFolder)
     return false;
    #endif
 }
+
+/** otherWindowRunning, com até `waitMs` para sair: o vigia de queda (--vigiar-queda, o mesmo exe da pasta) de uma
+    janela que acabou de fechar sai logo depois dela, e a troca não pode contar com ele (25/12). */
+bool otherWindowStays (const juce::File& appFolder, int waitMs = 5000)
+{
+    for (int waited = 0; otherWindowRunning (appFolder); waited += 100)
+    {
+        if (waited >= waitMs)
+            return true;
+
+        juce::Thread::sleep (100);
+    }
+
+    return false;
+}
+
+juce::String otherWindowOpenMessage (const char* what)
+{
+    return "outro WHYNOT LAB está aberto nesta pasta (uma janela, ou o app rodando sem janela). Feche-o e abra o app de novo para "_t
+           + juce::String (what);
+}
 } // namespace
 
 Plan makePlan (const Manifest& local, const Manifest& remote, const juce::File& appFolder)
@@ -893,8 +914,8 @@ juce::Result installStaged (const juce::File& appFolder)
         return juce::Result::fail (otherWindowMessage());
 
     // outra janela aberta com o exe desta pasta: o Windows pode não deixar o exe novo entrar de uma vez (25/12)
-    if (otherWindowRunning (appFolder))
-        return juce::Result::fail ("outra janela do WHYNOT LAB está aberta nesta pasta. Feche-a e abra o app de novo para atualizar"_t);
+    if (otherWindowStays (appFolder))
+        return juce::Result::fail (otherWindowOpenMessage ("atualizar"));
 
     // com uma troca pela metade, o manifesto local pode já dizer a versão nova: o diário vem antes de comparar
     if (journalFile (appFolder).exists())
@@ -937,7 +958,10 @@ Recovery recoverInterrupted (const juce::File& appFolder)
     juce::FileInputStream in (journal);
 
     if (! in.openedOk())
+    {
+        startupLog().add ("Atualização: o diário da troca existe mas não abriu agora (" + journal.getFullPathName() + "); fica para a próxima partida");
         return result;
+    }
 
     auto lines = juce::StringArray::fromLines (in.readEntireStreamAsString());
     lines.removeEmptyStrings();
@@ -962,6 +986,12 @@ Recovery recoverInterrupted (const juce::File& appFolder)
     journal.deleteFile();
     result.message = "Uma atualização foi interrompida no meio (o PC desligou?). A versão de antes voltou inteira; dá para atualizar de novo."_t;
     return result;
+}
+
+juce::StringArray& startupLog()
+{
+    static juce::StringArray lines;
+    return lines;
 }
 
 juce::String& startupNotice()

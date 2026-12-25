@@ -260,6 +260,7 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         app.run ("project.new");
         app.run ("project.save", args ({ { "path", held.getFullPathName() } }));
         const auto ch = model.get().channels.front().id;
+#if JUCE_WINDOWS   // no Mac um arquivo aberto não impede a troca (rename): só o Windows tem esse preso
         const auto hold = [&held] (int ms, juce::WaitableEvent& opened)
         {
             return std::thread ([&held, ms, &opened] { juce::FileOutputStream s (held); opened.signal(); juce::Thread::sleep (ms); });
@@ -319,6 +320,7 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         rep.check (re.failed(), "depois da falha, com o arquivo preso e nada na fila, o Ctrl+S recusa na hora ["_t + re.getErrorMessage() + "]");
         rep.check (app.run ("project.save").ok && stepInFile (held, ch, 6), "solto, salvar de novo grava"_t);
 
+#endif
         // d. só leitura com um salvar do mesmo arquivo na fila: ainda recusa na hora
         app.delaySavesForTest (200);
         app.saveProjectInBackground();

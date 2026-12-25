@@ -3918,7 +3918,8 @@ juce::Result save (Project& p, const juce::File& file, bool collectSamples, cons
 
     // (25/12) o JUCE tenta a troca 5 vezes em 0,5 s. Um antivírus ou indexador que abre o .wnl recém-gravado sem
     // compartilhar a exclusão segura mais que isso às vezes: quem pede (o Ctrl+S em segundo plano) insiste até insistMs
-    // O prazo conta desde a primeira tentativa: o "salvar e fechar" mostra "Ainda salvando" aos 3 s, e o erro chega antes.
+    // O prazo conta desde a primeira tentativa: com um só salvar na fila, o erro chega antes do "Ainda salvando" (3 s) do
+    // fechar; com dois ou mais empilhados, o "Ainda salvando" aparece antes (até 2,5 s por salvar).
     const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) juce::jmax (0, insistMs);
     bool replaced = temp.overwriteTargetFileWithTemporary();
 

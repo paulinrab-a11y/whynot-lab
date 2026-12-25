@@ -165,6 +165,17 @@ void runKitOffUiSelfTest (SelfTestContext& ctx)
     measure (ctx, "Kit"_t, "channel.addKit", "folder", kit, kitCopy, kitSounds);
     measure (ctx, "Beat para fatiar"_t, "channel.addSlicer", "path", beat, beatCopy, 1);
 
+    // (25/12, medida) no Mac do CI a maior espera do kit passou de 50 ms (147.3): onde ela vai, por etapa, em 5 voltas
+    measureArrivalByStage (ctx, "Kit"_t, [&] (int round)
+    {
+        const auto k = folder.getChildFile ("k" + juce::String (round)).getChildFile ("kit sem nomes");
+        kit.copyDirectoryTo (k);
+        app.run ("project.new");
+        const auto count = model.get().channels.size();
+        app.run ("channel.addKit", args ({ { "folder", k.getFullPathName() }, { "background", true } }));
+        return count;
+    });
+
     // um som avulso no rack (channel.addSampler) usa a análise guardada pela leitura do kit: os sons do kit já lido
     // entram sem ler o disco de novo; os de uma cópia nova (outro caminho) ainda são lidos
     {

@@ -169,8 +169,9 @@ bool Store::save()
 
     // atômico: escreve ao lado e troca
     storeFile.getParentDirectory().createDirectory();
-    // (25/12) a gravação conferida: disco cheio no meio não troca as etiquetas por um arquivo pela metade
-    return writeTextChecked (storeFile, juce::JSON::toString (juce::var (root))).wasOk();
+    // (25/12) a gravação conferida: disco cheio no meio não troca as etiquetas por um arquivo pela metade; troca
+    // recusada grava no lugar (as etiquetas não podem ficar só num "(recuperado)" que ninguém lê)
+    return writeTextFile (storeFile, juce::JSON::toString (juce::var (root)));
 }
 
 } // namespace whynot::soundtags

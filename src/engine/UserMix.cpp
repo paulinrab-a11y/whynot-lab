@@ -46,8 +46,10 @@ namespace
         if (! file.getParentDirectory().createDirectory())
             return juce::Result::fail ("Não consegui criar a pasta "_t + file.getParentDirectory().getFullPathName());
 
-        // (25/12) a gravação conferida: disco cheio no meio não troca o arquivo bom por um pela metade
-        if (! writeTextChecked (file, text.replace ("\r\n", "\n")).wasOk())
+        // (25/12) a gravação conferida: disco cheio no meio não troca o arquivo bom por um pela metade; troca recusada
+        // grava no lugar (os presets não podem ficar só num "(recuperado)" que ninguém lê). Só LF, como antes; o
+        // removeCharacters é linear (o replace do juce::String é quadrático e o JSON vem com CRLF)
+        if (! writeTextFile (file, text.removeCharacters ("\r")))
             return juce::Result::fail ("Não consegui gravar "_t + file.getFullPathName());
 
         return juce::Result::ok();

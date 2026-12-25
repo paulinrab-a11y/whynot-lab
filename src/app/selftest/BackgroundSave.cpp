@@ -6,6 +6,8 @@
 #include "SelfTestKit.h"
 #include "../../common/FileWrite.h"
 #include "../../model/WnlFormat.h"
+#include "../../engine/UserMix.h"
+#include "../../library/SoundTags.h"
 #include "../../record/RecordEngine.h"
 
 #include <algorithm>
@@ -348,6 +350,7 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         stopWritingAtForTest = 100;
         const auto cut = writeTextChecked (f, newText);
         stopWritingAtForTest = -1;
+        now.reset();   // o loadFileAsData do JUCE acrescenta ao bloco
         f.loadFileAsData (now);
         rep.check (cut.outcome == CheckedWrite::writeFailed && now == before && leftovers() == 0,
                    "escrita cortada: avisa, o arquivo de antes fica byte a byte e o parcial sai"_t);
@@ -357,6 +360,7 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         stopWritingAtForTest = 100;
         const bool wroteCut = writeTextFile (f, newText);
         stopWritingAtForTest = -1;
+        now.reset();   // o loadFileAsData do JUCE acrescenta ao bloco
         f.loadFileAsData (now);
         rep.check (! wroteCut && now == before && leftovers() == 0,
                    "writeTextFile com a escrita cortada: devolve falso e o arquivo de antes fica byte a byte"_t);
@@ -385,10 +389,74 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         rep.check (wroteLost && f.loadFileAsString() == newText && leftovers() == 0,
                    "writeTextFile com a troca falhando no meio: o texto vai para o lugar e a cópia ao lado sai"_t);
 
+        // troca recusada e a gravação no lugar também falha (arquivo só leitura): o de antes fica, a cópia boa fica ao lado
+        f.replaceWithText (oldText, false, false, nullptr);
+        f.setReadOnly (true, false);
+        replaceForTest = [] (const juce::File&, const juce::File&) { return false; };
+        const bool wroteNowhere = writeTextFile (f, newText);
+        replaceForTest = nullptr;
+        f.setReadOnly (false, false);
+        const auto keptCopy = folder.getChildFile ("conferido (recuperado).json");
+        rep.check (! wroteNowhere && f.loadFileAsString() == oldText && keptCopy.loadFileAsString() == newText
+                       && folder.findChildFiles (juce::File::findFiles, false, "conferido (gravando*").isEmpty(),
+                   "troca recusada e o lugar também não aceita: devolve falso, o de antes fica e o novo fica em \"(recuperado)\""_t);
+        keptCopy.deleteFile();
+
         // sem nada no caminho: grava, sem sobra
         const auto fine = writeTextChecked (f, oldText);
         rep.check (fine.wasOk() && f.loadFileAsString() == oldText && leftovers() == 0, "sem problema: grava e não deixa sobra"_t);
         f.deleteFile();
+    }
+
+    //--------------------------------------------------------------------------
+    rep.section ("Presets, cadeias e etiquetas com a troca falhando de vez (1176) e o tempo de gravar"_t);
+    {
+        const auto lostInSwap = [] (const juce::File&, const juce::File& target) { target.deleteFile(); return false; };
+        const auto data = folder.getChildFile ("dados-conferidos");
+        data.createDirectory();
+        const auto noCopies = [&data] { return data.findChildFiles (juce::File::findFiles, true, "*(recuperado)*").isEmpty()
+                                            && data.findChildFiles (juce::File::findFiles, true, "*(gravando*").isEmpty(); };
+
+        // presets: depois de um 1176 que não passa, o preset está no arquivo que o app lê, não num "(recuperado)"
+        const auto previousMix = usermix::presetsFile().getParentDirectory();
+        usermix::setDataFolder (data);
+        juce::String id;
+        usermix::savePreset ("comp", "Antes", { { "threshold", -10.0f } }, id);
+        replaceForTest = lostInSwap;
+        const auto savedLost = usermix::savePreset ("comp", "Depois", { { "threshold", -20.0f } }, id);
+        replaceForTest = nullptr;
+        const auto names = [] { juce::StringArray n; for (auto& p : usermix::presetsFor ("comp")) n.add (p.name); return n; }();
+        rep.check (savedLost.wasOk() && names.contains ("Antes") && names.contains ("Depois") && noCopies(),
+                   "presets com o 1176 de vez: os dois ficam no meus-presets.json, sem cópia ao lado ["_t + names.joinIntoString (", ") + "]");
+
+        // o tempo de gravar com 200 presets (a tela espera): meta 50 ms
+        std::map<juce::String, float> params;
+        for (int k = 0; k < 12; ++k)
+            params["param" + juce::String (k)] = (float) k * 0.37f;
+        for (int k = 0; k < 200; ++k)
+            usermix::savePreset ("comp", "Preset " + juce::String (k), params, id);
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto timed = usermix::savePreset ("comp", "Preset 200", params, id);
+        const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        rep.check (timed.wasOk() && ms < 50.0, "gravar com 200 presets leva "_t + juce::String (ms, 1) + " ms (meta: 50 ms)");
+        usermix::setDataFolder (previousMix);
+
+        // etiquetas: o mesmo
+        auto& tags = soundtags::Store::get();
+        const auto previousTags = tags.file().getParentDirectory();
+        tags.setFolder (data);
+        const auto sound = data.getChildFile ("som.wav");
+        tags.change ({ sound }, { "antes" }, {});
+        replaceForTest = lostInSwap;
+        const bool taggedLost = tags.change ({ sound }, { "depois" }, {});
+        replaceForTest = nullptr;
+        tags.setFolder (data);   // relê do disco
+        const auto labels = tags.of (sound).labels;
+        rep.check (taggedLost && labels.contains ("antes") && labels.contains ("depois") && noCopies(),
+                   "etiquetas com o 1176 de vez: as duas ficam no tags-sons.json, sem cópia ao lado ["_t + labels.joinIntoString (", ") + "]");
+
+        if (previousTags != juce::File())
+            tags.setFolder (previousTags);
     }
 
     //--------------------------------------------------------------------------

@@ -13,6 +13,7 @@ extern "C"
     __declspec (dllimport) int __stdcall CloseHandle (void* handle);
     __declspec (dllimport) unsigned long __stdcall GetCurrentProcessId();
     __declspec (dllimport) int __stdcall QueryFullProcessImageNameW (void* process, unsigned long flags, wchar_t* name, unsigned long* size);
+    __declspec (dllimport) unsigned int __stdcall GetDriveTypeW (const wchar_t* root);
 }
 #elif JUCE_MAC
  #include <cerrno>
@@ -26,9 +27,27 @@ namespace whynot
 
 namespace
 {
-    // a sessão aberta agora, para o render (qualquer thread) anotar a exportação nela
-    juce::CriticalSection currentLock;
-    Session* current = nullptr;
+    /** Na dúvida, calado (25/12): um caminho de rede pode demorar a responder (a abertura não espera por ele), e o FAT e o
+        exFAT guardam a data em passos de 2 s (um salvar que chegou ao fim no mesmo passo parece não ter mudado nada). */
+    bool unsureAbout (const juce::File& file, juce::int64 before)
+    {
+        const auto path = file.getFullPathName();
+
+        if (path.startsWith ("\\\\") || path.startsWith ("//"))
+            return true;
+
+       #if JUCE_WINDOWS
+        // letra de rede (4) ou drive que nem existe mais (1): perguntar ao arquivo pode demorar, ou não diz nada.
+        // (O File::isOnRemovableDrive do JUCE conta a rede como removível; aqui o pendrive precisa passar.)
+        if (const auto type = GetDriveTypeW (path.substring (0, 3).toWideCharPointer()); type == 4 || type == 1)
+            return true;
+       #endif
+
+        if (! file.getParentDirectory().isDirectory())
+            return true;   // o pendrive (ou a pasta) não está aqui: não dá para dizer nada do arquivo
+
+        return before >= 0 && before % 2000 == 0;   // data redonda em 2 s: pode ser FAT
+    }
 }
 
 int Session::currentPid()
@@ -136,33 +155,28 @@ Session::Session (const juce::File& dataFolder)
             recovery.when = autosave.getLastModificationTime();
         }
 
-        // (25/12) o que estava no meio quando ela morreu: "salvando<TAB>arquivo<TAB>data dele antes (ms; -1 = não existia)"
-        // e "exportando<TAB>parcial<TAB>pedido"
+        // (25/12) o salvar que estava gravando quando ela morreu: "salvando<TAB>arquivo<TAB>data dele antes (ms; -1 = não
+        // existia)". Só vale se o arquivo ainda está como antes: se mudou, a troca chegou a acontecer.
         for (int i = 2; i < lines.size(); ++i)
         {
             const auto parts = juce::StringArray::fromTokens (lines[i], "\t", {});
 
-            if (parts.size() < 3 || ! juce::File::isAbsolutePath (parts[1]))
+            if (parts.size() < 3 || parts[0] != "salvando" || ! juce::File::isAbsolutePath (parts[1]))
                 continue;
 
             const juce::File file (parts[1]);
+            const auto before = parts[2].getLargeIntValue();
 
-            if (parts[0] == "salvando")
-            {
-                // só se for verdade: se o arquivo mudou depois da anotação, a troca chegou a acontecer
-                const auto before = parts[2].getLargeIntValue();
-                const bool same = before < 0 ? ! file.exists() : file.existsAsFile() && file.getLastModificationTime().toMilliseconds() == before;
+            if (unsureAbout (file, before))
+                continue;
 
-                if (same)
-                {
-                    recovery.unfinishedSave = file;
-                    recovery.unfinishedSaveExisted = before >= 0;
-                    recovery.unfinishedSaveAsOf = juce::Time (before >= 0 ? before : 0);
-                }
-            }
-            else if (parts[0] == "exportando" && file.existsAsFile() && juce::File::isAbsolutePath (parts[2]))
+            const bool same = before < 0 ? ! file.exists() : file.existsAsFile() && file.getLastModificationTime().toMilliseconds() == before;
+
+            if (same)
             {
-                recovery.unfinishedExports.add ({ juce::File (parts[2]), file });
+                recovery.unfinishedSave = file;
+                recovery.unfinishedSaveExisted = before >= 0;
+                recovery.unfinishedSaveAsOf = juce::Time (before >= 0 ? before : 0);
             }
         }
 
@@ -188,25 +202,12 @@ Session::Session (const juce::File& dataFolder)
     if (recovery.unfinishedSave != juce::File())
         whynot::log ("Sessão anterior morreu no meio de salvar "_t + recovery.unfinishedSave.getFullPathName());
 
-    for (auto& e : recovery.unfinishedExports)
-        whynot::log ("Sessão anterior morreu no meio de exportar "_t + e.requested.getFullPathName() + "; ficou "_t + e.partial.getFullPathName());
-
     marker = folder.getChildFile ("sessao-" + juce::String (currentPid()) + ".txt");
     marker.replaceWithText ({});
-
-    const juce::ScopedLock sl (currentLock);
-    previous = std::exchange (current, this);
 }
 
 Session::~Session()
 {
-    {
-        const juce::ScopedLock sl (currentLock);
-
-        if (current == this)
-            current = previous;
-    }
-
     marker.deleteFile();   // fechou direito: nada a recuperar
 }
 
@@ -214,11 +215,8 @@ void Session::writeMarker()
 {
     auto text = lastAutosave.getFullPathName() + "\n" + lastOriginal.getFullPathName() + "\n";
 
-    for (auto& [path, entry] : saving)
-        text << "salvando\t" << path << "\t" << entry.second << "\n";
-
-    for (auto& [partial, entry] : exporting)
-        text << "exportando\t" << partial << "\t" << entry.first << "\n";
+    for (auto& [path, before] : saving)
+        text << "salvando\t" << path << "\t" << before << "\n";
 
     // (31/12) por cima da marca: com ela aberta em outro programa a troca falhava calada, e uma queda depois oferecia
     // o autosave velho (ou nenhum)
@@ -231,43 +229,13 @@ void Session::noteSaving (const juce::File& target, bool started)
     const juce::ScopedLock sl (lock);
     const auto path = target.getFullPathName();
 
+    // a fila grava um de cada vez: a data é a do arquivo agora, depois do salvar anterior
     if (started)
-    {
-        // a data de antes do primeiro da fila: se o arquivo não estiver mais assim ao reabrir, algum salvar chegou ao fim
-        auto it = saving.try_emplace (path, 0, target.existsAsFile() ? target.getLastModificationTime().toMilliseconds() : (juce::int64) -1).first;
-        ++it->second.first;
-    }
-    else if (auto it = saving.find (path); it != saving.end() && --it->second.first <= 0)
-    {
-        saving.erase (it);
-    }
+        saving[path] = target.existsAsFile() ? target.getLastModificationTime().toMilliseconds() : (juce::int64) -1;
+    else
+        saving.erase (path);
 
     writeMarker();
-}
-
-void Session::noteExport (const juce::File& partial, const juce::File& requested, bool started)
-{
-    const juce::ScopedLock cl (currentLock);
-
-    if (current == nullptr)
-        return;
-
-    const juce::ScopedLock sl (current->lock);
-    auto& map = current->exporting;
-    const auto path = partial.getFullPathName();
-
-    if (started)
-    {
-        auto& entry = map[path];
-        entry.first = requested.getFullPathName();
-        ++entry.second;
-    }
-    else if (auto it = map.find (path); it != map.end() && --it->second.second <= 0)
-    {
-        map.erase (it);
-    }
-
-    current->writeMarker();
 }
 
 void Session::noteAutosave (const juce::File& autosave, const juce::File& original)

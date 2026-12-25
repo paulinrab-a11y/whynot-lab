@@ -30,18 +30,13 @@ public:
         juce::String crash;
         juce::File crashReport;   // o .txt desse registro (a janela "fechou sozinha" abre a pasta dele)
 
-        /** (25/12, a prova de queda) Um salvar que começou e não terminou nem falhou com aviso: o arquivo no disco ficou
-            como estava antes dele (wasSaved = a data dele; false = ele nem existia). Vazio = nenhum. */
+        /** (25/12, a prova de queda) Um salvar que começou e não terminou: o arquivo no disco ficou como estava antes dele
+            (unfinishedSaveAsOf = a data dele; unfinishedSaveExisted false = ele nem existia). Vazio = nenhum, ou na dúvida. */
         juce::File unfinishedSave;
         juce::Time unfinishedSaveAsOf;
         bool unfinishedSaveExisted = false;
 
-        /** Exportações que não terminaram e deixaram o arquivo pela metade (o ".parcial" ainda existe): o pedido e o
-            parcial, em pares. Nada é apagado: o arquivo é da pessoa. */
-        struct Export { juce::File requested, partial; };
-        juce::Array<Export> unfinishedExports;
-
-        bool empty() const   { return autosave == juce::File() && unfinishedSave == juce::File() && unfinishedExports.isEmpty(); }
+        bool empty() const   { return autosave == juce::File() && unfinishedSave == juce::File(); }
     };
 
     explicit Session (const juce::File& dataFolder);
@@ -57,13 +52,10 @@ public:
     /** Anota o último autosave desta sessão na marca. */
     void noteAutosave (const juce::File& autosave, const juce::File& original);
 
-    /** Um salvar do projeto (Ctrl+S, project.save) entrou na fila (started) ou acabou, bem ou com aviso. Se o app morrer
-        no meio, a próxima abertura diz que ele não terminou. */
+    /** Um salvar do projeto (Ctrl+S, project.save) começou a gravar (started) ou acabou, bem ou mal. Chamado na thread
+        que grava, logo antes e logo depois da gravação: a data de antes é a do arquivo naquela hora, e a tela não espera
+        a marca. Se o app morrer no meio, a próxima abertura diz que ele não terminou. */
     void noteSaving (const juce::File& target, bool started);
-
-    /** Um render (exportação) abriu o parcial (started) ou saiu, terminado ou não. Chamado de qualquer thread, pelo
-        renderWatcher do Exporter; vale para a sessão aberta agora. */
-    static void noteExport (const juce::File& partial, const juce::File& requested, bool started);
 
     /** true se há um processo vivo com esse PID. */
     static bool processAlive (int pid);
@@ -79,9 +71,7 @@ private:
 
     juce::CriticalSection lock;
     juce::File lastAutosave, lastOriginal;
-    std::map<juce::String, std::pair<int, juce::int64>> saving;   // caminho -> (quantos na fila, data dele antes do 1º; -1 = não existia)
-    std::map<juce::String, std::pair<juce::String, int>> exporting;   // parcial -> (pedido, quantos)
-    Session* previous = nullptr;   // a sessão que era a "atual" antes desta (o autoteste abre uma dentro do app)
+    std::map<juce::String, juce::int64> saving;   // gravando agora -> a data dele antes (ms; -1 = não existia)
     juce::File marker;
     Recovery recovery;
     CrashReport::LastCrash crashRecord;

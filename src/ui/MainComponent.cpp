@@ -2008,48 +2008,26 @@ void MainComponent::offerRecovery()
     offerAutosave (recovery);
 }
 
-MainComponent::RecoveryButtons MainComponent::recoveryButtons (const Session::Recovery& r)
-{
-    const bool hasAutosave = r.autosave != juce::File(), hasPartial = ! r.unfinishedExports.isEmpty();
-    return { hasAutosave ? 1 : -1, hasPartial ? (hasAutosave ? 2 : 1) : -1 };
-}
-
-bool MainComponent::answerRecovery (const Session::Recovery& r, int choice)
-{
-    const auto buttons = recoveryButtons (r);
-
-    if (choice == buttons.show)
-    {
-        const auto partial = r.unfinishedExports.getFirst().partial;
-
-        if (revealForTest)
-            revealForTest (partial);
-        else
-            partial.revealToUser();
-    }
-
-    return choice == buttons.open;
-}
-
 void MainComponent::offerAutosave (const Session::Recovery& recovery)
 {
     if (recovery.empty())
         return;
 
     const auto when = [] (juce::Time t) { return t.formatted ("%d/%m %H:%M"); };
+    const bool hasAutosave = recovery.autosave != juce::File();
     juce::StringArray parts;
 
-    if (recovery.autosave != juce::File())
+    if (hasAutosave)
     {
         const auto name = recovery.original != juce::File() ? recovery.original.getFileNameWithoutExtension() : "Sem título"_t;
         parts.add ("A WHYNOT LAB fechou sem salvar na última vez. Há um autosave de \""_t + name + "\" de " + when (recovery.when) + ".");
     }
     else
     {
-        parts.add ("A WHYNOT LAB fechou no meio de um trabalho na última vez."_t);
+        parts.add ("A WHYNOT LAB fechou no meio de um salvar na última vez."_t);
     }
 
-    // (25/12, a prova de queda) o que ela estava fazendo quando morreu: só aparece se for verdade (Session)
+    // (25/12, a prova de queda) o salvar que a queda cortou: só aparece se for verdade (Session)
     if (const auto& f = recovery.unfinishedSave; f != juce::File())
         parts.add (recovery.unfinishedSaveExisted
                      ? "O último salvar de \""_t + f.getFileNameWithoutExtension() + "\" não terminou; o arquivo está como em "_t
@@ -2057,47 +2035,42 @@ void MainComponent::offerAutosave (const Session::Recovery& recovery)
                      : "O primeiro salvar de \""_t + f.getFileNameWithoutExtension() + "\" não terminou; o arquivo não chegou a ser criado ("_t
                          + f.getFullPathName() + ").");
 
-    for (auto& e : recovery.unfinishedExports)
-        parts.add ("A exportação de "_t + e.requested.getFileName() + " não terminou. O que ficou pela metade está em "_t
-                   + e.partial.getFullPathName() + "."_t);
-
-    if (recovery.autosave != juce::File())
+    if (hasAutosave)
         parts.add ("Abrir o autosave agora? Se escolher \"Agora não\", ele continua guardado: abra depois em Arquivo > Abrir um autosave."_t);
 
     const auto text = parts.joinIntoString ("\n\n");
-    const bool hasAutosave = recovery.autosave != juce::File();
-    const bool hasPartial = ! recovery.unfinishedExports.isEmpty();
     juce::Component::SafePointer<MainComponent> safe (this);
     whynot::log ("Ao abrir, ofereci recuperar: "_t + recovery.autosave.getFullPathName() + " | "_t + text.replace ("\n", " "));
 
-    // uma janela só, a de sempre; "Mostrar na pasta" só abre o Explorer: nada é apagado, o arquivo é da pessoa
-    auto done = juce::ModalCallbackFunction::create ([safe, recovery] (int choice)
+    // sem autosave, a mesma janela só avisa (nada a abrir)
+    if (! hasAutosave)
     {
-        if (safe == nullptr)
-            return;
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon, "Recuperar projeto", text, "OK", this,
+                                                juce::ModalCallbackFunction::create ([safe] (int)
+                                                {
+                                                    if (safe != nullptr)
+                                                        safe->grabKeyboardFocus();
+                                                }));
+        return;
+    }
 
-        safe->grabKeyboardFocus();   // o aviso fechou: os atalhos voltam para cá
+    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Recuperar projeto", text,
+                                        "Abrir o autosave", "Agora não"_t, this,
+                                        juce::ModalCallbackFunction::create ([safe, recovery] (int choice)
+                                        {
+                                            if (safe == nullptr)
+                                                return;
 
-        if (! answerRecovery (recovery, choice))
-            return;
+                                            safe->grabKeyboardFocus();   // o aviso fechou: os atalhos voltam para cá
 
-        const auto result = safe->app.recoverProject (recovery);
-        safe->showStatus (result.wasOk() ? "Autosave aberto. Salve (Ctrl+S) para ele voltar a ser o projeto."_t
-                                         : result.getErrorMessage(),
-                          result.failed());
-    });
+                                            if (choice != 1)
+                                                return;
 
-    if (hasAutosave && hasPartial)
-        juce::AlertWindow::showYesNoCancelBox (juce::MessageBoxIconType::NoIcon, "Recuperar projeto", text,
-                                               "Abrir o autosave", "Mostrar na pasta", "Agora não"_t, this, done);
-    else if (hasAutosave)
-        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Recuperar projeto", text,
-                                            "Abrir o autosave", "Agora não"_t, this, done);
-    else if (hasPartial)
-        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Recuperar projeto", text,
-                                            "Mostrar na pasta", "Fechar", this, done);
-    else
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon, "Recuperar projeto", text, "OK", this, done);
+                                            const auto result = safe->app.recoverProject (recovery);
+                                            safe->showStatus (result.wasOk() ? "Autosave aberto. Salve (Ctrl+S) para ele voltar a ser o projeto."_t
+                                                                             : result.getErrorMessage(),
+                                                              result.failed());
+                                        }));
 }
 
 void MainComponent::newProject()

@@ -8,10 +8,12 @@
 #include "../../model/WnlFormat.h"
 #include "../../record/RecordEngine.h"
 #include "../../ui/DeviceSettings.h"
-#include "../../ui/MainComponent.h"
 
 namespace whynot::selftest
 {
+
+void* openWithoutShareDelete (const wchar_t* path) noexcept;   // OpenWithoutDelete.cpp
+void closeOpenedFile (void* handle) noexcept;
 
 void runFinishingSelfTest (SelfTestContext& ctx)
 {
@@ -443,69 +445,74 @@ void runFinishingSelfTest (SelfTestContext& ctx)
         rep.check (recovered.wasOk() && model.file == versionFile && model.dirty,
                    "abre o autosave; salvar volta para o projeto de onde ele veio"_t);
 
-        // (25/12, a prova de queda) o salvar e a exportação que a queda cortou: só aparecem se for verdade
+        // (25/12, a prova de queda) o salvar que a queda cortou: só aparece se for verdade, e na dúvida fica calado
         const auto marks = sessionData.getChildFile ("sessoes");
+        const auto at = [] (const juce::File& f, juce::int64 ms) { f.replaceWithText ("{}"); f.setLastModificationTime (juce::Time (ms)); return ms; };
+        const auto now = juce::Time::currentTimeMillis() / 2000 * 2000;
         const auto cut = workFolder.getChildFile ("queda-cortado.wnl"), landed = workFolder.getChildFile ("queda-chegou.wnl");
-        const auto partial = workFolder.getChildFile ("queda.parcial.wav"), gone = workFolder.getChildFile ("sumiu.parcial.wav");
-        cut.replaceWithText ("{}");
-        landed.replaceWithText ("{}");
-        partial.replaceWithText ("meio");
-        gone.deleteFile();
-        const auto cutTime = cut.getLastModificationTime().toMilliseconds();
+        const auto fat = workFolder.getChildFile ("queda-fat.wnl");
+        const auto cutTime = at (cut, now - 60000 + 1234);   // uma data que não é redonda em 2 s
+        const auto landedTime = at (landed, now - 30000 + 777);
+        at (fat, now - 20000);                                 // redonda em 2 s: pode ser FAT, na dúvida calado
+        const auto line = [] (const juce::File& f, juce::int64 before) { return "salvando\t" + f.getFullPathName() + "\t" + juce::String (before) + "\n"; };
         marks.getChildFile ("sessao-999999.txt").replaceWithText (
-            "\n\nsalvando\t" + cut.getFullPathName() + "\t" + juce::String (cutTime) + "\n"
-            + "exportando\t" + partial.getFullPathName() + "\t" + workFolder.getChildFile ("queda.wav").getFullPathName() + "\n"
-            // depois, para que um engano passasse por cima do certo: o que chegou ao fim (o arquivo mudou) e o parcial que sumiu
-            + "salvando\t" + landed.getFullPathName() + "\t" + juce::String (landed.getLastModificationTime().toMilliseconds() - 60000) + "\n"
-            + "exportando\t" + gone.getFullPathName() + "\t" + workFolder.getChildFile ("sumiu.wav").getFullPathName() + "\n");
+            "\n\n" + line (cut, cutTime)
+            // depois, para que um engano passasse por cima do certo: o que chegou ao fim (o arquivo mudou), o FAT, o
+            // pendrive que não está aqui e o caminho de rede
+            + line (landed, landedTime - 60000) + line (fat, now - 20000)
+            + line (juce::File ("Q:\\nao-existe-whynot\\Beat.wnl"), -1) + line (workFolder.getChildFile ("sumiu").getChildFile ("Beat.wnl"), -1)
+            + line (juce::File ("\\\\servidor-que-nao-existe\\musica\\Beat.wnl"), cutTime));
         {
+            const auto started = juce::Time::getMillisecondCounterHiRes();
             Session session (sessionData);
+            const auto openMs = juce::Time::getMillisecondCounterHiRes() - started;
             const auto r = session.takeRecovery();
             rep.check (r.unfinishedSave == cut && r.unfinishedSaveExisted && r.unfinishedSaveAsOf.toMilliseconds() == cutTime,
-                       "salvar cortado pela queda: aparece, com a data do arquivo como ficou (o que chegou ao fim, não)"_t);
-            rep.check (r.unfinishedExports.size() == 1 && r.unfinishedExports[0].partial == partial
-                           && r.unfinishedExports[0].requested.getFileName() == "queda.wav",
-                       "exportação cortada: aparece a que deixou o parcial (a que não deixou, não)"_t);
-            rep.check (partial.existsAsFile(), "o parcial fica: o arquivo é da pessoa"_t);
-
-            // esta sessão anota e tira: no meio, a marca tem as duas linhas; depois, nenhuma
-            session.noteSaving (cut, true);
-            Session::noteExport (partial, workFolder.getChildFile ("queda.wav"), true);
-            const auto mine = marks.getChildFile ("sessao-" + juce::String (Session::currentPid()) + ".txt");
-            const auto during = mine.loadFileAsString();
-            session.noteSaving (cut, false);
-            Session::noteExport (partial, workFolder.getChildFile ("queda.wav"), false);
-            const auto after = mine.loadFileAsString();
-            rep.check (during.contains ("salvando\t" + cut.getFullPathName()) && during.contains ("exportando\t" + partial.getFullPathName())
-                           && ! after.contains ("salvando") && ! after.contains ("exportando"),
-                       "a marca anota o salvar e a exportação em andamento, e tira quando acabam"_t);
+                       "salvar cortado pela queda: aparece, com a data do arquivo como ficou; o que chegou ao fim, o FAT, o pendrive "
+                       "ausente e a rede ficam calados ("_t + r.unfinishedSave.getFileName() + ")");
+            rep.check (openMs < 2000.0, "a marca com caminho de rede não atrasa a abertura ("_t + juce::String (openMs, 0) + " ms)");
         }
-        // o botão "Mostrar na pasta": a mesma função da janela, com o Explorer trocado pelo gancho do teste
+
+        // o salvar de verdade (a fila do Ctrl+S), com a marca da sessão neste app: anota na thread que grava, com a data do
+        // arquivo depois do salvar anterior (dois Ctrl+S seguidos: o segundo cortado diria a data do primeiro), e tira no fim
         {
-            Session::Recovery both;
-            both.autosave = autosaveFile;
-            both.unfinishedExports.add ({ workFolder.getChildFile ("queda.wav"), partial });
-            Session::Recovery onlyExport;
-            onlyExport.unfinishedExports = both.unfinishedExports;
+            const auto data = workFolder.getChildFile ("sessao-fila");
+            data.deleteRecursively();
+            app.attachSessionForTest (data);
+            const auto mine = data.getChildFile ("sessoes").getChildFile ("sessao-" + juce::String (Session::currentPid()) + ".txt");
+            const auto target = workFolder.getChildFile ("queda-fila.wnl");
+            target.deleteFile();
+            const bool first = app.saveProject (target).wasOk();
+            const auto afterFirst = target.getLastModificationTime().toMilliseconds();
+            juce::String during;
+            bool onSaveThread = false;
+            app.duringSaveForTest = [&] { during = mine.loadFileAsString(); onSaveThread = ! juce::MessageManager::getInstance()->isThisTheMessageThread(); };
+            const bool second = app.saveProject (target).wasOk();
+            app.duringSaveForTest = nullptr;
+            const auto after = mine.loadFileAsString();
 
-            juce::Array<juce::File> revealed;
-            MainComponent::revealForTest = [&revealed] (const juce::File& f) { revealed.add (f); };
-            const auto b = MainComponent::recoveryButtons (both), e = MainComponent::recoveryButtons (onlyExport);
-            const bool showOpens = MainComponent::answerRecovery (both, b.show);
-            const bool openOpens = MainComponent::answerRecovery (both, b.open);
-            const bool alone = ! MainComponent::answerRecovery (onlyExport, e.show);
-            const bool notNow = ! MainComponent::answerRecovery (both, 0);
-            MainComponent::revealForTest = nullptr;
+            rep.check (first && second && onSaveThread && during.contains ("salvando\t" + target.getFullPathName() + "\t" + juce::String (afterFirst))
+                           && ! after.contains ("salvando"),
+                       "Ctrl+S de verdade: a marca anota o salvar na thread que grava, com a data de depois do anterior, e tira no fim"_t);
 
-            rep.check (b.open == 1 && b.show == 2 && e.open == -1 && e.show == 1,
-                       "os botões da recuperação: Abrir o autosave, Mostrar na pasta, Agora não (sem autosave: Mostrar na pasta, Fechar)"_t);
-            rep.check (! showOpens && openOpens && alone && notNow && revealed.size() == 2
-                           && revealed[0] == partial && revealed[1] == partial && partial.existsAsFile(),
-                       "\"Mostrar na pasta\" mostra o parcial ("_t + (revealed.isEmpty() ? juce::String ("nada") : revealed[0].getFullPathName())
-                           + ") e não abre o autosave; nada é apagado"_t);
+           #if JUCE_WINDOWS
+            // a marca presa por outro programa: a tela não espera por ela (a insistência é na thread que grava)
+            double uiMs = -1.0;
+
+            if (auto* held = openWithoutShareDelete (mine.getFullPathName().toWideCharPointer()))
+            {
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                app.saveProjectInBackground (target);
+                uiMs = juce::Time::getMillisecondCounterHiRes() - t0;
+                app.waitForSaves();
+                closeOpenedFile (held);
+            }
+
+            rep.check (uiMs >= 0.0 && uiMs < 20.0, "Ctrl+S com a marca da sessão presa: a tela para "_t + juce::String (uiMs, 1) + " ms (até 20)");
+           #endif
+
+            app.attachSessionForTest ({});   // o projeto aberto fica sendo o queda-fila.wnl, que fica no disco
         }
-
-        partial.deleteFile();
     }
 
     //--------------------------------------------------------------------------

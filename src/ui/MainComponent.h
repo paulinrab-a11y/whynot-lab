@@ -123,16 +123,6 @@ public:
     void startTourIfFirstRun();
     void startTour();
 
-    /** Os botões da janela "Recuperar projeto" (o número que a AlertWindow devolve; -1 = não tem). */
-    struct RecoveryButtons { int open = -1, show = -1; };
-    static RecoveryButtons recoveryButtons (const Session::Recovery&);
-
-    /** O que um botão da recuperação faz: "Mostrar na pasta" abre a pasta do parcial (nada é apagado). Devolve true se a
-        escolha é abrir o autosave. É a função que a janela chama; o autoteste chama direto, com revealForTest no lugar
-        do Explorer. */
-    static bool answerRecovery (const Session::Recovery&, int choice);
-    static inline std::function<void (const juce::File&)> revealForTest;
-
 private:
 
     void projectChanged (const ProjectModel&) override;

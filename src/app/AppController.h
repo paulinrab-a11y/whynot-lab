@@ -155,6 +155,7 @@ public:
 
     // Fluidez (23/12): o trabalho pesado dos comandos fora da thread da tela (ver AppServices)
     bool inBackground (std::function<juce::var (const std::function<bool()>& stop)> work, std::function<void (const juce::var&)> done) override;
+    bool onScreenSoon (std::function<void()> done) override;
     bool renderRangeInBackground (const Project&, int fromTicks, int toTicks, const juce::File&, const juce::String& what,
                                   std::function<void (const juce::Result&, double startLead)> done) override;
     void cancelBackgroundWork() override;

@@ -209,8 +209,23 @@ void runKitOffUiSelfTest (SelfTestContext& ctx)
         const auto before = model.get().channels.size();
         app.run ("channel.addKit", args ({ { "folder", a.getFullPathName() }, { "background", true } }));
         app.run ("channel.addKit", args ({ { "folder", b.getFullPathName() }, { "background", true } }));
-        double longest = 0.0;
-        waitFor ([&] { return model.get().channels.size() >= before + 2 * (size_t) kitSounds; }, 60000, longest);
+        // (fila, 25/12) quando o A começa e acaba de entrar e quando o B começa: os lotes do A não esperam a leitura do B
+        double firstA = 0.0, lastA = 0.0, firstB = 0.0;
+        const auto until = nowMs() + 60000.0;
+
+        while (model.get().channels.size() < before + 2 * (size_t) kitSounds && nowMs() < until)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            const auto n = model.get().channels.size() - before;
+
+            if (n > 0 && firstA == 0.0)                      firstA = nowMs();
+            if (n >= (size_t) kitSounds && lastA == 0.0)     lastA = nowMs();
+            if (n > (size_t) kitSounds && firstB == 0.0)     firstB = nowMs();
+        }
+
+        rep.check (firstA > 0.0 && lastA > 0.0 && firstB > 0.0 && lastA - firstA < firstB - lastA,
+                   "duas pastas juntas: o A entra inteiro sem esperar a leitura do B ("_t + juce::String (lastA - firstA, 0)
+                       + " ms do 1º ao último canal do A; o B começa " + juce::String (firstB - lastA, 0) + " ms depois)");
 
         bool inOrder = model.get().channels.size() == before + 2 * (size_t) kitSounds;
 

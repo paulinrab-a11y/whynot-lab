@@ -3149,6 +3149,18 @@ bool AppController::inBackground (std::function<juce::var (const std::function<b
     return true;
 }
 
+bool AppController::onScreenSoon (std::function<void()> done)
+{
+    // por um timer, não direto na fila de mensagens: entre um passo e outro a fila esvazia e a tela pinta e recebe o
+    // mouse (uma corrente de callAsync passaria na frente da pintura e do teclado até acabar)
+    juce::Timer::callAfterDelay (1, [alive = alive, this, generation = backgroundGeneration.load(), done = std::move (done)]
+                                 {
+                                     if (*alive)
+                                         deliverBackground (generation, done);
+                                 });
+    return true;
+}
+
 bool AppController::renderRangeInBackground (const Project& p, int fromTicks, int toTicks, const juce::File& out, const juce::String& what,
                                              std::function<void (const juce::Result&, double)> done)
 {

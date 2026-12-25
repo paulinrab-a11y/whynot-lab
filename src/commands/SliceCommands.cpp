@@ -233,7 +233,8 @@ namespace
 
         k->joinMark = registry->historyMark();
 
-        if (! k->app.inBackground ([] (const std::function<bool()>&) { return juce::var(); }, [k] (const juce::var&) { nextKitLot (k); }))
+        // o próximo lote não passa pela fila do fundo: lá ele esperava a leitura de outro kit pedido junto (~1,5 s)
+        if (! k->app.onScreenSoon ([k] { nextKitLot (k); }))
             nextKitLot (k);   // sem a fila do fundo: o resto entra agora mesmo
     }
 

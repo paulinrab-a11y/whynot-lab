@@ -86,6 +86,18 @@ struct CheckedWrite
       único que sobra, e fica como "<nome> (recuperado).<ext>" (ou como está, se nem isso der). Nunca é apagado.
     keepTemp: na troca que não passa com o arquivo antigo no lugar, o temporário fica (em recoveredAt) para quem vai
     gravar no lugar e só o apaga depois que der certo. */
+/** Só a prova de queda (mcp/test/queda.test.ts): WHYNOT_TESTE_PAUSA_GRAVAR="meio:<ms>" para no meio da escrita de um
+    .wnl, com a metade no disco; "troca:<ms>" para com o temporário inteiro, antes da troca. O teste mata o app na pausa. */
+inline int pauseForCrashTest ([[maybe_unused]] const juce::File& file, [[maybe_unused]] const char* where)
+{
+   #ifndef WHYNOT_TEST_HOOKS
+    return 0;   // o app que a pessoa baixa nunca para no meio de gravar
+   #else
+    static const auto spec = juce::SystemStats::getEnvironmentVariable ("WHYNOT_TESTE_PAUSA_GRAVAR", {});
+    return spec.startsWith (juce::String (where) + ":") && file.hasFileExtension ("wnl") ? spec.fromFirstOccurrenceOf (":", false, false).getIntValue() : 0;
+   #endif
+}
+
 inline CheckedWrite writeFileChecked (const juce::File& file, const void* data, size_t size, int insistMs = 0, bool keepTemp = false)
 {
     CheckedWrite result;
@@ -98,7 +110,18 @@ inline CheckedWrite writeFileChecked (const juce::File& file, const void* data, 
         if (out.openedOk())
         {
             const bool cut = stopWritingAtForTest >= 0 && (size_t) stopWritingAtForTest < size;
-            wrote = out.write (data, cut ? (size_t) stopWritingAtForTest : size) && ! cut;
+            const auto total = cut ? (size_t) stopWritingAtForTest : size;
+            size_t first = 0;
+
+            if (const int pause = pauseForCrashTest (file, "meio"); pause > 0)
+            {
+                first = total / 2;
+                out.write (data, first);
+                out.flush();
+                juce::Thread::sleep (pause);
+            }
+
+            wrote = out.write (static_cast<const char*> (data) + first, total - first) && ! cut;
             out.flush();
             wrote = wrote && out.getStatus().wasOk();
         }
@@ -110,6 +133,9 @@ inline CheckedWrite writeFileChecked (const juce::File& file, const void* data, 
         result.outcome = CheckedWrite::writeFailed;
         return result;
     }
+
+    if (const int pause = pauseForCrashTest (file, "troca"); pause > 0)
+        juce::Thread::sleep (pause);
 
     const bool hadFile = file.existsAsFile();
     const auto put = [&temp, &file] { return replaceForTest ? replaceForTest (temp, file) : temp.replaceFileIn (file); };

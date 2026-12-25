@@ -117,13 +117,14 @@ jobs:
         run: ./tools/ci/datas-do-cache.ps1 -Acao Restaurar
 
       # Se a pasta do cache não configurar (imagem do runner mudou por baixo), joga fora e configura do zero.
+      # WHYNOT_TEST_HOOKS: os ganchos da prova de queda (este exe nunca vai para o pacote; o montar-pacote.ps1 recusa um exe com eles)
       - name: Configurar (Release, aviso vira erro nos fontes da WHYNOT)
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_WERROR=ON
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_WERROR=ON -DWHYNOT_TEST_HOOKS=ON
           if ($LASTEXITCODE -ne 0) {
             Write-Host 'A pasta build do cache não serviu: configurando do zero.'
             Remove-Item -Recurse -Force build
-            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_WERROR=ON
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_WERROR=ON -DWHYNOT_TEST_HOOKS=ON
           }
           exit $LASTEXITCODE
 
@@ -181,14 +182,33 @@ jobs:
           cache: npm
           cache-dependency-path: mcp/package-lock.json
 
+      # o inverso do tools/portatil/montar-pacote.ps1: este exe tem os ganchos, e a mesma busca acha o nome deles
+      - name: Ganchos de teste no exe do CI
+        run: |
+          $texto = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("build\whynot_lab_artefacts\Release\WHYNOT LAB.exe"))
+          foreach ($chave in 'WHYNOT_TESTE_CONFIRMA_NO_CLIENTE', 'WHYNOT_TESTE_PAUSA_GRAVAR') {
+            if (-not $texto.Contains($chave)) { Write-Error "A busca não achou $chave no exe com WHYNOT_TEST_HOOKS: a conferência do montar-pacote.ps1 não provaria nada"; exit 1 }
+          }
+
       - name: MCP com o app (testes de integração)
         working-directory: mcp
+        timeout-minutes: 45   # a prova de queda abre e mata apps com janela; nada de prender a máquina
         env:
           WHYNOT_EXE: ${{ github.workspace }}\build\whynot_lab_artefacts\Release\WHYNOT LAB.exe
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           npm ci
           npm test
+
+      # a tabela da prova de queda (mcp/test/queda.test.ts): o que a pessoa vive depois de o app cair
+      - name: Tabela da prova de queda
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prova-de-queda
+          path: build/whynot_lab_artefacts/Release/queda-relatorio.md
+          if-no-files-found: warn
+          retention-days: 7
 
   #----------------------------------------------------------------------------
   # O autoteste em 3 partes ao mesmo tempo, com o app compilado no job "app" (--parte k/n, ver src/app/SelfTest.cpp).

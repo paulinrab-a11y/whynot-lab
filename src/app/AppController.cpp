@@ -727,6 +727,7 @@ AppController::~AppController()
             rangeTarget.deleteFile();   // (revisão 25/12) só a reserva vazia: o parcial o RenderJob já apagou
     }
     exportRunner = nullptr;   // cancela e espera o render em andamento, antes de o motor sair
+    IsolatedPluginInstance::stopAllLoading();   // (25/12) plugin isolado ainda abrindo: a thread sai e o processo dele morre
     deferredSync = nullptr;
     *alive = false;
     housekeeping = nullptr;
@@ -1730,6 +1731,13 @@ void AppController::waitForSaves()
         saveQueue->waitUntilIdle();
 }
 
+Session* AppController::attachSessionForTest (const juce::File& markerFolder)
+{
+    waitForSaves();
+    session = markerFolder == juce::File() ? nullptr : std::make_unique<Session> (markerFolder);
+    return session.get();
+}
+
 void AppController::delaySavesForTest (int ms)
 {
     saveQueue->add ([ms] { juce::Thread::sleep (ms); return juce::Result::ok(); }, {});
@@ -1775,8 +1783,24 @@ juce::Result AppController::queueSave (const juce::File& requested, bool backgro
     ++savesQueuedTo[path];
 
     // em segundo plano (Ctrl+S) a troca insiste até 2,5 s com o arquivo preso (antes dos 3 s do "Ainda salvando"); a sincrona, não
-    saveQueue->add ([copy, target, previousFolder, report, insistMs = background ? 2500 : 0]
+    // (25/12) a marca da sessão anota o salvar na thread que grava, logo antes e logo depois: se o app morrer no meio, a
+    // próxima abertura diz que ele não terminou (com a data do arquivo de antes); a tela não espera a marca
+    saveQueue->add ([copy, target, previousFolder, report, insistMs = background ? 2500 : 0, marks = session.get(), during = duringSaveForTest]
                     {
+                        if (marks != nullptr)
+                            marks->noteSaving (target, true);
+
+                        // a anotação sai mesmo se a gravação lançar exceção (a fila a transforma em erro)
+                        struct Unmark
+                        {
+                            Session* marks;
+                            juce::File target;
+                            ~Unmark()   { if (marks != nullptr) marks->noteSaving (target, false); }
+                        } unmark { marks, target };
+
+                        if (during)
+                            during();
+
                         return wnl::save (*copy, target, true, previousFolder, report.get(), insistMs);
                     },
                     [this, copy, before, target, report, editsAtPhoto, background, outcome, path] (const juce::Result& result)
@@ -1913,10 +1937,25 @@ void AppController::installPluginLoader()
        #if JUCE_WINDOWS
         if (catalog->isIsolated (d.fileOrIdentifier))
         {
-            auto isolated = IsolatedPluginInstance::create (d, rate, block, error);
+            // (24/12) no Edit que toca, sem a tela esperar o plugin abrir; (25/12) no render, esperando: sem isso o som saía mudo
+            auto isolated = IsolatedPluginInstance::opensInBackground() ? IsolatedPluginInstance::createLoading (d, rate, block, error)
+                                                                        : IsolatedPluginInstance::create (d, rate, block, error);
 
             if (isolated != nullptr)
+            {
                 isolated->onFailure = [this] (IsolatedPluginInstance& p) { isolatedPluginFailed (p); };
+
+                // (25/12) abriu (ou não): o congelamento que esperava por ele, ou que o deixou ao vivo por estar parado, sai
+                // agora; sem janela não há Housekeeping. Depois, fora do temporizador do plugin: o sync pode trocá-lo.
+                isolated->onLoadFinished = [this, flag = alive]
+                {
+                    juce::MessageManager::callAsync ([this, flag]
+                    {
+                        if (*flag && projector != nullptr && ! registry.isInGesture())
+                            syncProjector();
+                    });
+                };
+            }
 
             return isolated;
         }
@@ -1938,14 +1977,13 @@ void AppController::isolatedPluginFailed (IsolatedPluginInstance& p)
     auto* which = &p;
     auto reload = [this, which, serial = p.serialNumber()]
     {
-        juce::String error;
-
         if (! IsolatedPluginInstance::isAlive (which, serial))
             notice ("Esse plugin já saiu do projeto."_t, true);
-        else if (which->reload (error))
-            notice (which->getName() + " recarregado no processo isolado."_t);
         else
-            notice (error, true);
+        {
+            which->reloadInBackground();   // (25/12) sem a tela esperar; se não abrir, a barra avisa de novo
+            notice (which->getName() + " abrindo de novo no processo isolado."_t);
+        }
     };
 
     if (onPluginFailure)
@@ -3836,7 +3874,7 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
     editsSinceAutosave = 0;
     autosaveQueued = true;
 
-    saveQueue->add ([copyPtr, target, folder, fallback, base, saved, keep = autosavesToKeep]
+    saveQueue->add ([copyPtr, target, folder, fallback, base, saved, keep = autosavesToKeep, marks = session.get(), original = model.file]
                     {
                         if (wnl::save (*copyPtr, *saved, false).failed())
                         {
@@ -3866,9 +3904,13 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
                         pruneWriteLeftovers (saved->getParentDirectory().findChildFiles (juce::File::findFiles, false, base + " - autosave *"),
                                              newestWhole);
 
+                        // (25/12) a marca da sessão aqui, na thread que grava: com a marca presa, a insistência não para a tela
+                        if (marks != nullptr)
+                            marks->noteAutosave (*saved, original);   // o par de quando entrou na fila
+
                         return juce::Result::ok();
                     },
-                    [this, saved, target, original = model.file] (const juce::Result& result)
+                    [this, saved, target] (const juce::Result& result)
                     {
                         autosaveQueued = false;
                         if (result.failed())
@@ -3886,9 +3928,6 @@ juce::File AppController::writeAutosave (bool pluginsChanged, bool background)
                             *saved = juce::File();
                             return;
                         }
-
-                        if (session != nullptr)
-                            session->noteAutosave (*saved, original);   // o par de quando entrou na fila
                     });
 
     if (background)

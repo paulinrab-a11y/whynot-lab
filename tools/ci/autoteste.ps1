@@ -12,8 +12,9 @@ param(
     [string] $Exe = '',
     [string] $Relatorio = '',
 
-    # Mata o app e falha se ele passar disto (o autoteste leva de 1 a 2 minutos num notebook).
-    [int] $MinutosNoMaximo = 20,
+    # Mata o app e falha se ele passar disto: é a guarda contra travamento, não uma meta de velocidade (o autoteste
+    # leva uns 17 minutos no CI do GitHub em 25/12; o job aguenta 120).
+    [int] $MinutosNoMaximo = 30,
 
     # "k/n": roda só a parte k de n das áreas (o CI divide o autoteste em máquinas; o tools/ci/somar-partes.ps1 junta)
     [string] $Parte = ''

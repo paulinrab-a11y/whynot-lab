@@ -121,6 +121,11 @@ public:
 
     /** Autoteste: segura a fila de salvar por `ms` (um disco lento de mentira). */
     void delaySavesForTest (int ms);
+
+    /** Autoteste (25/12): uma marca de sessão neste app, que sem janela não tem (File() tira); e o que roda na thread que
+        grava, entre a anotação do salvar e a gravação (vale para os salvares postos na fila depois). */
+    Session* attachSessionForTest (const juce::File& markerFolder);
+    std::function<void()> duringSaveForTest;
     juce::Result exportWav (const juce::File&, int loops, bool song) override;
     juce::String takeExportWarning() override   { return std::exchange (exportWarning, {}); }
     double fileDurationSeconds (const juce::File&) const override;

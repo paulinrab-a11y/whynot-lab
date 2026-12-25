@@ -4,6 +4,7 @@
 // Dono: frente Fluidez do áudio (fluido-kit-fora-da-tela).
 
 #include "SelfTestKit.h"
+#include "../../commands/BackgroundRerun.h"
 #include <set>
 #include "../../ui/ChannelRack.h"
 #include "../../ui/Theme.h"
@@ -207,9 +208,17 @@ void runKitOffUiSelfTest (SelfTestContext& ctx)
         kit.copyDirectoryTo (b);
         app.run ("project.new");
         const auto before = model.get().channels.size();
+        // (fila, 25/12) a leitura do B fica parada: o A tem de entrar inteiro mesmo assim (antes, o 2º lote do A
+        // esperava na fila do fundo atrás dela). Sem depender de quanto a leitura ou a tela demoram.
+        holdKitReadForTest (b);
         app.run ("channel.addKit", args ({ { "folder", a.getFullPathName() }, { "background", true } }));
         app.run ("channel.addKit", args ({ { "folder", b.getFullPathName() }, { "background", true } }));
         double longest = 0.0;
+        const bool aWhole = waitFor ([&] { return model.get().channels.size() >= before + (size_t) kitSounds; }, 20000, longest);
+        const auto withHeld = model.get().channels.size() - before;
+        holdKitReadForTest ({});
+        rep.check (aWhole && withHeld == (size_t) kitSounds,
+                   "duas pastas juntas: com a leitura do B parada, o A entra inteiro ("_t + juce::String ((int) withHeld) + " canais)");
         waitFor ([&] { return model.get().channels.size() >= before + 2 * (size_t) kitSounds; }, 60000, longest);
 
         bool inOrder = model.get().channels.size() == before + 2 * (size_t) kitSounds;

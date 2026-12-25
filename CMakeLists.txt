@@ -32,6 +32,7 @@ option(WHYNOT_TESTS_ONLY "Configura só os testes sem JUCE (tests/); não precis
 option(WHYNOT_WERROR "Aviso vira erro (/WX) nos fontes da WHYNOT e nos testes; o JUCE e o Tracktion ficam de fora" OFF)
 option(WHYNOT_ASAN "AddressSanitizer (/fsanitize=address) em tudo o que este build compila" OFF)
 option(WHYNOT_GUARD_CF "Control Flow Guard (/guard:cf) no compilador e no linker" OFF)
+option(WHYNOT_TEST_HOOKS "Ganchos só da prova de queda (pausa ao gravar, confirmação pelo cliente com janela); nunca no pacote" OFF)
 
 if(WHYNOT_ASAN)
     if(MSVC)
@@ -62,6 +63,9 @@ if(WHYNOT_TESTS_ONLY)
     add_subdirectory(tests)
     return()
 endif()
+
+# Correções no Tracktion, aplicadas aqui (o submódulo fica o mesmo): ver o arquivo.
+include(cmake/TracktionPatches.cmake)
 
 # JUCE 8.0.13, na versão exata que o Tracktion Engine fixa como submódulo.
 add_subdirectory(external/tracktion_engine/modules/juce EXCLUDE_FROM_ALL)
@@ -325,6 +329,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/Isolated.cpp
     src/app/selftest/KitOffUi.cpp
     src/app/selftest/SoundOffUi.cpp
+    src/app/selftest/LatencyAlign.cpp
     src/app/selftest/Library.cpp
     src/app/selftest/Load.cpp
     src/app/selftest/MidiChannel.cpp
@@ -629,6 +634,11 @@ endif()
 
 # Esticar o áudio no tempo sem mudar o tom (pedidos de 21/10): o signalsmith-stretch (MIT) já vem no Tracktion.
 target_compile_definitions(whynot_lab PRIVATE TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH=1)
+
+# a prova de queda (mcp/test/queda.test.ts): só o CI liga; o tools/portatil/montar-pacote.ps1 recusa um exe com os ganchos
+if(WHYNOT_TEST_HOOKS)
+    target_compile_definitions(whynot_lab PRIVATE WHYNOT_TEST_HOOKS=1)
+endif()
 
 # O commit no registro de queda (src/app/Main.cpp, item 7): lido no configure; sem git, "sem-commit".
 execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}

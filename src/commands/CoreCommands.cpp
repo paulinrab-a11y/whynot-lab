@@ -598,7 +598,7 @@ void registerCoreCommands (CommandRegistry& r)
                  const juce::File file (params::string (a, "path"));
 
                  if (ch == nullptr)
-                     return CommandResult::fail (params::boolean (a, "rerun", false) ? "O canal foi apagado enquanto o sample era lido: nada mudou."_t
+                     return CommandResult::fail (isBackgroundRerun() ? "O canal foi apagado enquanto o sample era lido: nada mudou."_t
                                                                                : "Canal não encontrado."_t);
 
                  if (! file.existsAsFile())

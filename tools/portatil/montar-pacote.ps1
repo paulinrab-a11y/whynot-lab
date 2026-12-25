@@ -253,6 +253,13 @@ else {
 
     # Sem o LAME o app abre, mas o MP3 fica desligado: no PC do produtor isso vira "não exporta".
     $textoExe = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Exe))
+    # Os ganchos da prova de queda (cmake -DWHYNOT_TEST_HOOKS=ON, mcp/test/queda.test.ts) nunca vão para quem usa:
+    # com eles, um cliente de IA que abrisse o app com a variável certa confirmaria sozinho o gravar por cima.
+    # A opção fica no cache do CMake; por isso a conferência é aqui, e nem o -Forcar passa por cima.
+    foreach ($gancho in 'WHYNOT_TESTE_CONFIRMA_NO_CLIENTE', 'WHYNOT_TESTE_PAUSA_GRAVAR') {
+        if ($textoExe.Contains($gancho)) { Parar "o exe tem o gancho de teste $gancho (compilado com WHYNOT_TEST_HOOKS=ON). Rode o cmake com -DWHYNOT_TEST_HOOKS=OFF e compile de novo" }
+    }
+    Ok 'o exe não tem os ganchos de teste'
     if ($textoExe.Contains('LAME3.100')) { Ok 'o exe tem o LAME (exporta MP3)' }
     else { Problema 'o exe foi compilado sem o LAME: o MP3 fica desligado. Ponha o external\lame-3.100 e compile de novo' }
     # o CMake grava o commit no exe (WHYNOT_COMMIT, em Main.cpp)

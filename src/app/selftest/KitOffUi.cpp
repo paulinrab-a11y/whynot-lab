@@ -4,6 +4,7 @@
 // Dono: frente Fluidez do áudio (fluido-kit-fora-da-tela).
 
 #include "SelfTestKit.h"
+#include <set>
 #include "../../ui/ChannelRack.h"
 #include "../../ui/Theme.h"
 
@@ -164,6 +165,248 @@ void runKitOffUiSelfTest (SelfTestContext& ctx)
 
     measure (ctx, "Kit"_t, "channel.addKit", "folder", kit, kitCopy, kitSounds);
     measure (ctx, "Beat para fatiar"_t, "channel.addSlicer", "path", beat, beatCopy, 1);
+
+    // (fluidez no Mac, 25/12) o kit que volta do fundo entra em lotes de 4, uma volta da tela por lote, e é um passo só
+    // de desfazer: antes, os 24 canais entravam numa volta só (147 ms no Mac do CI)
+    {
+        const auto lots = folder.getChildFile ("lotes").getChildFile ("kit sem nomes");
+        kit.copyDirectoryTo (lots);
+        app.run ("project.new");
+        const auto before = model.get().channels.size();
+        juce::String told;
+        const auto keepNotice = app.onNotice;
+        app.onNotice = [&told] (const juce::String& text, bool) { told = text; };
+        app.run ("channel.addKit", args ({ { "folder", lots.getFullPathName() }, { "background", true } }));
+        std::set<size_t> sizes;
+        const auto until = nowMs() + 60000.0;
+
+        while (model.get().channels.size() < before + (size_t) kitSounds && nowMs() < until)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            sizes.insert (model.get().channels.size());
+        }
+
+        for (int i = 0; i < 20; ++i)   // o aviso sai na volta do último lote
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+
+        app.onNotice = keepNotice;
+        const auto added = model.get().channels.size() - before;
+        rep.check (sizes.size() >= 3 && (int) added == kitSounds && told.contains (juce::String (kitSounds) + " canais"),
+                   "kit em segundo plano: entra em lotes ("_t + juce::String ((int) sizes.size() - 1) + " voltas da tela com canais novos), "
+                       + juce::String ((int) added) + " canais, e o aviso conta todos (\"" + told + "\")");
+        app.run ("edit.undo");
+        rep.check (model.get().channels.size() == before, "kit em lotes: um Ctrl+Z tira o kit inteiro"_t);
+    }
+
+    // (revisão da #289) duas pastas soltas juntas: um kit de cada vez (todos os de A, depois todos os de B) e um Ctrl+Z
+    // por kit. Antes, os lotes se intercalavam (A0, B0, A1...) e cada lote virava um passo de desfazer.
+    {
+        const auto a = folder.getChildFile ("juntos-a").getChildFile ("kit sem nomes");
+        const auto b = folder.getChildFile ("juntos-b").getChildFile ("kit sem nomes");
+        kit.copyDirectoryTo (a);
+        kit.copyDirectoryTo (b);
+        app.run ("project.new");
+        const auto before = model.get().channels.size();
+        app.run ("channel.addKit", args ({ { "folder", a.getFullPathName() }, { "background", true } }));
+        app.run ("channel.addKit", args ({ { "folder", b.getFullPathName() }, { "background", true } }));
+        double longest = 0.0;
+        waitFor ([&] { return model.get().channels.size() >= before + 2 * (size_t) kitSounds; }, 60000, longest);
+
+        bool inOrder = model.get().channels.size() == before + 2 * (size_t) kitSounds;
+
+        for (size_t i = 0; inOrder && i < 2 * (size_t) kitSounds; ++i)
+            inOrder = model.get().channels[before + i].samplePath.contains (i < (size_t) kitSounds ? "juntos-a" : "juntos-b");
+
+        rep.check (inOrder, "duas pastas soltas juntas: os 24 sons de uma, depois os 24 da outra ("_t
+                                + juce::String ((int) (model.get().channels.size() - before)) + " canais)");
+        app.run ("edit.undo");
+        const auto afterOne = model.get().channels.size();
+        app.run ("edit.undo");
+        rep.check (afterOne == before + (size_t) kitSounds && model.get().channels.size() == before,
+                   "duas pastas juntas: um Ctrl+Z tira um kit inteiro (sobraram "_t + juce::String ((int) (afterOne - before))
+                       + "), o segundo tira o outro");
+    }
+
+    // (revisão da #289) Ctrl+Z entre dois lotes: o kit para (o resto não entra, o refazer fica) e o aviso diz isso
+    {
+        const auto k = folder.getChildFile ("desfazer").getChildFile ("kit sem nomes");
+        kit.copyDirectoryTo (k);
+        app.run ("project.new");
+        const auto before = model.get().channels.size();
+        juce::String told;
+        const auto keepNotice = app.onNotice;
+        app.onNotice = [&told] (const juce::String& text, bool) { told = text; };
+        app.run ("channel.addKit", args ({ { "folder", k.getFullPathName() }, { "background", true } }));
+        size_t atUndo = 0;
+        const auto until = nowMs() + 60000.0;
+
+        while (atUndo == 0 && nowMs() < until)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+
+            if (model.get().channels.size() > before)
+            {
+                atUndo = model.get().channels.size();
+                app.run ("edit.undo");
+            }
+        }
+
+        for (int i = 0; i < 60; ++i)   // os lotes que sobravam teriam entrado aqui
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+
+        app.onNotice = keepNotice;
+        rep.check (atUndo > before && atUndo < before + (size_t) kitSounds && model.get().channels.size() == before
+                       && app.getCommands().canRedo() && told.contains ("Ctrl+Z"),
+                   "Ctrl+Z entre dois lotes: o kit para ("_t + juce::String ((int) (atUndo - before)) + " canais no Ctrl+Z, "
+                       + juce::String ((int) (model.get().channels.size() - before)) + " depois), o refazer fica e o aviso diz (\"" + told + "\")");
+    }
+
+    // (revisão da #289) cancelar no meio: os sons que já entraram ficam e o aviso conta quantos de quantos
+    {
+        const auto k = folder.getChildFile ("cancelar").getChildFile ("kit sem nomes");
+        kit.copyDirectoryTo (k);
+        app.run ("project.new");
+        const auto before = model.get().channels.size();
+        juce::String told;
+        const auto keepNotice = app.onNotice;
+        app.onNotice = [&told] (const juce::String& text, bool) { told = text; };
+        app.run ("channel.addKit", args ({ { "folder", k.getFullPathName() }, { "background", true } }));
+        size_t atCancel = 0;
+        const auto until = nowMs() + 60000.0;
+
+        while (atCancel == 0 && nowMs() < until)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+
+            if (model.get().channels.size() > before)
+            {
+                atCancel = model.get().channels.size();
+                app.run ("audio.cancelBackground");
+            }
+        }
+
+        for (int i = 0; i < 60; ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+
+        app.onNotice = keepNotice;
+        const auto kept = model.get().channels.size() - before;
+        rep.check (atCancel > before && kept == atCancel - before && (int) kept < kitSounds
+                       && told.contains ("entraram " + juce::String ((int) kept) + " de " + juce::String (kitSounds)),
+                   "cancelar o kit no meio: ficam os "_t + juce::String ((int) kept) + " que entraram e o aviso conta (\"" + told + "\")");
+    }
+
+    // (revisão 2 da #289) a lista, o lote e o "rerun" não vêm dos argumentos: um cliente que manda uma pasta permitida
+    // e um "plan" com um som de fora não faz o app abrir esse som, nem corta o kit com lotFrom/lotCount
+    {
+        const auto inside = folder.getChildFile ("dentro").getChildFile ("kit sem nomes");
+        const auto outside = folder.getChildFile ("fora").getChildFile ("kit sem nomes");
+        kit.copyDirectoryTo (inside);
+        kit.copyDirectoryTo (outside);
+        juce::Array<juce::var> plan;
+
+        for (auto& f : outside.findChildFiles (juce::File::findFiles, true))
+        {
+            auto item = new juce::DynamicObject();
+            item->setProperty ("path", f.getFullPathName());
+            item->setProperty ("role", 0);
+            plan.add (juce::var (item));
+        }
+
+        app.run ("project.new");
+        const auto before = model.get().channels.size();
+        app.run ("channel.addKit", args ({ { "folder", inside.getFullPathName() }, { "plan", plan }, { "lotFrom", 20 },
+                                           { "lotCount", 1 }, { "rerun", true } }));
+        int fromOutside = 0;
+
+        for (size_t i = before; i < model.get().channels.size(); ++i)
+            fromOutside += model.get().channels[i].samplePath.contains ("/fora/") ? 1 : 0;
+
+        rep.check (! plan.isEmpty() && fromOutside == 0 && (int) (model.get().channels.size() - before) == kitSounds,
+                   "um \"plan\", lotFrom e lotCount vindos de fora não valem: "_t + juce::String ((int) (model.get().channels.size() - before))
+                       + " canais da pasta pedida, " + juce::String (fromOutside) + " de fora");
+    }
+
+    // (revisão 2) kit A entrando e kit B na fila: o Ctrl+Z no A também descarta o B (senão o B apagava o refazer)
+    // e o cancelar descarta o B com aviso
+    for (const bool undo : { true, false })
+    {
+        const auto a = folder.getChildFile (undo ? "fila-z-a" : "fila-c-a").getChildFile ("kit A");
+        const auto b = folder.getChildFile (undo ? "fila-z-b" : "fila-c-b").getChildFile ("kit B");
+        kit.copyDirectoryTo (a);
+        kit.copyDirectoryTo (b);
+        app.run ("project.new");
+        const auto before = model.get().channels.size();
+        juce::String told;
+        const auto keepNotice = app.onNotice;
+        app.onNotice = [&told] (const juce::String& text, bool) { told = text; };
+        app.run ("channel.addKit", args ({ { "folder", a.getFullPathName() }, { "background", true } }));
+        app.run ("channel.addKit", args ({ { "folder", b.getFullPathName() }, { "background", true } }));
+        size_t atStop = 0;
+        const auto until = nowMs() + 60000.0;
+
+        while (atStop == 0 && nowMs() < until)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+
+            if (model.get().channels.size() > before)
+            {
+                atStop = model.get().channels.size();
+                app.run (undo ? "edit.undo" : "audio.cancelBackground");
+            }
+        }
+
+        for (int i = 0; i < 300; ++i)   // o B teria entrado aqui
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+
+        app.onNotice = keepNotice;
+        int fromB = 0;
+
+        for (size_t i = before; i < model.get().channels.size(); ++i)
+            fromB += model.get().channels[i].samplePath.contains ("/kit B/") ? 1 : 0;
+
+        const bool kept = undo ? model.get().channels.size() == before && app.getCommands().canRedo()
+                               : model.get().channels.size() == atStop;
+        rep.check (atStop > before && fromB == 0 && kept && told.contains ("kit B na fila"),
+                   (undo ? "Ctrl+Z no kit A com o B na fila: o B não entra, o refazer fica"_t
+                         : "cancelar com o kit B na fila: o B não entra"_t)
+                       + " e o aviso diz (\"" + told + "\")");
+    }
+
+    // (revisão 2) a pasta some no meio: os sons que faltavam não entram e o aviso diz "entraram X de Y"
+    {
+        const auto k = folder.getChildFile ("some").getChildFile ("kit sem nomes");
+        kit.copyDirectoryTo (k);
+        app.run ("project.new");
+        const auto before = model.get().channels.size();
+        juce::String told;
+        const auto keepNotice = app.onNotice;
+        app.onNotice = [&told] (const juce::String& text, bool) { told = text; };
+        app.run ("channel.addKit", args ({ { "folder", k.getFullPathName() }, { "background", true } }));
+        bool gone = false;
+        const auto until = nowMs() + 60000.0;
+
+        while (! gone && nowMs() < until)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+
+            if (model.get().channels.size() > before)
+            {
+                for (auto& f : k.findChildFiles (juce::File::findFiles, true))
+                    f.deleteFile();   // os que já entraram podem estar abertos; os outros somem
+
+                gone = true;
+            }
+        }
+
+        for (int i = 0; i < 300; ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+
+        app.onNotice = keepNotice;
+        const int added = (int) (model.get().channels.size() - before);
+        rep.check (gone && added < kitSounds && told.contains ("entraram " + juce::String (added) + " de " + juce::String (kitSounds))
+                       && told.contains ("sumiram"),
+                   "a pasta some no meio: "_t + juce::String (added) + " canais e o aviso conta (\"" + told + "\")");
+    }
 
     // um som avulso no rack (channel.addSampler) usa a análise guardada pela leitura do kit: os sons do kit já lido
     // entram sem ler o disco de novo; os de uma cópia nova (outro caminho) ainda são lidos

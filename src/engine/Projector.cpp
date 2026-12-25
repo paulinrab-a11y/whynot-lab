@@ -1366,6 +1366,42 @@ static void keepClipsBeforePlugins (te::Track& track)
         state.moveChild (state.indexOf (v), state.getNumChildren() - 1, nullptr);
 }
 
+// Clipe novo já no lugar (25/12, fluido-pintar-lugar): o Tracktion o põe no fim da trilha, e cada mudança de lugar
+// depois (a de keepClipsBeforePlugins e a do sortClips, pelo começo) faz o ClipList reordenar a lista inteira de clipes
+// (std::sort com indexOf): uns 40 ms com 800 clipes na trilha. Tirar e repor o nó no lugar não reordena nada (o ClipList
+// insere o clipe novo por busca binária). O lugar é o que o sortClips daria: depois dos clipes de começo menor ou igual
+// e antes dos plugins, saídas e LFOs. Se a trilha ainda não estiver em ordem, o sortClips acerta depois, como antes.
+static te::Clip* placeByStart (te::ClipTrack& track, te::Clip& clip)
+{
+    auto& state = track.state;
+    auto v = clip.state;
+    const int from = state.indexOf (v);
+    const double start = v[te::IDs::start];
+    int to = 0;
+
+    for (; to < state.getNumChildren(); ++to)
+    {
+        const auto c = state.getChild (to);
+
+        if (c == v)
+            continue;
+
+        const auto t = c.getType();
+
+        if (te::Clip::isClipState (c) ? (double) c[te::IDs::start] > start
+                                      : t == te::IDs::PLUGIN || t == te::IDs::OUTPUTDEVICES || t == te::IDs::LFOS)
+            break;
+    }
+
+    if (from < 0 || to >= from)
+        return &clip;   // já está no lugar (o fim é o lugar dele)
+
+    // sem desfazer, como o resto da montagem: o Ctrl+Z é o do registry, e o histórico do Edit não guarda isso
+    state.removeChild (from, nullptr);
+    state.addChild (v, to, nullptr);
+    return te::findClipForState (track, v);
+}
+
 void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::vector<MidiSpec> midi,
                               std::vector<AudioSpec> audio, bool everything)
 {
@@ -1530,7 +1566,10 @@ void Projector::rebuildClips (ChannelBinding& b, const juce::String& name, std::
         const double before = juce::jmin (spec.fadeIn, spec.offsetSeconds * spec.stretch);
         const te::ClipPosition position { { toTime (spec.start) - te::TimeDuration::fromSeconds (before), toTime (spec.start + spec.length) },
                                           te::TimeDuration::fromSeconds (offset - before) };
-        auto clip = b.track->insertWaveClip (name, juce::File (spec.file), position, false);
+        te::WaveAudioClip::Ptr clip = b.track->insertWaveClip (name, juce::File (spec.file), position, false);
+
+        if (clip != nullptr && placeNewClips)
+            clip = dynamic_cast<te::WaveAudioClip*> (placeByStart (*b.track, *clip));
 
         if (clip == nullptr)
             continue;   // fica nullptr em audioClips: a próxima mudança refaz tudo
@@ -1635,7 +1674,10 @@ void Projector::playFileAsIs (te::WaveAudioClip& clip, const te::ClipPosition& p
 
 te::Clip::Ptr Projector::insertMidiClip (te::AudioTrack& track, const juce::String& name, const MidiSpec& spec)
 {
-    auto clip = track.insertMIDIClip (name, { toTime (spec.start), toTime (spec.start + spec.length) }, nullptr);
+    te::MidiClip::Ptr clip = track.insertMIDIClip (name, { toTime (spec.start), toTime (spec.start + spec.length) }, nullptr);
+
+    if (clip != nullptr && placeNewClips)
+        clip = dynamic_cast<te::MidiClip*> (placeByStart (track, *clip));
 
     if (clip == nullptr)
         return {};

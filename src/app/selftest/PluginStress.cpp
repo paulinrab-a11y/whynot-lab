@@ -1,6 +1,6 @@
 // Autoteste (24/12, noite rumo à 1.0): o VST3 que se comporta mal não pode derrubar o app, travar a tela por mais
 // de 50 ms nem perder o projeto. O WHYNOT Teste Ganho faz o papel do plugin ruim por variáveis de ambiente lidas
-// ao abrir (GainPlugin.cpp): WNL_TESTE_NAN=1 devolve NaN, WNL_TESTE_ABRIR_MS demora para abrir. Queda e trava
+// ao abrir (GainPlugin.cpp): WNL_TESTE_NAN=1 devolve NaN e ±infinito, WNL_TESTE_ABRIR_MS demora para abrir. Queda e trava
 // estão em Isolated.cpp; a latência que muda, em IsolatedLatencyChange.cpp (no próprio app o Tracktion já ouve).
 
 #include "SelfTestKit.h"
@@ -66,8 +66,9 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         return;
 
     //--------------------------------------------------------------------------
-    // 1. NaN no próprio app: um efeito numa trilha devolve NaN. Antes o NaN somava no master e a mixagem inteira
-    //    ficava muda (o master limpa o NaN virando zero); agora a trilha dele fica muda e o resto toca.
+    // 1. NaN e infinito no próprio app: um efeito numa trilha devolve os dois. O Tracktion zera o NaN depois de cada
+    //    plugin, o infinito não: ele somava no master e a mixagem inteira ficava muda (o master limpa virando zero).
+    //    Agora a trilha dele fica muda e o resto toca.
     app.run ("project.open", args ({ { "path", ctx.demoProject.getFullPathName() } }));
 
     juce::String bell;
@@ -94,7 +95,7 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
     const auto withNan = render ("nan");
     const float refDb = without.valid ? peakDb (without) : -200.0f, nanDb = withNan.valid ? peakDb (withNan) : -200.0f;
     rep.check (added.ok && withNan.valid && finite (withNan) && refDb > -60.0f && nanDb > refDb - 3.0f,
-               "um VST3 que devolve NaN na trilha Bell: o export sai sem NaN e o resto da mixagem toca (pico "_t
+               "um VST3 que devolve NaN e infinito na trilha Bell: o export sai limpo e o resto da mixagem toca (pico "_t
                    + juce::String (nanDb, 1) + " dB; sem o Bell " + juce::String (refDb, 1) + " dB)"
                    + (added.ok ? juce::String() : ": " + added.error));
 
@@ -136,7 +137,7 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
             }
 
             rep.check (clean && iso->health() == IsolatedPluginInstance::Health::running,
-                       "o plugin isolado devolve NaN: a procuradora entrega silêncio no lugar, e o plugin segue rodando"_t);
+                       "o plugin isolado devolve NaN e infinito: a procuradora entrega silêncio no lugar, e o plugin segue rodando"_t);
         }
     }
 

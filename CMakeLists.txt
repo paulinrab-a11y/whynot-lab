@@ -341,6 +341,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/PlaylistBlocks.cpp
     src/app/selftest/PluginGlide.cpp
     src/app/selftest/Plugins.cpp
+    src/app/selftest/PluginWindowSave.cpp
     src/app/selftest/PortaGlide.cpp
     src/app/selftest/Producer.cpp
     src/app/selftest/ProducerPiano.cpp
@@ -414,6 +415,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/AutomationCapture.cpp
     src/app/selftest/ThreadStop.cpp
     src/app/selftest/InsertAB.cpp
+    src/app/selftest/SettingsProjectsDisk.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp
     src/app/selftest/VoicePlaylist.cpp

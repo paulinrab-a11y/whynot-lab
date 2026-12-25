@@ -171,7 +171,7 @@ MainComponent::MainComponent (AppController& a)
 
         return window;
     });
-    PluginWindow::onClosed = [this] (te::Plugin&) { app.capturePluginStates(); updateTitle(); };
+    PluginWindow::onClosed = [this] (te::Plugin&) { app.pluginWindowClosed(); updateTitle(); };
 
     // Janelas dos efeitos nativos (EQ, compressor...): a mesma janela de plugin, com o nosso editor.
     PluginWindow::nativeEditorFactory = [this] (te::Plugin& p) -> std::unique_ptr<juce::Component>

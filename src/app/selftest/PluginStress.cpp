@@ -683,7 +683,8 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
 
             float fallJump = 0.0f;
 
-            for (size_t i = 1; i < fall.size(); ++i)
+            // a partir do terceiro bloco: os dois primeiros ainda emendam o seno do teste anterior (a fila do plugin), com outra fase
+            for (size_t i = 2 * 512 + 1; i < fall.size(); ++i)
                 fallJump = juce::jmax (fallJump, std::abs (fall[i] - fall[i - 1]));
 
             rep.check (fellDry && fallJump < 0.05f,

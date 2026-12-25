@@ -183,6 +183,7 @@ jobs:
 
       - name: MCP com o app (testes de integração)
         working-directory: mcp
+        timeout-minutes: 45   # a prova de queda abre e mata apps com janela; nada de prender a máquina
         env:
           WHYNOT_EXE: ${{ github.workspace }}\build\whynot_lab_artefacts\Release\WHYNOT LAB.exe
         run: |

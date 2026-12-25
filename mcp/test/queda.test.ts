@@ -9,7 +9,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +22,9 @@ const report = process.env.QUEDA_RELATORIO ?? join(dirname(exe), 'queda-relatori
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 let nextPort = 47900;
+const opened = new Set<App>();   // todo app que a prova abre é morto no fim, passe ou falhe (senão o node fica preso nele)
+// a ponte com janela pergunta na tela; aqui ninguém clica, e a confirmação vai ao cliente, por ticket
+const baseEnv = { WHYNOT_TESTE_CONFIRMA_NO_CLIENTE: '1' };
 
 /** Um app com janela numa pasta de dados só dele, e a ligação JSON-RPC pela ponte. */
 class App {
@@ -35,7 +38,8 @@ class App {
     const port = nextPort++;
     this.controlFile = join(data, `control-${port}.json`);
     this.proc = spawn(exe, ['--control', String(port), '--data', data, '--control-file', this.controlFile],
-                      { env: { ...process.env, ...env }, stdio: 'ignore' });
+                      { env: { ...process.env, ...baseEnv, ...env }, stdio: 'ignore' });
+    opened.add(this);
   }
 
   async connect(ms = 90000) {
@@ -84,8 +88,16 @@ class App {
     return reply.result;
   }
 
-  async run(id: string, params: object = {}, ms = 60000) {
+  /** command.run; se pede confirmação, devolve o ticket já confirmado (a pessoa disse sim). */
+  async confirmed(id: string, params: object = {}, ms = 60000) {
     const r = await this.call('command.run', { id, params }, ms);
+    const ticket = r?.needsConfirmation?.ticket;
+    return ticket ? { id, params, confirm: ticket } : null;
+  }
+
+  async run(id: string, params: object = {}, ms = 60000) {
+    const ticket = await this.confirmed(id, params, ms);
+    const r = ticket ? await this.call('command.run', ticket, ms) : await this.call('command.run', { id, params }, ms);
 
     if (r?.ok === false)
       throw new Error(`${id}: ${r.error ?? JSON.stringify(r)}`);
@@ -95,6 +107,7 @@ class App {
 
   /** TerminateProcess: nada de fechar direito. */
   async kill() {
+    opened.delete(this);
     this.ws?.close();
     this.proc.kill('SIGKILL');
     const until = Date.now() + 15000;
@@ -179,6 +192,8 @@ function measure(moment: string, killedAfter: string, p: { folder: string; proje
   assert.ok(onDisk !== null || fromAutosave !== null, `${moment}: nem o projeto nem um autosave abrem`);
 }
 
+after(async () => { for (const app of [...opened]) await app.kill(); });
+
 test('queda: o app morto em quatro momentos e o que ele oferece ao reabrir', { skip, timeout: 30 * 60000 }, async () => {
   // 1. Tocando, com mudança não salva, com o autosave do relógio (2 min) de verdade
   {
@@ -210,7 +225,8 @@ test('queda: o app morto em quatro momentos e o que ele oferece ao reabrir', { s
     await app.connect();
     const p = await prepare(app, `salvar-${where}`);
     await p.edit(104);
-    app.send('command.run', { id: 'project.save', params: {} });
+    const save = await app.confirmed('project.save', {});
+    if (save) app.send('command.run', save);   // o "sim" chega, e o salvar começa (e para no meio)
     await sleep(2000);
     const killedAt = Date.now();
     await app.kill();
@@ -224,7 +240,8 @@ test('queda: o app morto em quatro momentos e o que ele oferece ao reabrir', { s
     await app.connect();
     const p = await prepare(app, 'autosave');
     await p.edit(105);
-    app.send('command.run', { id: 'project.autosave', params: {} });
+    const autosave = await app.confirmed('project.autosave', {});
+    if (autosave) app.send('command.run', autosave);
     await sleep(2000);
     const killedAt = Date.now();
     await app.kill();

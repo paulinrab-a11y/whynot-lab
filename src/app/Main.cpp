@@ -424,6 +424,8 @@ public:
                 options.controlFile = juce::File (controlFileText);   // a prova de queda: o arquivo de controle numa pasta dela
 
             // a confirmação aparece nesta janela (seção 5.5); a ponte fecha a pergunta no prazo ou se a IA sair
+            // a prova de queda (CI, sem ninguém para clicar): a confirmação vai ao cliente, por ticket, como sem janela
+            if (juce::SystemStats::getEnvironmentVariable ("WHYNOT_TESTE_CONFIRMA_NO_CLIENTE", {}) != "1")
             options.askUser = [this] (const control::Confirmation& c, std::function<void (bool)> answer)
             {
                 if (mainWindow == nullptr)

@@ -49,9 +49,11 @@ function Write-FullCatalog {
         $file = [Security.SecurityElement]::Escape($dir.FullName)
         $name = [Security.SecurityElement]::Escape($dir.BaseName)
         [void] $sb.AppendLine("  <FILE path=`"$file`" stamp=`"0`">")
-        [void] $sb.AppendLine(("    <PLUGIN name=`"$name`" format=`"VST3`" category=`"{0}`" manufacturer=`"WHYNOT`" version=`"0.0.1`" file=`"$file`" " +
-                               "uniqueId=`"{1:x8}`" isInstrument=`"{2}`" fileTime=`"0`" infoUpdateTime=`"0`" numInputs=`"0`" numOutputs=`"0`" " +
-                               "isShell=`"0`" hasARAExtension=`"0`" uid=`"{1:x8}`"/>") -f ($(if ($synth) { 'Instrument' } else { 'Fx' })), (0x3c000000 + $n), [int] $synth)
+        $category = if ($synth) { 'Instrument' } else { 'Fx' }
+        $id = '{0:x8}' -f (0x3c000000 + $n)
+        [void] $sb.AppendLine("    <PLUGIN name=`"$name`" format=`"VST3`" category=`"$category`" manufacturer=`"WHYNOT`" version=`"0.0.1`" file=`"$file`" " +
+                              "uniqueId=`"$id`" isInstrument=`"$([int] $synth)`" fileTime=`"0`" infoUpdateTime=`"0`" numInputs=`"0`" numOutputs=`"0`" " +
+                              "isShell=`"0`" hasARAExtension=`"0`" uid=`"$id`"/>")
         [void] $sb.AppendLine('  </FILE>')
     }
     [void] $sb.AppendLine('</WHYNOT_PLUGINS>')
@@ -74,7 +76,12 @@ function Measure-Opening([string] $scenario, [string] $kind, [string[]] $exeArgs
         while (-not $line -and (Get-Date) -lt $until -and -not $p.HasExited) {
             Start-Sleep -Milliseconds 250
             $log = Get-ChildItem (Join-Path $data 'logs') -Filter "*-$($p.Id).log" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($log) { $line = (Read-Shared $log.FullName) -split "`n" | Where-Object { $_ -match 'Abertura: total' } | Select-Object -First 1 }
+            # só linha inteira: a última parte sem "\n" ainda pode estar sendo gravada
+            if ($log) {
+                $text = Read-Shared $log.FullName
+                $full = $text.Substring(0, $text.LastIndexOf("`n") + 1)
+                $line = $full -split "`n" | Where-Object { $_ -match '^\d\d:\d\d:\d\d\.\d\d\d .*Abertura: total \d+ ms: .+' } | Select-Object -First 1
+            }
         }
 
         Start-Sleep -Seconds 2   # a logo some; fechar pelo X, como a pessoa (sem marca de queda)
@@ -83,7 +90,8 @@ function Measure-Opening([string] $scenario, [string] $kind, [string[]] $exeArgs
 
         if (-not $line) { Write-Host "volta $round ($scenario, $kind): sem a linha Abertura em 120 s"; continue }
 
-        $m = [regex]::Match($line, '^(\d\d):(\d\d):(\d\d)\.(\d\d\d) .*Abertura: total (\d+) ms: (.*)$')
+        $m = [regex]::Match($line, '^(\d\d):(\d\d):(\d\d)\.(\d\d\d) .*Abertura: total (\d+) ms: (.*?)\r?$')
+        if (-not $m.Success) { Write-Host "volta $round ($scenario, $kind): linha fora do formato: $line"; continue }
         $painted = $born.Date.AddHours([int] $m.Groups[1].Value).AddMinutes([int] $m.Groups[2].Value).AddSeconds([int] $m.Groups[3].Value).AddMilliseconds([int] $m.Groups[4].Value)
         if ($painted -lt $born.AddHours(-1)) { $painted = $painted.AddDays(1) }
         $whole = ($painted - $born).TotalMilliseconds

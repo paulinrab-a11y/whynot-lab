@@ -3,6 +3,7 @@
 // num Ctrl+Z só, e que o soltar pelo rack já vai pelo fundo. Meta: 50 ms.
 
 #include "SelfTestKit.h"
+#include "../../commands/BackgroundRerun.h"
 #include "../../ui/ChannelRack.h"
 #include "../../ui/NoteNames.h"
 #include "../../ui/Theme.h"
@@ -123,6 +124,67 @@ void runSoundOffUiSelfTest (SelfTestContext& ctx)
     rep.check (arrived && lastChannel (model.get()) == expected, "o canal entra igual ao do jeito antigo ("_t + lastChannel (model.get()) + ")");
     app.run ("edit.undo");
     rep.check (model.get().channels.size() == before, "um Ctrl+Z tira o canal que entrou"_t);
+
+    // (25/12) onde vai a maior espera, por etapa, em 5 voltas: no Mac do CI ela passou de 50 ms (53.8). Primeiro a
+    // fila de mensagens parada, sem nada chegando: quanto um passo de 10 ms passa do tempo só pela máquina.
+    {
+        auto step = [] { const auto s = nowMs(); juce::MessageManager::getInstance()->runDispatchLoopUntil (10); return nowMs() - s - 10.0; };
+        auto mid = [] (std::vector<double> v) { std::sort (v.begin(), v.end()); return v.empty() ? 0.0 : v[v.size() / 2]; };
+        auto top = [] (const std::vector<double>& v) { return v.empty() ? 0.0 : *std::max_element (v.begin(), v.end()); };
+
+        std::vector<double> idle;
+        for (int i = 0; i < 100; ++i)
+            idle.push_back (step());
+
+        rep.lines.add ("  por etapa: fila parada, um passo de 10 ms passa "_t + ms (mid (idle)) + " (mediana de 100), pior " + ms (top (idle)));
+
+        std::vector<double> before_, at, after, run, told, done, sync;
+
+        for (int round = 0; round < 5; ++round)
+        {
+            const auto v = folder.getChildFile ("v" + juce::String (round)).getChildFile ("som grave.wav");
+            v.getParentDirectory().createDirectory();
+            a.copyFileTo (v);
+            app.run ("project.new");
+            app.run ("channel.addSampler", args ({ { "path", v.getFullPathName() }, { "background", true } }));
+            double waiting = 0.0, arriving = 0.0, settling = 0.0;
+            const auto until = nowMs() + 30000.0;
+
+            while (model.get().channels.size() <= before && nowMs() < until)
+            {
+                const auto o = step();
+                (model.get().channels.size() > before ? arriving : waiting) = juce::jmax (model.get().channels.size() > before ? arriving : waiting, o);
+            }
+
+            for (int i = 0; i < 30; ++i)   // 300 ms depois: o projetor e o que mais a chegada pôs na fila
+                settling = juce::jmax (settling, step());
+
+            const auto t = lastRerunTiming();
+            double syncTotal = 0.0;
+            juce::String worst;
+            double worstMs = 0.0;
+
+            for (const auto& [name, msTaken] : app.getProjector().lastSyncTimes)
+            {
+                syncTotal += msTaken;
+                if (msTaken > worstMs) { worstMs = msTaken; worst = name; }
+            }
+
+            before_.push_back (waiting); at.push_back (arriving); after.push_back (settling);
+            run.push_back (t.stepMs); told.push_back (t.noticeMs); done.push_back (t.doneMs); sync.push_back (syncTotal);
+            rep.lines.add ("  por etapa, volta "_t + juce::String (round + 1) + ": esperando " + ms (waiting) + ", no passo da chegada "
+                           + ms (arriving) + " (comando de novo " + ms (t.stepMs) + ", aviso " + ms (t.noticeMs) + ", selecionar "
+                           + ms (t.doneMs) + "), depois " + ms (settling) + "; projetor " + ms (syncTotal)
+                           + (worst.isNotEmpty() ? " (o maior: " + worst + " " + ms (worstMs) + ")" : juce::String()));
+            app.run ("edit.undo");
+        }
+
+        rep.lines.add ("  por etapa, mediana / pior das 5: esperando "_t + ms (mid (before_)) + " / " + ms (top (before_))
+                       + "; no passo da chegada " + ms (mid (at)) + " / " + ms (top (at)) + "; comando de novo " + ms (mid (run)) + " / "
+                       + ms (top (run)) + "; aviso " + ms (mid (told)) + " / " + ms (top (told)) + "; selecionar " + ms (mid (done)) + " / "
+                       + ms (top (done)) + "; depois " + ms (mid (after)) + " / " + ms (top (after)) + "; projetor " + ms (mid (sync)) + " / "
+                       + ms (top (sync)));
+    }
 
     // pelo rack: soltar o arquivo na área vazia vai pelo fundo (no código antigo, a análise rodava aqui, na tela)
     {

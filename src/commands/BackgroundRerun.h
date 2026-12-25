@@ -21,6 +21,11 @@ bool rerunCommandInBackground (CommandContext&, const juce::String& command, con
                                std::function<juce::String (const CommandResult&)> told,
                                std::function<bool()> stale = {});
 
+/** Medida (25/12): quanto a última volta do fundo segurou a tela, por etapa: o comando de novo com o passo de
+    desfazer, o aviso e a tela selecionar o que chegou. Só a thread da tela escreve e lê. */
+struct RerunTiming { double stepMs = 0.0, noticeMs = 0.0, doneMs = 0.0; };
+RerunTiming lastRerunTiming();
+
 /** A resposta de quem foi para o fundo: { pending: true }. */
 CommandResult backgroundPendingResult();
 } // namespace whynot

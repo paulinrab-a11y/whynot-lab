@@ -77,6 +77,8 @@ namespace
         return result;
     }
 
+    RerunTiming lastTiming;   // a última volta do fundo, por etapa (só a thread da tela)
+
     /** background: a decodificação (`warm`, que enche o cache acima) vai para a thread de fundo e o comando volta na hora
         com pending; no fim, o mesmo comando roda de novo na tela, já sem decodificar, num passo de desfazer só dele, e o
         aviso sai com `told`. false = não há thread aqui (testes do controle): rode na hora. */
@@ -109,11 +111,16 @@ namespace
                                      }
 
                                      CommandResult result;
+                                     auto t0 = juce::Time::getMillisecondCounterHiRes();
                                      registry->runAsStep (-1, title, [&] { result = registry->run (command, again); return result; });
+                                     auto t1 = juce::Time::getMillisecondCounterHiRes();
                                      app.notice (result.ok ? told (result) : result.error, ! result.ok);
+                                     auto t2 = juce::Time::getMillisecondCounterHiRes();
 
                                      if (result.ok)
                                          app.backgroundDone (command, result.value);   // a tela seleciona o que chegou
+
+                                     lastTiming = { t1 - t0, t2 - t1, juce::Time::getMillisecondCounterHiRes() - t2 };
                                  });
     }
 
@@ -306,6 +313,7 @@ namespace
 }
 
 SampleProfile cachedSampleProfile (const juce::File& f)   { return profileOf (f); }
+RerunTiming lastRerunTiming()   { return lastTiming; }
 CommandResult backgroundPendingResult()                    { return pendingResult(); }
 
 bool rerunCommandInBackground (CommandContext& c, const juce::String& command, const juce::var& args, const juce::String& title,

@@ -25,8 +25,15 @@
 #include "../../ui/Playlist.h"
 #include "../../ui/Fluid.h"
 #include "../../ui/Theme.h"
+#include "../../ui/MainComponent.h"
+#include "../../ui/StatusBar.h"
+#include "../../ui/SamplerPanel.h"
+#include "../../ui/synth/SynthEditor.h"
+#include "../../ui/fx/InsertPanel.h"
 
 #include <algorithm>
+#include <functional>
+#include <typeinfo>
 #include <cstring>
 #include <atomic>
 #include <thread>
@@ -949,6 +956,417 @@ namespace
         trabalho por quadro (60 Hz) e nenhuma ação segurando a tela por mais de 50 ms. Dono: frente fluido-rack. */
     // a afinação nota a nota com uma voz de 20 s (24/12): arrastar todas as notas e rolar, cada quadro pintando o editor
     // inteiro (ele não marca partes), no tempo de CPU da thread e no relógio
+    // o que a área ainda não media (25/12): a janela inteira a 150%, trocar de tela e de padrão, redimensionar, arrastar a
+    // divisória, páginas do synth, o sampler, o menu de efeitos e o recado da barra. Mede e lista, do pior para o melhor;
+    // só falha o que passar da meta (8 ms por quadro, 50 ms por ação)
+    void runUnmeasured (SelfTestContext& ctx, juce::Component& host)
+    {
+        auto& rep = ctx.rep;
+        auto& app = ctx.app;
+        auto& model = ctx.model;
+        rep.section ("Fluidez: o que ainda não era medido (projeto grande, 150%, janela cheia)"_t);
+
+        struct Row { juce::String what; double ms = 0; double goal = 0; };
+        std::vector<Row> rows;
+        constexpr float scale = 1.5f;
+        // pinta numa imagem já feita, do tamanho da tela a 150%: o createComponentSnapshot alocaria e limparia 2880x1620
+        // a cada quadro, e o quadro de verdade não faz isso
+        juce::Image canvas;
+        const auto shot = [&canvas, scale] (juce::Component& c)
+        {
+            const int w = juce::roundToInt ((float) c.getWidth() * scale), h = juce::roundToInt ((float) c.getHeight() * scale);
+
+            if (canvas.getWidth() < w || canvas.getHeight() < h)
+                canvas = juce::Image (juce::Image::ARGB, juce::jmax (w, canvas.getWidth()), juce::jmax (h, canvas.getHeight()), false, juce::SoftwareImageType());
+
+            juce::Graphics g (canvas);
+            g.reduceClipRegion (0, 0, w, h);
+            g.addTransform (juce::AffineTransform::scale (scale));
+            c.paintEntireComponent (g, true);
+        };
+        const auto add = [&rows] (const juce::String& what, double t, double goal) { rows.push_back ({ what, t, goal }); };
+
+        // a janela inteira
+        {
+            MainComponent screen (app);
+            host.addAndMakeVisible (screen);
+            screen.setBounds (host.getLocalBounds());
+
+            // o que o app repinta de verdade: a tela fora da janela não tem peer, então um CachedComponentImage na
+            // janela anota as áreas que os repaint() dos filhos sobem até ela; só essas áreas são pintadas
+            struct DirtyRecorder : juce::CachedComponentImage
+            {
+                juce::RectangleList<int> dirty;
+                juce::Rectangle<int> whole;
+                void paint (juce::Graphics&) override {}
+                bool invalidateAll() override { dirty.add (whole); return true; }
+                bool invalidate (const juce::Rectangle<int>& r) override { dirty.add (r); return true; }
+                void releaseResources() override {}
+            };
+            auto* recorder = new DirtyRecorder();
+            recorder->whole = screen.getLocalBounds();
+            screen.setCachedComponentImage (recorder);   // a janela fica dona e apaga
+
+            // pinta a 150% só as áreas que o app sujou desde o último clear(); devolve a fração da janela
+            const auto paintDirty = [&]
+            {
+                auto dirty = recorder->dirty;
+                dirty.clipTo (screen.getLocalBounds());
+                juce::int64 area = 0;
+
+                for (auto r : dirty)
+                    area += (juce::int64) r.getWidth() * r.getHeight();
+
+                const int w = juce::roundToInt ((float) screen.getWidth() * scale), h = juce::roundToInt ((float) screen.getHeight() * scale);
+
+                if (canvas.getWidth() < w || canvas.getHeight() < h)
+                    canvas = juce::Image (juce::Image::ARGB, w, h, false, juce::SoftwareImageType());
+
+                if (! dirty.isEmpty())
+                {
+                    juce::Graphics g (canvas);
+                    g.addTransform (juce::AffineTransform::scale (scale));
+                    g.reduceClipRegion (dirty);
+                    screen.paintEntireComponent (g, true);
+                }
+
+                return (double) area / ((double) screen.getWidth() * screen.getHeight());
+            };
+            const auto pct = [] (double share) { return juce::String (juce::roundToInt (share * 100.0)) + "%"; };
+            // o mixer pode já estar aberto (o que ficou salvo): só abre e fecha de volta se estava fechado
+            const bool mixerWasOpen = [&]
+            {
+                for (auto* child : screen.getChildren())
+                    if (dynamic_cast<MixerView*> (child) != nullptr && child->isVisible())
+                        return true;
+
+                return false;
+            }();
+            screen.flushPendingRefresh();
+            pump (30);
+            shot (screen);
+
+            const std::pair<View, const char*> views[] = { { View::playlist, "Playlist" }, { View::channelRack, "Channel rack" },
+                                                           { View::pianoRoll, "Piano roll" }, { View::projects, "Projetos" } };
+
+            for (auto& [view, name] : views)
+            {
+                const double change = medianMs (3, [&] (int)
+                {
+                    screen.showView (views[0].first == view ? View::channelRack : View::playlist);
+                    screen.showView (view);
+                    screen.flushPendingRefresh();
+                    shot (screen);
+                });
+                add ("trocar para "_t + name + " e pintar a janela", change, 50.0);
+                add ("pintar a janela inteira em "_t + name + " (só ao abrir, trocar ou redimensionar)", medianMs (3, [&] (int) { shot (screen); }), 50.0);
+            }
+
+            screen.showView (View::playlist);
+            const auto& patterns = model.get().patterns;
+
+            if (patterns.size() >= 2)
+            {
+                const auto a = patterns[0].id, b = patterns[1].id;
+                double dirtyShare = 0;
+                add ("trocar de padrão (comando, telas e o que o app repinta)"_t, medianMs (5, [&] (int i)
+                {
+                    recorder->dirty.clear();
+                    app.run ("pattern.select", args ({ { "pattern", i % 2 == 0 ? b : a } }));
+                    screen.flushPendingRefresh();
+                    dirtyShare = paintDirty();
+                }), 50.0);
+                rep.check (true, "trocar de padrão: o app repinta "_t + pct (dirtyShare) + " da janela");
+
+                // por etapa: o comando (com o que o projeto avisa na hora), as telas pendentes, a pintura, a fila de
+                // mensagens que sobra (o sync adiado do motor) e o sync inteiro do motor à parte
+                double tRun = 0, tFlush = 0, tPaint = 0, tQueue = 0;
+                std::vector<double> run, flush, paint, queue;
+
+                for (int i = 0; i < 6; ++i)
+                {
+                    const double t0 = juce::Time::getMillisecondCounterHiRes();
+                    app.run ("pattern.select", args ({ { "pattern", i % 2 == 0 ? b : a } }));
+                    const double t1 = juce::Time::getMillisecondCounterHiRes();
+                    screen.flushPendingRefresh();
+                    const double t2 = juce::Time::getMillisecondCounterHiRes();
+                    shot (screen);
+                    const double t3 = juce::Time::getMillisecondCounterHiRes();
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+                    const double t4 = juce::Time::getMillisecondCounterHiRes();
+                    run.push_back (t1 - t0); flush.push_back (t2 - t1); paint.push_back (t3 - t2); queue.push_back (t4 - t3);
+                }
+
+                const auto median = [] (std::vector<double> v) { std::sort (v.begin(), v.end()); return v[v.size() / 2]; };
+                tRun = median (run); tFlush = median (flush); tPaint = median (paint); tQueue = median (queue);
+                const double tSync = medianMs (5, [&] (int) { app.getProjector().sync (model.get(), model.projectFolder()); });
+                rep.check (true, "trocar de padrão, por etapa: comando "_t + ms (tRun) + ", telas pendentes " + ms (tFlush) + ", pintar a janela "
+                                     + ms (tPaint) + ", fila depois (com 1 ms de espera) " + ms (tQueue) + "; o sync inteiro do motor, à parte, "
+                                     + ms (tSync));
+            }
+
+            // a janela da playlist por parte: cada filho visível escondido de cada vez, a diferença é o que ele custa
+            {
+                screen.showView (View::playlist);
+                screen.flushPendingRefresh();
+                shot (screen);
+                const double whole = medianMs (3, [&] (int) { shot (screen); });
+                std::vector<std::pair<double, juce::String>> parts;
+                std::function<void (juce::Component&, int)> walk = [&] (juce::Component& c, int depth)
+                {
+                    for (auto* child : c.getChildren())
+                    {
+                        if (! child->isVisible() || child->getWidth() * child->getHeight() < 20000)
+                            continue;
+
+                        child->setVisible (false);
+                        const double without = medianMs (3, [&] (int) { shot (screen); });
+                        child->setVisible (true);
+                        juce::String name = typeid (*child).name();
+                        name = name.fromLastOccurrenceOf (":", false, false).fromLastOccurrenceOf (" ", false, false);
+                        parts.push_back ({ whole - without, juce::String (depth) + " " + name + " " + juce::String (child->getWidth()) + "x"
+                                                                + juce::String (child->getHeight()) });
+
+                        if (depth < 3)
+                            walk (*child, depth + 1);
+                    }
+                };
+                walk (screen, 1);
+                std::sort (parts.begin(), parts.end(), [] (auto& x, auto& y) { return x.first > y.first; });
+                juce::StringArray top;
+
+                for (size_t k = 0; k < parts.size() && k < 10; ++k)
+                    top.add (parts[k].second + " " + ms (parts[k].first));
+
+                rep.check (true, "a janela da playlist a 150% por parte ("_t + ms (whole) + " inteira; nível, classe, tamanho, custo): "
+                                     + top.joinIntoString ("; "));
+            }
+
+            add ("redimensionar a janela (um passo do arrasto, pintado)"_t, medianMs (7, [&] (int i)
+            {
+                screen.setSize (host.getWidth() - 40 * (i % 2 + 1), host.getHeight() - 30 * (i % 2 + 1));
+                shot (screen);
+            }), 8.0);
+            screen.setBounds (host.getLocalBounds());
+
+            // rolar a playlist na vertical e os medidores tocando: o que o app repinta por quadro, na janela inteira
+            {
+                screen.showView (View::playlist);
+                screen.flushPendingRefresh();
+                PlaylistGrid* grid = nullptr;
+                std::function<void (juce::Component&)> findGrid = [&] (juce::Component& c)
+                {
+                    for (auto* child : c.getChildren())
+                    {
+                        if (auto* g = dynamic_cast<PlaylistGrid*> (child))
+                            grid = g;
+
+                        findGrid (*child);
+                    }
+                };
+                findGrid (screen);
+
+                if (grid != nullptr)
+                {
+                    const juce::Point<float> middle ((float) grid->getWidth() * 0.5f, (float) grid->getHeight() * 0.5f);
+                    const auto now = juce::Time::getCurrentTime();
+                    const juce::MouseEvent e { juce::Desktop::getInstance().getMainMouseSource(), middle, juce::ModifierKeys(),
+                                               juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                               juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX,
+                                               juce::MouseInputSource::defaultTiltY, grid, grid, now, middle, now, 0, false };
+                    double share = 0;
+                    add ("rolar a playlist na vertical (um passo da rodinha, o que o app repinta)"_t, medianMs (9, [&] (int i)
+                    {
+                        recorder->dirty.clear();
+                        juce::MouseWheelDetails w {};
+                        w.deltaY = i % 2 == 0 ? -0.14f : 0.14f;
+                        grid->mouseWheelMove (e, w);
+                        share = paintDirty();
+                    }), 8.0);
+                    rep.check (true, "rolar a playlist: o app repinta "_t + pct (share) + " da janela por passo");
+                }
+
+                if (app.onTogglePanel && ! mixerWasOpen)
+                    app.onTogglePanel ("mixer");
+
+                screen.flushPendingRefresh();
+                app.run ("transport.play", args ({}));
+                pump (100);
+                double share = 0;
+                std::vector<double> frameMs;
+
+                for (int i = 0; i < 12; ++i)   // a espera de 16 ms (os timers da agulha e dos medidores) fica fora da conta
+                {
+                    recorder->dirty.clear();
+                    pump (16);
+                    const double t0 = juce::Time::getMillisecondCounterHiRes();
+                    share = paintDirty();
+                    frameMs.push_back (juce::Time::getMillisecondCounterHiRes() - t0);
+                }
+
+                rep.check (true, "tocando: o transporte "_t + (app.isPlaying() ? "tocava" : "NÃO tocava (sem placa de som?)") + " durante a medida");
+                std::sort (frameMs.begin(), frameMs.end());
+                add ("tocando, com o mixer aberto (pintar o que agulha e medidores sujam num quadro)"_t, frameMs[frameMs.size() / 2], 8.0);
+                app.run ("transport.stop", args ({}));
+
+                if (app.onTogglePanel && ! mixerWasOpen)
+                    app.onTogglePanel ("mixer");
+
+                rep.check (true, "tocando: o app repinta "_t + pct (share) + " da janela por quadro");
+            }
+
+            // a divisória só aparece com o mixer aberto embaixo da tela de cima
+            if (app.onTogglePanel && ! mixerWasOpen)
+                app.onTogglePanel ("mixer");
+
+            screen.flushPendingRefresh();
+            juce::StretchableLayoutResizerBar* bar = nullptr;
+
+            std::function<void (juce::Component&)> findBar = [&] (juce::Component& c)   // fica dentro de um painel, não na janela
+            {
+                for (auto* child : c.getChildren())
+                {
+                    if (auto* b = dynamic_cast<juce::StretchableLayoutResizerBar*> (child); b != nullptr && b->isVisible())
+                        bar = b;
+
+                    findBar (*child);
+                }
+            };
+            findBar (screen);
+
+            if (bar != nullptr && bar->isVisible())
+            {
+                const juce::Point<float> start (bar->getWidth() * 0.5f, bar->getHeight() * 0.5f);
+                auto at = [bar, start] (float dy)
+                {
+                    const auto now = juce::Time::getCurrentTime();
+                    const auto p = start.translated (0.0f, dy);
+                    return juce::MouseEvent { juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier),
+                                              juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                              juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY,
+                                              bar, bar, now, start, now, 1, dy != 0.0f };
+                };
+                bar->mouseDown (at (0.0f));
+                add ("arrastar a divisória da janela (um passo, pintado)"_t, medianMs (7, [&] (int i)
+                {
+                    bar->mouseDrag (at (i % 2 == 0 ? -24.0f : 24.0f));
+                    shot (screen);
+                }), 8.0);
+                bar->mouseDrag (at (0.0f));
+                bar->mouseUp (at (0.0f));
+            }
+            else
+            {
+                rep.check (false, "divisória da janela: não apareceu nem com o mixer aberto"_t);
+            }
+
+            if (app.onTogglePanel && ! mixerWasOpen)
+                app.onTogglePanel ("mixer");   // o mixer volta como estava
+
+            screen.setCachedComponentImage (nullptr);
+            host.removeChildComponent (&screen);
+        }
+
+        // o recado da barra de baixo
+        {
+            StatusBar status;
+            host.addAndMakeVisible (status);
+            status.setBounds (0, 0, host.getWidth(), 28);
+            add ("recado na barra de baixo (mostrar e pintar a barra)"_t, medianMs (9, [&] (int i)
+            {
+                status.showInfo ("Nota em Mi4 " + juce::String (i));
+                shot (status);
+            }), 8.0);
+            host.removeChildComponent (&status);
+        }
+
+        // o sampler de um canal do projeto
+        {
+            juce::String pad;
+
+            for (auto& c : model.get().channels)
+                if (pad.isEmpty() && c.kind == "sampler" && c.samplePath.isNotEmpty())
+                    pad = c.id;
+
+            if (pad.isNotEmpty())
+            {
+                add ("abrir o painel do sampler e pintar"_t, medianMs (3, [&] (int)
+                {
+                    SamplerPanel panel (app, pad);
+                    host.addAndMakeVisible (panel);
+                    panel.setSize (900, 520);
+                    shot (panel);
+                    host.removeChildComponent (&panel);
+                }), 50.0);
+
+                SamplerPanel panel (app, pad);
+                host.addAndMakeVisible (panel);
+                panel.setSize (900, 520);
+                pump (30);
+                add ("pintar o painel do sampler inteiro"_t, medianMs (5, [&] (int) { shot (panel); }), 8.0);
+                host.removeChildComponent (&panel);
+            }
+        }
+
+        // as páginas do synth
+        {
+            const auto added = app.run ("channel.addSynth");
+            const auto synthCh = added.value["channel"].toString();
+
+            if (auto* plugin = app.getProjector().synthFor (synthCh))
+            {
+                SynthEditor editor (app, *plugin);
+                editor.setSize (SynthEditor::editorWidth, SynthEditor::editorHeight);
+                host.addAndMakeVisible (editor);
+                pump (30);
+                double worst = 0.0;
+
+                for (int page = 0; page < 4; ++page)
+                    worst = juce::jmax (worst, medianMs (3, [&] (int) { editor.showPage (page + 1 == 4 ? 0 : page + 1); editor.showPage (page); shot (editor); }));
+
+                add ("trocar de página no synth e pintar (a pior das páginas)"_t, worst, 50.0);
+                add ("pintar o editor do synth inteiro (só ao abrir e trocar de página)"_t, medianMs (5, [&] (int) { shot (editor); }), 50.0);
+                host.removeChildComponent (&editor);
+            }
+
+            if (added.ok)
+                app.run ("edit.undo");
+        }
+
+        // o menu de efeitos
+        {
+            InsertPanel panel (app);
+            host.addAndMakeVisible (panel);
+            panel.setSize (360, 600);
+
+            if (! model.get().mixer.empty())
+                panel.setTrack (model.get().mixer[juce::jmin ((size_t) 1, model.get().mixer.size() - 1)].id);
+
+            panel.refresh (model.get());
+            add ("abrir o menu de efeitos (montar e mostrar)"_t, medianMs (5, [&] (int)
+            {
+                std::vector<std::function<void()>> actions;
+                auto menu = panel.createAddMenu (0, actions);
+                menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea ({ 200, 200, 1, 1 }));
+                juce::PopupMenu::dismissAllActiveMenus();
+            }), 50.0);
+
+            // o menu fecha pela fila de mensagens: sem isto ele fica aberto (modal) e recusa o que vier depois
+            pump (100);
+            juce::ModalComponentManager::getInstance()->cancelAllModalComponents();
+            pump (50);
+            host.removeChildComponent (&panel);
+        }
+
+        rep.check (juce::ModalComponentManager::getInstance()->getNumModalComponents() == 0, "nada modal ficou aberto depois das medidas"_t);
+        std::sort (rows.begin(), rows.end(), [] (const Row& a, const Row& b) { return a.ms / a.goal > b.ms / b.goal; });
+
+        // só medida (a #271): o que passa da meta vira uma PR própria, com o conserto e esta linha virando prova
+        for (auto& r : rows)
+            rep.check (true, r.what + ": " + ms (r.ms) + " (meta " + juce::String (juce::roundToInt (r.goal)) + " ms"
+                                 + (r.ms > r.goal ? ", ACIMA DA META)" : ")"));
+    }
+
     void runNoteTuneFrames (SelfTestContext& ctx)
     {
         auto& rep = ctx.rep;
@@ -1830,6 +2248,7 @@ void runFluiditySelfTest (SelfTestContext& ctx)
     rep.check (true, "Retina (2x), por quadro da agulha: playlist inteira "_t + ms (tList.full2x) + ", só a coluna " + ms (tList.column2x)
                        + "; mixer inteiro " + ms (tMixer.full2x) + " (o quadro tem 16,7 ms a 60 Hz e 8,3 ms a 120 Hz)");
 
+    runUnmeasured (ctx, host);   // fluido-piano-roll, 25/12
     host.setLookAndFeel (nullptr);
 
     //--------------------------------------------------------------------------

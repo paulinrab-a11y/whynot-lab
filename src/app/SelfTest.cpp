@@ -557,18 +557,20 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder, int
     }
     else
     {
-        // Core e Composition deixam o beat e o projeto de demonstração no ctx para as outras áreas: a parte sem elas
-        // roda as duas antes, num relatório à parte (as checagens delas contam só na parte que as tem).
+        // Core e Composition deixam o beat e o projeto de demonstração no ctx, e Plugins deixa os plugins de teste
+        // no catálogo (o Isolated e o abrir fora da tela usam): a parte sem elas roda as três antes, num relatório à
+        // parte (as checagens delas contam só na parte que as tem). Uns 31 s no CI.
         if (! chosen.contains (0))
         {
             Report prepRep;
             SelfTestContext prep { prepRep, app, app.getModel(), workFolder, dataFolder, {}, {} };
             runCoreSelfTest (prep);
             runCompositionSelfTest (prep);
+            runPluginsSelfTest (prep);
             ctx.beatWav = prep.beatWav;
             ctx.demoProject = prep.demoProject;
             if (prepRep.failures > 0)
-                rep.check (false, "preparo da parte (Core e Composition): "_t + juce::String (prepRep.failures) + " falha(s)");
+                rep.check (false, "preparo da parte (Core, Composition e Plugins): "_t + juce::String (prepRep.failures) + " falha(s)");
         }
 
         for (int i : chosen)

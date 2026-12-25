@@ -268,6 +268,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     runThreadStopSelfTest (ctx);
     runAudioOffUiSelfTest (ctx);
     runKitOffUiSelfTest (ctx);
+    runSoundOffUiSelfTest (ctx);
     runFluidMixerSelfTest (ctx);
     runInsertABSelfTest (ctx);
     runTrackOrderSelfTest (ctx);

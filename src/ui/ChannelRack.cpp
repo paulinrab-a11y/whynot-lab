@@ -1611,7 +1611,7 @@ void ChannelRack::chooseSamples (int row)
         for (auto& f : fc.getResults())
         {
             const auto result = channel.isEmpty()
-                ? app.run ("channel.addSampler", args ({ { "path", f.getFullPathName() } }))
+                ? app.run ("channel.addSampler", args ({ { "path", f.getFullPathName() }, { "background", true } }))   // fluidez (25/12)
                 : app.run ("channel.setSample", args ({ { "channel", channel }, { "path", f.getFullPathName() } }));
 
             if (! result.ok && onStatus)
@@ -1933,7 +1933,7 @@ void ChannelRack::filesDropped (const juce::StringArray& files, int x, int y)
         return;
     }
 
-    int added = 0;
+    int added = 0, reading = 0;
     juce::String lastRoot;   // nota achada no último sample com tom (808, melodia)
     juce::String last808;    // o último 808, que nasce mono, com glide e respeitando a nota
 
@@ -1979,7 +1979,14 @@ void ChannelRack::filesDropped (const juce::StringArray& files, int x, int y)
         if (! juce::File (f).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3"))
             continue;
 
-        const auto result = app.run ("channel.addSampler", args ({ { "path", f } }));
+        // (fluidez, 25/12) a leitura do som (nota e papel) vai para a thread de fundo; o canal entra quando ela acaba
+        const auto result = app.run ("channel.addSampler", args ({ { "path", f }, { "background", true } }));
+
+        if (result.ok && (bool) result.value["pending"])
+        {
+            ++reading;
+            continue;
+        }
 
         if (result.ok)
         {
@@ -2005,6 +2012,8 @@ void ChannelRack::filesDropped (const juce::StringArray& files, int x, int y)
                       + (last808.isNotEmpty() ? ". "_t + last808 + " entrou como 808: mono, com glide e respeitando a nota"_t : juce::String())
                       + ". Duplo clique no nome abre os ajustes."_t,
                   false);
+    else if (reading > 0 && onStatus)   // o aviso de cada som sai na barra quando ele chega
+        onStatus (reading == 1 ? juce::String ("Lendo o som...") : "Lendo "_t + juce::String (reading) + " sons...", false);
 
     repaint();
 }

@@ -10,6 +10,7 @@
 #include <map>
 #include "ProcessCounters.h"
 #include "../../model/WnlFormat.h"
+#include "../../engine/WhynotSampler.h"
 #include "../../ui/MainComponent.h"
 
 namespace whynot::selftest
@@ -283,7 +284,7 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
         // (25/12, 3ª rodada) a 2ª mostrou que o que sobe é a sincronia de canais e a de mixer, meio a meio: as duas criam
         // e apagam trilhas do Tracktion. Aqui, só isso, sem o app: criar e apagar trilhas num Edit novo, num segundo
         // Edit novo (o motor guarda algo entre Edits?) e no Edit do app. Inclinação em ms por 100 ciclos.
-        auto tracksCycle = [&] (te::Edit& edit, const juce::String& name, int count)
+        auto tracksCycle = [&] (te::Edit& edit, const juce::String& name, int count, bool withSampler)
         {
             std::vector<double> ins, del;
 
@@ -292,6 +293,24 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
                 auto t0 = juce::Time::getMillisecondCounterHiRes();
                 auto tracks = te::getAudioTracks (edit);
                 auto track = edit.insertNewAudioTrack (te::TrackInsertPoint (nullptr, tracks.isEmpty() ? nullptr : tracks.getLast()), nullptr);
+
+                // (4ª rodada) só criar e apagar não sobe: agora o que o syncMixer e o syncChannels fazem a mais,
+                // nome, fader e pan, e (variante "com sampler") o instrumento do canal
+                if (track != nullptr)
+                {
+                    track->setName ("Trilha " + juce::String (i % 9));
+
+                    if (auto* vol = track->getVolumePlugin())
+                    {
+                        vol->setVolumeDb (-6.0f + (float) (i % 5));
+                        vol->setPan (0.1f * (float) (i % 3));
+                    }
+
+                    if (withSampler)
+                        if (auto plugin = edit.getPluginCache().createNewPlugin (WhynotSamplerPlugin::xmlTypeName, {}))
+                            track->pluginList.insertPlugin (plugin, 0, nullptr);
+                }
+
                 ins.push_back (msSince (t0));
 
                 t0 = juce::Time::getMillisecondCounterHiRes();
@@ -314,13 +333,12 @@ void runMaratonaSelfTest (SelfTestContext& ctx, double minutes)
 
         {
             auto fresh = te::Edit::createSingleTrackEdit (app.getEngine());
-            tracksCycle (*fresh, "num Edit novo"_t, 1500);
+            tracksCycle (*fresh, "com nome, fader e pan, num Edit novo"_t, 1000, false);
+            tracksCycle (*fresh, "com sampler, no mesmo Edit novo"_t, 1000, true);
         }
-        {
-            auto second = te::Edit::createSingleTrackEdit (app.getEngine());
-            tracksCycle (*second, "num segundo Edit novo"_t, 300);
-        }
-        tracksCycle (app.getEdit(), "no Edit do app"_t, 600);
+        tracksCycle (app.getEdit(), "com nome, fader e pan, no Edit do app"_t, 600, false);
+        tracksCycle (app.getEdit(), "com sampler, no Edit do app"_t, 600, true);
+        app.run ("project.new");
 
         stages ("projeto da sessão"_t, project, 300);
         juce::ignoreUnused (onlyEmpty, onlyVst, onlyAudio, block);   // os blocos por atividade da 1ª rodada ficam para a próxima caçada

@@ -299,6 +299,7 @@ void runAutomationCaptureSelfTest (SelfTestContext&);   // capturar automação 
 void runThreadStopSelfTest (SelfTestContext&);           // parar threads sem matar: o loader lock (leva 50b)
 void runInsertABSelfTest (SelfTestContext&);            // A/B de ajustes do efeito (leva 51, pesquisa FL/Ableton)
 void runBeatInteiroSelfTest (SelfTestContext&);         // beat inteiro: montar, desfazer, salvar, reabrir, exportar (noite da 1.0, 24/12)
+void runSettingsProjectsDiskSelfTest (SelfTestContext&);   // F10 e Projetos sem disco na thread da tela (fluidez N11 e N12)
 void runInvalidFilesSelfTest (SelfTestContext&);  // fecha o relatório (núcleo)
 
 } // namespace whynot::selftest

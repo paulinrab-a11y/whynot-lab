@@ -121,6 +121,27 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
        #else
         const auto locked = folder;
        #endif
+        // antes de julgar: a mesma troca atômica do salvar, num arquivo de sonda preso do mesmo jeito, tem de falhar
+        {
+            const auto probe = folder.getChildFile ("sonda-presa.wnl");
+            probe.replaceWithText ("antes");
+           #if JUCE_WINDOWS
+            const auto probeLock = probe;
+           #else
+            const auto probeLock = folder;
+           #endif
+            probeLock.setReadOnly (true, false);
+            bool wrote = false;
+            {
+                juce::TemporaryFile temp (probe);
+                wrote = temp.getFile().replaceWithText ("depois") && temp.overwriteTargetFileWithTemporary();
+            }
+            probeLock.setReadOnly (false, false);
+            rep.check (! wrote && probe.loadFileAsString() == "antes",
+                       "a falha simulada barra mesmo a troca atômica (sem isso o resto desta seção não prova nada)"_t);
+            probe.deleteFile();
+        }
+
         locked.setReadOnly (true, false);
         rep.check (app.saveProjectInBackground().wasOk(), "Ctrl+S com o arquivo preso volta na hora"_t);
         app.waitForSaves();

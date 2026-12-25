@@ -1468,6 +1468,40 @@ namespace
                 rep.check (wide.getWidth() > 16.0f && wide.getHeight() > 12.0f && odd == 0, "as notas grandes a 125% sem emenda no canto: "_t + juce::String (odd)
                                                                                     + " pixels fora da cor da nota (nota de " + juce::String (wide.getWidth(), 0) + " px)");
             }
+
+            // o contorno fantasma (a nota movida, alfa 0,6): o canto com a mesma força das linhas retas. O drawImageAt
+            // multiplica pela opacidade da cor atual, e o canto já vem com o alfa dele: saía a 0,36
+            {
+                int pick = -1;
+
+                for (int i = 0; i < count; ++i)
+                    if (const auto c = editor.noteBounds (i); c.getWidth() > 16.0f && c.getHeight() > 12.0f && editor.getLocalBounds().toFloat().contains (c)
+                                                              && (pick < 0 || c.getWidth() > editor.noteBounds (pick).getWidth()))
+                        pick = i;
+
+                if (pick >= 0)
+                {
+                    const auto was = editor.noteBounds (pick);
+                    editor.selectNotes ({ pick });
+                    const bool moved = editor.moveSelected (4.0f, false);
+                    paint();
+                    const int gx = juce::roundToInt (was.getX()), gy = juce::roundToInt (was.getY());
+                    const auto line = canvas.getPixelAt (gx + 8, gy), corner = canvas.getPixelAt (gx + 4, gy), back = canvas.getPixelAt (gx - 3, gy + 1);
+
+                    if (moved)
+                        app.run ("edit.undo");
+
+                    editor.selectNotes ({});
+                    paint();
+                    rep.check (moved && ! near (line, back) && near (line, corner),
+                               "o contorno da nota movida tem o canto com a força da linha: linha "_t + line.toDisplayString (false)
+                                   + ", canto " + corner.toDisplayString (false) + ", fundo " + back.toDisplayString (false));
+                }
+                else
+                {
+                    rep.check (false, "o contorno da nota movida: nenhuma nota grande à vista"_t);
+                }
+            }
         }
         auto mouseAt = [&editor] (juce::Point<float> p, int mods = 0)
         {

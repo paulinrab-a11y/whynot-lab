@@ -830,7 +830,10 @@ void NoteTuneEditor::paint (juce::Graphics& g)
                       { r.getX(), r.getY() + k, 1, r.getHeight() - 2 * k }, { r.getRight() - 1, r.getY() + k, 1, r.getHeight() - 2 * k } });
 
         if (k != 1)
+        {
+            g.setOpacity (1.0f);   // o drawImageAt multiplica pela opacidade da cor atual: o canto já vem com o alfa dele
             putCorners (r, cornersFor (fill, edge));
+        }
     };
 
     // as bordas arredondadas, e a largura da diferença: notas coladas emendam sem fresta nem sobra em qualquer zoom

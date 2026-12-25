@@ -217,6 +217,8 @@ set(WHYNOT_SOURCES
     src/app/selftest/AutomationClips.cpp
     src/app/selftest/AutomationShapes.cpp
     src/app/selftest/GuidedTour.cpp
+    src/app/selftest/Maratona.cpp
+    src/app/selftest/ProcessCounters.cpp
     src/app/selftest/MeterScope.cpp
     src/app/selftest/MasterLogger.cpp
     src/app/selftest/TransientSplit.cpp

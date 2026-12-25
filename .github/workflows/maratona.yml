@@ -1,0 +1,104 @@
+# Maratona da WHYNOT LAB (24/12, noite da 1.0): o app numa sessão longa de produtor, à procura de vazamento (memória,
+# handles, GDI/USER, threads) e de lentidão que cresce com as horas. Fica fora do CI de cada PR: roda à mão
+# (workflow_dispatch) e no push da branch maratona. O relatório e a tabela por volta saem no artefato maratona.
+name: Maratona
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutos:
+        description: Quanto tempo a sessão roda (minutos)
+        default: '25'
+  push:
+    branches: [maratona]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maratona-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  maratona:
+    name: Maratona (sessão longa)
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Como o README manda: o JUCE entra como submódulo do Tracktion, com o endereço trocado de SSH para HTTPS.
+      - name: Submódulos (Tracktion e JUCE)
+        id: sub
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git submodule update --init external/tracktion_engine
+          git -C external/tracktion_engine config submodule.modules/juce.url https://github.com/juce-framework/JUCE.git
+          git -C external/tracktion_engine submodule update --init --depth 1
+          "tracktion=$(git rev-parse HEAD:external/tracktion_engine)" >> $env:GITHUB_OUTPUT
+
+      - name: Ambiente do MSVC
+        id: msvc
+        run: ./tools/ci/ambiente-msvc.ps1
+
+      # LAME e ASIO SDK: os arquivos baixados ficam em cache; o sha256 é conferido a cada execução (docs/licencas.md).
+      - name: Cache dos arquivos do LAME e do ASIO SDK
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wnl-terceiros
+          key: terceiros-${{ hashFiles('tools/ci/terceiros.ps1') }}
+
+      - name: LAME e ASIO SDK (baixar, conferir o sha256, extrair)
+        run: ./tools/ci/terceiros.ps1 -Baixar -Exigir
+
+      # A pasta build/ do último build do main com o mesmo compilador e o mesmo Tracktion. O build do zero leva
+      # vários minutos; com o cache, só recompila o que mudou (ver tools/ci/datas-do-cache.ps1).
+      - name: Cache da pasta build (restaurar)
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: build
+          key: build-v1-${{ steps.msvc.outputs.chave }}-${{ steps.sub.outputs.tracktion }}-${{ hashFiles('CMakeLists.txt', 'tests/CMakeLists.txt', 'tests/plugins/CMakeLists.txt') }}-${{ github.sha }}
+          restore-keys: |
+            build-v1-${{ steps.msvc.outputs.chave }}-${{ steps.sub.outputs.tracktion }}-${{ hashFiles('CMakeLists.txt', 'tests/CMakeLists.txt', 'tests/plugins/CMakeLists.txt') }}-
+            build-v1-${{ steps.msvc.outputs.chave }}-${{ steps.sub.outputs.tracktion }}-
+
+      - name: Datas dos fontes iguais aos do cache
+        run: ./tools/ci/datas-do-cache.ps1 -Acao Restaurar
+
+      # Se a pasta do cache não configurar (imagem do runner mudou por baixo), joga fora e configura do zero.
+      - name: Configurar (Release, aviso vira erro nos fontes da WHYNOT)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_WERROR=ON
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host 'A pasta build do cache não serviu: configurando do zero.'
+            Remove-Item -Recurse -Force build
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWHYNOT_WERROR=ON
+          }
+          exit $LASTEXITCODE
+
+      # Sem --target: o app, os quatro plugins de teste e todos os alvos de teste (o que o ctest precisa).
+      - name: Compilar (o app e os plugins de teste)
+        run: cmake --build build -j 4 --target whynot_lab whynot_test_plugins
+
+      - name: Maratona
+        env:
+          WHYNOT_MARATONA: ${{ github.event.inputs.minutos || '25' }}
+        run: ./tools/ci/autoteste.ps1 -Relatorio build\maratona\relatorio.txt -MinutosNoMaximo 60
+
+      - name: Publicar o relatório e a tabela
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maratona
+          path: |
+            build/maratona/relatorio.txt
+            build/maratona/maratona.csv
+            build/maratona/relatorio.log
+          if-no-files-found: warn

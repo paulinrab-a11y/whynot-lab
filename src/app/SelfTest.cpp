@@ -61,6 +61,16 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder)
     AppController app (true, dataFolder);
     SelfTestContext ctx { rep, app, app.getModel(), workFolder, dataFolder, {}, {} };
 
+    // (24/12) a maratona roda sozinha, só pelo workflow maratona.yml: não deixa o autoteste de cada PR mais lento
+    if (const auto marathon = juce::SystemStats::getEnvironmentVariable ("WHYNOT_MARATONA", {}); marathon.getDoubleValue() > 0)
+    {
+        runMaratonaSelfTest (ctx, marathon.getDoubleValue());
+        rep.lines.add ({});
+        rep.lines.add (rep.failures == 0 ? "TODOS OS TESTES PASSARAM" : juce::String (rep.failures) + " TESTE(S) FALHARAM");
+        reportFile.replaceWithText (rep.lines.joinIntoString ("\n") + "\n");
+        return rep.failures;
+    }
+
     runCoreSelfTest (ctx);
     runCompositionSelfTest (ctx);
     runMixingSelfTest (ctx);

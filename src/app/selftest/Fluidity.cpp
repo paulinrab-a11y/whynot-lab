@@ -30,6 +30,8 @@
 #include "../../ui/SamplerPanel.h"
 #include "../../ui/synth/SynthEditor.h"
 #include "../../ui/fx/InsertPanel.h"
+#include "../../ui/TimeGrid.h"
+#include "../../engine/BeatKey.h"
 
 #include <algorithm>
 #include <functional>
@@ -890,6 +892,78 @@ namespace
                                   + juce::String (juce::roundToInt (after)) + " ticks (pedido " + juce::String (juce::roundToInt (held)) + "), e o seguir desliga");
         }
 
+        // R11 (achados de 23/12): canal mono com glide, a agulha andando. Cada quadro copiava e ordenava as 2048 notas
+        {
+            app.run ("channel.setMono", args ({ { "channel", ch }, { "on", true } }));
+            juce::Array<juce::var> slides;
+
+            for (auto& n : notesNow())
+                if (n.id % 4 == 0)
+                    slides.add (args ({ { "id", n.id }, { "slide", true } }));
+
+            app.run ("pianoroll.updateNotes", args ({ { "channel", ch }, { "notes", slides } }));
+            pump (5);
+            const auto glide = frames (15, [&] (int i) { grid.setPlayhead (4 * ticksPerBeat + 37.0 * (i + 1)); });
+            grid.setPlayhead (-1.0);
+            rep.check (glide.total() <= budget, line ("agulha andando, canal mono com glide em 512 notas:", glide));
+            app.run ("edit.undo");
+            app.run ("edit.undo");
+        }
+
+        // R13: o botão Seguir lê e grava o arquivo de ajustes no clique
+        {
+            const bool was = timegrid::loadViewFlag ("fluidezMedida", false);
+            const double click = medianMs (9, [&] (int i) { timegrid::saveViewFlag ("fluidezMedida", (i % 2 == 0) != was); (void) timegrid::loadViewFlag ("fluidezMedida", false); });
+            timegrid::saveViewFlag ("fluidezMedida", was);
+            rep.check (click <= 50.0, "clicar em Seguir (ler e gravar o arquivo de ajustes): "_t + ms (click) + " (meta 50 ms)");
+        }
+
+        // R8: a primeira vez que o tom do beat olha os samples do projeto abre um leitor por arquivo, na thread da tela
+        // (BeatKeyAnalyzer::fileSeconds). 24 samples curtos e um beat de 5 min em MP3 (WAV sem o LAME), analisador novo
+        {
+            const auto folder = ctx.work.getChildFile ("fluidez-r8");
+            folder.createDirectory();
+            const double rate = 44100.0;
+            auto writeWav = [rate] (const juce::File& f, int samples)
+            {
+                f.deleteFile();
+                std::unique_ptr<juce::OutputStream> stream (f.createOutputStream().release());
+                juce::WavAudioFormat wav;
+                auto w = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (rate).withNumChannels (2).withBitsPerSample (16));
+                juce::AudioBuffer<float> b (2, 4096);
+
+                for (int done = 0; w != nullptr && done < samples; done += b.getNumSamples())
+                {
+                    for (int k = 0; k < b.getNumSamples(); ++k)
+                        b.setSample (0, k, 0.3f * std::sin ((float) (done + k) * 0.05f)), b.setSample (1, k, b.getSample (0, k));
+
+                    w->writeFromAudioSampleBuffer (b, 0, juce::jmin (b.getNumSamples(), samples - done));
+                }
+            };
+
+            app.run ("project.new");
+            const auto beatWav = folder.getChildFile ("beat-5min.wav"), beatMp3 = folder.getChildFile ("beat-5min.mp3");
+            writeWav (beatWav, (int) (300.0 * rate));
+            const bool mp3 = mp3EncoderAvailable() && encodeMp3 (beatWav, beatMp3, {}).wasOk();
+            app.run ("channel.addSampler", args ({ { "path", (mp3 ? beatMp3 : beatWav).getFullPathName() }, { "name", "Beat" } }));
+
+            for (int i = 0; i < 24; ++i)
+            {
+                const auto one = folder.getChildFile ("som-" + juce::String (i) + ".wav");
+                writeWav (one, (int) rate / 2);
+                app.run ("channel.addSampler", args ({ { "path", one.getFullPathName() } }));
+            }
+
+            BeatKeyAnalyzer fresh;
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            const auto beats = fresh.beatsOf (model);
+            const double cold = juce::Time::getMillisecondCounterHiRes() - t0;
+            const double warm = medianMs (5, [&] (int) { (void) fresh.beatsOf (model); });
+            rep.check (cold <= 50.0 && beats.size() == 1, "o tom do beat olhando 25 samples pela primeira vez: "_t + ms (cold) + " (meta 50 ms; depois "
+                                                              + ms (warm) + "; beat em " + (mp3 ? "MP3" : "WAV, sem o LAME") + ", "
+                                                              + juce::String ((int) beats.size()) + " beat)");
+        }
+
         model.removeListener (&follow);
         host.removeChildComponent (&roll);
 
@@ -1431,6 +1505,95 @@ namespace
 
         juce::Image canvas (juce::Image::ARGB, editor.getWidth(), editor.getHeight(), true, juce::SoftwareImageType());
         auto paint = [&] { juce::Graphics g (canvas); editor.paintEntireComponent (g, true); };
+
+        // o canto redondo de antes nas notas grandes (25/12): o pixel junto ao canto fica com a cor do fundo da linha,
+        // não com a da nota (o corte de 1 px pintava ali)
+        {
+            paint();
+            const auto b = editor.noteBounds (count / 2);
+            const int x = juce::roundToInt (b.getX()), y = juce::roundToInt (b.getY());
+            const auto near = [] (juce::Colour p, juce::Colour q)
+            {
+                return std::abs (p.getRed() - q.getRed()) + std::abs (p.getGreen() - q.getGreen()) + std::abs (p.getBlue() - q.getBlue()) < 24;
+            };
+            const auto bg = canvas.getPixelAt (x - 3, y + 1), at = canvas.getPixelAt (x, y + 1), edge = canvas.getPixelAt (x + 8, y);
+            rep.check (b.getHeight() > 12.0f && near (at, bg) && ! near (edge, bg),
+                       "as notas grandes com o canto redondo: altura "_t + juce::String (b.getHeight(), 1) + " px, junto ao canto "
+                           + at.toDisplayString (false) + " (fundo " + bg.toDisplayString (false) + ", borda " + edge.toDisplayString (false) + ")");
+
+            // a 125% não pode haver emenda dentro da nota: a linha de cima, do canto direito até o meio, é toda da mesma cor
+            {
+                const auto shot = editor.createComponentSnapshot (editor.getLocalBounds(), true, 1.25f);
+                auto wide = b;   // a mais larga à vista: a do meio pode ser curta
+
+                for (int i = 0; i < count; ++i)
+                    if (const auto c = editor.noteBounds (i); c.getWidth() > wide.getWidth() && editor.getLocalBounds().toFloat().contains (c))
+                        wide = c;
+
+                // a linha de cima por dentro, de um canto ao outro: as emendas ficam a 5 px de cada ponta
+                const int left = juce::roundToInt (wide.getX()), right = juce::roundToInt (wide.getRight());
+                const int row = juce::roundToInt ((wide.getY() + 3.0f) * 1.25f);
+                const auto ref = shot.getPixelAt (juce::roundToInt (wide.getCentreX() * 1.25f), row);
+                int odd = 0;
+
+                for (int px = juce::roundToInt ((float) (left + 2) * 1.25f); px <= juce::roundToInt ((float) (right - 3) * 1.25f); ++px)
+                    odd += near (shot.getPixelAt (px, row), ref) ? 0 : 1;
+
+                rep.check (wide.getWidth() > 16.0f && wide.getHeight() > 12.0f && odd == 0, "as notas grandes a 125% sem emenda no canto: "_t + juce::String (odd)
+                                                                                    + " pixels fora da cor da nota (nota de " + juce::String (wide.getWidth(), 0) + " px)");
+            }
+
+            // o contorno fantasma (a nota movida, alfa 0,6): o canto com a mesma força das linhas retas. O drawImageAt
+            // multiplica pela opacidade da cor atual, e o canto já vem com o alfa dele: saía a 0,36
+            {
+                int pick = -1;
+
+                for (int i = 0; i < count; ++i)
+                    if (const auto c = editor.noteBounds (i); c.getWidth() > 16.0f && c.getHeight() > 12.0f && editor.getLocalBounds().toFloat().contains (c)
+                                                              && (pick < 0 || c.getWidth() > editor.noteBounds (pick).getWidth()))
+                        pick = i;
+
+                if (pick >= 0)
+                {
+                    const auto was = editor.noteBounds (pick);
+                    editor.selectNotes ({ pick });
+                    const bool moved = editor.moveSelected (4.0f, false);
+                    paint();
+                    const int gx = juce::roundToInt (was.getX()), gy = juce::roundToInt (was.getY());
+                    const int gw = juce::roundToInt (was.getRight()) - gx, gh = juce::roundToInt (was.getBottom()) - gy;
+                    const auto line = canvas.getPixelAt (gx + 8, gy), corner = canvas.getPixelAt (gx + 4, gy), back = canvas.getPixelAt (gx - 3, gy + 1);
+
+                    // a régua: o mesmo contorno desenhado direto (drawRoundedRectangle), na mesma cor, sobre o fundo de
+                    // baixo do canto (o pixel da ponta, de fora do arco)
+                    juce::Image ruler (juce::Image::ARGB, gw, gh, false, juce::SoftwareImageType());
+                    {
+                        juce::Graphics r (ruler);
+                        r.fillAll (canvas.getPixelAt (gx, gy));
+                        r.setColour (theme::colour::textFaint.withAlpha (0.6f));
+                        r.drawRoundedRectangle (juce::Rectangle<float> (0.0f, 0.0f, (float) gw, (float) gh).reduced (0.5f), theme::metric::radiusSmall, 1.0f);
+                    }
+                    const auto want = ruler.getPixelAt (4, 0);
+                    const auto close = [] (juce::Colour p, juce::Colour q)
+                    {
+                        return std::abs (p.getRed() - q.getRed()) <= 2 && std::abs (p.getGreen() - q.getGreen()) <= 2 && std::abs (p.getBlue() - q.getBlue()) <= 2;
+                    };
+
+                    if (moved)
+                        app.run ("edit.undo");
+
+                    editor.selectNotes ({});
+                    paint();
+                    rep.check (moved && ! near (line, back) && close (corner, want),
+                               "o contorno da nota movida tem o canto igual ao drawRoundedRectangle (2 níveis por canal): canto "_t
+                                   + corner.toDisplayString (false) + ", régua " + want.toDisplayString (false) + ", linha " + line.toDisplayString (false)
+                                   + ", fundo " + back.toDisplayString (false));
+                }
+                else
+                {
+                    rep.check (false, "o contorno da nota movida: nenhuma nota grande à vista"_t);
+                }
+            }
+        }
         auto mouseAt = [&editor] (juce::Point<float> p, int mods = 0)
         {
             const auto now = juce::Time::getCurrentTime();
@@ -2151,6 +2314,140 @@ void runFluiditySelfTest (SelfTestContext& ctx)
     roll.setChannel (bassId);
 
     const auto tList = timeView (list, [&] { list.refresh (big); }, "fluidez-playlist.png");
+
+    // trocar de padrão (25/12): a grade não repinta quando só o padrão atual muda (55 ms a 150% na janela cheia), e
+    // repinta quando muda qualquer coisa que ela desenha. Um CachedComponentImage na grade anota os repaint()
+    {
+        PlaylistGrid* grid = nullptr;
+
+        for (auto* c : list.getChildren())
+            if (auto* g = dynamic_cast<PlaylistGrid*> (c))
+                grid = g;
+
+        struct Flag : juce::CachedComponentImage
+        {
+            bool hit = false;
+            void paint (juce::Graphics&) override {}
+            bool invalidateAll() override { hit = true; return true; }
+            bool invalidate (const juce::Rectangle<int>&) override { hit = true; return true; }
+            void releaseResources() override {}
+        };
+
+        if (grid != nullptr && big.patterns.size() >= 2 && ! big.channels.empty() && ! big.playlistItems.empty() && ! big.playlistTracks.empty())
+        {
+            auto* flag = new Flag();
+            grid->setCachedComponentImage (flag);   // a grade fica dona; sai antes de pintar de novo
+            list.refresh (big);
+            const auto repaints = [&] (const Project& q) { flag->hit = false; list.refresh (q); return flag->hit; };
+
+            auto other = big;
+            other.currentPattern = big.patterns[big.currentPattern == big.patterns[0].id ? 1 : 0].id;
+            const bool quiet = ! repaints (other);
+            list.refresh (big);
+
+            juce::StringArray missed;
+            const auto expect = [&] (const char* what, std::function<void (Project&)> change)
+            {
+                auto q = big;
+                change (q);
+
+                if (! repaints (q))
+                    missed.add (juce::String::fromUTF8 (what));
+
+                list.refresh (big);
+            };
+            expect ("bloco movido", [] (Project& q) { q.playlistItems[0].start += 96; });
+            expect ("bloco mudo", [] (Project& q) { q.playlistItems[0].muted = ! q.playlistItems[0].muted; });
+            expect ("nome do padrão", [] (Project& q) { q.patterns[0].name += "x"; });
+            expect ("cor do canal", [] (Project& q) { q.channels[0].colour = q.channels[0].colour == "#123456" ? "#654321" : "#123456"; });
+            expect ("nome do canal", [] (Project& q) { q.channels[0].name += "x"; });
+            expect ("notas do padrão (a miniatura)", [] (Project& q)
+            {
+                auto& notes = q.patterns[0].notes[q.channels[0].id];
+                notes.push_back (notes.empty() ? Note {} : notes.back());
+                notes.back().start += 24;
+            });
+            expect ("raia muda", [] (Project& q) { q.playlistTracks[0].muted = ! q.playlistTracks[0].muted; });
+            expect ("raia em solo", [] (Project& q) { q.playlistTracks[0].solo = ! q.playlistTracks[0].solo; });
+            expect ("cor da raia", [] (Project& q) { q.playlistTracks[0].colour = "#abcdef"; });
+            expect ("automação", [] (Project& q)
+            {
+                if (q.automation.empty())
+                    q.automation.push_back ({});
+
+                q.automation[0].points.push_back ({ 96, 0.5f, 0.0f });
+            });
+            expect ("marcador", [] (Project& q) { q.markers.push_back ({}); });
+            expect ("andamento", [] (Project& q) { q.bpm += 1.0; });
+            expect ("punch", [] (Project& q) { q.punchOn = ! q.punchOn; });
+
+            // com a playlist vazia o nome do pincel aparece na grade ("Clique na grade para colocar ..."): aí repinta
+            {
+                auto emptyA = big, emptyB = other;
+                emptyA.playlistItems.clear();
+                emptyB.playlistItems.clear();
+                list.refresh (emptyA);
+
+                if (! repaints (emptyB))
+                    missed.add ("o pincel na grade vazia"_t);
+
+                list.refresh (big);
+            }
+
+            // a entrada de gravação (no cabeçalho da raia armada) não está no projeto: pelos dois caminhos
+            if (auto* rec = app.recorder())
+            {
+                const auto was = rec->settings();
+                rec->setInput (was.firstInput == 1 ? 2 : 1, was.stereo);
+
+                if (! repaints (big))
+                    missed.add ("entrada de gravação (pelo refresh, como no playlist.setLaneInput)"_t);
+
+                rec->setInput (was.firstInput, ! was.stereo);
+                flag->hit = false;
+                list.checkRecordInput();
+
+                if (! flag->hit)
+                    missed.add ("entrada de gravação (pelo timer da janela, como no record.setInput)"_t);
+
+                rec->setInput (was.firstInput, was.stereo);
+                list.checkRecordInput();
+            }
+            else
+            {
+                missed.add ("entrada de gravação: sem gravador neste teste"_t);
+            }
+
+            // o grupo de takes aberto por código (setGroupOpen): o refresh compararia com os grupos já trocados
+            {
+                auto takes = big;
+                takes.playlistItems[0].takeGroup = "tg_fluidez";
+                takes.playlistItems[0].take = 1;
+                list.refresh (takes);
+                flag->hit = false;
+                grid->setGroupOpen ("tg_fluidez", true);
+
+                if (! flag->hit)
+                    missed.add ("grupo de takes aberto por código"_t);
+
+                grid->setGroupOpen ("tg_fluidez", false);
+                list.refresh (big);
+            }
+
+            const double same = medianMs (9, [&] (int i) { list.refresh (i % 2 == 0 ? other : big); });
+            grid->setCachedComponentImage (nullptr);
+            list.refresh (big);
+
+            rep.check (quiet, "trocar só o padrão atual não repinta a grade da playlist (a barra com o pincel repinta à parte)"_t);
+            rep.check (missed.isEmpty(), "a grade repinta quando muda o que ela desenha (17 casos)"_t
+                                             + (missed.isEmpty() ? juce::String() : ": faltou " + missed.joinIntoString (", ")));
+            rep.check (true, "atualizar a playlist do projeto grande trocando o padrão (com a comparação do projeto): "_t + ms (same));
+        }
+        else
+        {
+            rep.check (false, "trocar de padrão sem repintar a grade: o projeto grande não tem o que o teste precisa"_t);
+        }
+    }
     const auto tRoll = timeView (roll, [&] { roll.refresh (big); }, "fluidez-pianoroll.png");
     const auto tRack = timeView (rack, [&] { rack.refresh (big); }, "fluidez-rack.png");
     const auto tMixer = timeView (mixerView, [&] { mixerView.refresh (big); }, "fluidez-mixer.png");

@@ -37,6 +37,8 @@ public:
     juce::TimeSliceThread& thumbThreadForTest() noexcept   { return thumbCache.getTimeSliceThread(); }
 
     void refresh (const Project&);
+    /** A entrada de gravação (no cabeçalho da raia armada) não está no projeto: o timer da janela pergunta aqui. */
+    void checkRecordInput();
     /** Ticks fixos (1 = sem grade) ou timegrid::snapAuto, snapBeat e snapBar. */
     void setSnap (int setting);
     /** O encaixe agora, em ticks (na grade automática, depende do zoom). */
@@ -385,6 +387,10 @@ private:
     Tool tool = Tool::draw;
     juce::Rectangle<float> rubberBand;
     juce::Range<int> timeSelection;
+    // o projeto da última pintura (fluidez, 25/12): trocar só o padrão atual não muda nada da grade, só a barra
+    std::optional<Project> drawnFrom;
+    std::pair<int, bool> drawnInput { -1, false };   // a entrada de gravação que o cabeçalho da raia armada mostra
+    std::pair<int, bool> recordInput() const;
     int timeAnchor = 0;
     bool muteTarget = false;
     int sliceTick = 0;
@@ -492,6 +498,7 @@ public:
     explicit Playlist (AppController&);
 
     void refresh (const Project&);
+    void checkRecordInput()   { grid.checkRecordInput(); }
     void setPlayhead (double ticks)   { grid.setPlayhead (ticks); lanes.setPlayhead (ticks); }
     void setNeedle (int ticks)        { grid.setNeedle (ticks); }
     void animate (double dt)          { grid.animate (dt); }

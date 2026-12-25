@@ -912,6 +912,9 @@ void MainComponent::timerCallback()
     rack.setPatternStart (patternStart);
     pianoRoll.getGrid().setPatternStart (patternStart);
 
+    // a entrada de gravação trocada na tela de Áudio (record.setInput não mexe no projeto): o cabeçalho da raia armada
+    playlist.checkRecordInput();
+
     // a gravação avisa (passou para o SONG, nada armado, take curto...): vai para a barra de status
     if (auto* rec = app.recorder(); rec != nullptr && rec->messageSerial() != recordMessageSerial)
     {

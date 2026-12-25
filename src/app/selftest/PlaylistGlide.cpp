@@ -485,6 +485,13 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         };
         const juce::Point<float> middle { 900.0f, 500.0f };
         cut.setTool (PlaylistGrid::Tool::zoom);   // o clique dela não repinta nada por conta própria
+
+        wheel (cut, -1.0f, ctrl);
+        live (4);
+        cut.mouseDown (mouseAt (cut, middle, middle, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier)));
+        frames (60);
+        const int away = blurred();
+        frames (60);
         wheel (cut, 1.0f, ctrl);   // aproximar: não entra bloco novo, que pediria outro quadro sozinho
         live (4);
         cut.mouseDown (mouseAt (cut, middle, middle, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier)));
@@ -493,6 +500,9 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         frames (60);
         const int stale = unlike (clicked, screen);
         rep.check (stale == 0, "clicar no meio do zoom não deixa nota esticada na tela ("_t + juce::String (stale) + " pixels diferentes)");
+        const int closer = blurred();
+        rep.check (away == 0 && closer == 0, "com o zoom parado no meio, as imagens são iguais às notas uma a uma ("_t + juce::String (away) + " pixels diferentes ao afastar, "_t
+                                                 + juce::String (closer) + " ao aproximar)"_t);
 
         frames (60);
         cut.pictureLimit = cut.getPictureBytes() + 1;   // estoura ao refazer as primeiras, maiores

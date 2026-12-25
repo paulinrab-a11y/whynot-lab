@@ -2150,7 +2150,11 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                             const float w = juce::jmax (1.5f, (float) m.length * pxPerTick);
 
                             if (x <= dirty.getRight() && x + w >= dirty.getX())
-                                marks.addWithoutMerging ({ x, body.getY() + m.y * body.getHeight(), w, juce::jmax (1.5f, m.h * body.getHeight() - 0.5f) });
+                            {
+                                // pela borda direita já arredondada: na imagem, que começa em outro x, ela cai no mesmo pixel
+                                const float y = body.getY() + m.y * body.getHeight(), h = juce::jmax (1.5f, m.h * body.getHeight() - 0.5f);
+                                marks.addWithoutMerging (juce::Rectangle<float>::leftTopRightBottom (x, y, x + w, y + h));
+                            }
                         }
                     }
 
@@ -2197,7 +2201,7 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                             juce::Graphics to (drawn);
                             to.addTransform (juce::AffineTransform::translation (-origin.x, -origin.y).scaled (scale));
                             to.reduceClipRegion (body.toNearestInt());
-                            drawNotes (to, body);
+                            drawNotes (to, to.getClipBounds().toFloat());   // até o pixel inteiro, como direto: o body cortava a última coluna
                         }
                         pictureBytes -= pic.bytes();
                         pic = { drawn, { body.getWidth(), body.getHeight() }, scale, colour::textDim, colour::shade };

@@ -904,10 +904,8 @@ void MainComponent::timerCallback()
         }
     }
 
-    // a agulha, o rack e o piano roll andam no animateFrame (VBlank, Fluidez); a agulha parada do SONG fica aqui
     const auto& p = app.getModel().get();
     const bool playing = app.isPlaying();
-    playlist.setNeedle (! playing && p.songMode ? app.playStart() : -1);
 
     // o começo do play no PAT (29/10): a marca na régua do piano roll e sobre os passos do rack
     const int patternStart = p.songMode ? -1 : app.patternStart();
@@ -1021,7 +1019,14 @@ void MainComponent::animateFrame (double dt)
     rack.setPlayheadStep (playing && ! p.songMode ? ((int) std::floor (ticks / ticksPerStep + 1.0e-6)) % juce::jmax (1, length) : -1);
     pianoRoll.setPlayhead (playing && ! p.songMode ? std::fmod (ticks, (double) juce::jmax (1, length * ticksPerStep)) : -1.0);
     pianoRoll.getGrid().refreshLitKeys();   // a tecla acende com o teclado-piano e o MIDI também parado
+
+    // leva 53: a rolagem, o zoom e o arrasto da playlist andam no ritmo da tela. Só com ela à vista: sem janela (o
+    // autoteste, a captura) a vista vai direto ao lugar.
+    if (playlist.isShowing())
+        playlist.animate (dt);
+
     playlist.setPlayhead (playing && p.songMode ? ticks : -1.0);
+    playlist.setNeedle (! playing && p.songMode ? app.playStart() : -1);   // a agulha parada responde ao clique no quadro seguinte
 }
 
 //==============================================================================

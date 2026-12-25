@@ -85,7 +85,7 @@ double Ramp::advance (double dt) noexcept
         return value;
     }
 
-    value += (target - value) * (1.0 - std::exp (-3.0 * dt / time));
+    value += (target - value) * easeStep (dt, time);
 
     if (std::abs (target - value) < 1.0e-6)
         value = target;

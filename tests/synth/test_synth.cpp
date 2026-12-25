@@ -86,6 +86,14 @@ static Audio render (Synth& s, const std::vector<NoteSpec>& notes, double second
 
     std::stable_sort (evs.begin(), evs.end(), [] (const Ev& a, const Ev& b) { return a.at < b.at; });
 
+    // Como o app (25/12): delay e reverb ligados por setParam só tocam com a memória dada antes; sem isto ficavam mudos.
+    std::vector<float> values ((size_t) numParams);
+
+    for (int i = 0; i < numParams; ++i)
+        values[(size_t) i] = s.getParam (i);
+
+    s.prepareEffectsFor (values);
+
     const size_t total = (size_t) std::llround (seconds * rate);
     Audio a;
     a.l.assign (total, 0.0f);
@@ -551,7 +559,8 @@ static void testRobustness()
     s.prepare (rate, 512);
     Random rng (1234);
     bool finite = true;
-    int denormals = 0;
+    int denormals = 0, withEffects = 0, effectsReady = 0;
+    const int missingBefore = Synth::missingEffectBlocks();
 
     for (int round = 0; round < 40; ++round)
     {
@@ -566,10 +575,20 @@ static void testRobustness()
         const auto a = render (s, { { 0.0, 0.2, 20 + (int) (rng.uniform() * 90) }, { 0.05, 0.1, 40 + (int) (rng.uniform() * 60) } }, 0.35, 64 + round * 37);
         finite &= allFinite (a);
         denormals += countDenormals (a);
+        const bool dly = s.getParam (P::dlyOn) >= 0.5f, rev = s.getParam (P::revOn) >= 0.5f;
+
+        if (dly || rev)
+        {
+            ++withEffects;
+            effectsReady += (! dly || s.delayReady()) && (! rev || s.reverbReady()) ? 1 : 0;
+        }
     }
 
     CHECK (finite, "40 timbres aleatórios (todos os parâmetros sorteados): saída sempre finita");
     CHECK (denormals == 0, "nenhum número desnormal na saída");
+    CHECK (withEffects > 0 && effectsReady == withEffects && Synth::missingEffectBlocks() == missingBefore,
+           "os timbres sorteados com delay ou reverb tocam com eles (%d de %d com memória; blocos mudos: %d)",
+           effectsReady, withEffects, Synth::missingEffectBlocks() - missingBefore);
     s.setParam (P::fltCutoff, std::numeric_limits<float>::quiet_NaN());
     CHECK (std::isfinite (s.getParam (P::fltCutoff)), "valor NaN vindo de fora é ignorado");
 
@@ -581,6 +600,19 @@ static void testRobustness()
     s.reset();
     const auto tail = render (s, { { 0.0, 0.2, 60 } }, 12.0);
     CHECK (countDenormals (tail) == 0 && peak (tail.l, at (11.5)) < 1.0e-5, "cauda de reverb e delay some até o silêncio");
+
+    // a mesma nota seca: a cauda acima tem de ser outra (o delay e o reverb tocaram)
+    setp (s, "rev.on", 0);
+    setp (s, "dly.on", 0);
+    s.reset();
+    const auto dryTail = render (s, { { 0.0, 0.2, 60 } }, 12.0);
+    double tailDiff = 0.0;
+
+    for (size_t i = 0; i < tail.l.size(); ++i)
+        tailDiff = std::max (tailDiff, (double) std::abs (tail.l[i] - dryTail.l[i]));
+
+    CHECK (s.delayReady() && s.reverbReady() && tailDiff > 1.0e-3,
+           "e a cauda tem o reverb e o delay de verdade (diferença máxima para a seca %.4f)", tailDiff);
 }
 
 static double threadCpuSeconds();
@@ -620,9 +652,11 @@ static void testCpu()
         for (int k = 0; k < 16; ++k)
             notes.push_back ({ 0.0, 10.0, 36 + k * 3, 0.7f });
 
+        const int missingBefore = Synth::missingEffectBlocks();
         const double t0 = threadCpuSeconds();   // CPU da thread: não sobe quando outro programa usa a máquina
         const auto a = render (s, notes, 10.0);
         const double cpu = threadCpuSeconds() - t0;
+        CHECK (s.reverbReady() && Synth::missingEffectBlocks() == missingBefore, "%s: o reverb tocou (com memória, nenhum bloco mudo)", name);
         const double factor = cpu / 10.0;
         CHECK (factor < limit && allFinite (a), "%s: %.1f%% de um núcleo (limite %.0f%%)", name, factor * 100.0, limit * 100.0);
     };

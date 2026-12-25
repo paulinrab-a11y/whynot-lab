@@ -343,6 +343,7 @@ int runSelfTest (const juce::File& reportFile, const juce::File& workFolder, int
         AREA (NanGuardTrack),
         TIMED (Startup),
         AREA (DesfazerEdit),
+        AREA (SynthFxOnDemand),
         AREA (InvalidFiles),
     };
 #undef AREA

@@ -53,6 +53,9 @@ public:
     void deinitialise() override                       {}
     void applyToBuffer (const te::PluginRenderContext&) override;
 
+    /** O motor (autoteste: memória do delay e do reverb, blocos tocados). */
+    synth::Synth& getEngine() noexcept                 { return engine; }
+
 private:
     static constexpr int maxEvents = 1024;
 

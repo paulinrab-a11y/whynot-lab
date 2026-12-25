@@ -134,6 +134,29 @@ struct Recovery
 };
 Recovery recoverInterrupted (const juce::File& appFolder);
 
+/** A versão nova que cai ao abrir (25/12). Depois de uma troca, .atualizacao/prova.txt guarda onde está a versão de
+    antes até a nova se provar (tela pronta e alguns segundos de pé). Cada partida da janela conta como não provada;
+    fechar pelo usuário desconta. Duas partidas que caíram seguidas: a próxima pergunta se volta à anterior. Nunca
+    volta sem perguntar; só arquivos da release entram na volta. */
+enum class TrialStart { none, counted, offerRollback };
+
+/** Na partida da janela, antes do motor: conta esta partida, ou pede a pergunta (offerRollback, sem contar). */
+TrialStart beginTrialStart (const juce::File& appFolder);
+/** Fechou pelo usuário antes da prova: esta partida não foi queda. */
+void endTrialStartCleanly (const juce::File& appFolder);
+/** A versão nova se provou: solta a cópia de antes (o espaço volta). */
+void confirmTrial (const juce::File& appFolder);
+/** A pessoa disse que não quer voltar: zera as quedas, e a pergunta só volta depois de mais duas. */
+void keepTrial (const juce::File& appFolder);
+/** A pessoa disse que quer voltar: a versão de antes volta inteira e a nova fica anotada como recusada (a
+    conferência não a oferece de novo; uma mais nova, sim). exeChanged como no recoverInterrupted. */
+juce::Result rollbackTrial (const juce::File& appFolder, bool& exeChanged, int waitForOthersMs = 25000);
+
+/** O que a pessoa lê quando a volta não deu: o motivo e onde baixar uma versão que abre. */
+juce::String rollbackFailedText (const juce::Result& r);
+/** A versão que caiu e foi desfeita (vazio = nenhuma). */
+juce::String refusedVersion (const juce::File& appFolder);
+
 /** Só o autoteste: chamado a cada passo da troca ("preparou <caminho>", "trocou <caminho>", "manifesto"); true
     para ali mesmo, sem desfazer nada, como se o PC tivesse desligado. */
 std::function<bool (const juce::String& step)>& swapStepHookForTest();

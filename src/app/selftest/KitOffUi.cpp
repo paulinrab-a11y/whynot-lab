@@ -1,0 +1,175 @@
+// Fluidez (N6, 24/12): soltar uma pasta de kit ou um beat para fatiar no channel rack sem parar a tela. Mede a tela
+// parada do jeito antigo (o comando lê os sons na hora) e com background (a leitura numa thread), confere que os
+// canais entram iguais, num Ctrl+Z só, e que abrir outro projeto no meio não deixa o kit cair nele. Meta: 50 ms.
+// Dono: frente Fluidez do áudio (fluido-kit-fora-da-tela).
+
+#include "SelfTestKit.h"
+
+namespace whynot::selftest
+{
+
+namespace
+{
+    constexpr double screenBudgetMs = 50.0;
+    constexpr int kitSounds = 24;
+
+    double nowMs()   { return juce::Time::getMillisecondCounterHiRes(); }
+    juce::String ms (double v)   { return juce::String (v, 1) + " ms"; }
+
+    bool writeWav (const juce::File& file, const juce::AudioBuffer<float>& b, double rate)
+    {
+        file.deleteFile();
+        std::unique_ptr<juce::OutputStream> out (file.createOutputStream().release());
+        juce::WavAudioFormat wav;
+        auto w = wav.createWriterFor (out, juce::AudioFormatWriterOptions{}.withSampleRate (rate).withNumChannels (b.getNumChannels()).withBitsPerSample (24));
+        return w != nullptr && w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+    }
+
+    /** Um kit sem nome que diga o papel: cada som é um tom de 4 s caindo devagar (todos passam pela análise). */
+    bool writeKit (const juce::File& kit)
+    {
+        constexpr double rate = 48000.0;
+        const int n = (int) (rate * 4.0);
+
+        for (int k = 0; k < kitSounds; ++k)
+        {
+            juce::AudioBuffer<float> b (1, n);
+            const double hz = 55.0 * std::pow (2.0, k / 12.0);
+
+            for (int i = 0; i < n; ++i)
+                b.setSample (0, i, (float) (0.7 * std::sin (juce::MathConstants<double>::twoPi * hz * i / rate) * std::exp (-i / rate * 0.8)));
+
+            if (! writeWav (kit.getChildFile ("som " + juce::String (k + 1).paddedLeft ('0', 2) + ".wav"), b, rate))
+                return false;
+        }
+
+        return true;
+    }
+
+    /** Um beat de 60 s a 92 BPM (bumbo e caixa), sem o andamento no nome. */
+    bool writeBeat (const juce::File& file)
+    {
+        constexpr double rate = 48000.0;
+        const int n = (int) (rate * 60.0);
+        const double beat = 60.0 / 92.0;
+        juce::AudioBuffer<float> b (2, n);
+        juce::Random rng (24);
+
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = i / rate;
+            const int k = (int) (t / beat);
+            const double in = t - k * beat;
+            const double kick = std::sin (juce::MathConstants<double>::twoPi * (50.0 + 60.0 * std::exp (-in * 30.0)) * in) * std::exp (-in * 9.0);
+            const double snare = k % 2 == 1 ? (rng.nextFloat() * 2.0f - 1.0f) * std::exp (-in * 25.0) * 0.5 : 0.0;
+            b.setSample (0, i, (float) (0.6 * kick + snare));
+            b.setSample (1, i, (float) (0.6 * kick + snare));
+        }
+
+        return writeWav (file, b, rate);
+    }
+
+    /** Gira a fila de mensagens até a condição valer ou o prazo acabar; `longest` = a maior volta (a tela parada). */
+    bool waitFor (const std::function<bool()>& done, int timeoutMs, double& longest)
+    {
+        const auto until = nowMs() + timeoutMs;
+        longest = 0.0;
+
+        while (! done() && nowMs() < until)
+        {
+            const auto t0 = nowMs();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            longest = juce::jmax (longest, nowMs() - t0 - 10.0);
+        }
+
+        return done();
+    }
+
+    /** O retrato dos canais (nome, nota, mono, fatias), para comparar o jeito antigo com o de fundo. */
+    juce::String channelsOf (const Project& p)
+    {
+        juce::StringArray s;
+
+        for (auto& ch : p.channels)
+            s.add (ch.name + ":" + juce::String (ch.rootKey) + ":" + juce::String ((int) ch.mono) + ":" + juce::String ((int) ch.slices.size()));
+
+        return s.joinIntoString ("|");
+    }
+
+    /** Roda o comando do jeito antigo com `syncPath` e com background com `bgPath` (uma cópia: nada já lido), cada um
+        num projeto novo, e confere tela parada, resultado e Ctrl+Z. */
+    void measure (SelfTestContext& ctx, const juce::String& what, const juce::String& command, const juce::String& key,
+                  const juce::File& syncPath, const juce::File& bgPath, int expectAtLeast)
+    {
+        auto& rep = ctx.rep;
+        auto& app = ctx.app;
+        auto& model = ctx.model;
+
+        app.run ("project.new");
+        const auto before = model.get().channels.size();
+        auto t0 = nowMs();
+        const auto sync = app.run (command, args ({ { key, syncPath.getFullPathName() } }));
+        const double syncMs = nowMs() - t0;
+        const auto expected = channelsOf (model.get());
+        const auto added = model.get().channels.size() - before;
+        rep.check (sync.ok && (int) added >= expectAtLeast, what + ": do jeito antigo entram "_t + juce::String ((int) added) + " canais");
+
+        app.run ("project.new");
+        t0 = nowMs();
+        const auto pending = app.run (command, args ({ { key, bgPath.getFullPathName() }, { "background", true } }));
+        const double frozen = nowMs() - t0;
+        double longest = 0.0;
+        const bool arrived = waitFor ([&] { return model.get().channels.size() >= before + added; }, 60000, longest);
+
+        rep.lines.add ("  "_t + what + ": tela parada do jeito antigo " + ms (syncMs) + "; em segundo plano " + ms (frozen)
+                       + " no comando e " + ms (longest) + " na maior espera");
+        rep.check (pending.ok && (bool) pending.value["pending"], what + ": com background o comando volta na hora (pending)"_t);
+        rep.check (frozen < screenBudgetMs && longest < screenBudgetMs,
+                   what + ": em segundo plano a tela para menos de 50 ms ("_t + ms (juce::jmax (frozen, longest)) + ")");
+        rep.check (arrived && channelsOf (model.get()) == expected, what + ": os canais entram iguais aos do jeito antigo"_t);
+
+        app.run ("edit.undo");
+        rep.check (model.get().channels.size() == before, what + ": um Ctrl+Z tira tudo o que entrou"_t);
+    }
+}
+
+void runKitOffUiSelfTest (SelfTestContext& ctx)
+{
+    auto& rep = ctx.rep;
+    auto& app = ctx.app;
+    auto& model = ctx.model;
+    rep.section ("Fluidez: kit e beat para fatiar no channel rack sem parar a tela (N6, 24/12)"_t);
+
+    const auto folder = ctx.work.getChildFile ("fluidez-kit");
+    folder.deleteRecursively();
+    const auto kit = folder.getChildFile ("a").getChildFile ("kit sem nomes");
+    const auto beat = folder.getChildFile ("a").getChildFile ("beat para fatiar.wav");
+    kit.createDirectory();
+    bool made = writeKit (kit) && writeBeat (beat);
+
+    // as cópias com os mesmos nomes em outra pasta: o que a primeira leitura guardou não vale para elas
+    const auto kitCopy = folder.getChildFile ("b").getChildFile ("kit sem nomes");
+    const auto beatCopy = folder.getChildFile ("b").getChildFile ("beat para fatiar.wav");
+    const auto kitLate = folder.getChildFile ("c").getChildFile ("kit sem nomes");
+    made = made && kit.copyDirectoryTo (kitCopy) && kit.copyDirectoryTo (kitLate) && beat.copyFileTo (beatCopy);
+    rep.check (made, "kit de "_t + juce::String (kitSounds) + " sons sem nome que diga o papel e beat de 60 s");
+
+    if (! made)
+        return;
+
+    measure (ctx, "Kit"_t, "channel.addKit", "folder", kit, kitCopy, kitSounds);
+    measure (ctx, "Beat para fatiar"_t, "channel.addSlicer", "path", beat, beatCopy, 1);
+
+    // abrir outro projeto durante a leitura: o kit não entra no projeto novo
+    app.run ("project.new");
+    const auto empty = model.get().channels.size();
+    app.run ("channel.addKit", args ({ { "folder", kitLate.getFullPathName() }, { "background", true } }));
+    app.run ("project.new");
+    double longest = 0.0;
+    waitFor ([] { return false; }, 3000, longest);
+    rep.check (model.get().channels.size() == empty, "abrir outro projeto durante a leitura do kit: nada cai no projeto novo"_t);
+
+    folder.deleteRecursively();
+}
+
+} // namespace whynot::selftest

@@ -1729,11 +1729,17 @@ void ChannelRack::chooseBeatToSlice()
                               if (! file.existsAsFile())
                                   return;
 
-                              const auto result = app.run ("channel.addSlicer", args ({ { "path", file.getFullPathName() } }));
+                              const auto result = app.run ("channel.addSlicer", args ({ { "path", file.getFullPathName() }, { "background", true } }));
 
                               if (! result.ok)
                               {
                                   if (onStatus) onStatus (result.error, true);
+                                  return;
+                              }
+
+                              if ((bool) result.value["pending"])   // (N6) lido numa thread; o fim avisa na barra
+                              {
+                                  if (onStatus) onStatus ("Fatiando "_t + file.getFileNameWithoutExtension() + "...", false);
                                   return;
                               }
 
@@ -1912,11 +1918,17 @@ void ChannelRack::filesDropped (const juce::StringArray& files, int x, int y)
         if (! juce::File (f).isDirectory())
             continue;
 
-        const auto kit = app.run ("channel.addKit", args ({ { "folder", f } }));
+        const auto kit = app.run ("channel.addKit", args ({ { "folder", f }, { "background", true } }));
 
         if (! kit.ok)
         {
             if (onStatus) onStatus (kit.error, true);
+            continue;
+        }
+
+        if ((bool) kit.value["pending"])   // (N6) os sons são lidos numa thread; o fim avisa na barra
+        {
+            if (onStatus) onStatus ("Lendo o kit "_t + juce::File (f).getFileName() + "...", false);
             continue;
         }
 

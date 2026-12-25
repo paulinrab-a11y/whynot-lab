@@ -1249,7 +1249,13 @@ void SampleBrowser::addToRack (const juce::File& file)
 
 void SampleBrowser::addKitToRack (const juce::File& folder)
 {
-    const auto result = app.run ("channel.addKit", args ({ { "folder", folder.getFullPathName() } }));
+    const auto result = app.run ("channel.addKit", args ({ { "folder", folder.getFullPathName() }, { "background", true } }));
+
+    if (result.ok && (bool) result.value["pending"])   // (N6) os sons são lidos numa thread; o fim avisa na barra
+    {
+        if (onStatus) onStatus ("Lendo o kit "_t + folder.getFileName() + "...", false);
+        return;
+    }
 
     if (onStatus)
         onStatus (result.ok ? "Kit "_t + folder.getFileName() + ": " + juce::String (result.value["channels"].size()) + " canais no channel rack"
@@ -1259,7 +1265,13 @@ void SampleBrowser::addKitToRack (const juce::File& folder)
 
 void SampleBrowser::sliceToRack (const juce::File& file)
 {
-    const auto result = app.run ("channel.addSlicer", args ({ { "path", file.getFullPathName() } }));
+    const auto result = app.run ("channel.addSlicer", args ({ { "path", file.getFullPathName() }, { "background", true } }));
+
+    if (result.ok && (bool) result.value["pending"])   // (N6) lido numa thread; o fim avisa na barra
+    {
+        if (onStatus) onStatus ("Fatiando "_t + file.getFileNameWithoutExtension() + "...", false);
+        return;
+    }
 
     if (onStatus)
         onStatus (result.ok ? file.getFileNameWithoutExtension() + ": "_t + juce::String ((int) result.value["slices"])

@@ -236,6 +236,8 @@ void runIsolatedSelfTest (SelfTestContext& ctx)
 
     if (inProject != nullptr)
     {
+        // (24/12) no projeto o plugin abre sem a tela esperar (createLoading): derruba depois que ele abriu
+        pumpUntil ([&] { return inProject->health() != IsolatedPluginInstance::Health::loading; }, 30000);
         inProject->killChildForTest();
         pumpUntil ([&] { return noticeText.isNotEmpty(); }, 10000);   // 23/12: 500 ms fixos não bastaram com a máquina cheia
         rep.check (noticeText.contains ("WHYNOT Teste Ganho") && noticeText.contains ("caiu") && reloadAction != nullptr,

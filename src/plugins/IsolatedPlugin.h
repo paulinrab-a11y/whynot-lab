@@ -31,9 +31,14 @@ public:
     /** Abre o processo filho e o plugin. nullptr com `error` preenchido se não deu. */
     static std::unique_ptr<IsolatedPluginInstance> create (const juce::PluginDescription&, double sampleRate,
                                                            int blockSize, juce::String& error);
+
+    /** (24/12) Como create(), sem esperar o plugin abrir: volta na hora (a tela não trava com um plugin que leva
+        segundos para abrir). Até abrir a saída é silêncio e health() é loading; se não abrir, onFailure avisa. */
+    static std::unique_ptr<IsolatedPluginInstance> createLoading (const juce::PluginDescription&, double sampleRate,
+                                                                  int blockSize, juce::String& error);
     ~IsolatedPluginInstance() override;
 
-    enum class Health { running, crashed, hung };
+    enum class Health { running, crashed, hung, loading };
     Health health() const noexcept   { return health_.load(); }
 
     /** "" se está tocando; senão o motivo, em português, para a barra de status. */
@@ -134,12 +139,21 @@ private:
 
     static BusesProperties busesFor (const juce::PluginDescription&);
     bool start (juce::String& error);   // processo novo + plugin + último estado
+    bool launch (std::unique_ptr<Link>&, juce::String& error);            // memória e processo, sem o plugin
+    juce::var loadMessage (const Link&) const;
+    bool adopt (std::unique_ptr<Link>, const juce::var& reply, juce::String& error);   // o plugin abriu: passa a tocar
+    void finishLoading();               // createLoading(): o temporizador vê se o plugin já abriu
+    struct LoadJob;
     void resetFifo();
     void fail (Health);
     void timerCallback() override;
 
     const juce::PluginDescription desc;
     std::unique_ptr<Link> link;
+    std::shared_ptr<LoadJob> loading;   // createLoading(): o processo cujo plugin ainda está abrindo, numa thread
+    double loadRate = 0;
+    int loadBlock = 0;
+    bool stateChangedWhileLoading = false;
 
     // thread de áudio: a de mensagem só pega a trava para trocar de processo ou de tamanho de bloco
     juce::SpinLock audioLock;

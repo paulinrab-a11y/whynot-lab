@@ -12,9 +12,12 @@
  #include <windows.h>
 #endif
 
+#include <cmath>
 #include <condition_variable>
 #include <mutex>
 #include <set>
+#include <thread>
+#include <utility>
 
 namespace whynot
 {
@@ -305,6 +308,82 @@ std::unique_ptr<IsolatedPluginInstance> IsolatedPluginInstance::create (const ju
     return p;
 }
 
+/** (24/12) A abertura sem espera: o JUCE só volta do launchWorkerProcess quando o filho liga o pipe, e o plugin leva
+    o tempo dele para abrir; os dois esperam nesta thread. Ela fica com o processo: se a instância sair antes,
+    o processo morre junto com a tarefa, quando a thread acabar. */
+struct IsolatedPluginInstance::LoadJob
+{
+    std::unique_ptr<Link> link;
+    juce::var reply;
+    juce::String error;
+    std::atomic<bool> done { false };
+};
+
+std::unique_ptr<IsolatedPluginInstance> IsolatedPluginInstance::createLoading (const juce::PluginDescription& d, double sampleRate,
+                                                                               int block, juce::String& error)
+{
+    const int channels = juce::jlimit (1, maxChannels, juce::jmax (d.numInputChannels, d.numOutputChannels > 0 ? d.numOutputChannels : 2));
+    std::unique_ptr<IsolatedPluginInstance> p (new IsolatedPluginInstance (d, busesFor (d), channels));
+    p->rate = sampleRate > 0.0 ? sampleRate : 48000.0;
+    p->blockSize = juce::jlimit (16, maxBlock, block > 0 ? block : 512);
+
+    auto job = std::make_shared<LoadJob>();
+    job->link = std::make_unique<Link>();
+
+    if (! job->link->openShared())
+    {
+        error = "Não deu para criar a memória compartilhada do plugin isolado."_t;
+        return {};
+    }
+
+    std::thread ([job, message = p->loadMessage (*job->link), exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile)]
+    {
+        if (! job->link->launchWorkerProcess (exe, workerId, pingTimeoutMs))
+            job->error = "O processo do plugin isolado não abriu."_t;
+        else
+            job->reply = job->link->request (message, 30000);
+
+        job->done = true;
+    }).detach();
+
+    p->loading = std::move (job);
+    p->loadRate = p->rate;
+    p->loadBlock = p->blockSize;
+    p->health_ = Health::loading;
+    p->fifoLatency = p->blockSize;   // o bloco do isolamento já se sabe; a latência do plugin chega quando ele abrir
+    p->setLatencySamples (p->fifoLatency);
+    p->startTimer (20);
+    return p;
+}
+
+void IsolatedPluginInstance::finishLoading()
+{
+    if (! loading->done.load())
+        return;   // ainda abrindo (a thread desiste sozinha: 30 s sem resposta)
+
+    const auto job = std::move (loading);
+    juce::String error = job->error;
+    const bool resized = loadRate != rate || loadBlock != blockSize;   // o motor preparou outro tamanho enquanto abria
+
+    if (error.isEmpty() && adopt (std::move (job->link), job->reply, error))
+    {
+        if (resized)
+            prepareToPlay (rate, blockSize);
+
+        if (std::exchange (stateChangedWhileLoading, false))
+            setStateInformation (lastState.getData(), (int) lastState.getSize());   // o projeto restaurou o estado enquanto abria
+
+        return;
+    }
+
+    stopTimer();
+    health_ = Health::crashed;
+    failureText = error;
+
+    if (onFailure)
+        onFailure (*this);
+}
+
 IsolatedPluginInstance::IsolatedPluginInstance (const juce::PluginDescription& d, const BusesProperties& buses, int channels)
     : juce::AudioPluginInstance (buses), desc (d), numChannels (channels), serial ([] { static juce::uint64 n = 0; return ++n; }())
 {
@@ -327,7 +406,18 @@ bool IsolatedPluginInstance::isAlive (const IsolatedPluginInstance* p, juce::uin
 
 bool IsolatedPluginInstance::start (juce::String& error)
 {
-    auto next = std::make_unique<Link>();
+    std::unique_ptr<Link> next;
+
+    if (! launch (next, error))
+        return false;
+
+    const auto reply = next->request (loadMessage (*next), 30000);
+    return adopt (std::move (next), reply, error);
+}
+
+bool IsolatedPluginInstance::launch (std::unique_ptr<Link>& next, juce::String& error)
+{
+    next = std::make_unique<Link>();
 
     if (! next->openShared())
     {
@@ -341,13 +431,20 @@ bool IsolatedPluginInstance::start (juce::String& error)
         return false;
     }
 
-    const auto reply = next->request (object ({ { "cmd", "load" },
-                                                { "desc", desc.createXml()->toString (juce::XmlElement::TextFormat().singleLine().withoutHeader()) },
-                                                { "rate", rate }, { "block", blockSize }, { "channels", numChannels },
-                                                { "shm", next->baseName },
-                                                { "state", lastState.isEmpty() ? juce::String() : lastState.toBase64Encoding() } }),
-                                      30000);
+    return true;
+}
 
+juce::var IsolatedPluginInstance::loadMessage (const Link& next) const
+{
+    return object ({ { "cmd", "load" },
+                     { "desc", desc.createXml()->toString (juce::XmlElement::TextFormat().singleLine().withoutHeader()) },
+                     { "rate", rate }, { "block", blockSize }, { "channels", numChannels },
+                     { "shm", next.baseName },
+                     { "state", lastState.isEmpty() ? juce::String() : lastState.toBase64Encoding() } });
+}
+
+bool IsolatedPluginInstance::adopt (std::unique_ptr<Link> next, const juce::var& reply, juce::String& error)
+{
     if (! (bool) reply["ok"])
     {
         error = desc.name + " não abriu no processo isolado"_t
@@ -376,6 +473,8 @@ bool IsolatedPluginInstance::start (juce::String& error)
 
 bool IsolatedPluginInstance::reload (juce::String& error)
 {
+    loading.reset();   // ainda abrindo (createLoading): este pedido manda mais
+
     {
         const juce::SpinLock::ScopedLockType sl (audioLock);
         running = false;
@@ -418,6 +517,9 @@ void IsolatedPluginInstance::prepareToPlay (double sampleRate, int block)
         rate = sampleRate > 0.0 ? sampleRate : rate;
         blockSize = juce::jlimit (16, maxBlock, block > 0 ? block : blockSize);
         pendingMidi.ensureSize (midiBytes);
+
+        if (loading != nullptr)
+            fifoLatency = blockSize;   // ainda abrindo: o bloco do isolamento acompanha
     }
 
     if (wasRunning)
@@ -475,7 +577,16 @@ void IsolatedPluginInstance::processBlock (juce::AudioBuffer<float>& buffer, juc
             for (int ch = 0; ch < numChannels; ++ch)
             {
                 if (from != nullptr)
+                {
                     fifo.copyFrom (ch, write, from->audio[ch] + i, chunk);
+
+                    // (24/12) o plugin devolveu NaN ou infinito: vira silêncio aqui, não chega ao app
+                    auto* w = fifo.getWritePointer (ch, write);
+
+                    for (int k = 0; k < chunk; ++k)
+                        if (! std::isfinite (w[k]))
+                            w[k] = 0.0f;
+                }
                 else
                     fifo.clear (ch, write, chunk);
             }
@@ -611,6 +722,12 @@ void IsolatedPluginInstance::processBlock (juce::AudioBuffer<float>& buffer, juc
 
 void IsolatedPluginInstance::timerCallback()
 {
+    if (loading != nullptr)
+    {
+        finishLoading();
+        return;
+    }
+
     if (! failureText.isEmpty())
         return;   // já avisou
 
@@ -656,6 +773,9 @@ juce::String IsolatedPluginInstance::problem() const
     if (running.load())
         return {};
 
+    if (health_.load() == Health::loading)
+        return desc.name + " está abrindo no processo isolado."_t;
+
     return failureText.isNotEmpty() ? failureText : desc.name + " está parado."_t;
 }
 
@@ -689,6 +809,7 @@ void IsolatedPluginInstance::getStateInformation (juce::MemoryBlock& dest)
 void IsolatedPluginInstance::setStateInformation (const void* data, int size)
 {
     lastState = juce::MemoryBlock (data, (size_t) juce::jmax (0, size));
+    stateChangedWhileLoading = loading != nullptr;
 
     if (link != nullptr && running.load())
         link->request (object ({ { "cmd", "setState" }, { "state", lastState.toBase64Encoding() } }), 10000);
@@ -1092,6 +1213,11 @@ std::unique_ptr<IsolatedPluginInstance> IsolatedPluginInstance::create (const ju
 {
     error = "Rodar isolado só existe no Windows por enquanto."_t;
     return {};
+}
+
+std::unique_ptr<IsolatedPluginInstance> IsolatedPluginInstance::createLoading (const juce::PluginDescription& d, double r, int b, juce::String& error)
+{
+    return create (d, r, b, error);
 }
 
 IsolatedPluginInstance::~IsolatedPluginInstance() = default;

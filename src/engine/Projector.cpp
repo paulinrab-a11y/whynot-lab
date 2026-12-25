@@ -9,6 +9,7 @@
 #include "../model/WnlFormat.h"
 #include "../plugins/PluginCatalog.h"
 #include "../dsp/Master.h"
+#include "NanGuard.h"
 
 #include <map>
 #include <set>
@@ -2793,6 +2794,17 @@ void Projector::syncInsertList (MixerBinding& b, te::PluginList& list, const Mix
 
     for (auto& ib : b.inserts)
         desired.push_back (ib.plugin);
+
+    // (24/12) a guarda de NaN fecha os efeitos da trilha: um VST3 (efeito ou instrumento) que devolve NaN cala só
+    // esta trilha, não o master inteiro. No master não: o NaN ali já é a mixagem toda.
+    if (&b != &masterBinding)
+    {
+        if (b.nanGuard == nullptr)
+            b.nanGuard = edit.getPluginCache().createNewPlugin (NanGuardPlugin::xmlTypeName, {});
+
+        if (b.nanGuard != nullptr)
+            desired.push_back (b.nanGuard);
+    }
 
     bool inPlace = list.size() >= (int) desired.size() + (anchor != nullptr ? 1 : 0);
 

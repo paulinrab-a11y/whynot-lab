@@ -66,7 +66,13 @@ void runDesfazerEditSelfTest (SelfTestContext& ctx)
     // o Ctrl+Z do app: depois de abrir não há o que desfazer; uma nota nova sai com o desfazer e volta com o refazer
     app.run ("project.open", args ({ { "path", file.getFullPathName() } }));
     pump (50);
-    const auto notesNow = [&] { auto* n = model.get().notesFor (channelId (model.get(), "808")); return n == nullptr ? 0 : (int) n->size(); };
+    const auto notesNow = [&]
+    {
+        const auto& p = model.get();
+        const auto* pattern = p.currentPatternPtr();
+        const auto* n = pattern != nullptr ? pattern->notesFor (channelId (p, "808")) : nullptr;
+        return n == nullptr ? 0 : (int) n->size();
+    };
     const int opened = notesNow();
     rep.check (opened == 2, "o projeto abriu com as 2 notas do 808 ("_t + juce::String (opened) + ")");
     rep.check (! app.getCommands().canUndo(), "logo depois de abrir, o Ctrl+Z do app não tem o que desfazer"_t);

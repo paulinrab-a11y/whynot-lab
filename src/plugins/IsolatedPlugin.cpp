@@ -396,7 +396,7 @@ std::unique_ptr<IsolatedPluginInstance> IsolatedPluginInstance::createLoading (c
     return p;
 }
 
-bool IsolatedPluginInstance::beginLoading (juce::String& error)
+bool IsolatedPluginInstance::beginLoading (juce::String& error, std::unique_ptr<Link> retire)
 {
     auto job = std::make_shared<LoadJob>();
     job->link = std::make_unique<Link>();
@@ -427,8 +427,11 @@ bool IsolatedPluginInstance::beginLoading (juce::String& error)
         }
 
         auto* raw = job.get();   // jobs() mantém a tarefa viva até esperar a thread
-        job->thread = std::thread ([raw, message = loadMessage (*job->link), exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile)]
+        job->thread = std::thread ([raw, message = loadMessage (*job->link), exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile),
+                                    old = std::shared_ptr<Link> (std::move (retire))] () mutable
         {
+            old.reset();   // (25/12) fechar o processo antigo leva segundos: fora da tela
+
             if (! raw->link->launchWorkerProcess (exe, workerId, pingTimeoutMs))
                 raw->error = "O processo do plugin isolado não abriu."_t;
             else
@@ -473,11 +476,10 @@ void IsolatedPluginInstance::reloadInBackground()
         const juce::SpinLock::ScopedLockType sl (audioLock);
         old = std::move (link);
     }
-    old.reset();   // o processo antigo já caiu ou foi parado (fail): fechar é rápido
 
     juce::String error;
 
-    if (! beginLoading (error))
+    if (! beginLoading (error, std::move (old)))   // a thread de abertura fecha o processo antigo
     {
         health_ = Health::crashed;
         openFailed = true;

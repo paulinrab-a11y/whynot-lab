@@ -173,7 +173,7 @@ private:
     bool adopt (std::unique_ptr<Link>, const juce::var& reply, juce::String& error);   // o plugin abriu: passa a tocar
     void finishLoading();               // createLoading(): o temporizador vê se o plugin já abriu
     struct LoadJob;
-    bool beginLoading (juce::String& error);   // o plugin abre numa thread; o temporizador termina (finishLoading)
+    bool beginLoading (juce::String& error, std::unique_ptr<Link> retire = {});   // o plugin abre numa thread (que fecha o `retire`); o temporizador termina (finishLoading)
     void abandonLoading();
     static std::mutex& jobsLock();
     static std::vector<std::shared_ptr<LoadJob>>& jobs();   // toda thread de abertura viva: o app espera no fim

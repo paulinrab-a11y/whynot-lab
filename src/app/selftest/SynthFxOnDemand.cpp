@@ -223,7 +223,7 @@ void runSynthFxOnDemandSelfTest (SelfTestContext& ctx)
         const int synthVsKick = synthRendered - (kickRendered - kickRaw);
         const int expected = synthDirect - latency;
         rep.check (grid && kickRendered >= 0 && kickRaw >= 0 && synthRendered > -4800 && synthDirect >= 0 && latency > 0
-                       && std::abs (synthVsKick - expected) <= 1,
+                       && std::abs (synthVsKick - expected) <= (latency <= 2 ? 0 : 1),   // latência curta: o valor exato
                    "synth e sampler no mesmo tempo: a latência do synth novo ("_t + juce::String (latency) + " amostras) é compensada; "
                        + "o synth começa "_t + juce::String (synthVsKick) + " amostras depois da nota, medido pelo kick, e tocado direto "
                        + juce::String (synthDirect) + " menos a latência = "_t + juce::String (expected)

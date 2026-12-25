@@ -2218,12 +2218,25 @@ void runFluiditySelfTest (SelfTestContext& ctx)
             expect ("andamento", [] (Project& q) { q.bpm += 1.0; });
             expect ("punch", [] (Project& q) { q.punchOn = ! q.punchOn; });
 
+            // com a playlist vazia o nome do pincel aparece na grade ("Clique na grade para colocar ..."): aí repinta
+            {
+                auto emptyA = big, emptyB = other;
+                emptyA.playlistItems.clear();
+                emptyB.playlistItems.clear();
+                list.refresh (emptyA);
+
+                if (! repaints (emptyB))
+                    missed.add ("o pincel na grade vazia"_t);
+
+                list.refresh (big);
+            }
+
             const double same = medianMs (9, [&] (int i) { list.refresh (i % 2 == 0 ? other : big); });
             grid->setCachedComponentImage (nullptr);
             list.refresh (big);
 
             rep.check (quiet, "trocar só o padrão atual não repinta a grade da playlist (a barra com o pincel repinta à parte)"_t);
-            rep.check (missed.isEmpty(), "a grade repinta quando muda o que ela desenha (13 casos)"_t
+            rep.check (missed.isEmpty(), "a grade repinta quando muda o que ela desenha (14 casos)"_t
                                              + (missed.isEmpty() ? juce::String() : ": faltou " + missed.joinIntoString (", ")));
             rep.check (true, "atualizar a playlist do projeto grande trocando o padrão (com a comparação do projeto): "_t + ms (same));
         }

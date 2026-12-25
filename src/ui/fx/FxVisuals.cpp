@@ -615,7 +615,7 @@ namespace
             // (23/12) no relógio: o histórico ganha um ponto a cada 0,1 s e o afinador mede a 10 Hz, em qualquer taxa de quadros
             bool changed = false;
             historyClock += dt;
-            tunerClock += dt;
+            tunerGate.clock += dt;
             scopeClock += dt;
 
             // (24/12) o histórico anda com o medidor, não com a tela: o momentâneo e o curto prazo mudam a cada bloco de
@@ -663,12 +663,10 @@ namespace
                     scopeWritten = written;
                     scopeClock = 0.0;
                     // (25/12) em silêncio a placa escreve zeros: o scope não repinta e o YIN não roda à toa
-                    tunerStale |= scope.setSignal (l.data(), r.data());
+                    const bool moved = scope.setSignal (l.data(), r.data());
 
-                    if (tunerStale && tunerClock >= 0.1)   // o afinador a 10 Hz: o YIN custa mais que o desenho
+                    if (tunerGate.due (moved))   // o afinador a 10 Hz: o YIN custa mais que o desenho
                     {
-                        tunerClock = 0.0;
-                        tunerStale = false;
                         tuner.setFromTaps (meterProc->scopeLeft(), meterProc->scopeRight(), meterProc->sampleRate());
                     }
                 }
@@ -825,10 +823,10 @@ namespace
         dsp::MeterProcessor* meterProc = nullptr;
         std::array<float, 300> history {};   // 30 s a 10 Hz
         int historyPos = 0;
-        bool tunerStale = true;   // o sinal mudou desde a última medida do afinador
+        TunerGate tunerGate;   // sinal novo: mais 10 medidas, até a janela de 8192 amostras passar
         float lastMomentary = dsp::LoudnessMeter::silence, lastShortTerm = dsp::LoudnessMeter::silence;
         AudioGap historyGap { 0.25 };   // o momentâneo muda a cada 100 ms; com blocos de 93 ms, até ~190 ms entre mudanças
-        double historyClock = 0.0, tunerClock = 1.0, scopeClock = 1.0;
+        double historyClock = 0.0, scopeClock = 1.0;
         std::array<int, 4> readings {};
         juce::TextButton resetButton { "Zerar" }, matchButton { "Igualar alvo" };
         ReductionMeter reduction;

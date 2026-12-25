@@ -462,6 +462,71 @@ void runFluidMixerSelfTest (SelfTestContext& ctx)
         const double tFresh = medianMs (1, [&] (int) { (void) scope.createComponentSnapshot (scope.getLocalBounds(), true, 1.0f, juce::SoftwareImageType()); });
         const double tCached = medianMs (9, [&] (int) { (void) scope.createComponentSnapshot (scope.getLocalBounds(), true, 1.0f, juce::SoftwareImageType()); });
         rep.check (true, "pintar o scope (software): com sinal novo "_t + ms (tFresh) + ", sem sinal novo " + ms (tCached));
+
+        // (25/12, revisão da #258) nítido em 150%: a imagem dos pontos fica na escala física da tela, não na lógica
+        const auto box = scope.dotsSize();
+        (void) scope.createComponentSnapshot (scope.getLocalBounds(), true, 1.5f, juce::SoftwareImageType());
+        const auto box150 = scope.dotsSize();
+        rep.check (box150.x >= juce::roundToInt (box.x * 1.5f) - 1 && box150.x <= juce::roundToInt (box.x * 1.5f) + 1,
+                   "vetorscópio a 150%: a imagem dos pontos tem "_t + juce::String (box150.x) + "x" + juce::String (box150.y)
+                       + " pixels (a 100%, " + juce::String (box.x) + "x" + juce::String (box.y) + "): nítida, sem esticar");
+
+        // trocar o tema sem sinal novo (efeito em bypass) refaz os pontos na cor nova
+        const auto oldSignal = theme::colour::signal;
+        theme::colour::signal = juce::Colour (0xff00ff00);
+        const auto themed = scope.createComponentSnapshot (scope.getLocalBounds(), true, 1.0f, juce::SoftwareImageType());
+        theme::colour::signal = oldSignal;
+        (void) scope.createComponentSnapshot (scope.getLocalBounds(), true, 1.0f, juce::SoftwareImageType());
+        int green = 0;
+
+        for (int y = 0; y < themed.getHeight(); ++y)
+            for (int x = themed.getWidth() - themed.getHeight(); x < themed.getWidth(); ++x)
+                if (const auto p = themed.getPixelAt (x, y); (int) p.getGreen() > (int) p.getRed() + 60)
+                    ++green;
+
+        rep.check (green > 40, "vetorscópio: trocar a cor do tema sem sinal novo refaz os pontos na cor nova ("_t + juce::String (green)
+                                   + " pixels na cor nova)");
+    }
+
+    // (25/12, revisão da #258) o afinador do Medidor depois do stop: o YIN lê as últimas 8192 amostras e o scope só as
+    // últimas 2048. Tom e depois zeros (corte), a 44,1 e a 96 kHz: a nota precisa sumir. E um sinal que se repete
+    // exatamente a cada bloco (o scope não vê nada novo) continua mostrando a nota certa.
+    {
+        auto run = [] (double sr, double freq, double toneEnd, double total)
+        {
+            TunerView tuner;
+            ScopeView scope;
+            TunerGate gate;
+            constexpr int block = 2048;
+            const int window = dsp::SpectrumTap::size;
+            auto sample = [&] (long i) { return i >= 0 && i < (long) (toneEnd * sr) ? 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * freq * (double) i / sr) : 0.0f; };
+            std::vector<float> last ((size_t) ScopeView::length), win ((size_t) window);
+
+            for (long pos = block; pos < (long) (total * sr); pos += block)   // a cada bloco entregue pela placa
+            {
+                gate.clock += block / sr;
+
+                for (int i = 0; i < ScopeView::length; ++i)
+                    last[(size_t) i] = sample (pos - ScopeView::length + i);
+
+                if (gate.due (scope.setSignal (last.data(), last.data())))
+                {
+                    for (int i = 0; i < window; ++i)
+                        win[(size_t) i] = sample (pos - window + i);
+
+                    tuner.setSignal (win.data(), window, sr);
+                }
+            }
+
+            return std::pair { tuner.hasNote(), tuner.noteKey() };
+        };
+
+        const auto cut44 = run (44100.0, 220.0, 2.0, 4.0), cut96 = run (96000.0, 220.0, 2.0, 4.0);
+        const auto periodic = run (48000.0, 48000.0 * 19.0 / 2048.0, 10.0, 2.0);   // 19 ciclos em cada bloco de 2048: blocos iguais
+        rep.check (! cut44.first && ! cut96.first && periodic.first && periodic.second == 69,
+                   "afinador depois do stop: a nota some a 44,1 kHz ("_t + (cut44.first ? "não" : "sim") + ") e a 96 kHz ("
+                       + (cut96.first ? "não" : "sim") + "); um sinal igual a cada bloco mostra a nota "
+                       + (periodic.first ? juce::String (periodic.second) : juce::String ("nenhuma")) + " (devia ser 69, lá 4)");
     }
 
     // (24/12, M6) girar um knob do synth: cada passo é um comando que muda o projeto. A página do editor não pode ser

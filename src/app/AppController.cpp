@@ -712,7 +712,7 @@ AppController::~AppController()
         const bool unfinished = rangeRunner != nullptr && rangeRunner->isRunning();
         rangeRunner = nullptr;
 
-        if (unfinished && rangeTarget.getSize() == 0)
+        if (unfinished)
             rangeTarget.deleteFile();   // (revisão 25/12) só a reserva vazia: o parcial o RenderJob já apagou
     }
     exportRunner = nullptr;   // cancela e espera o render em andamento, antes de o motor sair
@@ -1849,9 +1849,6 @@ static RenderJob::Settings directExport (bool song, double sampleRate, int bitDe
 
 juce::Result AppController::exportWav (const juce::File& file, int loops, bool song)
 {
-    if (auto busy = backgroundRenderBusy(); busy.failed())
-        return busy;
-
     stopAudition();
     exportWarning = {};
 
@@ -2485,12 +2482,6 @@ void AppController::stopAudition()
 
 bool AppController::renderMix (const Project& p, bool song, juce::AudioBuffer<float>& out, double& sampleRate)
 {
-    if (auto busy = backgroundRenderBusy(); busy.failed())
-    {
-        notice (busy.getErrorMessage(), true);   // a barra diz por quê; o comando só sabe que não renderizou
-        return false;
-    }
-
     capturePluginStates();
     const auto wav = uniqueTempWav ("whynot-check");
     bool ok = false;
@@ -2515,12 +2506,6 @@ bool AppController::renderMix (const Project& p, bool song, juce::AudioBuffer<fl
 
 float AppController::renderLoudness (const Project& p, bool song, bool bypassInserts, float trimDb)
 {
-    if (auto busy = backgroundRenderBusy(); busy.failed())
-    {
-        notice (busy.getErrorMessage(), true);
-        return dsp::LoudnessMeter::silence;
-    }
-
     capturePluginStates();
     const auto wav = uniqueTempWav ("whynot-ab");
     const RenderAudition audition { bypassInserts, trimDb };
@@ -2742,9 +2727,6 @@ namespace
 
 juce::Result AppController::exportFlac (const juce::File& file, int loops, bool song, double sampleRate, int bitDepth)
 {
-    if (auto busy = backgroundRenderBusy(); busy.failed())
-        return busy;
-
     stopAudition();
 
     // o FLAC só é gravado depois do render inteiro: o destino é conferido antes, para não esperar à toa
@@ -2766,9 +2748,6 @@ juce::Result AppController::exportFlac (const juce::File& file, int loops, bool 
 
 juce::Result AppController::exportOgg (const juce::File& file, int loops, bool song, double sampleRate, int quality)
 {
-    if (auto busy = backgroundRenderBusy(); busy.failed())
-        return busy;
-
     stopAudition();
 
     if (auto writable = checkWritableTarget (file, true); writable.failed())
@@ -2791,9 +2770,6 @@ juce::Result AppController::exportOgg (const juce::File& file, int loops, bool s
 
 juce::Result AppController::exportMp3 (const juce::File& file, int loops, bool song, int bitrateKbps, bool vbr)
 {
-    if (auto busy = backgroundRenderBusy(); busy.failed())
-        return busy;
-
     stopAudition();
 
     if (! mp3EncoderAvailable())
@@ -2993,9 +2969,6 @@ juce::StringArray AppController::defaultStemTracks() const
 
 juce::var AppController::exportStems (const juce::File& folder, int loops, bool song, const juce::StringArray& requested, bool masterChain)
 {
-    if (auto busy = backgroundRenderBusy(); busy.failed())
-        return errorVar (busy.getErrorMessage());
-
     stopAudition();
 
     capturePluginStates();
@@ -3114,9 +3087,6 @@ bool AppController::renderRangeInBackground (const Project& p, int fromTicks, in
     {
         const auto why = isExportingInBackground() ? "Espere a exportação acabar ("_t + what + ")."
                                                    : "Espere o outro trabalho de fundo acabar ("_t + what + ").";
-        if (out.getSize() == 0)
-            out.deleteFile();   // a reserva vazia do nome (o consolidar cria antes) não fica
-
         deliverBackground (generation, [done, why] { done (juce::Result::fail (why), 0.0); });
         return true;
     }
@@ -3160,7 +3130,7 @@ bool AppController::renderRangeInBackground (const Project& p, int fromTicks, in
     {
         // (revisão 25/12) cancelado ou falhou: o RenderJob já apagou o parcial; aqui só sai a reserva vazia do nome.
         // Um WAV com som no lugar é de outro app (outra janela consolidando o mesmo arquivo) e fica.
-        if (r.failed() && out.getSize() == 0)
+        if (r.failed())
             out.deleteFile();
 
         // pronto mas descartado (projeto aberto ou trocado, cancelado): o WAV que este render gravou também não fica
@@ -3203,7 +3173,7 @@ void AppController::deliverBackground (int generation, std::function<void()> del
 
         // um arraste ou um lote aberto: o passo do trabalho espera ele acabar. (revisão 25/12) Um projeto sendo lido
         // também: o passo contaria como "mexeu" e o abrir seria recusado; abriu, a geração muda e o resultado cai
-        if (registry.isInGesture() || registry.isInBatch() || readsOutstanding > 0)
+        if (registry.isInGesture() || registry.isInBatch())
             return juce::Timer::callAfterDelay (50, [alive, this, generation, deliver, dropped]
                                                 {
                                                     if (*alive)

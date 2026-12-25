@@ -5,7 +5,7 @@
 
 #include <map>
 #include <mutex>
-#include <optional>
+#include <set>
 #include "../record/BlockFile.h"
 #include "../record/ReversedAudio.h"
 #include "../record/DeclipAudio.h"
@@ -238,14 +238,13 @@ namespace
         int mark = -1;
     };
 
-    /** Uma análise na thread de fundo e o bloco que espera por ela (com o factsLock). (revisão 25/12) Cada bloco tem o
-        seu trabalho: a fila é uma só, e o segundo do mesmo arquivo usa o andamento que o primeiro guardou (ou lê de novo,
-        se o primeiro foi cancelado). */
+    /** Uma análise na thread de fundo e os blocos que esperam por ela (com o factsLock). Soltar de novo o mesmo arquivo
+        durante a análise entra na mesma lista: cada bloco recebe o seu acerto. */
     struct AnalysisJob
     {
         juce::String path;
         bool finished = false;
-        TempoRequest request;
+        std::vector<TempoRequest> requests;
     };
 
     // shortcut: a análise cancelada (projeto trocado) deixa o registro dela aqui, uns bytes por soltar; limpar se pesar
@@ -320,9 +319,18 @@ namespace
         {
             const std::lock_guard<std::mutex> sl (factsLock);
 
+            for (auto& entry : analysing)
+            {
+                if (entry.second.path == path && ! entry.second.finished)
+                {
+                    entry.second.requests.push_back (request);   // o mesmo arquivo já está sendo lido: este bloco espera junto
+                    return true;
+                }
+            }
+
             // o registro entra antes de a thread começar: um trabalho que acaba na hora já acha o pedido
             job = nextAnalysis++;
-            analysing[job] = { path, false, request };
+            analysing[job] = { path, false, { request } };
         }
 
         auto& app = c.app;
@@ -340,20 +348,20 @@ namespace
                                                },
                                                [&app, &model, job] (const juce::var& bpm)
                                                {
-                                                   std::optional<TempoRequest> request;
+                                                   std::vector<TempoRequest> requests;
 
                                                    {
                                                        const std::lock_guard<std::mutex> sl (factsLock);
 
                                                        if (auto it = analysing.find (job); it != analysing.end())
                                                        {
-                                                           request = it->second.request;
+                                                           requests = std::move (it->second.requests);
                                                            analysing.erase (it);
                                                        }
                                                    }
 
-                                                   if (request)
-                                                       applyAnalysedTempo (app, model, *request, (double) bpm);
+                                                   for (auto& r : requests)
+                                                       applyAnalysedTempo (app, model, r, (double) bpm);
                                                });
 
         if (! started)
@@ -1293,9 +1301,6 @@ void registerRecordCommands (CommandRegistry& r)
                      auto& app = c.app;
                      auto& model = c.model;
                      const auto inputs = renderInputsOf (p, chosen);
-                     // (revisão 25/12) o nome fica reservado já: outra janela consolidando o mesmo arquivo escolhe outro
-                     // (o parcial do render leva o mesmo nome, então também é único)
-                     out.create();
                      const bool started = app.renderRangeInBackground (solo, from, to, out, "Consolidando num WAV"_t,
                          [&app, &model, chosen, out, place, inputs] (const juce::Result& rendered, double lead)
                          {
@@ -1331,8 +1336,6 @@ void registerRecordCommands (CommandRegistry& r)
                          o->setProperty ("path", out.getFullPathName().replaceCharacter ('\\', '/'));
                          return CommandResult::success (juce::var (o));
                      }
-
-                     out.deleteFile();   // sem thread de fundo: a reserva sai e o render é na hora
                  }
 
                  // o render começa na amostra de antes (a grade de 48 kHz do motor), e a fração vai para o corte do bloco;

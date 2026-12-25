@@ -75,7 +75,7 @@ namespace
         const bool anySolo = edit.areAnyTracksSolo();
 
         for (auto* track : te::getAudioTracks (edit))
-            if (track->isTrackAudible (anySolo))
+            if (! track->isMuted (true) && ! (anySolo && ! track->isSolo (true) && ! track->isSoloIsolate (true)))   // o isTrackAudible, que é protegido
                 for (auto* plugin : track->pluginList)
                     fn (plugin);
 

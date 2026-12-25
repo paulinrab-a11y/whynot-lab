@@ -412,6 +412,7 @@ set(WHYNOT_SOURCES
     src/app/selftest/AutomationCapture.cpp
     src/app/selftest/ThreadStop.cpp
     src/app/selftest/InsertAB.cpp
+    src/app/selftest/TrackOrder.cpp
     src/app/selftest/SettingsProjectsDisk.cpp
     src/app/selftest/Voice.cpp
     src/app/selftest/VoiceChain.cpp

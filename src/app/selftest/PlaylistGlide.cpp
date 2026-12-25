@@ -565,7 +565,9 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
 
         auto only = [&] (const juce::String& what, double limit, auto&& gesture)
         {
-            paint (all);
+            for (int i = 0; i < 6; ++i)   // os nomes viram imagem aos poucos: parte da tela já pronta
+                paint (all);
+
             dirty.clear();
             gesture();
             double area = 0.0;

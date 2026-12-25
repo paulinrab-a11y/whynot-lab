@@ -1335,7 +1335,14 @@ void SampleBrowser::addToRack (const juce::File& file)
         return;
     }
 
-    const auto result = app.run ("channel.addSampler", args ({ { "path", file.getFullPathName() } }));
+    // (fluidez, 25/12) a leitura do som (nota e papel) vai para a thread de fundo; o aviso sai na barra quando ele chega
+    const auto result = app.run ("channel.addSampler", args ({ { "path", file.getFullPathName() }, { "background", true } }));
+
+    if (result.ok && (bool) result.value["pending"])
+    {
+        if (onStatus) onStatus ("Lendo "_t + file.getFileName() + "...", false);
+        return;
+    }
 
     const bool is808 = result.ok && result.value["role"].toString() == "808";
 

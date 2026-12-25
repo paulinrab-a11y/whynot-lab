@@ -644,6 +644,7 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
             DuplicateHandle (GetCurrentProcess(), windowProcess.pi.hProcess, GetCurrentProcess(), &inherited, SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, TRUE, 0);
             Spawned watcher ({ exe.getFullPathName(), "--vigiar-queda", juce::String ((juce::uint64) reinterpret_cast<std::uintptr_t> (inherited)),
                                juce::String (windowProcess.pid()), dir.getChildFile ("quedas").getFullPathName(), "v1" }, true);
+            const auto handleText = juce::String ((juce::uint64) reinterpret_cast<std::uintptr_t> (inherited));
             CloseHandle (inherited);
             juce::Thread::sleep (1500);
             const bool bothAlive = windowProcess.running() && watcher.running();
@@ -665,7 +666,10 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
             rep.check (bothAlive && watcherGone && code == 0 && exe.loadFileAsString() == "exe v2",
                        "o vigia de queda de verdade (o exe da pasta) de uma janela que acabou de fechar não faz a troca ser recusada: "_t
                            + "o vigia saiu "_t + juce::String (watcherMs / 1000.0, 2) + " s depois da janela, a v2 entrou em "_t
-                           + juce::String (took / 1000.0, 2) + " s (fechar a janela: "_t + juce::String (killMs / 1000.0, 2) + " s)" + (watcherStillThere ? " (ainda de pé quando a troca começou)"_t : juce::String()));
+                           + juce::String (took / 1000.0, 2) + " s [janela " + juce::String (windowProcess.pid()) + (windowProcess.ok ? "" : " não abriu")
+                           + ", handle " + handleText + ", vigia " + juce::String (watcher.pid()) + (watcher.ok ? "" : " não abriu")
+                           + (watcher.running() ? " ainda de pé 20 s depois" : "") + (bothAlive ? "" : ", não estavam os dois de pé") + "]"
+                           + " (fechar a janela: "_t + juce::String (killMs / 1000.0, 2) + " s)" + (watcherStillThere ? " (ainda de pé quando a troca começou)"_t : juce::String()));
         }
     }
    #endif

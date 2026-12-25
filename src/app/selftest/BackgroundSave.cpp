@@ -212,6 +212,44 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
     }
 
     //--------------------------------------------------------------------------
+    rep.section ("Salvar fora da tela: ajuste de plugin durante o salvar"_t);
+    {
+        // o estado de plugin marca o asterisco sem model.changed(): a volta do salvar não pode apagar a marca
+        const auto file = folder.getChildFile ("Plugin.wnl");
+        app.run ("project.new");
+        app.run ("project.save", args ({ { "path", file.getFullPathName() } }));
+
+        app.delaySavesForTest (300);   // a fila segurada: o ajuste chega no meio do "Salvando..."
+        app.saveProjectInBackground();
+        app.pluginStateTouched();      // o que o plugin.setParam da IA e a janela do plugin chamam
+        app.waitForSaves();
+        rep.check (model.dirty, "mexer num plugin durante o Ctrl+S: depois do \"Salvo\" o asterisco continua"_t);
+
+        // dois Ctrl+S, só o plugin mudou entre eles, e o segundo falha: a marca não pode ter sumido no primeiro
+        app.run ("project.save");
+        app.delaySavesForTest (300);
+        app.saveProjectInBackground();
+        app.pluginStateTouched();
+        file.setReadOnly (true, false);
+        const auto second = app.saveProjectInBackground();
+        app.waitForSaves();
+        file.setReadOnly (false, false);
+        rep.check (second.failed() && model.dirty, "dois Ctrl+S, só o plugin mudou e o segundo falhou: o asterisco fica"_t);
+
+        // a IA ajusta o plugin com um salvar na fila e logo pede outra coisa que espera a fila (project.save)
+        app.run ("project.save");
+        app.delaySavesForTest (300);
+        app.saveProjectInBackground();
+        app.pluginStateTouched();
+        app.makeAutosaveDue();
+        app.serviceAutosave (true);    // o autosave junto lê os plugins
+        app.waitForSaves();
+        rep.check (model.dirty, "ajuste de plugin com Ctrl+S e autosave na fila: o asterisco continua"_t);
+        app.run ("project.save");
+        rep.check (! model.dirty, "salvar de novo, sem nada no meio, tira o asterisco"_t);
+    }
+
+    //--------------------------------------------------------------------------
     rep.section ("Salvar fora da tela: sem perda de projeto"_t);
     {
         // fechar o app no meio do Ctrl+S: o fim do AppController espera o disco, e o arquivo sai com a foto
@@ -291,8 +329,17 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         app.waitForSaves();
         rep.check (stepInFile (both, bc, 6) && stepInFile (both, bc, 8) && ! model.dirty && model.file == both,
                    "autosave e Ctrl+S juntos: o projeto tem as duas mudanças, continua no arquivo dele e sem asterisco"_t);
-        rep.check (auto1 != juce::File() && auto2.existsAsFile() && stepInFile (auto2, bc, 8),
-                   "autosave e Ctrl+S juntos: o autosave também foi gravado e abre"_t);
+        rep.check (auto1.existsAsFile() && stepInFile (auto1, bc, 6) && auto2 == juce::File(),
+                   "Ctrl+S e depois autosave: o autosave gravou e abre; o segundo, com o primeiro na fila, não empilhou"_t);
+
+        // a outra ordem: autosave e depois Ctrl+S, sem nada pendente
+        setStep (bc, 9, true);
+        app.makeAutosaveDue();
+        const auto auto3 = app.serviceAutosave (true);
+        app.saveProjectInBackground();
+        app.waitForSaves();
+        rep.check (auto3.existsAsFile() && stepInFile (auto3, bc, 9) && stepInFile (both, bc, 9) && ! model.dirty && model.file == both,
+                   "autosave e depois Ctrl+S: os dois gravaram, o projeto no arquivo dele e sem asterisco"_t);
         rep.check (folder.findChildFiles (juce::File::findFiles, false, "*temp*").isEmpty(),
                    "nenhum temporário ficou na pasta"_t);
     }

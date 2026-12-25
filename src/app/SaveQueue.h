@@ -48,6 +48,10 @@ public:
         o projeto aberto já não é o que foi gravado e continua "não salvo". */
     std::uint64_t edits() const noexcept   { return editCount; }
 
+    /** Mudança que marca o asterisco sem passar pelo model.changed() (estado de plugin): conta como edição, para a
+        volta de um salvar que tirou a foto antes dela não apagar a marca. Só na thread de mensagem. */
+    void touch() noexcept   { ++editCount; }
+
     /** Roda `f` sem contar as mudanças que ele fizer no modelo (a volta do salvar troca os caminhos dos samples:
         não é edição da pessoa, e o salvar seguinte na fila não pode achar que o projeto mudou). */
     template <typename F>

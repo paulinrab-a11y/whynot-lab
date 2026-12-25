@@ -6,6 +6,7 @@
 #include "../model/NoteCurves.h"
 #include "../model/NoteTools.h"
 
+#include <array>
 #include <limits>
 #include <optional>
 
@@ -144,7 +145,18 @@ PianoRollGrid::~PianoRollGrid()
 void PianoRollGrid::refresh (const Project& p, const juce::String& newChannel)
 {
     const bool channelChanged = newChannel != channel;
+    const bool patternChanged = p.currentPattern != shownPattern;
     channel = newChannel;
+    shownPattern = p.currentPattern;
+
+    if ((channelChanged || patternChanged) && drag != Drag::none)
+    {
+        // trocou o canal ou o padrão no meio do arrasto: o arrasto para aqui (as notas de agora são outras); o que ele
+        // já mudou vai para o canal e o padrão de onde saiu, no fim do gesto
+        drag = Drag::none;
+        originals.clear();
+        rubberBand = {};
+    }
 
     const auto* ch = p.findChannel (channel);
     const auto* pat = p.currentPatternPtr();
@@ -172,6 +184,11 @@ void PianoRollGrid::refresh (const Project& p, const juce::String& newChannel)
     {
         if (auto* list = pat->notesFor (channel))
             notes = *list;
+
+        if (channel == pendingChannel && p.currentPattern == pendingPattern)
+            for (auto& n : notes)   // o arrasto que ainda não foi para o projeto continua na tela
+                if (auto it = pending.find (n.id); it != pending.end())
+                    n = it->second;
 
         // Passos do channel rack aparecem como notas; viram notas de verdade na primeira edição.
         if (auto it = pat->steps.find (channel); it != pat->steps.end())
@@ -218,7 +235,7 @@ void PianoRollGrid::refresh (const Project& p, const juce::String& newChannel)
 
     clampScroll();
     updateScrollBars();
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::revealNotes()
@@ -226,13 +243,13 @@ void PianoRollGrid::revealNotes()
     scrollToContent();
     clampScroll();
     updateScrollBars();
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::setTool (Tool t)
 {
     tool = t;
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::setPlayhead (double ticks)
@@ -248,9 +265,9 @@ void PianoRollGrid::setPlayhead (double ticks)
 
     const bool started = playhead < 0.0 && ticks >= 0.0;
 
-    if (playhead >= 0.0) repaint (column (playhead));
+    if (playhead >= 0.0) repaintPart (column (playhead));
     playhead = ticks;
-    if (playhead >= 0.0) repaint (column (playhead));
+    if (playhead >= 0.0) repaintPart (column (playhead));
 
     followPlayhead (started);
 }
@@ -274,7 +291,7 @@ void PianoRollGrid::followPlayhead (bool started)
     if (scrollTicks != before)
     {
         updateScrollBars();
-        repaint();
+        repaintPart (getLocalBounds());
     }
 
     follower.settled (scrollTicks, (double) pxPerTick);
@@ -302,7 +319,7 @@ void PianoRollGrid::setPatternStart (int ticks)
         return;
 
     patternStart = ticks;
-    repaint();   // a marca na régua e a linha na grade (muda só com um clique ou Alt+setas)
+    repaintPart (getLocalBounds());   // a marca na régua e a linha na grade (muda só com um clique ou Alt+setas)
 }
 
 juce::Point<float> PianoRollGrid::rulerPoint (int ticks) const
@@ -325,6 +342,13 @@ float PianoRollGrid::tickToX (double tick) const   { return (float) (keyboardWid
 double PianoRollGrid::xToTick (float x) const      { return scrollTicks + (x - (float) keyboardWidth) / pxPerTick; }
 float PianoRollGrid::keyToY (int key) const        { return (float) (rulerHeight + ((127 - key) - scrollRows) * rowHeight); }
 
+juce::Rectangle<int> PianoRollGrid::keyRowsArea() const
+{
+    const auto area = gridArea();
+    const int top = juce::roundToInt (keyToY (127)), bottom = juce::roundToInt (keyToY (-1));
+    return area.getIntersection ({ area.getX(), top, area.getWidth(), bottom - top });
+}
+
 int PianoRollGrid::yToKey (float y) const
 {
     return juce::jlimit (0, 127, 127 - (int) std::floor ((y - (float) rulerHeight) / rowHeight + scrollRows));
@@ -339,7 +363,7 @@ void PianoRollGrid::setSnap (int setting)
 {
     const bool special = setting == timegrid::snapAuto || setting == timegrid::snapBeat || setting == timegrid::snapBar;
     snapSetting = special ? setting : juce::jmax (1, setting);
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 int PianoRollGrid::getSnapTicks() const
@@ -372,7 +396,7 @@ void PianoRollGrid::zoomBy (float notches, float anchorX)
     clampScroll();
     updateScrollBars();
     notifyGridChange();
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 int PianoRollGrid::snapDown (double tick) const
@@ -492,7 +516,7 @@ void PianoRollGrid::scrollBarMoved (juce::ScrollBar* bar, double start)
     if (bar == &vScroll) scrollRows = start;
     else                 scrollTicks = start;
 
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::scrollToContent()
@@ -520,7 +544,17 @@ void PianoRollGrid::scrollToContent()
 void PianoRollGrid::paint (juce::Graphics& g)
 {
     using namespace theme;
-    g.fillAll (colour::background);
+    // o fundo, menos a faixa das teclas na grade: as linhas das teclas cobrem ela inteira, em pixels inteiros (24/12)
+    if (channelOk)
+    {
+        juce::Graphics::ScopedSaveState state (g);
+        g.excludeClipRegion (keyRowsArea());
+        g.fillAll (colour::background);
+    }
+    else
+    {
+        g.fillAll (colour::background);
+    }
 
     if (! channelOk)
     {
@@ -615,21 +649,24 @@ void PianoRollGrid::paintGrid (juce::Graphics& g, juce::Rectangle<int> area)
     // linhas das teclas como no teclado, em qualquer escala (vídeo do produtor, 22/10): a da tecla preta escura e a da
     // branca clara, para quem não lê nota se achar pelo teclado. A escala do projeto fica num fio na beira da grade:
     // as notas dela marcadas e a tônica em laranja, sem trocar o claro e o escuro das linhas.
-    for (int key = bottom; key <= top; ++key)
+    // (24/12) em pixels inteiros: uma linha emenda na outra sem meio pixel misturado, e a faixa das teclas fica coberta
+    // inteira (o paint não pinta o fundo debaixo dela); o retângulo inteiro também é o caminho rápido do JUCE
+    // uma tecla a mais de cada lado: arredondada, a primeira ou a última linha de pixels da área pode ser da vizinha
+    for (int key = juce::jmax (0, bottom - 1); key <= juce::jmin (127, top + 1); ++key)
     {
-        const float y = keyToY (key);
+        const int y0 = juce::roundToInt (keyToY (key)), y1 = juce::roundToInt (keyToY (key - 1));
         g.setColour (isBlackKey (key) ? colour::grid::rowOut : colour::grid::row);
-        g.fillRect (juce::Rectangle<float> ((float) area.getX(), y, (float) area.getWidth(), rowHeight));
+        g.fillRect (area.getX(), y0, area.getWidth(), y1 - y0);
 
         g.setColour (key % 12 == 0 ? colour::line : colour::shade.withAlpha (0.55f));
-        g.fillRect (juce::Rectangle<float> ((float) area.getX(), y + rowHeight - 1.0f, (float) area.getWidth(), 1.0f));
+        g.fillRect (area.getX(), y1 - 1, area.getWidth(), 1);
 
         const bool root = ((key - keyRoot) % 12 + 12) % 12 == 0;
 
         if (root || (! chromatic && inScale (key)))
         {
             g.setColour (root ? colour::signal : colour::textFaint.withAlpha (0.5f));
-            g.fillRect (juce::Rectangle<float> ((float) area.getX(), y + 1.0f, 3.0f, juce::jmax (1.0f, rowHeight - 3.0f)));
+            g.fillRect (area.getX(), y0 + 1, 3, juce::jmax (1, y1 - y0 - 3));
         }
     }
 
@@ -655,7 +692,7 @@ void PianoRollGrid::paintGrid (juce::Graphics& g, juce::Rectangle<int> area)
             case timegrid::Level::fine:  g.setColour (colour::shade.withAlpha (0.3f)); break;
         }
 
-        g.fillRect (tickToX ((double) tick), (float) area.getY(), 1.0f, (float) area.getHeight());
+        g.fillRect (juce::roundToInt (tickToX ((double) tick)), area.getY(), 1, area.getHeight());   // pixel inteiro (24/12)
     }
 
     // depois do fim do padrão: escurecido
@@ -709,7 +746,7 @@ void PianoRollGrid::setBeatHints (std::vector<BeatHint> hints, bool visible, boo
     beatHintFlats = flats;
     beatHints = std::move (hints);
     showBeatHints = visible;
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 const BeatHint* PianoRollGrid::beatHintAt (double tick) const
@@ -779,6 +816,42 @@ void PianoRollGrid::paintBeatHintNames (juce::Graphics& g, juce::Rectangle<int> 
     }
 }
 
+namespace
+{
+    /** Um retângulo com os cantos cortados em 1 px, em três retângulos inteiros que não se cobrem (a cor com alfa não
+        escurece nas emendas): o "quase redondo" barato, para milhares de notas na tela. */
+    void fillChamfered (juce::Graphics& g, juce::Rectangle<float> area)
+    {
+        const auto r = area.toNearestInt();
+
+        if (r.getWidth() < 3 || r.getHeight() < 3)
+        {
+            g.fillRect (r);
+            return;
+        }
+
+        g.fillRect (r.reduced (1, 0));
+        g.fillRect (r.getX(), r.getY() + 1, 1, r.getHeight() - 2);
+        g.fillRect (r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2);
+    }
+
+    /** O contorno de 1 px em quatro retângulos inteiros. O Graphics::drawRect junta os quatro numa lista e pinta por
+        uma tabela de bordas, como um caminho: com 2048 notas selecionadas eram ~1,9 ms por quadro (24/12). */
+    void outlineRect (juce::Graphics& g, juce::Rectangle<int> r)
+    {
+        if (r.getWidth() < 3 || r.getHeight() < 3)
+        {
+            g.fillRect (r);
+            return;
+        }
+
+        g.fillRect (r.getX(), r.getY(), r.getWidth(), 1);
+        g.fillRect (r.getX(), r.getBottom() - 1, r.getWidth(), 1);
+        g.fillRect (r.getX(), r.getY() + 1, 1, r.getHeight() - 2);
+        g.fillRect (r.getRight() - 1, r.getY() + 1, 1, r.getHeight() - 2);
+    }
+}
+
 void PianoRollGrid::paintNotes (juce::Graphics& g, juce::Rectangle<int> area)
 {
     using namespace theme;
@@ -794,6 +867,10 @@ void PianoRollGrid::paintNotes (juce::Graphics& g, juce::Rectangle<int> area)
         if (r.intersects (clip))
             g.fillRoundedRectangle (r, 2.0f);
     }
+
+    // muitas notas na tela (24/12): cada uma em retângulos inteiros com o canto cortado em 1 px, sem caminho nem
+    // antisserrilhado; o canto redondo de verdade custava ~8 µs por nota e com milhares passava do quadro
+    const bool crowded = notes.size() + stepNotes.size() > 256;
 
     auto drawNote = [&] (const Note& n, bool isSelected)
     {
@@ -813,13 +890,18 @@ void PianoRollGrid::paintNotes (juce::Graphics& g, juce::Rectangle<int> area)
         else
         {
             g.setColour (colour::signal.withAlpha (0.5f + 0.5f * ((float) n.velocity / 127.0f)));
-            g.fillRoundedRectangle (r, 3.0f);
+
+            if (crowded && isSelected) g.fillRect (r.getSmallestIntegerContainer().reduced (1));   // o contorno por cima cobre a borda
+            else if (crowded) fillChamfered (g, r);
+            else         g.fillRoundedRectangle (r, 3.0f);
         }
 
         if (isSelected)
         {
             g.setColour (colour::text);
-            g.drawRoundedRectangle (r.reduced (0.75f), 3.0f, 1.5f);
+
+            if (crowded) outlineRect (g, r.getSmallestIntegerContainer());
+            else         g.drawRoundedRectangle (r.reduced (0.75f), 3.0f, 1.5f);
         }
 
         // note repeat (12/12): um risco em cada golpe depois do primeiro
@@ -962,8 +1044,10 @@ void PianoRollGrid::paintRuler (juce::Graphics& g)
     const int barTicks = stepsPerBar * ticksPerStep;
     const float pxPerBar = (float) barTicks * pxPerTick;
     const int labelEvery = pxPerBar >= 40.0f ? 1 : (pxPerBar >= 20.0f ? 2 : 4);
-    const int firstBar = juce::jmax (0, (int) std::floor (xToTick ((float) r.getX()) / barTicks));
-    const int lastBar = (int) std::ceil (xToTick ((float) r.getRight()) / barTicks);
+    // só os compassos do pedaço que repinta (a agulha repinta uma coluna; o número cabe em 44 px à direita do traço)
+    const auto clip = g.getClipBounds().getIntersection (r);
+    const int firstBar = juce::jmax (0, (int) std::floor (xToTick ((float) clip.getX() - 44.0f) / barTicks));
+    const int lastBar = (int) std::ceil (xToTick ((float) clip.getRight()) / barTicks);
 
     for (int bar = firstBar; bar <= lastBar; ++bar)
     {
@@ -1156,11 +1240,13 @@ void PianoRollGrid::paintVelocity (juce::Graphics& g)
         g.setColour (colour::line);
         g.fillRect ((float) v.getX(), mid, (float) v.getWidth(), 1.0f);
 
+        const auto shown = g.getClipBounds().toFloat();
+
         auto panStem = [&] (const Note& n, juce::Colour c)
         {
             const float x = tickToX (n.start);
 
-            if (x < (float) v.getX() - 6.0f || x > (float) v.getRight() + 6.0f)
+            if (x < shown.getX() - 6.0f || x > shown.getRight() + 6.0f)
                 return;
 
             const float y = mid + half * (float) n.pan / 100.0f;
@@ -1181,19 +1267,31 @@ void PianoRollGrid::paintVelocity (juce::Graphics& g)
     }
 
     const float usable = (float) v.getHeight() - 16.0f;
+    const auto shown = g.getClipBounds().toFloat();   // só as hastes do pedaço que repinta
+
+    const bool crowded = notes.size() + stepNotes.size() > 256;   // como nas notas: retângulos inteiros, sem caminho
 
     auto stem = [&] (const Note& n, juce::Colour c)
     {
         const float x = tickToX (n.start);
 
-        if (x < (float) v.getX() - 6.0f || x > (float) v.getRight() + 6.0f)
+        if (x < shown.getX() - 6.0f || x > shown.getRight() + 6.0f)
             return;
 
         const float h = usable * ((float) n.velocity / 127.0f);
         const float topY = (float) v.getBottom() - 6.0f - h;
         g.setColour (c);
-        g.fillRect (x, topY, 2.0f, h);
-        g.fillEllipse (x - 2.5f, topY - 3.5f, 7.0f, 7.0f);
+
+        if (crowded)
+        {
+            g.fillRect (juce::roundToInt (x), juce::roundToInt (topY), 2, juce::roundToInt (h));
+            fillChamfered (g, { x - 2.0f, topY - 3.0f, 6.0f, 6.0f });
+        }
+        else
+        {
+            g.fillRect (x, topY, 2.0f, h);
+            g.fillEllipse (x - 2.5f, topY - 3.5f, 7.0f, 7.0f);
+        }
     };
 
     for (auto& n : stepNotes) stem (n, colour::signal.withAlpha (0.7f));
@@ -1454,6 +1552,9 @@ void PianoRollGrid::endEdit()
 {
     if (editing)
     {
+        // o arrasto pendente entra no mesmo gesto, seja quem for que fecha (soltar o mouse, atalho, fechar a janela);
+        // flushPending esvazia antes de rodar o comando, então o refresh que ele causa não volta aqui
+        flushPending();
         editing = false;
         app.getCommands().endGesture();
     }
@@ -1586,19 +1687,19 @@ void PianoRollGrid::runTransform (const juce::String& op, double amount, const j
     if (onStatus)
         onStatus (message, false);
 
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::setChordStamp (const juce::String& id)
 {
     chordStamp = id;
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::setScaleLock (bool on)
 {
     scaleLock = on;
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::importMidi (const juce::File& file, int track, bool replace, int at)
@@ -1654,6 +1755,79 @@ void PianoRollGrid::updateNotes (const std::vector<Note>& changed)
         list.add (noteVar (n, true));
 
     const auto result = app.run ("pianoroll.updateNotes", args ({ { "channel", channel }, { "notes", juce::var (list) } }));
+
+    if (! result.ok && onStatus)
+        onStatus (result.error, true);
+}
+
+void PianoRollGrid::previewNotes (const std::vector<Note>& changed)
+{
+    if (changed.empty())
+        return;
+
+    // a nota antes e depois, na grade e na raia de baixo (a força, o pan e as curvas ficam na coluna da nota)
+    juce::Rectangle<float> dirty;
+    const auto add = [&] (const Note& n)
+    {
+        const auto r = noteBounds (n).expanded (6.0f, 3.0f);
+        dirty = dirty.isEmpty() ? r : dirty.getUnion (r);
+        const float x = tickToX (n.start);
+        dirty = dirty.getUnion ({ x - 6.0f, (float) velocityArea().getY(), juce::jmax (12.0f, tickToX (n.end()) - x + 12.0f), (float) velocityHeight });
+    };
+
+    if (pending.empty())
+    {
+        pendingChannel = channel;
+        pendingPattern = shownPattern;
+    }
+
+    beginEdit ("Editar notas");   // um atalho no meio do arrasto fecha o gesto; o resto do arrasto abre outro (um passo)
+
+    std::map<int, const Note*> byId;
+    for (auto& c : changed)
+        byId[c.id] = &c;
+
+    for (auto& n : notes)
+    {
+        if (auto it = byId.find (n.id); it != byId.end())
+        {
+            add (n);
+            n = *it->second;
+            add (n);
+            pending[n.id] = n;
+        }
+    }
+
+    repaintPart (dirty.getSmallestIntegerContainer().getIntersection (getLocalBounds()));
+
+    if (! selected.empty())
+        repaintPart (rulerArea());   // a alça de esticar, no fim da seleção, anda junto
+
+    pendingPause.startTimer (150);
+}
+
+void PianoRollGrid::flushPending()
+{
+    pendingPause.stopTimer();
+
+    if (pending.empty())
+        return;
+
+    std::vector<Note> list;
+    list.reserve (pending.size());
+
+    for (auto& [id, n] : pending)
+        list.push_back (n);
+
+    pending.clear();
+
+    juce::Array<juce::var> vars;
+
+    for (auto& n : list)
+        vars.add (noteVar (n, true));
+
+    // para o canal e o padrão de onde o arrasto saiu, mesmo que a tela já mostre outro
+    const auto result = app.run ("pianoroll.updateNotes", args ({ { "channel", pendingChannel }, { "pattern", pendingPattern }, { "notes", juce::var (vars) } }));
 
     if (! result.ok && onStatus)
         onStatus (result.error, true);
@@ -1729,7 +1903,7 @@ void PianoRollGrid::applyVelocity (float fromX, float toX, float y)
     }
 
     lastVelocity = vel;
-    updateNotes (changed);
+    previewNotes (changed);
 }
 
 void PianoRollGrid::applyPan (float fromX, float toX, float y)
@@ -1758,7 +1932,7 @@ void PianoRollGrid::applyPan (float fromX, float toX, float y)
         }
     }
 
-    updateNotes (changed);
+    previewNotes (changed);
 }
 
 void PianoRollGrid::nudgeSelection (int deltaTicks, int deltaKeys)
@@ -1911,7 +2085,7 @@ void PianoRollGrid::pasteNotes()
     const auto ids = addNoteList (list);
     endEdit();
     selected = std::set<int> (ids.begin(), ids.end());
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::duplicateSelection()
@@ -1941,7 +2115,7 @@ void PianoRollGrid::duplicateSelection()
     const auto ids = addNoteList (list);
     endEdit();
     selected = std::set<int> (ids.begin(), ids.end());
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::quantizeSelection()
@@ -2203,7 +2377,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
     if (tool == Tool::slice && ! e.mods.isPopupMenu())
     {
         sliceNoteAt (pos, e.mods.isAltDown());
-        repaint();
+        repaintPart (getLocalBounds());
         return;
     }
 
@@ -2233,7 +2407,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
     {
         if (selected.count (hit->id) != 0) selected.erase (hit->id);
         else                               selected.insert (hit->id);
-        repaint();
+        repaintPart (getLocalBounds());
         return;
     }
 
@@ -2243,7 +2417,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
         selectionBefore = e.mods.isShiftDown() ? selected : std::set<int>();
         selected = selectionBefore;
         rubberBand = {};
-        repaint();
+        repaintPart (getLocalBounds());
         return;
     }
 
@@ -2276,7 +2450,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
             drag = Drag::move;
         }
 
-        repaint();
+        repaintPart (getLocalBounds());
         return;
     }
 
@@ -2294,7 +2468,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
             preview (n->key, n->velocity);
         }
 
-        repaint();
+        repaintPart (getLocalBounds());
         return;
     }
 
@@ -2340,7 +2514,7 @@ void PianoRollGrid::mouseDown (const juce::MouseEvent& e)
 
     drag = onEdge ? Drag::resize : Drag::move;
     preview (hit->key, hit->velocity);
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::mouseDrag (const juce::MouseEvent& e)
@@ -2370,8 +2544,7 @@ void PianoRollGrid::mouseDrag (const juce::MouseEvent& e)
             stretched.push_back (o);
         }
 
-        updateNotes (stretched);
-        repaint();
+        previewNotes (stretched);
         return;
     }
 
@@ -2405,14 +2578,32 @@ void PianoRollGrid::mouseDrag (const juce::MouseEvent& e)
 
         case Drag::select:
         {
+            // repinta o laço de antes e o de agora e as notas que entraram ou saíram, não a grade inteira
+            auto dirty = rubberBand.isEmpty() ? juce::Rectangle<float> (dragStart, pos) : rubberBand.getUnion ({ dragStart, pos });
             rubberBand = juce::Rectangle<float> (dragStart, pos);
-            selected = selectionBefore;
+            auto now = selectionBefore;
 
             for (auto& n : notes)
-                if (noteBounds (n).intersects (rubberBand))
-                    selected.insert (n.id);
+            {
+                const auto r = noteBounds (n);
 
-            repaint();
+                if (r.intersects (rubberBand))
+                    now.insert (n.id);
+
+                if ((now.count (n.id) != 0) != (selected.count (n.id) != 0))
+                    dirty = dirty.getUnion (r);
+            }
+
+            const bool changed = selected != now;
+            selected = std::move (now);
+            const auto d = dirty.expanded (3.0f).getSmallestIntegerContainer();
+            repaintPart (d.getIntersection (gridArea()));
+
+            if (changed)   // a raia de baixo marca a força das selecionadas
+                repaintPart (velocityArea().withX (d.getX()).withWidth (d.getWidth()).getIntersection (velocityArea()));
+
+            if (! selected.empty())
+                repaintPart (rulerArea());   // a alça de esticar fica no fim da seleção
             break;
         }
 
@@ -2448,7 +2639,7 @@ void PianoRollGrid::mouseDrag (const juce::MouseEvent& e)
                 moved.push_back (o);
             }
 
-            updateNotes (moved);
+            previewNotes (moved);
 
             if (keyChanged)
                 preview (lockKey (a->key + dk), a->velocity);
@@ -2479,7 +2670,7 @@ void PianoRollGrid::mouseDrag (const juce::MouseEvent& e)
                 resizedNotes.push_back (o);
             }
 
-            updateNotes (resizedNotes);
+            previewNotes (resizedNotes);
             lastLength = newLength;
             break;
         }
@@ -2499,8 +2690,9 @@ void PianoRollGrid::mouseUp (const juce::MouseEvent&)
     drag = Drag::none;
     originals.clear();
     previewKey = -1;
+    flushPending();   // o arrasto vai para o projeto uma vez, dentro do gesto (um passo de desfazer)
     endEdit();
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 void PianoRollGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
@@ -2533,7 +2725,7 @@ void PianoRollGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
 
     clampScroll();
     updateScrollBars();
-    repaint();
+    repaintPart (getLocalBounds());
 }
 
 bool PianoRollGrid::keyPressed (const juce::KeyPress& key)
@@ -2552,7 +2744,7 @@ bool PianoRollGrid::keyPressed (const juce::KeyPress& key)
     if (code == juce::KeyPress::escapeKey && ! selected.empty())
     {
         selected.clear();
-        repaint();
+        repaintPart (getLocalBounds());
         return true;
     }
 
@@ -2589,7 +2781,7 @@ bool PianoRollGrid::runShortcut (const juce::String& id, const juce::KeyPress& k
         for (auto& n : notes)
             selected.insert (n.id);
 
-        repaint();
+        repaintPart (getLocalBounds());
         return true;
     }
 

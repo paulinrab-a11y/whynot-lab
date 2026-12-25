@@ -8,6 +8,7 @@
 
 #include "SelfTestKit.h"
 #include "TimingKit.h"
+#include "CpuClock.h"
 #include "../../engine/PreviewPlayer.h"
 #include "../../engine/Mp3Encoder.h"
 #include "../../model/WnlFormat.h"
@@ -17,6 +18,7 @@
 #include "../../ui/SampleBrowser.h"
 #include "../../library/ProjectsView.h"
 #include "../../ui/MixerView.h"
+#include "../../ui/AutomationLanes.h"
 #include "../../ui/PianoRoll.h"
 #include "../../ui/Playlist.h"
 #include "../../ui/Fluid.h"
@@ -448,6 +450,446 @@ namespace
             n += std::binary_search (before.begin(), before.end(), id) ? 1 : 0;
 
         return n;
+    }
+
+    /** Piano roll liso (23/12, "o bagulho não pode ficar todo travado"): com 2048 notas na tela, quanto custa um quadro de
+        cada gesto. O trabalho do gesto (o evento do mouse e o refresh que o app faz depois) e a pintura do que ele
+        marcou para repintar, fora da tela. A meta: 8 ms por quadro, metade de um quadro de 60 Hz. */
+    void runPianoRollFrames (SelfTestContext& ctx)
+    {
+        auto& rep = ctx.rep;
+        auto& app = ctx.app;
+        auto& model = ctx.model;
+        constexpr double budget = 8.0;
+
+        // a pintura de uma área numa imagem de software do tamanho dela: o trabalho de CPU do paint. O
+        // createComponentSnapshot no Windows pinta numa imagem da GPU e traz de volta, ~160 ms fixos que escondiam tudo
+        // (24/12) numa imagem só, do tamanho do componente, como o buffer da janela: uma imagem nova a cada quadro pagava
+        // a primeira escrita em cada página dos 8 MB dentro da pintura (o laço medido contra a mesma imagem: 1,3 vez)
+        juce::Image canvas;
+        auto paintArea = [&canvas] (juce::Component& c, juce::Rectangle<int> area)
+        {
+            area = area.getIntersection (c.getLocalBounds());
+
+            if (area.isEmpty())
+                return;
+
+            if (canvas.getWidth() != c.getWidth() || canvas.getHeight() != c.getHeight())
+                canvas = juce::Image (juce::Image::ARGB, c.getWidth(), c.getHeight(), true, juce::SoftwareImageType());
+
+            juce::Graphics g (canvas);
+            g.reduceClipRegion (area);
+            c.paintEntireComponent (g, true);
+        };
+
+        rep.section ("Fluidez: piano roll com 2048 notas (rolar, zoom, arrastar, esticar, força, seleção, agulha)"_t);
+
+        app.run ("project.new");
+        juce::String ch;
+
+        for (auto& c : model.get().channels)   // o primeiro canal de notas (não o de áudio)
+            if (ch.isEmpty() && ! c.isAudio())
+                ch = c.id;
+
+        const auto grown = app.run ("pattern.setLength", args ({ { "steps", 256 } }));
+        juce::Array<juce::var> many;
+
+        for (int s = 0; s < 256; ++s)
+            for (int k = 0; k < 8; ++k)
+                many.add (args ({ { "t", s }, { "len", 1 }, { "key", 36 + (s * 7 + k * 5) % 48 }, { "vel", 40 + (s * 3 + k * 11) % 80 } }));
+
+        const auto added = app.run ("pianoroll.addNotes", args ({ { "channel", ch }, { "notes", many }, { "unit", "steps" } }));
+        // as notas do canal agora (a cópia: o desfazer troca o projeto inteiro)
+        auto notesNow = [&]() -> std::vector<Note>
+        {
+            const auto* pat = model.get().currentPatternPtr();
+            const auto* list = pat != nullptr ? pat->notesFor (ch) : nullptr;
+            return list != nullptr ? *list : std::vector<Note> {};
+        };
+        const int count = (int) notesNow().size();
+        // desfaz o gesto só se ele mudou alguma nota (senão o desfazer levaria as notas do começo)
+        auto sameNotes = [] (const std::vector<Note>& a, const std::vector<Note>& b)
+        {
+            return a.size() == b.size() && std::equal (a.begin(), a.end(), b.begin(), [] (const Note& x, const Note& y)
+                                                       { return x.id == y.id && x.start == y.start && x.length == y.length && x.key == y.key && x.velocity == y.velocity; });
+        };
+        auto undoIfChanged = [&] (const std::vector<Note>& before)
+        {
+            const bool changed = ! sameNotes (notesNow(), before);
+
+            if (changed)
+                app.run ("edit.undo");
+
+            return changed;
+        };
+
+        rep.check (count == 2048, "2048 notas no canal "_t + ch + " (padrão: " + (grown.ok ? "ok" : grown.error) + "; notas: " + (added.ok ? "ok" : added.error) + ")");
+
+        if (count != 2048)
+            return;
+
+        theme::LookAndFeel laf;
+        juce::Component host;
+        host.setLookAndFeel (&laf);
+        host.setSize (1920, 1080);
+        PianoRoll roll (app);
+        host.addAndMakeVisible (roll);
+        roll.setBounds (host.getLocalBounds());
+        roll.setChannel (ch);
+        roll.refresh (model.get());
+        auto& grid = roll.getGrid();
+
+        // como no app: o piano roll só relê o projeto quando o modelo avisa que mudou
+        struct Follow : ProjectModel::Listener
+        {
+            PianoRoll& roll; int count = 0;
+            explicit Follow (PianoRoll& r) : roll (r) {}
+            void projectChanged (const ProjectModel& m) override   { ++count; roll.refresh (m.get()); }
+        } follow (roll);
+        model.addListener (&follow);
+        grid.zoomBy (-9.0f, 200.0f);   // os 16 compassos na tela: as 2048 notas visíveis
+        pump (30);
+
+        auto mouseAt = [&grid] (juce::Point<float> p, int mods = 0)
+        {
+            const auto now = juce::Time::getCurrentTime();
+            return juce::MouseEvent { juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | mods),
+                                      juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                      juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY,
+                                      &grid, &grid, now, p, now, 1, false };
+        };
+
+        // a pintura de um quadro: o que o gesto marcou como sujo (ou a grade inteira, quando não sabe)
+        auto paintDirty = [&grid, &paintArea]
+        {
+            const auto dirty = grid.lastDirtyArea().isEmpty() ? grid.getLocalBounds() : grid.lastDirtyArea();
+            paintArea (grid, dirty);
+            grid.clearDirtyArea();
+        };
+
+        paintArea (grid, grid.getLocalBounds());   // aquece as fontes
+        const double tPaint = medianMs (7, [&] (int) { paintArea (grid, grid.getLocalBounds()); });
+        {
+            // onde vai o tempo da pintura inteira (no log): as notas, a raia de força, o teclado e a régua
+            const int w = grid.getWidth(), h = grid.getHeight(), lane = h - 96 - 12;
+            const auto part = [&] (juce::Rectangle<int> r) { return ms (medianMs (5, [&] (int) { paintArea (grid, r); })); };
+            juce::Logger::writeToLog ("fluidez piano: pintura por parte: notas " + part ({ 72, 28, w - 72, lane - 28 }) + ", força " + part ({ 72, lane, w - 72, 96 })
+                                      + ", teclado " + part ({ 0, 28, 72, lane - 28 }) + ", régua " + part ({ 72, 0, w - 72, 28 }));
+        }
+
+        struct Frame
+        {
+            double work = 0, paint = 0;   // ms de CPU da thread (medianas)
+            double wall = 0;              // o quadro no relógio (mediana): conta também a espera, que o usuário sente
+            double others = 0;            // a parte da máquina que os outros processos usaram enquanto media
+            juce::String earlier;         // passou da meta e foi medido de novo (24/12): as medidas que ficaram de fora
+            double total() const { return work + paint; }
+        };
+
+        // Cada passo: o gesto (trabalho) e depois a pintura do sujo, a mediana de n quadros, no tempo de CPU da thread e
+        // no relógio (24/12). Passou da meta: espera a máquina acalmar e mede de novo, até 3 vezes, e fica a menor (como o
+        // melhor de 3 do CpuBudget). Na integração o mesmo código deu 4,7 e 6,6 ms na grade inteira em rodadas seguidas,
+        // com a CPU igual ao relógio: a máquina inteira mais lenta (outros processos), não a thread esperando. Um custo de
+        // verdade passa da meta nas três; a meta não muda.
+        double calmWaitLeft = 60000.0;   // a espera pela máquina, somada na seção inteira
+
+        const auto waitForCalm = [&]
+        {
+            // meio segundo de cada vez, até os outros processos usarem menos de 25% da máquina
+            while (calmWaitLeft > 0.0)
+            {
+                const auto m0 = machineBusyMs();
+                const auto w0 = nowMs();
+                pump (500);
+                const double span = std::max (nowMs() - w0, 1.0);
+                calmWaitLeft -= span;
+
+                if ((machineBusyMs() - m0) / (span * juce::SystemStats::getNumCpus()) < 0.25)
+                    return;
+            }
+        };
+
+        auto frames = [&] (int n, std::function<void (int)> step)
+        {
+            auto measure = [&]
+            {
+                std::vector<double> work, paint, wall;
+                const auto m0 = machineBusyMs();
+                const auto w0 = nowMs();
+                double own = 0.0;
+
+                for (int i = 0; i < n; ++i)
+                {
+                    grid.clearDirtyArea();
+                    const auto t0 = nowMs();
+                    auto c0 = threadCpuMs();
+                    step (i);
+                    work.push_back (threadCpuMs() - c0);
+                    c0 = threadCpuMs();
+                    paintDirty();
+                    paint.push_back (threadCpuMs() - c0);
+                    wall.push_back (nowMs() - t0);
+                    own += work.back() + paint.back();
+                }
+
+                const double span = std::max (nowMs() - w0, 1.0);
+                std::sort (work.begin(), work.end());
+                std::sort (paint.begin(), paint.end());
+                std::sort (wall.begin(), wall.end());
+                const double others = std::max (0.0, (machineBusyMs() - m0 - own) / (span * juce::SystemStats::getNumCpus()));
+                return Frame { work[work.size() / 2], paint[paint.size() / 2], wall[wall.size() / 2], others, {} };
+            };
+
+            auto f = measure();
+            juce::StringArray left;
+
+            for (int round = 1; round < 3 && f.total() > budget; ++round)
+            {
+                waitForCalm();
+                auto again = measure();
+                left.add (ms (std::max (f.total(), again.total())));
+                f = again.total() < f.total() ? again : f;
+            }
+
+            f.earlier = left.joinIntoString (" e ");
+            return f;
+        };
+
+        auto wheel = [] (float dy) { juce::MouseWheelDetails w {}; w.deltaY = dy; return w; };
+        const juce::Point<float> middle ((float) grid.getWidth() * 0.5f, (float) grid.getHeight() * 0.4f);
+
+        const auto scroll = frames (12, [&] (int i) { grid.mouseWheelMove (mouseAt (middle), wheel (i % 2 == 0 ? -0.14f : 0.14f)); });
+        const auto zoom = frames (12, [&] (int i) { grid.mouseWheelMove (mouseAt (middle, juce::ModifierKeys::ctrlModifier), wheel (i % 2 == 0 ? 0.14f : -0.14f)); });
+
+        // seleção grande: o laço por cima de tudo, com a ferramenta Selecionar
+        grid.setTool (PianoRollGrid::Tool::select);
+        const auto origin = grid.pointAt (0.0, 90) + juce::Point<float> (4.0f, 0.0f);
+        grid.mouseDown (mouseAt (origin));
+        const auto select = frames (12, [&] (int i) { grid.mouseDrag (mouseAt (origin + juce::Point<float> (60.0f + 120.0f * (float) i, 300.0f))); });
+        grid.mouseUp (mouseAt (origin));
+        grid.setTool (PianoRollGrid::Tool::draw);
+
+        // arrastar e esticar todas: o app roda o comando a cada passo e atualiza a tela pelo modelo
+        grid.runShortcut ("pianoroll.selectAll", juce::KeyPress ('a', juce::ModifierKeys::ctrlModifier, 'a'));
+        // pega uma nota do começo que está à vista (não atrás da régua nem da raia de força)
+        Note first = notesNow().front();
+
+        for (auto& n : notesNow())
+        {
+            const float y = grid.pointAt (n.start, n.key).y;
+
+            if (n.start < 4 * ticksPerStep && y > 28.0f + 20.0f && y < (float) grid.getHeight() - 96.0f - 12.0f - 20.0f)
+            {
+                first = n;
+                break;
+            }
+        }
+
+        const auto grab = grid.pointAt (first.start + first.length * 0.4, first.key);
+        const int grabStart = first.start;
+        const float stepPx = grid.getPxPerTick() * (float) ticksPerStep;
+        const float rowPx = grid.pointAt (0.0, 60).y - grid.pointAt (0.0, 61).y;   // a altura de um semitom
+
+        grid.mouseDown (mouseAt (grab));
+        const auto move = frames (12, [&] (int i)
+        {
+            // com Alt, sem o encaixe: de longe a grade automática encaixa no compasso e o passo pequeno não andaria
+            // para cima, de 1 a 4 semitons (para a direita as notas do fim sairiam do padrão e o comando recusa tudo)
+            grid.mouseDrag (mouseAt (grab + juce::Point<float> (0.0f, -rowPx * (float) (i % 4 + 1)), juce::ModifierKeys::altModifier));
+        });
+        grid.mouseUp (mouseAt (grab));
+        pump (10);
+        const auto afterMove = notesNow();
+        const bool moveSaved = afterMove.size() == 2048 && std::any_of (afterMove.begin(), afterMove.end(), [&] (const Note& n) { return n.id == first.id && n.key != first.key; });
+        if (moveSaved)
+            app.run ("edit.undo");
+
+        const auto afterUndo = notesNow();
+        juce::Logger::writeToLog ("fluidez piano: depois do arrasto " + juce::String ((int) afterMove.size()) + " notas, a 1a em "
+                                  + juce::String (afterMove.empty() ? -1 : afterMove.front().start) + " (antes " + juce::String (grabStart)
+                                  + "); depois do desfazer " + juce::String ((int) afterUndo.size()));
+
+        if (afterUndo.size() != 2048)
+        {
+            rep.check (false, "o arrasto e o desfazer deixam as 2048 notas (ficaram "_t + juce::String ((int) afterUndo.size()) + ")");
+            model.removeListener (&follow);
+            host.removeChildComponent (&roll);
+            host.setLookAndFeel (nullptr);
+            return;
+        }
+
+        auto again = first;
+        for (auto& n : afterUndo) if (n.id == first.id) again = n;
+        const auto edge = grid.pointAt (again.start + again.length - 1, again.key);
+        const auto beforeResize = notesNow();
+        grid.mouseDown (mouseAt (edge));
+        const auto resize = frames (12, [&] (int i)
+        {
+            grid.mouseDrag (mouseAt (edge + juce::Point<float> (stepPx * 0.5f * (float) (i % 4 + 1), 0.0f), juce::ModifierKeys::altModifier));
+        });
+        grid.mouseUp (mouseAt (edge));
+        pump (10);
+        const bool resizeSaved = undoIfChanged (beforeResize);
+
+        // a força: arrastar na raia de baixo passando pelas notas (todas selecionadas)
+        const float laneY = (float) grid.getHeight() - 12.0f - 40.0f;
+        const auto laneStart = juce::Point<float> (grid.pointAt (0.0, 60).x + 1.0f, laneY);
+        const auto beforeVelocity = notesNow();
+        grid.mouseDown (mouseAt (laneStart));
+        const auto velocity = frames (12, [&] (int i)
+        {
+            grid.mouseDrag (mouseAt (laneStart + juce::Point<float> (stepPx * (float) (i + 1), (float) (i % 3) * 8.0f)));
+        });
+        grid.mouseUp (mouseAt (laneStart));
+        pump (10);
+        const bool velocitySaved = undoIfChanged (beforeVelocity);
+
+        // o arrasto pendente é um passo só de desfazer (24/12): arrastar, soltar e desfazer na hora (antes dos 150 ms);
+        // e arrastar, parar (o pendente vai sozinho), arrastar de novo, soltar e desfazer uma vez. Nos dois o projeto volta
+        // ao de antes, e o passo de antes no desfazer continua o mesmo (nada sobrou fora do gesto)
+        bool oneStep = true;
+
+        for (const int way : { 0, 1 })
+        {
+            const bool pause = way == 1;
+            const auto beforeDrag = notesNow();
+            const auto stepBefore = app.getCommands().undoDescription();
+            auto grabbed = first;
+            for (auto& n : beforeDrag) if (n.id == first.id) grabbed = n;
+            const auto at = grid.pointAt (grabbed.start + grabbed.length * 0.4, grabbed.key);
+
+            grid.mouseDown (mouseAt (at));
+            grid.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -rowPx), juce::ModifierKeys::altModifier));
+
+            if (pause)
+                pump (400);   // o mouse parou: o pendente vai para o projeto, ainda dentro do gesto
+
+            grid.mouseDrag (mouseAt (at + juce::Point<float> (0.0f, -2.0f * rowPx), juce::ModifierKeys::altModifier));
+
+            grid.mouseUp (mouseAt (at + juce::Point<float> (0.0f, -2.0f * rowPx)));
+            const bool moved = ! sameNotes (notesNow(), beforeDrag);
+            app.run ("edit.undo");
+            pump (400);   // se sobrasse algo pendente, o timer mandaria agora, fora do gesto
+
+            const bool back = sameNotes (notesNow(), beforeDrag) && app.getCommands().undoDescription() == stepBefore;
+            oneStep = oneStep && moved && back;
+        }
+
+        // fechar o piano roll no meio do arrasto (o destrutor fecha o gesto com endEdit, sem soltar o mouse): o arrasto
+        // pendente fica no projeto, dentro do gesto, e um desfazer volta ao de antes
+        bool closeKeeps = false;
+        {
+            const auto beforeDrag = notesNow();
+            const auto stepBefore = app.getCommands().undoDescription();
+            auto grabbed = first;
+            for (auto& n : beforeDrag) if (n.id == first.id) grabbed = n;
+
+            {
+                PianoRollGrid other (app);
+                other.setBounds (grid.getBounds());
+                other.refresh (model.get(), ch);
+                other.zoomBy (-9.0f, 200.0f);
+                const auto event = [&other] (juce::Point<float> p, int mods)
+                {
+                    const auto now = juce::Time::getCurrentTime();
+                    return juce::MouseEvent { juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | mods),
+                                              juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                              juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY,
+                                              &other, &other, now, p, now, 1, false };
+                };
+                const auto at = other.pointAt (grabbed.start + grabbed.length * 0.4, grabbed.key);
+                const float row = other.pointAt (0, 60).y - other.pointAt (0, 61).y;
+                other.mouseDown (event (at, 0));
+                other.mouseDrag (event (at + juce::Point<float> (0.0f, -2.0f * row), juce::ModifierKeys::altModifier));
+            }   // fechou com o mouse apertado
+
+            bool kept = false;
+            for (auto& n : notesNow()) if (n.id == grabbed.id) kept = n.key != grabbed.key;
+            app.run ("edit.undo");
+            pump (400);
+            closeKeeps = kept && sameNotes (notesNow(), beforeDrag) && app.getCommands().undoDescription() == stepBefore;
+        }
+
+        // a agulha andando: um quadro de 60 Hz a 140 BPM anda ~37 ticks
+        const auto playhead = frames (15, [&] (int i) { grid.setPlayhead (4 * ticksPerBeat + 37.0 * (i + 1)); });
+        grid.setPlayhead (-1.0);
+
+        auto line = [] (const char* what, const Frame& f)
+        {
+            return juce::String::fromUTF8 (what) + " " + ms (f.total()) + " de CPU, " + ms (f.wall) + " no relógio (gesto " + ms (f.work) + ", pintura " + ms (f.paint)
+                   + (f.earlier.isNotEmpty() ? "; medido de novo, ficaram de fora " + f.earlier : juce::String())
+                   + (f.others >= 0.05 ? "; outros processos com " + juce::String (juce::roundToInt (100.0 * f.others)) + "% da máquina" : juce::String()) + ")";
+        };
+
+        rep.check (true, "16 compassos na tela; pintar a grade inteira: "_t + ms (tPaint));
+        rep.check (scroll.total() <= budget, line ("rolar:", scroll));
+        rep.check (zoom.total() <= budget, line ("zoom:", zoom));
+        rep.check (select.total() <= budget, line ("seleção grande (o laço):", select));
+        rep.check (move.total() <= budget, line ("arrastar as 2048:", move));
+        rep.check (moveSaved && resizeSaved && velocitySaved,
+                   "ao soltar, o arrasto, o esticar e a força ficam no projeto (e o desfazer volta): "_t
+                       + (moveSaved ? "sim" : "não") + "/" + (resizeSaved ? "sim" : "não") + "/" + (velocitySaved ? "sim" : "não"));
+        rep.check (oneStep, "arrastar e desfazer na hora (também com uma parada no meio): o projeto volta ao de antes, num passo só"_t);
+        rep.check (closeKeeps, "fechar o piano roll no meio do arrasto: o arrasto fica no projeto, e um desfazer volta ao de antes"_t);
+        rep.check (resize.total() <= budget, line ("esticar as 2048:", resize));
+        rep.check (velocity.total() <= budget, line ("força na raia:", velocity));
+        rep.check (playhead.total() <= budget, line ("agulha andando:", playhead));
+
+        model.removeListener (&follow);
+        host.removeChildComponent (&roll);
+
+        // a automação tocando (R1 da pesquisa, 23/12): 4 curvas de 512 pontos curvados em 64 compassos; a agulha
+        // repinta duas colunas de 5 px e o valor ao lado do nome, e cada quadro só pode pintar isso
+        rep.section ("Fluidez: automação com 2048 pontos, a agulha andando"_t);
+        app.run ("project.new");
+        app.run ("playlist.addItem", args ({ { "track", 1 }, { "start", 0 }, { "length", 64 }, { "unit", "bars" } }));
+        const auto track = model.get().mixer.empty() ? juce::String() : model.get().mixer.front().id;
+
+        for (auto param : { "volume", "pan" })
+            for (int copy = 0; copy < 2; ++copy)
+            {
+                const auto laneId = app.run ("automation.addLane", args ({ { "target", args ({ { "kind", "mixer" }, { "track", copy == 0 || model.get().mixer.size() < 2 ? track : model.get().mixer[1].id }, { "param", param } }) } }))
+                                        .value["lane"].toString();
+                juce::Array<juce::var> pts;
+
+                for (int i = 0; i < 512; ++i)
+                    pts.add (args ({ { "t", i * ticksPerBar4 / 8 }, { "v", 0.5f + 0.4f * std::sin ((float) i * 0.7f) }, { "tension", 0.6f } }));
+
+                app.run ("automation.setPoints", args ({ { "lane", laneId }, { "points", pts } }));
+            }
+
+        AutomationLanes lanes (app);
+        host.addAndMakeVisible (lanes);
+        lanes.refresh (model.get());
+        lanes.setBounds (0, 0, 1920, lanes.getIdealHeight());
+        lanes.setView (0.0, 1800.0f / (float) (64 * ticksPerBar4));   // os 64 compassos na tela
+        paintArea (lanes, lanes.getLocalBounds());
+
+        int laneCount = 0;
+        for (auto& l : model.get().automation) laneCount += l.points.size() == 512 ? 1 : 0;
+
+        // o quadro: setPlayhead e a pintura das duas colunas que ele marca (a do valor, estreita, entra junto)
+        std::vector<double> laneFrames;
+
+        for (int i = 0; i < 15; ++i)
+        {
+            const double from = 4 * ticksPerBar4 + 37.0 * i, to = from + 37.0;
+            const auto t0 = nowMs();
+            lanes.setPlayhead (to);
+            const int x0 = AutomationLanes::nameWidth + juce::roundToInt (1800.0 * from / (64.0 * ticksPerBar4));
+            const int x1 = AutomationLanes::nameWidth + juce::roundToInt (1800.0 * to / (64.0 * ticksPerBar4));
+            paintArea (lanes, { x0 - 2, 0, x1 - x0 + 5, lanes.getHeight() });   // as duas colunas
+            paintArea (lanes, { 0, 0, AutomationLanes::nameWidth, lanes.getHeight() });   // o valor
+            laneFrames.push_back (nowMs() - t0);
+        }
+
+        std::sort (laneFrames.begin(), laneFrames.end());
+        lanes.setPlayhead (-1.0);
+        rep.check (laneCount == 4 && laneFrames[laneFrames.size() / 2] <= budget * 0.5,
+                   "agulha sobre 4 curvas de 512 pontos: "_t + ms (laneFrames[laneFrames.size() / 2]) + " por quadro (meta 4 ms: divide o quadro com o piano roll e a playlist)");
+
+        host.removeChildComponent (&lanes);
+        host.setLookAndFeel (nullptr);
     }
 
 }
@@ -1191,6 +1633,7 @@ void runFluiditySelfTest (SelfTestContext& ctx)
     }
 
     runScreensFluidity (ctx);
+    runPianoRollFrames (ctx);
 }
 
 } // namespace whynot::selftest

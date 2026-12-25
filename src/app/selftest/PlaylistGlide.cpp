@@ -568,8 +568,8 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
 
         const int remade = cut.getPicturesMade() - beforeScroll, wrong = blurred();
         const int perRow = (int) std::ceil (all.getWidth() / ((double) ticksPerBar4 * cut.getPxPerTick())) + 1;
-        rep.check (remade > 0 && remade <= perRow * 16 && cut.getPictureBytes() <= cut.pictureLimit && cut.getPictureBytes() > inView / 2 && wrong == 0,
-                   "rolar 12 raias com o teto justo refaz "_t + juce::String (remade) + " imagens (limite "_t + juce::String (perRow * 16) + ", as das raias que entraram), e "_t
+        rep.check (remade > 0 && remade <= perRow * 13 * 2 && cut.getPictureBytes() <= cut.pictureLimit && cut.getPictureBytes() > inView / 2 && wrong == 0,
+                   "rolar 12 raias com o teto justo refaz "_t + juce::String (remade) + " imagens (limite "_t + juce::String (perRow * 13 * 2) + ": 13 raias entraram, uma vez no caminho e outra ao parar), e "_t
                        + juce::String (wrong) + " pixels saem diferentes"_t);
         cut.setCachedComponentImage (nullptr);
         cut.setLookAndFeel (nullptr);
@@ -874,9 +874,9 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
                 grid.zoomToRange (0, 8 * ticksPerBar4);
                 settle();
                 const float px = (float) ticksPerBar4 * grid.getPxPerTick();
-                const juce::Point<float> from { 150.0f + px * 0.5f, 68.0f }, dropAt = from.translated (px * 2.0f, 54.0f);
-                grid.mouseDown (mouseAt (grid, from, from, left));
-                grid.mouseDrag (mouseAt (grid, dropAt, from, left));
+                const juce::Point<float> grabAt { 150.0f + px * 0.5f, 68.0f }, dropAt = grabAt.translated (px * 2.0f, 54.0f);
+                grid.mouseDown (mouseAt (grid, grabAt, grabAt, left));
+                grid.mouseDrag (mouseAt (grid, dropAt, grabAt, left));
 
                 if (! waiting)
                     grid.animate (frame60);
@@ -889,11 +889,11 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
                 for (int i = 0; i < 40; ++i)
                     grid.animate (frame60);
 
-                grid.mouseUp (mouseAt (grid, dropAt, from, left));
-                const auto* moved = model.get().findItem (id);
+                grid.mouseUp (mouseAt (grid, dropAt, grabAt, left));
+                const auto* landed = model.get().findItem (id);
 
-                if (moved == nullptr || moved->start != 2 * ticksPerBar4 || moved->track != model.get().playlistTracks[1].id)
-                    wrong.add (juce::String (change) + (waiting ? " esperando"_t : " na tela"_t) + ": tick "_t + juce::String (moved != nullptr ? moved->start : -1));
+                if (landed == nullptr || landed->start != 2 * ticksPerBar4 || landed->track != model.get().playlistTracks[1].id)
+                    wrong.add (juce::String (change) + (waiting ? " esperando"_t : " na tela"_t) + ": tick "_t + juce::String (landed != nullptr ? landed->start : -1));
 
                 app.run ("edit.undo");
 

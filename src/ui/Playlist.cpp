@@ -2226,7 +2226,14 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                 // para lados diferentes. O miolo também corta aqui, e não no recorte da placa, que arredonda à parte.
                 auto edgeX = [&] (double local) { return (float) (origin.x + std::ceil (phaseX + local * scale - 0.5) / scale); };
                 auto edgeY = [&] (double local) { return (float) (origin.y + std::ceil (phaseY + local * scale - 0.5) / scale); };
-                const auto inside = juce::Rectangle<float>::leftTopRightBottom (edgeX (0.0), edgeY (0.0), edgeX (size.x), edgeY (size.y));
+                // Com um retângulo de menos de 1 pixel na lista, o JUCE desiste no meio e pinta todos de novo por cima: a nota de
+                // 1 pixel que a conta deixava em 0,9999 mudava a cor onde as notas se sobrepõem. A folga não chega a aparecer.
+                const float slack = 1.0f / (512.0f * pictureScale);
+                auto box = [&] (double left, double top, double right, double bottom)
+                {
+                    return juce::Rectangle<float>::leftTopRightBottom (edgeX (left), edgeY (top), edgeX (right) + slack, edgeY (bottom) + slack);
+                };
+                const auto inside = box (0.0, 0.0, size.x, size.y);
                 auto localX = [&] (int tick) { return (tick - b.item.start) * (double) pxPerTick - 3.5; };   // o miolo começa 3,5 px depois do bloco
 
                 auto drawNotes = [&] (juce::Graphics& to, juce::Rectangle<float> dirty)
@@ -2260,9 +2267,9 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
 
                             const double x = localX (t), y = m.y * (double) size.y;
                             const double w = juce::jmax (1.5, m.length * (double) pxPerTick), h = juce::jmax (1.5, m.h * (double) size.y - 0.5);
-                            const auto note = juce::Rectangle<float>::leftTopRightBottom (edgeX (x), edgeY (y), edgeX (x + w), edgeY (y + h)).getIntersection (inside);
+                            const auto note = box (x, y, x + w, y + h).getIntersection (inside);
 
-                            if (! note.isEmpty() && note.getX() <= dirty.getRight() && note.getRight() >= dirty.getX())
+                            if (juce::jmin (note.getWidth(), note.getHeight()) > 2.0f * slack && note.getX() <= dirty.getRight() && note.getRight() >= dirty.getX())
                                 marks.addWithoutMerging (note);
                         }
                     }
@@ -2335,16 +2342,16 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                             }
 
                             // as de outro zoom, outro tema ou outra escala não servem mais a ninguém
-                            for (auto it = phases.begin(); it != phases.end();)
+                            for (auto old = phases.begin(); old != phases.end();)
                             {
-                                if (it->first != spot.phase && fits (it->second) && juce::exactlyEqual (it->second.size.x, size.x))
+                                if (old->first != spot.phase && fits (old->second) && juce::exactlyEqual (old->second.size.x, size.x))
                                 {
-                                    ++it;
+                                    ++old;
                                     continue;
                                 }
 
-                                pictureBytes -= it->second.bytes();
-                                it = phases.erase (it);
+                                pictureBytes -= old->second.bytes();
+                                old = phases.erase (old);
                             }
 
                             pictureBytes += needed;

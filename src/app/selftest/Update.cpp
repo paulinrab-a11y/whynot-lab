@@ -171,55 +171,141 @@ void runRobustnessSelfTest (Report& rep, const juce::File& root, const juce::Fil
         const auto v5 = makeRelease ("v5", 500, { { "WHYNOT LAB.exe", "exe v5" }, { "Bibliotecas/novo.txt", "mudou na v5" }, { "so-na-v5.txt", "nova" } });
         auto& hook = swapStepHookForTest();
 
+        // com hard link e com cópia (o caminho de um pendrive exFAT, sem link)
+        for (const bool copyMode : { false, true })
         for (auto* at : { "preparou Bibliotecas/novo.txt", "guardou WHYNOT LAB.exe", "trocou WHYNOT LAB.exe", "trocou so-na-v5.txt", "manifesto" })
         {
-            const juce::String stopAt (at);
+            noHardLinkForTest() = copyMode;
+            const juce::String stopAt (juce::String (at) + (copyMode ? "\" (com cópia, sem hard link)" : "\""));
             Manifest local;
             readLocal (appDir, local);
             auto source = folderSource (release);
             rep.check (download (makePlan (local, v5, appDir), *source, appDir).wasOk(), "baixou a v5"_t);
-            hook = [stopAt] (const juce::String& step) { return step == stopAt; };
+            hook = [at] (const juce::String& step) { return step == at; };
             const auto r = installStaged (appDir);
             hook = nullptr;
 
             const auto journal = appDir.getChildFile (".atualizacao/troca.txt");
-            rep.check (r.failed() && journal.existsAsFile(), "desligou depois de \""_t + stopAt + "\": o diário da troca ficou");
-            rep.check (appDir.getChildFile ("WHYNOT LAB.exe").existsAsFile(), "desligou depois de \""_t + stopAt + "\": a pasta tem exe (o app abre e desfaz)");
+            rep.check (r.failed() && journal.existsAsFile(), "desligou depois de \""_t + stopAt + ": o diário da troca ficou");
+            rep.check (appDir.getChildFile ("WHYNOT LAB.exe").existsAsFile(), "desligou depois de \""_t + stopAt + ": a pasta tem exe (o app abre e desfaz)");
 
             // outra troca com o diário pendente: recusa, sem gravar por cima do caminho de volta
             const auto pending = journal.loadFileAsString();
             const auto again = installStaged (appDir);
             rep.check (again.failed() && again.getErrorMessage().contains ("parou no meio") && journal.loadFileAsString() == pending,
-                       "desligou depois de \""_t + stopAt + "\": uma troca nova antes de desfazer é recusada");
+                       "desligou depois de \""_t + stopAt + ": uma troca nova antes de desfazer é recusada");
 
             cleanup (appDir);   // a limpeza da partida não pode apagar a cópia antiga antes de ela voltar
             const auto back = recoverInterrupted (appDir);
-            const bool exeWasSwapped = stopAt != "preparou Bibliotecas/novo.txt" && stopAt != "guardou WHYNOT LAB.exe";
+            const bool exeWasSwapped = juce::String (at) != "preparou Bibliotecas/novo.txt" && juce::String (at) != "guardou WHYNOT LAB.exe";
             rep.check (back.message.isNotEmpty() && back.exeChanged == exeWasSwapped && ! journal.exists(),
-                       "desligou depois de \""_t + stopAt + "\": a partida desfez a troca" + (exeWasSwapped ? " e reabre o exe antigo" : ""));
+                       "desligou depois de \""_t + stopAt + ": a partida desfez a troca" + (exeWasSwapped ? " e reabre o exe antigo" : ""));
             rep.check (text ("WHYNOT LAB.exe") == "exe v4" && text ("Bibliotecas/novo.txt") == "chegou na v2" && ! appDir.getChildFile ("so-na-v5.txt").exists()
                            && localVersion() == "v4" && appDir.findChildFiles (juce::File::findFiles, true, "*.wnl-novo").isEmpty(),
-                       "desligou depois de \""_t + stopAt + "\": a pasta é a v4 inteira de novo");
+                       "desligou depois de \""_t + stopAt + ": a pasta é a v4 inteira de novo");
         }
 
+        noHardLinkForTest() = false;
         rep.check (recoverInterrupted (appDir).message.isEmpty(), "sem diário, a partida não desfaz nada"_t);
 
-        // a cópia antiga do exe some no meio, e a troca falha depois: não pode dizer "nada mudou" nem "voltou inteira"
+        const auto journal = appDir.getChildFile (".atualizacao/troca.txt");
+        auto downloadV5 = [&]
         {
             Manifest local;
             readLocal (appDir, local);
             auto source = folderSource (release);
             rep.check (download (makePlan (local, v5, appDir), *source, appDir).wasOk(), "baixou a v5"_t);
-            const auto journal = appDir.getChildFile (".atualizacao/troca.txt");
+        };
+        auto savedExe = [&]
+        {
+            juce::StringArray lines;
+            journal.readLines (lines);
+            return appDir.getChildFile (".atualizacao").getChildFile (lines[0]).getChildFile ("WHYNOT LAB.exe");
+        };
+
+        // sem hard link, a cópia do antigo que estraga no meio (o PC desligou copiando) nunca ganha o nome de cópia
+        {
+            downloadV5();
+            noHardLinkForTest() = true;
+            hook = [&] (const juce::String& step)
+            {
+                if (step == "copiou WHYNOT LAB.exe.parcial")
+                    for (auto& f : appDir.getChildFile (".atualizacao").findChildFiles (juce::File::findFiles, true, "WHYNOT LAB.exe.parcial"))
+                        f.replaceWithText ("ex");   // pela metade
+
+                return false;
+            };
+            const auto r = installStaged (appDir);
+            hook = nullptr;
+            noHardLinkForTest() = false;
+            rep.check (r.failed() && r.getErrorMessage().contains ("Nada mudou") && text ("WHYNOT LAB.exe") == "exe v4" && localVersion() == "v4" && ! journal.exists(),
+                       "sem hard link, a cópia do exe que estragou no meio não é usada, e a v4 fica: "_t + r.getErrorMessage());
+        }
+
+        // a cópia guardada estragada (uma cópia velha pela metade) nunca vai por cima do exe: só a de sha certo volta
+        for (auto* at : { "guardou WHYNOT LAB.exe", "trocou WHYNOT LAB.exe" })
+        {
+            downloadV5();
+            noHardLinkForTest() = true;
+            hook = [at] (const juce::String& step) { return step == juce::String (at); };
+            installStaged (appDir);
+            hook = nullptr;
+            noHardLinkForTest() = false;
+            const auto saved = savedExe();
+            saved.replaceWithText ("ex");
+            const auto exeBefore = text ("WHYNOT LAB.exe");
+            const auto back = recoverInterrupted (appDir);
+            const bool swapped = juce::String (at) == "trocou WHYNOT LAB.exe";
+            rep.check (text ("WHYNOT LAB.exe") == exeBefore && (swapped ? (back.message.contains ("nem tudo voltou") && journal.exists())
+                                                                         : (back.message.contains ("inteira") && ! journal.exists())),
+                       "cópia do exe estragada, desligou depois de \""_t + at + "\": o exe que estava ("_t + exeBefore + ") fica, sem a cópia por cima: " + back.message);
+
+            if (swapped)
+            {
+                saved.replaceWithText ("exe v4");   // a cópia certa aparece: a partida seguinte termina
+                rep.check (recoverInterrupted (appDir).message.contains ("inteira") && text ("WHYNOT LAB.exe") == "exe v4" && localVersion() == "v4",
+                           "com a cópia certa, a partida seguinte termina de desfazer"_t);
+            }
+        }
+
+        // um arquivo que já estava igual ao novo não entra na troca: a volta não fica presa nele para sempre
+        {
+            put (appDir.getChildFile ("Bibliotecas/novo.txt"), "mudou na v5");
+            downloadV5();
+            hook = [] (const juce::String& step) { return step == "preparou WHYNOT LAB.exe"; };
+            installStaged (appDir);
+            hook = nullptr;
+            const auto back = recoverInterrupted (appDir);
+            rep.check (back.message.contains ("inteira") && ! journal.exists() && text ("WHYNOT LAB.exe") == "exe v4" && text ("Bibliotecas/novo.txt") == "mudou na v5",
+                       "um arquivo que já era o novo fica fora do diário, e a volta termina: "_t + back.message);
+            put (appDir.getChildFile ("Bibliotecas/novo.txt"), "chegou na v2");
+        }
+
+       #if JUCE_WINDOWS
+        // um arquivo que não mudou, preso por outro programa (antivírus), não impede a volta
+        {
+            downloadV5();
+            hook = [] (const juce::String& step) { return step == "guardou Bibliotecas/novo.txt"; };
+            installStaged (appDir);
+            hook = nullptr;
+            juce::FileOutputStream held (appDir.getChildFile ("Bibliotecas/novo.txt"));   // aberto sem dividir a escrita
+            const auto back = recoverInterrupted (appDir);
+            rep.check (held.openedOk() && back.message.contains ("inteira") && ! journal.exists() && text ("WHYNOT LAB.exe") == "exe v4",
+                       "um arquivo que não mudou, aberto em outro programa, não impede a volta: "_t + back.message);
+        }
+       #endif
+
+
+        // a cópia antiga do exe some no meio, e a troca falha depois: não pode dizer "nada mudou" nem "voltou inteira"
+        {
+            downloadV5();
             const auto blocker = localManifestFile (appDir).getSiblingFile ("manifesto.json.novo");
             juce::File lostCopy;
             hook = [&] (const juce::String& step)
             {
                 if (step == "trocou WHYNOT LAB.exe")
                 {
-                    juce::StringArray lines;
-                    journal.readLines (lines);
-                    lostCopy = appDir.getChildFile (".atualizacao").getChildFile (lines[0]).getChildFile ("WHYNOT LAB.exe");
+                    lostCopy = savedExe();
                     lostCopy.deleteFile();
                     blocker.getChildFile ("trava").create();   // e o manifesto novo não grava (uma pasta no lugar dele)
                 }

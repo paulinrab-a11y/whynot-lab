@@ -500,37 +500,84 @@ bool renameOver (const juce::File& from, const juce::File& to)
    #endif
 }
 
-/** Guarda `place` em `saved` sem tirá-lo do lugar: hard link (sem copiar nada), ou cópia num disco sem link
-    (pendrive exFAT). */
+/** Guarda `place` em `saved` sem tirá-lo do lugar: hard link (sem copiar nada), ou, num disco sem link (pendrive
+    exFAT), cópia para `.parcial`, conferida e no disco antes de ganhar o nome: um `saved` nunca é uma cópia pela
+    metade (25/12). */
 bool keepCopy (const juce::File& place, const juce::File& saved)
 {
     saved.deleteFile();
 
    #if JUCE_WINDOWS
-    if (CreateHardLinkW (saved.getFullPathName().toWideCharPointer(), place.getFullPathName().toWideCharPointer(), nullptr) != 0)
+    if (! noHardLinkForTest()
+        && CreateHardLinkW (saved.getFullPathName().toWideCharPointer(), place.getFullPathName().toWideCharPointer(), nullptr) != 0)
         return true;
    #endif
 
-    return place.copyFileTo (saved) && saved.getSize() == place.getSize();
+    const auto partial = saved.getSiblingFile (saved.getFileName() + ".parcial");
+
+    if (! place.copyFileTo (partial))
+        return false;
+
+    if (auto& hook = swapStepHookForTest())
+        hook ("copiou " + saved.getFileName() + ".parcial");   // (autoteste) pode estragar a cópia aqui
+
+    {
+        juce::FileOutputStream out (partial);   // abre sem truncar: só para o flush ir ao disco
+
+        if (! out.openedOk() || partial.getSize() != place.getSize())
+            return false;
+
+        out.flush();
+    }
+
+    return renameOver (partial, saved);
 }
 
-/** Desfaz uma troca pelas linhas do diário ("1|<sha novo>|caminho": havia arquivo antes; "0|...": é novo; "-" no
-    lugar do sha = o manifesto). O que saiu volta de uma vez por cima do novo; o que é novo sai (renomeado para a
-    cópia antiga). true só se tudo voltou mesmo: com a cópia antiga sumida e o novo no lugar, false (24/12). */
+/** Uma linha do diário: "1|<sha novo>|<sha antigo>|caminho" (havia arquivo antes) ou "0|<sha novo>|-|caminho" (é
+    novo); "-" no lugar do sha = não conferido (o manifesto). */
+struct JournalLine
+{
+    bool existed = false;
+    juce::String newSha, oldSha, path;
+
+    bool parse (const juce::String& line)
+    {
+        auto rest = line;
+        juce::StringArray f;
+
+        for (int i = 0; i < 3; ++i)
+        {
+            if (! rest.contains ("|"))
+                return false;
+
+            f.add (rest.upToFirstOccurrenceOf ("|", false, false));
+            rest = rest.fromFirstOccurrenceOf ("|", false, false);
+        }
+
+        existed = f[0] == "1";
+        newSha = f[1];
+        oldSha = f[2];
+        path = rest;
+        return (f[0] == "1" || f[0] == "0") && path.isNotEmpty();
+    }
+};
+
+/** Desfaz uma troca pelas linhas do diário. O que já é o de antes não é tocado (um arquivo preso por um antivírus não
+    impede a volta); o de antes volta de uma vez por cima do novo, só se a cópia guardada é mesmo ele (sha); o que é
+    novo sai (renomeado para a cópia antiga). true só se tudo voltou mesmo: com a cópia antiga sumida ou estragada e o
+    novo no lugar, false. */
 bool undoSwap (const juce::File& app, const juce::File& backup, const juce::StringArray& lines, bool& exeChanged)
 {
     bool allBack = true;
 
-    for (auto& line : lines)
+    for (auto& text : lines)
     {
-        const auto parts = juce::StringArray::fromTokens (line, "|", {});
+        JournalLine line;
 
-        if (parts.size() != 3)
+        if (! line.parse (text))
             continue;
 
-        const bool existed = parts[0] == "1";
-        const auto& sha = parts[1];
-        const auto& path = parts[2];
+        const auto& path = line.path;
         const auto place = target (app, path);
 
         if (place == juce::File() || path.contains (".."))
@@ -539,11 +586,16 @@ bool undoSwap (const juce::File& app, const juce::File& backup, const juce::Stri
         const auto saved = backup.getChildFile (path);
         newBeside (place).deleteFile();
 
-        if (existed)
+        if (line.existed)
         {
-            if (saved.existsAsFile())
+            const auto placeSha = place.existsAsFile() ? sha256Of (place) : juce::String();
+
+            if (line.oldSha != "-" && placeSha == line.oldSha)
+                continue;   // nunca saiu do lugar, ou já voltou
+
+            if (saved.existsAsFile() && (line.oldSha == "-" || sha256Of (saved) == line.oldSha))
             {
-                const bool wasNew = path == exeName && place.existsAsFile() && sha256Of (place) == sha;
+                const bool wasNew = path == exeName && placeSha == line.newSha;
 
                 if (! renameOver (saved, place))
                 {
@@ -559,9 +611,9 @@ bool undoSwap (const juce::File& app, const juce::File& backup, const juce::Stri
 
                 exeChanged = exeChanged || wasNew;
             }
-            else if (! place.existsAsFile() || (sha != "-" && sha256Of (place) == sha))
+            else if (placeSha.isEmpty() || (line.newSha != "-" && placeSha == line.newSha))
             {
-                allBack = false;   // o de antes não está em lugar nenhum: não dá para dizer que voltou
+                allBack = false;   // o de antes não está inteiro em lugar nenhum: não dá para dizer que voltou
             }
             // senão: ainda não tinha sido tocado
         }
@@ -585,6 +637,12 @@ std::function<bool (const juce::String&)>& swapStepHookForTest()
 {
     static std::function<bool (const juce::String&)> hook;
     return hook;
+}
+
+bool& noHardLinkForTest()
+{
+    static bool noLink = false;
+    return noLink;
 }
 
 juce::Result install (const Plan& plan, const juce::File& appFolder)
@@ -613,13 +671,25 @@ juce::Result install (const Plan& plan, const juce::File& appFolder)
     const auto journal = journalFile (appFolder);
     auto& stop = swapStepHookForTest();
 
-    // o diário vai para o disco antes de qualquer arquivo mudar: com ele, um desligamento no meio tem volta
+    // o que já está no lugar com o conteúdo novo (uma troca que parou e foi refeita, uma cópia à mão) não é tocado
+    // nem entra no diário: senão a volta acharia "o novo no lugar e o de antes sumido" para sempre (25/12)
+    std::vector<Entry> todo;
     juce::StringArray lines;
 
     for (auto& e : plan.toDownload)
-        lines.add ((target (appFolder, e.path).existsAsFile() ? "1|" : "0|") + e.sha256 + "|" + e.path);
+    {
+        const auto place = target (appFolder, e.path);
+        const auto oldSha = place.existsAsFile() ? sha256Of (place) : juce::String();
 
-    lines.add ((manifest.existsAsFile() ? "1|" : "0|") + juce::String ("-|manifesto.json"));
+        if (oldSha == e.sha256)
+            continue;
+
+        todo.push_back (e);
+        lines.add ((oldSha.isNotEmpty() ? "1|" : "0|") + e.sha256 + "|" + (oldSha.isNotEmpty() ? oldSha : juce::String ("-")) + "|" + e.path);
+    }
+
+    // o diário vai para o disco antes de qualquer arquivo mudar: com ele, um desligamento no meio tem volta
+    lines.add ((manifest.existsAsFile() ? "1|" : "0|") + juce::String ("-|-|manifesto.json"));
 
     if (! backup.createDirectory() || ! writeDurably (journal, backupName + "\n" + lines.joinIntoString ("\n") + "\nfim\n"))
     {
@@ -646,10 +716,10 @@ juce::Result install (const Plan& plan, const juce::File& appFolder)
     //    vai para mais de um caminho.
     std::map<juce::String, int> uses;
 
-    for (auto& e : plan.toDownload)
+    for (auto& e : todo)
         ++uses[e.sha256];
 
-    for (auto& e : plan.toDownload)
+    for (auto& e : todo)
     {
         const auto place = target (appFolder, e.path);
         const auto fresh = newBeside (place);
@@ -667,7 +737,7 @@ juce::Result install (const Plan& plan, const juce::File& appFolder)
     // 2) o antigo fica guardado (link, sem sair do lugar) e o novo entra por cima de uma vez: o lugar nunca fica
     //    vazio. Só quando o lugar é o exe que está rodando (o --atualizar-de, ou a troca de uma versão antiga) o
     //    Windows não deixa substituir: aí ele sai e o novo entra, dois renames seguidos, com o antigo já guardado.
-    for (auto& e : plan.toDownload)
+    for (auto& e : todo)
     {
         const auto place = target (appFolder, e.path);
         const auto fresh = newBeside (place);

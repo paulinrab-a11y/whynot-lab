@@ -81,7 +81,8 @@ foreach ($f in Get-ChildItem -LiteralPath $PastaApp -Recurse -File -Force | Sort
 # uma mais velha, mesmo que ela seja marcada como a última no GitHub (Updater.h, isNewer). Sempre maior que a da
 # release anterior: um relógio adiantado numa montagem não prende as seguintes (a próxima é a anterior + 1).
 $ordem = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-if ($Anterior -and $velho.ordem) {
+# (StrictMode: a release anterior pode não ter o campo, como a 24b)
+if ($Anterior -and $velho.PSObject.Properties['ordem']) {
     $ordemAnterior = [int64] $velho.ordem
     if ($ordem -le $ordemAnterior) {
         Write-Host "Aviso: o relógio daqui ($ordem) não passa da ordem da release anterior ($ordemAnterior); uso a anterior + 1"

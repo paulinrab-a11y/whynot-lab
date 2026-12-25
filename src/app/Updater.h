@@ -138,6 +138,9 @@ Recovery recoverInterrupted (const juce::File& appFolder);
     para ali mesmo, sem desfazer nada, como se o PC tivesse desligado. */
 std::function<bool (const juce::String& step)>& swapStepHookForTest();
 
+/** (autoteste) Faz a troca guardar o antigo por cópia, como num disco sem hard link (pendrive exFAT). */
+bool& noHardLinkForTest();
+
 /** Recado da instalação na partida para o pé da janela (vazio = nada a dizer). Só na thread de mensagem. */
 juce::String& startupNotice();
 

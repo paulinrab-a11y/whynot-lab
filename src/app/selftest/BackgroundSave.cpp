@@ -449,10 +449,10 @@ void runBackgroundSaveSelfTest (SelfTestContext& ctx)
         const auto openA = [&]
         {
             if (! stepInFile (a, chA, 1))
-                a.replaceWithText (aGood);
+                a.replaceWithText (aGood, false, false, nullptr);   // sem trocar \n por \r\n: a comparação é byte a byte
 
             if (b.loadFileAsString() != bBefore)
-                b.replaceWithText (bBefore);
+                b.replaceWithText (bBefore, false, false, nullptr);
 
             app.run ("project.open", args ({ { "path", a.getFullPathName() } }));
             const bool ok = model.file == a && stepInModel (model.get(), chA, 1);

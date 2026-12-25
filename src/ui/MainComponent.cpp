@@ -2008,6 +2008,29 @@ void MainComponent::offerRecovery()
     offerAutosave (recovery);
 }
 
+MainComponent::RecoveryButtons MainComponent::recoveryButtons (const Session::Recovery& r)
+{
+    const bool hasAutosave = r.autosave != juce::File(), hasPartial = ! r.unfinishedExports.isEmpty();
+    return { hasAutosave ? 1 : -1, hasPartial ? (hasAutosave ? 2 : 1) : -1 };
+}
+
+bool MainComponent::answerRecovery (const Session::Recovery& r, int choice)
+{
+    const auto buttons = recoveryButtons (r);
+
+    if (choice == buttons.show)
+    {
+        const auto partial = r.unfinishedExports.getFirst().partial;
+
+        if (revealForTest)
+            revealForTest (partial);
+        else
+            partial.revealToUser();
+    }
+
+    return choice == buttons.open;
+}
+
 void MainComponent::offerAutosave (const Session::Recovery& recovery)
 {
     if (recovery.empty())
@@ -2044,24 +2067,18 @@ void MainComponent::offerAutosave (const Session::Recovery& recovery)
     const auto text = parts.joinIntoString ("\n\n");
     const bool hasAutosave = recovery.autosave != juce::File();
     const bool hasPartial = ! recovery.unfinishedExports.isEmpty();
-    const auto folder = hasPartial ? recovery.unfinishedExports.getFirst().partial : juce::File();
     juce::Component::SafePointer<MainComponent> safe (this);
     whynot::log ("Ao abrir, ofereci recuperar: "_t + recovery.autosave.getFullPathName() + " | "_t + text.replace ("\n", " "));
 
     // uma janela só, a de sempre; "Mostrar na pasta" só abre o Explorer: nada é apagado, o arquivo é da pessoa
-    auto done = juce::ModalCallbackFunction::create ([safe, recovery, hasAutosave, hasPartial, folder] (int choice)
+    auto done = juce::ModalCallbackFunction::create ([safe, recovery] (int choice)
     {
         if (safe == nullptr)
             return;
 
         safe->grabKeyboardFocus();   // o aviso fechou: os atalhos voltam para cá
-        const int open = hasAutosave ? 1 : -1;
-        const int show = hasAutosave ? (hasPartial ? 2 : -1) : (hasPartial ? 1 : -1);
 
-        if (choice == show)
-            folder.revealToUser();
-
-        if (choice != open)
+        if (! answerRecovery (recovery, choice))
             return;
 
         const auto result = safe->app.recoverProject (recovery);

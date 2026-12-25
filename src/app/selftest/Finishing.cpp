@@ -8,6 +8,7 @@
 #include "../../model/WnlFormat.h"
 #include "../../record/RecordEngine.h"
 #include "../../ui/DeviceSettings.h"
+#include "../../ui/MainComponent.h"
 
 namespace whynot::selftest
 {
@@ -479,6 +480,31 @@ void runFinishingSelfTest (SelfTestContext& ctx)
                            && ! after.contains ("salvando") && ! after.contains ("exportando"),
                        "a marca anota o salvar e a exportação em andamento, e tira quando acabam"_t);
         }
+        // o botão "Mostrar na pasta": a mesma função da janela, com o Explorer trocado pelo gancho do teste
+        {
+            Session::Recovery both;
+            both.autosave = autosaveFile;
+            both.unfinishedExports.add ({ workFolder.getChildFile ("queda.wav"), partial });
+            Session::Recovery onlyExport;
+            onlyExport.unfinishedExports = both.unfinishedExports;
+
+            juce::Array<juce::File> revealed;
+            MainComponent::revealForTest = [&revealed] (const juce::File& f) { revealed.add (f); };
+            const auto b = MainComponent::recoveryButtons (both), e = MainComponent::recoveryButtons (onlyExport);
+            const bool showOpens = MainComponent::answerRecovery (both, b.show);
+            const bool openOpens = MainComponent::answerRecovery (both, b.open);
+            const bool alone = ! MainComponent::answerRecovery (onlyExport, e.show);
+            const bool notNow = ! MainComponent::answerRecovery (both, 0);
+            MainComponent::revealForTest = nullptr;
+
+            rep.check (b.open == 1 && b.show == 2 && e.open == -1 && e.show == 1,
+                       "os botões da recuperação: Abrir o autosave, Mostrar na pasta, Agora não (sem autosave: Mostrar na pasta, Fechar)"_t);
+            rep.check (! showOpens && openOpens && alone && notNow && revealed.size() == 2
+                           && revealed[0] == partial && revealed[1] == partial && partial.existsAsFile(),
+                       "\"Mostrar na pasta\" mostra o parcial ("_t + (revealed.isEmpty() ? juce::String ("nada") : revealed[0].getFullPathName())
+                           + ") e não abre o autosave; nada é apagado"_t);
+        }
+
         partial.deleteFile();
     }
 

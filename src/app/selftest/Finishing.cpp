@@ -502,6 +502,7 @@ void runFinishingSelfTest (SelfTestContext& ctx)
             held = openWithoutShareDelete (mine.getFullPathName().toWideCharPointer());
            #endif
             app.saveProjectInBackground (target);
+            const auto bpmBefore = model.get().bpm;
             app.run ("transport.setBpm", args ({ { "bpm", 123.0 } }));   // uma mudança, para o autosave ter o que gravar
             app.run ("project.autosave");
             app.waitForSaves();
@@ -515,6 +516,9 @@ void runFinishingSelfTest (SelfTestContext& ctx)
                        "Ctrl+S e autosave: nenhuma anotação da marca sai da thread da tela"_t);
             rep.check (noted.getFileName().contains (" - autosave ") && noted.existsAsFile(),
                        "o autosave fica anotado na marca, pela thread que grava ("_t + noted.getFileName() + ")");
+
+            // o BPM sai do histórico: o "Desfazer" adiante começa, como antes, com o histórico vazio do recoverProject
+            rep.check (app.run ("edit.undo").ok && model.get().bpm == bpmBefore, "o BPM do teste do autosave sai do histórico"_t);
 
             app.attachSessionForTest ({});   // o projeto aberto fica sendo o queda-fila.wnl, que fica no disco
         }

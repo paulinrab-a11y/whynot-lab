@@ -925,6 +925,40 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
                        + secondCode + (blocked ? ", bloqueado" : ", não bloqueado") + ")");
         rep.check (stateBefore.isNotEmpty() && savedState (resaved) == stateBefore,
                    "e salvar o projeto com ele bloqueado guarda o estado dele intacto ("_t + juce::String (stateBefore.length()) + " caracteres)");
+
+        // 18b. (25/12, revisão da #307) O marcador sai assim que o plugin montou: o app morto à força no meio do render
+        //      (sem fila de mensagens no --render, ele ficava o render inteiro) não acusa o último plugin aberto.
+        const auto killedData = folder.getChildFile ("dados-render-morto");
+        killedData.createDirectory();
+        ctx.data.getChildFile ("plugins.xml").copyFileTo (killedData.getChildFile ("plugins.xml"));
+        const auto longWav = folder.getChildFile ("render longo.wav");
+        const auto partial = folder.getChildFile ("render longo.parcial.wav");
+        juce::ChildProcess slow;
+        bool rendering = false;
+
+        if (slow.start (juce::StringArray { exe.getFullPathName(), "--render", project.getFullPathName(), longWav.getFullPathName(),
+                                            "5000", "--data", killedData.getFullPathName() }, 0))
+        {
+            // espera o render começar (o parcial aparece depois que os plugins montaram) e mata o processo ali
+            for (int i = 0; i < 600 && slow.isRunning() && ! rendering; ++i)
+            {
+                rendering = partial.existsAsFile();
+                juce::Thread::sleep (100);
+            }
+
+            slow.kill();
+            slow.waitForProcessToFinish (10000);
+        }
+
+        bool killedBlocked = true;
+        {
+            AppController after (true, killedData);
+            killedBlocked = after.getPluginCatalog().isBlocked (gain->fileOrIdentifier);
+        }
+        partial.deleteFile();
+        rep.check (rendering && ! killedBlocked,
+                   "app morto à força no meio do render: ninguém é bloqueado ("_t + (rendering ? "morto renderizando" : "o render não começou")
+                       + (killedBlocked ? ", o plugin foi bloqueado" : "") + ")");
     }
    #if JUCE_WINDOWS
     // 19. (25/12) Plugin (não isolado) que cai no meio do som, sem janela aberta: não havia suspeito anotado e a abertura

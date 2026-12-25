@@ -314,7 +314,7 @@ public:
             auto result = app.openProject (juce::File (arg (1)));
 
             if (result.wasOk())
-                result = app.exportWav (juce::File (arg (2)), args.size() > 3 ? juce::jmax (1, arg (3).getIntValue()) : 4,
+                result = app.exportWav (juce::File (arg (2)), args.size() > 3 && ! args[3].startsWith ("--") ? juce::jmax (1, arg (3).getIntValue()) : 4,
                                         app.getModel().get().songMode);
 
             if (result.failed())
@@ -575,7 +575,7 @@ private:
     void startCrashReport (const juce::StringArray& args, const juce::String& dataArg)
     {
         const auto mode = args[0];
-        const auto data = (mode == "--headless" || mode == "--control") && dataArg.isNotEmpty()
+        const auto data = (mode == "--headless" || mode == "--control" || mode == "--render") && dataArg.isNotEmpty()
                             ? juce::File (dataArg)
                             : juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("WHYNOT LAB");
         auto crashes = data.getChildFile ("quedas");

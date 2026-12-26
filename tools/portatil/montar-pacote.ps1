@@ -239,7 +239,7 @@ else { Problema "$($fora.Count) branch(es) ainda fora do ${Ramo}: $($fora -join 
 $aberto = Git-Exigir $principal @('symbolic-ref', '--quiet', '--short', 'HEAD') 'o checkout principal está sem branch aberto'
 if ($aberto -ne $Ramo) { Aviso "o checkout principal está no $aberto, não no ${Ramo}: confira se o exe foi compilado do $Ramo" }
 
-$sujos = @(Git-Exigir $principal @('status', '--porcelain', '--untracked-files=no') 'não deu para ler o estado do repositório' | Where-Object { $_ })
+$sujos = @(Git-Exigir $principal @('status', '--porcelain', '--untracked-files=no', '--ignore-submodules=dirty') 'não deu para ler o estado do repositório' | Where-Object { $_ })
 if ($sujos.Count -gt 0) { Aviso "$($sujos.Count) arquivo(s) com mudança sem commit no checkout principal: não vão no bundle" }
 
 if (-not (Test-Path -LiteralPath $Exe)) {

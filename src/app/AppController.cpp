@@ -4,6 +4,7 @@
 #include "AutomationRecording.h"
 #include "../automation/Macros.h"
 #include "../common/FileWrite.h"
+#include "../common/ScreenWork.h"
 #include "../common/SettingsFolder.h"
 #include "../common/StartupTimes.h"
 #include "../common/Log.h"
@@ -728,6 +729,7 @@ AppController::~AppController()
     }
     exportRunner = nullptr;   // cancela e espera o render em andamento, antes de o motor sair
     IsolatedPluginInstance::stopAllLoading();   // (25/12) plugin isolado ainda abrindo: a thread sai e o processo dele morre
+    plugin_host::finishOpening();   // (25/12) fechar sem queda não acusa o último plugin aberto
     deferredSync = nullptr;
     *alive = false;
     housekeeping = nullptr;
@@ -831,6 +833,7 @@ void AppController::syncProjector()
 {
     syncPending = false;
     projector->sync (model.get(), model.projectFolder(), std::exchange (pendingSync, change::Mask (0)));
+    plugin_host::finishOpening();   // (25/12) plugin que abriu fora do plugin_host::create (o create já apagou o dele)
     applyTransportLoop();
     syncMonitoring();
     requestBeatKeys();
@@ -1963,11 +1966,19 @@ void AppController::installPluginLoader()
 
         const auto marker = loadingMarker();
         marker.getParentDirectory().createDirectory();
-        marker.replaceWithText (d.fileOrIdentifier + "\n" + d.name);
+        // (25/12) com o pid: outra janela da WHYNOT LAB que abre agora não acusa este plugin (recoverFromPluginCrash)
+        marker.replaceWithText (d.fileOrIdentifier + "\n" + d.name + "\n" + juce::String (Session::currentPid()));
 
         auto instance = pm.pluginFormatManager.createPluginInstance (d, rate > 0.0 ? rate : 48000.0, block > 0 ? block : 512, error);
 
-        marker.deleteFile();
+        // (25/12) o Tracktion aplica o estado salvo (setStateInformation) logo depois que esta função volta: o marcador
+        // fica até lá, senão o plugin que cai no estado derrubava o projeto a cada abertura. O plugin_host::create o
+        // apaga assim que o plugin montou, antes do congelamento e do laço do render.
+        if (instance == nullptr)
+            marker.deleteFile();
+        else
+            plugin_host::noteOpeningMarker (marker);
+
         return instance;
     };
 }
@@ -2014,6 +2025,11 @@ void AppController::recoverFromPluginCrash()
         return;
 
     const auto lines = juce::StringArray::fromLines (marker.loadFileAsString());
+
+    // (25/12) é de outra janela da WHYNOT LAB, viva, que está abrindo o plugin agora: não caiu, e o marcador é dela
+    if (const int pid = lines[2].getIntValue(); pid > 0 && pid != Session::currentPid() && Session::isWhynotProcess (pid))
+        return;
+
     marker.deleteFile();
 
     if (lines[0].isEmpty())
@@ -3172,6 +3188,18 @@ bool AppController::inBackground (std::function<juce::var (const std::function<b
     return true;
 }
 
+bool AppController::onScreenSoon (std::function<void()> done)
+{
+    // por um timer, não direto na fila de mensagens: entre um passo e outro a fila esvazia e a tela pinta e recebe o
+    // mouse (uma corrente de callAsync passaria na frente da pintura e do teclado até acabar)
+    juce::Timer::callAfterDelay (1, [alive = alive, this, generation = backgroundGeneration.load(), done = std::move (done)]
+                                 {
+                                     if (*alive)
+                                         deliverBackground (generation, done);
+                                 });
+    return true;
+}
+
 bool AppController::renderRangeInBackground (const Project& p, int fromTicks, int toTicks, const juce::File& out, const juce::String& what,
                                              std::function<void (const juce::Result&, double)> done)
 {
@@ -3281,6 +3309,7 @@ void AppController::deliverBackground (int generation, std::function<void()> del
                                                         dropped();
                                                 });
 
+        const screenwork::Scope work;   // a régua da tela (autoteste): o que volta do fundo é trabalho nosso
         deliver();
     });
 }

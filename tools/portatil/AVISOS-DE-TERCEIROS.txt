@@ -11,6 +11,8 @@ O app usa estes componentes de terceiros. Os avisos de cada um ficam valendo.
 - JUCE 8.0.13: GNU AGPL-3.0. https://github.com/juce-framework/JUCE
   Os terceiros embutidos no JUCE estão no SBOM oficial (JUCE.spdx.json, no mesmo repositório).
 - Tracktion Engine (commit 38d5a27): GNU GPL-3.0 ou posterior. https://github.com/Tracktion/tracktion_engine
+  Modificado pela WHYNOT em 25/12/2026: a mudança está em cmake/TracktionPatches.cmake, no código-fonte da
+  WHYNOT LAB, e é aplicada na compilação (uma linha de playback/graph/tracktion_NodeRenderContext.cpp).
   Embutidos nele: rpmalloc (domínio público), moodycamel ConcurrentQueue (BSD/BSL-1.0), choc (ISC),
   crill (BSL-1.0), expected (CC0), libsamplerate (BSD-2-Clause), MPMCQueue (MIT), magic_enum (MIT),
   farbot (MIT), doctest (MIT) e signalsmith-stretch (MIT, Geraint Luff / Signalsmith Audio).

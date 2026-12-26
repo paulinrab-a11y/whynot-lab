@@ -143,7 +143,14 @@ struct MiniCache
     ~MiniCache()
     {
         board->cancelAll();
-        quit = true;
+
+        {
+            // o quit com a trava: sem ela, o aviso pode cair entre a thread de trabalho ler a condição e dormir,
+            // e o join espera para sempre (travou o CI no run 51856471059, ~1 vez em 1 milhão de caches)
+            const std::lock_guard<std::mutex> lock (mutex);
+            quit = true;
+        }
+
         wake.notify_all();
         worker.join();
     }
@@ -203,7 +210,7 @@ struct MiniCache
             ++decodes;
 
             if (slowMs > 0)
-                std::this_thread::sleep_for (std::chrono::milliseconds (slowMs));
+                std::this_thread::sleep_for (std::chrono::milliseconds (slowMs.load()));
 
             int sum = 0;   // o "sample decodificado": depende só do nome
 
@@ -220,7 +227,7 @@ struct MiniCache
     std::vector<std::string> queue;
     std::atomic<bool> quit { false };
     std::atomic<int> decodes { 0 };
-    int slowMs = 0;
+    std::atomic<int> slowMs { 0 };   // o teste muda depois que a thread de trabalho já nasceu
     std::thread worker;   // por último: começa com o resto pronto
 };
 
@@ -374,6 +381,8 @@ static void testTwoThreads()
 //==============================================================================
 int main()
 {
+    std::setvbuf (stdout, nullptr, _IONBF, 0);   // se travar, o log do CI mostra até onde foi
+
     testOneJobPerKey();
     testBatches();
     testTwoThreads();

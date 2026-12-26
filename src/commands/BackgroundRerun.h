@@ -29,6 +29,10 @@ bool stopKitInLots();
     meio não é erro de quem pediu. Fica fora dos argumentos: um cliente não consegue dizer que é a volta do fundo. */
 bool isBackgroundRerun();
 
+/** Só o autoteste: a leitura de fundo desta pasta de kit (channel.addKit com background) espera até a pasta ser
+    trocada ou solta (juce::File()). Para provar o que entra enquanto outra leitura está parada. */
+void holdKitReadForTest (const juce::File& kit);
+
 /** A resposta de quem foi para o fundo: { pending: true }. */
 CommandResult backgroundPendingResult();
 } // namespace whynot

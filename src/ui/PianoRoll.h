@@ -118,7 +118,8 @@ public:
 
     /** Autoteste da fluidez: a união das partes marcadas para repintar desde clearDirtyArea (vazia = a grade inteira). */
     juce::Rectangle<int> lastDirtyArea() const noexcept   { return dirtyArea; }
-    void clearDirtyArea() noexcept                        { dirtyArea = {}; }
+    void clearDirtyArea() noexcept                        { dirtyArea = {}; dirtyParts.clear(); }
+    const juce::RectangleList<int>& lastDirtyParts() const noexcept   { return dirtyParts; }
 
 private:
     enum class Drag { none, keys, move, resize, erase, paint, select, velocity, pan, stretch, curve, curveErase };
@@ -259,7 +260,9 @@ private:
     std::set<int> selectionBefore;
     juce::Point<float> hoverPos { -1.0f, -1.0f };
     juce::Rectangle<int> dirtyArea;          // o que foi marcado para repintar (autoteste da fluidez)
-    void repaintPart (juce::Rectangle<int> r)   { dirtyArea = dirtyArea.isEmpty() ? r : dirtyArea.getUnion (r); repaint (r); }
+    juce::RectangleList<int> dirtyParts;     // as mesmas partes, separadas, como a janela repinta (autoteste da fluidez)
+    void repaintPart (juce::Rectangle<int> r)   { dirtyArea = dirtyArea.isEmpty() ? r : dirtyArea.getUnion (r); dirtyParts.add (r); repaint (r); }
+    std::vector<juce::Line<float>> glideLines() const;   // as curvas de glide (canal mono): da nota anterior à com slide
 
     int centreKeyOnResize = -1;
     double playhead = -1.0;

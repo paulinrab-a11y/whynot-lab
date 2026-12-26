@@ -6,6 +6,8 @@
 #include "SelfTestKit.h"
 #include "../../plugins/IsolatedPlugin.h"
 #include "../../engine/PluginHost.h"
+#include "../../model/WnlFormat.h"
+#include "../../plugins/PluginCatalog.h"
 
 #include <cstdlib>
 #include <optional>
@@ -850,6 +852,113 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
 
     app.run ("plugins.setIsolated", args ({ { "plugin", gainId }, { "isolated", false } }));
    #endif
+
+    // 18. (25/12) Plugin (não isolado) que cai ao receber o estado salvo do projeto: o marcador "abrindo plugin" saía antes
+    //     do setState (o Tracktion aplica o estado depois que a abertura volta), e o projeto derrubava o app a cada
+    //     abertura. Agora a segunda abertura acusa o plugin, abre o projeto sem ele, e o estado dele fica no arquivo.
+    {
+        const auto folder = ctx.work.getChildFile ("estado_que_cai");
+        const auto data = folder.getChildFile ("dados");
+        data.createDirectory();
+        app.getPluginCatalog().save();
+        ctx.data.getChildFile ("plugins.xml").copyFileTo (data.getChildFile ("plugins.xml"));
+
+        app.run ("project.new");
+        const auto track = app.run ("channel.addSynth").value["mixerTrack"].toString();
+        const auto insert = app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } })).value["insert"].toString();
+        const auto project = folder.getChildFile ("Estado que cai.wnl");
+        app.run ("project.save", args ({ { "path", project.getFullPathName() } }));
+        app.run ("project.new");
+
+        auto savedState = [&] (const juce::File& f)
+        {
+            Project p;
+
+            if (wnl::load (f, p).wasOk())
+                if (const auto* m = p.findMixer (track))
+                    for (auto& ins : m->inserts)
+                        if (ins.id == insert)
+                            return ins.plugin.state;
+
+            return juce::String();
+        };
+
+        const auto stateBefore = savedState (project);
+        const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+
+        // o app inteiro noutro processo (--render), com a pasta de dados da cópia: a queda é de verdade
+        auto launch = [&] (int n)
+        {
+            const auto wav = folder.getChildFile ("abertura" + juce::String (n) + ".wav");
+            juce::ChildProcess p;
+            setTestEnv ("WNL_TESTE_CAIR_ESTADO", "1");   // só o filho: ele copia o ambiente ao nascer
+            const bool started = p.start (juce::StringArray { exe.getFullPathName(), "--render", project.getFullPathName(), wav.getFullPathName(),
+                                                              "1", "--data", data.getFullPathName() }, 0);
+            setTestEnv ("WNL_TESTE_CAIR_ESTADO", nullptr);
+            const bool finished = started && p.waitForProcessToFinish (90000);
+
+            if (started && ! finished)
+                p.kill();
+
+            return std::pair<juce::String, bool> { finished ? juce::String ((juce::int64) p.getExitCode()) : juce::String ("não terminou"),
+                                                   finished && p.getExitCode() == 0 && wav.existsAsFile() };
+        };
+
+        const auto [firstCode, firstOk] = launch (1);
+        const auto [secondCode, secondOk] = launch (2);
+
+        PluginCatalog copied (data.getChildFile ("plugins.xml"));
+        copied.load();
+        const bool blocked = copied.isBlocked (gain->fileOrIdentifier);
+
+        // salvar com o plugin bloqueado não apaga os ajustes dele
+        const auto resaved = folder.getChildFile ("Estado que cai, salvo de novo.wnl");
+        {
+            AppController after (true, data);
+            after.run ("project.open", args ({ { "path", project.getFullPathName() } }));
+            after.run ("project.save", args ({ { "path", resaved.getFullPathName() } }));
+        }
+
+        rep.check (stateBefore.isNotEmpty() && ! firstOk && secondOk && blocked,
+                   "plugin que cai ao receber o estado do projeto: a 1ª abertura cai (saída "_t + firstCode + "), a 2ª acusa o plugin e abre sem ele (saída "
+                       + secondCode + (blocked ? ", bloqueado" : ", não bloqueado") + ")");
+        rep.check (stateBefore.isNotEmpty() && savedState (resaved) == stateBefore,
+                   "e salvar o projeto com ele bloqueado guarda o estado dele intacto ("_t + juce::String (stateBefore.length()) + " caracteres)");
+
+        // 18b. (25/12, revisão da #307) O marcador sai assim que o plugin montou: o app morto à força no meio do render
+        //      (sem fila de mensagens no --render, ele ficava o render inteiro) não acusa o último plugin aberto.
+        const auto killedData = folder.getChildFile ("dados-render-morto");
+        killedData.createDirectory();
+        ctx.data.getChildFile ("plugins.xml").copyFileTo (killedData.getChildFile ("plugins.xml"));
+        const auto longWav = folder.getChildFile ("render longo.wav");
+        const auto partial = folder.getChildFile ("render longo.parcial.wav");
+        juce::ChildProcess slow;
+        bool rendering = false;
+
+        if (slow.start (juce::StringArray { exe.getFullPathName(), "--render", project.getFullPathName(), longWav.getFullPathName(),
+                                            "5000", "--data", killedData.getFullPathName() }, 0))
+        {
+            // espera o render começar (o parcial aparece depois que os plugins montaram) e mata o processo ali
+            for (int i = 0; i < 600 && slow.isRunning() && ! rendering; ++i)
+            {
+                rendering = partial.existsAsFile();
+                juce::Thread::sleep (100);
+            }
+
+            slow.kill();
+            slow.waitForProcessToFinish (10000);
+        }
+
+        bool killedBlocked = true;
+        {
+            AppController after (true, killedData);
+            killedBlocked = after.getPluginCatalog().isBlocked (gain->fileOrIdentifier);
+        }
+        partial.deleteFile();
+        rep.check (rendering && ! killedBlocked,
+                   "app morto à força no meio do render: ninguém é bloqueado ("_t + (rendering ? "morto renderizando" : "o render não começou")
+                       + (killedBlocked ? ", o plugin foi bloqueado" : "") + ")");
+    }
 
     app.run ("project.new");
     rep.check (true, "a seção levou "_t + juce::String ((juce::Time::getMillisecondCounterHiRes() - sectionStart) / 1000.0, 1) + " s");

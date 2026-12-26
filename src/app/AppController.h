@@ -160,6 +160,7 @@ public:
 
     // Fluidez (23/12): o trabalho pesado dos comandos fora da thread da tela (ver AppServices)
     bool inBackground (std::function<juce::var (const std::function<bool()>& stop)> work, std::function<void (const juce::var&)> done) override;
+    bool onScreenSoon (std::function<void()> done) override;
     bool renderRangeInBackground (const Project&, int fromTicks, int toTicks, const juce::File&, const juce::String& what,
                                   std::function<void (const juce::Result&, double startLead)> done) override;
     void cancelBackgroundWork() override;
@@ -432,6 +433,14 @@ public:
     /** A seleção de tempo da playlist (estado da tela, não vai para o .wnl): a janela Exportar oferece o trecho. */
     void setTimeSelection (juce::Range<int> r) override;
     juce::Range<int> getTimeSelection() const noexcept override     { return timeSelection; }
+
+    /** Autoteste: a remontagem do motor que o gesto deixou para depois (até 30 ms), agora; true se havia. */
+    bool flushDeferredSyncForTest()
+    {
+        const bool had = syncPending;
+        if (had) syncProjector();
+        return had;
+    }
 
 private:
     void isolatedPluginFailed (IsolatedPluginInstance&);

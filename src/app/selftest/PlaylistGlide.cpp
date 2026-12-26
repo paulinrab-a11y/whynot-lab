@@ -789,6 +789,107 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
         view->setFollowing (wasFollowing);
     }
 
+    // ---- cada gesto repinta só o que mudou, e a tela fica igual à pintada inteira
+    grid.zoomToRange (0, 16 * ticksPerBar4);
+    settle();
+    {
+        juce::RectangleList<int> dirty;
+        grid.setCachedComponentImage (new DirtyRegion (dirty, all));
+        const juce::Image full (juce::Image::ARGB, 1920, 1080, true, juce::NativeImageType());
+        const juce::ModifierKeys button (juce::ModifierKeys::leftButtonModifier);
+        auto xOf = [&] (double tick) { return 150.0f + (float) ((tick - grid.getScrollTicks()) * grid.getPxPerTick()); };
+
+        auto only = [&] (const juce::String& what, double limit, auto&& gesture, bool rowsMove = false)
+        {
+            for (int i = 0; i < 60; ++i)   // até não faltar imagem das notas: a que falta manda repintar a grade inteira
+            {
+                grid.animate (frame60);
+                paint (all);
+            }
+
+            dirty.clear();
+            gesture();
+            double area = 0.0;
+            bool names = false;
+
+            for (auto& r : dirty)
+            {
+                paint (r);
+                area += (double) r.getWidth() * r.getHeight();
+                names = names || r.getX() < 140;
+            }
+
+            const double part = area / ((double) all.getWidth() * all.getHeight());
+            {
+                juce::Graphics g (full);
+                grid.paintEntireComponent (g, true);
+            }
+            const int wrong = unlike (screen, full);
+            rep.check (part > 0.0 && part < limit && names == rowsMove && wrong == 0,
+                       what + " repinta "_t + juce::String (part * 100.0, 1) + " % da tela (limite "_t + juce::String (limit * 100.0, 0)
+                           + " %), "_t + (rowsMove ? "com" : "sem") + " os nomes das raias, e nada fica velho: "_t + juce::String (wrong) + " pixels diferentes"_t);
+        };
+
+        only ("rolar na horizontal"_t, 0.95, [&] { wheel (grid, -2.0f, shift); grid.animate (frame60); });
+        settle();
+        only ("rolar na vertical"_t, 1.01, [&] { wheel (grid, -2.0f, none); grid.animate (frame60); }, true);
+        settle();
+        wheel (grid, 2.0f, none);
+        settle();
+        only ("o zoom"_t, 0.95, [&] { wheel (grid, 1.0f, ctrl); grid.animate (frame60); });
+        settle();
+        grid.zoomToRange (0, 16 * ticksPerBar4);
+        settle();
+
+        const juce::Point<float> onAudio { xOf (7.5 * ticksPerBar4), 28.0f + 40.0f }, onPattern { xOf (3.5 * ticksPerBar4), 28.0f + 40.0f };
+        grid.mouseMove (mouseAt (grid, onPattern, onPattern, none));
+        only ("passar o mouse num bloco de áudio"_t, 0.05, [&] { grid.mouseMove (mouseAt (grid, onAudio, onAudio, none)); });
+        only ("sair dele"_t, 0.05, [&] { grid.mouseMove (mouseAt (grid, onPattern, onPattern, none)); });
+
+        app.run ("record.setPunch", args ({ { "start", 2 * ticksPerBar4 }, { "end", 6 * ticksPerBar4 }, { "on", true } }));
+        grid.refresh (model.get());
+        const juce::Point<float> punchEnd { xOf (6 * ticksPerBar4), 10.0f };
+        grid.mouseDown (mouseAt (grid, punchEnd, punchEnd, button));
+        only ("arrastar a ponta do punch"_t, 0.15, [&] { grid.mouseDrag (mouseAt (grid, { xOf (7 * ticksPerBar4), 10.0f }, punchEnd, button)); });
+        grid.mouseUp (mouseAt (grid, { xOf (7 * ticksPerBar4), 10.0f }, punchEnd, button));
+        app.run ("record.setPunch", args ({ { "on", false } }));
+        grid.refresh (model.get());
+
+        grid.setTimeSelection ({ 2 * ticksPerBar4, 6 * ticksPerBar4 });
+        only ("esticar a seleção de tempo"_t, 0.15, [&] { grid.setTimeSelection ({ 2 * ticksPerBar4, 7 * ticksPerBar4 }); });
+        only ("limpar a seleção de tempo"_t, 0.45, [&] { grid.setTimeSelection ({}); });
+
+        const auto toolBefore = grid.getTool();
+        for (const auto tool : { PlaylistGrid::Tool::zoom, PlaylistGrid::Tool::select })
+        {
+            const bool selecting = tool == PlaylistGrid::Tool::select;
+            grid.setTool (tool);
+
+            if (selecting)   // a caixa só começa no vazio: depois do compasso 20 não há blocos, e ela volta por cima deles
+            {
+                grid.zoomToRange (8 * ticksPerBar4, 24 * ticksPerBar4);
+                settle();
+            }
+
+            const juce::Point<float> corner { selecting ? xOf (20.5 * ticksPerBar4) : 300.0f, 100.0f };
+            const juce::Point<float> first { selecting ? xOf (18.5 * ticksPerBar4) : 500.0f, 200.0f }, second { selecting ? xOf (19.5 * ticksPerBar4) : 420.0f, 260.0f };
+            grid.mouseDown (mouseAt (grid, corner, corner, button));
+            grid.mouseDrag (mouseAt (grid, first, corner, button));
+            only (selecting ? "a caixa de seleção"_t : "a caixa do zoom"_t, 0.15,
+                  [&] { grid.mouseDrag (mouseAt (grid, second, corner, button)); });
+            grid.mouseUp (mouseAt (grid, second, corner, button));
+            grid.zoomToRange (0, 16 * ticksPerBar4);
+            settle();
+        }
+
+        grid.setTool (toolBefore);
+        grid.fileDragEnter ({ tone.getFullPathName() }, 400, 300);
+        only ("arrastar um arquivo por cima"_t, 0.05, [&] { grid.fileDragMove ({ tone.getFullPathName() }, 700, 420); });
+        grid.fileDragExit ({ tone.getFullPathName() });
+
+        grid.setCachedComponentImage (nullptr);
+    }
+
     // ---- com a página virando, a rodinha na vertical não desliga o seguir; na horizontal, desliga
     for (const bool sideways : { false, true })
     {

@@ -594,8 +594,8 @@ void PlaylistGrid::setNeedle (int ticks)
     // a seleção de tempo que um comando mudou sem mexer no projeto (o trecho entre marcadores): o timer da tela passa aqui
     if (drag != Drag::timeSelect && app.getTimeSelection() != timeSelection)
     {
+        repaintRange (timeSelection, app.getTimeSelection());
         timeSelection = app.getTimeSelection();
-        repaint();
     }
 
     if (ticks == needle)
@@ -793,15 +793,6 @@ PlaylistGrid::Handles PlaylistGrid::handlesOf (const Block& b) const
     return h;
 }
 
-const PlaylistItem* PlaylistGrid::hoveredTakePiece() const
-{
-    for (auto& b : blocks)
-        if (b.takeRow && blockBounds (b).contains (hoverPos))
-            return &b.item;
-
-    return nullptr;
-}
-
 void PlaylistGrid::setGroupOpen (const juce::String& group, bool open)
 {
     if (open)
@@ -902,7 +893,37 @@ void PlaylistGrid::viewMoved()
     clampScroll();
     updateScrollBars();
     notifyGridChange();
-    repaint();
+    repaintView();
+}
+
+void PlaylistGrid::repaintView()
+{
+    // na horizontal e no zoom, os nomes das raias não mudam de lugar
+    repaint (juce::approximatelyEqual (scrollY, headerScrollY) ? getLocalBounds().withTrimmedLeft (headerWidth) : getLocalBounds());
+}
+
+void PlaylistGrid::repaintSpan (int from, int to)
+{
+    // 8 px de folga: a agulha, as pontas do punch e o traço passam da marca
+    const auto x = [this] (int t) { return juce::jlimit (0.0f, (float) getWidth(), tickToX (t)); };
+    const auto a = juce::roundToInt (x (juce::jmin (from, to))) - 8, b = juce::roundToInt (x (juce::jmax (from, to))) + 8;
+    repaint (a, 0, b - a, gridArea().getBottom());
+}
+
+void PlaylistGrid::repaintRange (juce::Range<int> before, juce::Range<int> after)
+{
+    if (before == after)
+        return;
+
+    if (before.isEmpty() || after.isEmpty())
+    {
+        const auto r = before.isEmpty() ? after : before;
+        repaintSpan (r.getStart(), r.getEnd());
+        return;
+    }
+
+    repaintSpan (before.getStart(), after.getStart());   // só o que cada ponta andou
+    repaintSpan (before.getEnd(), after.getEnd());
 }
 
 void PlaylistGrid::animate (double dt)
@@ -1603,7 +1624,7 @@ void PlaylistGrid::scrollBarMoved (juce::ScrollBar* bar, double start)
     else                 scrollTicks = start;
 
     notifyViewChanged();
-    repaint();
+    repaintView();
 }
 
 //==============================================================================
@@ -1904,6 +1925,7 @@ void PlaylistGrid::paint (juce::Graphics& g)
 
     if (dirty.intersects (header))
     {
+        headerScrollY = scrollY;
         juce::Graphics::ScopedSaveState state (g);
         g.reduceClipRegion (header);
 
@@ -2919,9 +2941,10 @@ void PlaylistGrid::setTool (Tool t)
 
 void PlaylistGrid::setTimeSelection (juce::Range<int> r)
 {
+    const auto before = timeSelection;
     timeSelection = r.getLength() > 0 ? r : juce::Range<int>();
     app.setTimeSelection (timeSelection);   // a janela Exportar oferece o trecho
-    repaint();
+    repaintRange (before, timeSelection);
 }
 
 void PlaylistGrid::consolidate (const juce::String& id)
@@ -3231,30 +3254,33 @@ void PlaylistGrid::mouseMove (const juce::MouseEvent& e)
             repaint ((int) tickToX (snapNearest (xToTick (hoverPos.x))) - 2, 0, 5, getHeight());
     };
 
+    // o que acende com o mouse em cima: as alças do áudio, o pedaço de take apagado e a pílula
+    auto litAt = [this] (juce::Point<float> p)
+    {
+        std::pair<juce::Rectangle<float>, juce::Rectangle<float>> lit;   // o bloco, a pílula
+
+        for (auto& b : blocks)
+        {
+            if ((b.takeRow || (b.audio && b.item.takeGroup.isEmpty())) && blockBounds (b).contains (p))
+                lit.first = lit.first.getUnion (blockBounds (b));
+
+            if (const auto pill = pillBounds (b); ! pill.isEmpty() && pill.contains (p))
+                lit.second = pill;
+        }
+
+        return lit;
+    };
+
+    const auto before = litAt (hoverPos);
     repaintSlice();
     hoverPos = e.position;
     repaintSlice();
     updateCursor();
 
-    // takes: o pedaço apagado e a pílula acendem com o mouse em cima
-    juce::String over;
-
-    if (const auto* piece = hoveredTakePiece())
-        over = piece->id;
-
-    for (auto& b : blocks)
-        if (b.audio && ! b.takeRow && b.item.takeGroup.isEmpty() && blockBounds (b).contains (hoverPos))
-            over = "audio:" + b.item.id;
-
-    for (auto& b : blocks)
-        if (const auto pill = pillBounds (b); ! pill.isEmpty() && pill.contains (hoverPos))
-            over = "pill:" + b.item.id;
-
-    if (over != hoverTake)
-    {
-        hoverTake = over;
-        repaint();
-    }
+    if (const auto now = litAt (hoverPos); now != before)
+        for (auto& area : { before.first, before.second, now.first, now.second })
+            if (! area.isEmpty())
+                repaint (area.getSmallestIntegerContainer().expanded (2));
 }
 
 void PlaylistGrid::updateCursor()
@@ -3755,13 +3781,14 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
     if (punchDrag != PunchEdge::none)
     {
         const int tick = e.mods.isAltDown() ? juce::jmax (0, juce::roundToInt (xToTick (pos.x))) : snapNearest (xToTick (pos.x));
+        const juce::Range<int> before (dragIn, dragOut);
 
         if (punchDrag == PunchEdge::in)
             dragIn = juce::jlimit (0, juce::jmax (0, dragOut - ticksPerStep), tick);
         else
             dragOut = juce::jmax (dragIn + ticksPerStep, tick);
 
-        repaint();
+        repaintRange (before, { dragIn, dragOut });
         return;
     }
 
@@ -3793,20 +3820,23 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
         }
 
         case Drag::zoomBox:
-            rubberBand = juce::Rectangle<float> (dragStart, pos);
-            repaint();
+            moveRubberBand (pos);
             break;
 
         case Drag::select:
         {
-            rubberBand = juce::Rectangle<float> (dragStart, pos);
-            selection = selectionBefore;
+            moveRubberBand (pos);
+            const auto before = std::exchange (selection, selectionBefore);
 
             for (auto& b : blocks)
+            {
                 if (blockBounds (b).intersects (rubberBand))
                     selection.insert (b.item.id);
 
-            repaint();
+                if (before.count (b.item.id) != selection.count (b.item.id))
+                    repaint (blockBounds (b).getSmallestIntegerContainer().expanded (2));
+            }
+
             break;
         }
 
@@ -4043,6 +4073,13 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
         case Drag::none:
             break;
     }
+}
+
+void PlaylistGrid::moveRubberBand (juce::Point<float> pos)
+{
+    const auto before = rubberBand;
+    rubberBand = juce::Rectangle<float> (dragStart, pos);
+    repaint (before.getUnion (rubberBand).getSmallestIntegerContainer().expanded (2));
 }
 
 void PlaylistGrid::mouseUp (const juce::MouseEvent&)
@@ -4609,6 +4646,7 @@ void PlaylistGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseW
     {
         trackHeight = juce::jlimit (30, 120, trackHeight + juce::roundToInt (notches * 4.0f));
         layoutRows();
+        repaint();   // as raias mudaram de altura; rolar já repinta só o que anda (viewMoved)
     }
     else if (e.mods.isShiftDown() || w.deltaX != 0.0f)
     {
@@ -4620,7 +4658,6 @@ void PlaylistGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseW
     }
 
     glideTo (to);
-    repaint();
 }
 
 bool PlaylistGrid::keyPressed (const juce::KeyPress& key)
@@ -4837,8 +4874,15 @@ void PlaylistGrid::fileDragEnter (const juce::StringArray&, int x, int y)
 
 void PlaylistGrid::fileDragMove (const juce::StringArray&, int x, int y)
 {
+    auto repaintMark = [this]
+    {
+        const int at = snapDown (xToTick ((float) dropPos.x));
+        repaintSpan (at, at);
+    };
+
+    repaintMark();
     dropPos = { x, y };
-    repaint();
+    repaintMark();
 }
 
 void PlaylistGrid::fileDragExit (const juce::StringArray&)

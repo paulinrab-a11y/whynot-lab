@@ -264,6 +264,11 @@ private:
     Goal clamped (Goal) const;
     void glideTo (Goal);
     void viewMoved();
+    void repaintView();                          // a grade e a régua; o cabeçalho das raias só se a rolagem vertical mudou
+    double headerScrollY = -1.0;                 // a rolagem vertical com que o cabeçalho foi pintado
+    void repaintSpan (int from, int to);         // só as colunas entre dois ticks, com a régua
+    void repaintRange (juce::Range<int> before, juce::Range<int> after);
+    void moveRubberBand (juce::Point<float>);
 
     // leva 53: arrastar mexe só no desenho; o comando (que refaz o grafo do motor) roda ao soltar ou ao parar o mouse
     struct Shown { int start, track, length; };
@@ -344,7 +349,6 @@ private:
     float laneSpan (int index) const;
     double contentHeight() const;
     juce::Rectangle<float> pillBounds (const Block&) const;
-    const PlaylistItem* hoveredTakePiece() const;
 
     // edição do clipe (gravar voz, fatia 4): as alças de fade nos cantos de cima e a de ganho embaixo, no meio
     struct Handles { juce::Rectangle<float> fadeIn, fadeOut, gain; };
@@ -451,7 +455,6 @@ private:
     std::vector<int> laneDepth;
     bool hiddenLane (int index) const   { return juce::isPositiveAndBelow (index, (int) laneHidden.size()) && laneHidden[(size_t) index] != 0; }
     juce::Rectangle<float> laneFold (int index) const;   // a seta da pasta, depois do número da raia
-    juce::String hoverTake;                // o pedaço de take (ou a pílula) com o mouse em cima
     juce::StringArray liveItems;
 
     bool punchOn = false;

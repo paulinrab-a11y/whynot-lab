@@ -1214,10 +1214,10 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         app.run ("project.save", args ({ { "path", project.getFullPathName() } }));
         app.run ("project.new");
 
-        auto saved = project.loadFileAsString();
+        const auto savedText = project.loadFileAsString();
         const auto from = gainFile.getFullPathName(), to = gainCopy.getFullPathName();
-        const auto rewired = saved.replace (from, to).replace (from.replace ("\\", "\\\\"), to.replace ("\\", "\\\\"));
-        const bool pointed = rewired != saved && project.replaceWithText (rewired);
+        const auto rewired = savedText.replace (from, to).replace (from.replace ("\\", "\\\\"), to.replace ("\\", "\\\\"));
+        const bool pointed = rewired != savedText && project.replaceWithText (rewired);
 
         // o binário de dentro do pacote some: o LoadLibrary falha na hora. Um binário estragado não serve: o Windows abre a
         // caixa de "imagem inválida" e o autoteste fica parado nela (travou assim no CI)

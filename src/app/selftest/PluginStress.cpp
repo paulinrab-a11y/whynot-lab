@@ -1233,14 +1233,14 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         int live = 0;
 
         for (auto& id : synths)
-            live += app.getProjector().instrumentFor (id) != nullptr ? 1 : 0;
+            live += plugin_host::isOpen (app.getProjector().instrumentFor (id)) ? 1 : 0;
 
         int insertsLive = 0;
 
         for (auto& m : model.get().mixer)
             if (m.id == five)
                 for (auto& ins : m.inserts)
-                    insertsLive += app.getProjector().insertPlugin (m.id, ins.id) != nullptr ? 1 : 0;
+                    insertsLive += plugin_host::isOpen (app.getProjector().insertPlugin (m.id, ins.id)) ? 1 : 0;   // o te::Plugin fica, sem instância
 
         bool ordered = ! seen.empty() && seen.back().text.isEmpty();
         int shown = 0;

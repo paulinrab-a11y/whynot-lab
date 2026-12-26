@@ -66,12 +66,14 @@ test('abrir um projeto com plugins lentos pinta "Abrindo Nome (k de 3)" antes de
     await maker.run('mixer.addPluginInsert', { track, plugin: 'WHYNOT Teste Ganho' });
 
   await maker.run('project.save', { path: project }, 120000);
+  await sleep(2000);   // o log grava antes do kill
   await maker.kill();
 
   // o piscar: cada um desses inserts abriu sozinho, um plugin leve; o log diz quanto a caixa ficou na tela
-  const flicker = [...newLog(data, new Set()).matchAll(/ficou (\d+) ms na tela/g)].map((m) => Number(m[1]));
+  const makerLog = newLog(data, new Set());
+  const flicker = [...makerLog.matchAll(/ficou (\d+) ms na tela/g)].map((m) => Number(m[1]));
   console.log(`aviso com plugin leve sozinho: ${JSON.stringify(flicker)} ms na tela`);
-  assert.equal(flicker.length, 3, 'cada insert leve devia mostrar e esconder o aviso uma vez');
+  assert.equal(flicker.length, 3, `cada insert leve devia mostrar e esconder o aviso uma vez: ${JSON.stringify(makerLog.split('\n').filter((l) => /Abrindo|Aviso|aviso/.test(l)))}`);
 
   // o mesmo projeto num app em que cada plugin leva 800 ms para abrir, noutra pasta de dados: na do app morto acima, a
   // abertura ofereceria recuperar (caixa aberta, e a ponte recusa comandos com diálogo aberto)

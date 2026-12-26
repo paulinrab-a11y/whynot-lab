@@ -278,16 +278,35 @@ private:
     void moveRubberBand (juce::Point<float>);
 
     // leva 53: arrastar mexe só no desenho; o comando (que refaz o grafo do motor) roda ao soltar ou ao parar o mouse
-    struct Shown { int start, track, length; };
+    struct Shown { PlaylistItem item; int track; };
     std::optional<juce::MouseEvent> dragEvent;
     std::map<juce::String, Shown> dragShown;
     bool dragWaiting = false, committing = false, sliding = false;
     double dragRest = 0.0;
     void applyDrag (const juce::MouseEvent&);
     bool showDragged (const PlaylistItem&, int start, int track, int length);
+    void fitToLength (PlaylistItem&) const;   // o que o modelo encolhe junto com o bloco: a prévia não pula ao soltar
+    static void showOn (Block&, const Shown&);
     void slideDragged();   // leva os blocos ao lugar do dragShown, deslizando de onde o desenho está
     void commitDrag();
-    void settleDrag();     // antes de a vista mudar: a posição do mouse só vale na vista em que ele estava
+    void settleDrag();     // antes de a vista mudar (a posição do mouse só vale na vista em que ele estava), de uma tecla e de comando de fora
+    std::vector<PlaylistItem> heldItems;   // os blocos na mão, como o modelo os tinha depois do último passo do gesto
+    std::vector<PlaylistItem> itemsInHand() const;
+    bool lostGrip();       // outro comando mudou ou apagou um bloco na mão, ou o projeto trocou: larga, em vez de pôr por cima a posição de antes
+    bool projectSwapped() const;   // o projeto foi trocado com o gesto aberto (abrir fecha o gesto no histórico)
+
+    // o mesmo para os gestos de um bloco só (aparar, deslizar o conteúdo, esticar, fades, ganho, pontos) e o marcador
+    struct DragCommand
+    {
+        juce::String id;
+        juce::var params;
+        PlaylistItem item;       // como o bloco aparece até o comando rodar
+        juce::String marker {};  // ou o marcador, e onde
+        int at = 0;
+    };
+    std::optional<DragCommand> dragCommand;
+    void runOnRest (DragCommand);   // mostra agora; o comando roda ao soltar ou ao parar o mouse
+    void showDragCommand();
 
     // leva 53: nomes já medidos e montados (montar o texto era a maior parte do quadro no zoom)
     struct Label { juce::GlyphArrangement glyphs; float width = 0.0f; };
@@ -436,6 +455,7 @@ private:
 
     Drag drag = Drag::none;
     bool editing = false;
+    std::function<void()> beforeAnythingElse;   // o CommandRegistry::beforeAnything que estava lá, guardado durante o gesto
     juce::Point<float> dragStart;
     PlaylistItem original;
     int lastStart = -1, lastTrack = -1, lastLength = -1;

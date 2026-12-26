@@ -81,12 +81,12 @@ bool MainWindow::confirmDiscardChanges()
     if (! waitForSavesOrAsk (app, *content, this))   // um Ctrl+S de logo antes termina aqui: o asterisco já sai
         return false;
 
-    app.capturePluginStates();   // mexer num plugin também é alteração não salva
+    const bool unsaved = app.hasUnsavedWork();   // um arraste ainda na mão e mexer num plugin também contam
 
     // (revisão da #253) trocar de projeto ou fechar descarta o consolidar de fundo: a pergunta diz isso
     const auto consolidating = app.isRenderingRange() ? juce::String (" O consolidar em andamento será descartado."_t) : juce::String();
 
-    if (! app.getModel().dirty)
+    if (! unsaved)
         return consolidating.isEmpty()
             || juce::NativeMessageBox::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Consolidar em andamento"_t,
                                                         consolidating.trimStart(), this, nullptr);

@@ -6,6 +6,7 @@
 #include "StemsUi.h"
 #include "Theme.h"
 #include "../app/AppController.h"
+#include "../automation/AutomationTarget.h"
 #include "../common/StopThread.h"
 
 #include <array>
@@ -136,6 +137,10 @@ PlaylistGrid::PlaylistGrid (AppController& a) : app (a), stretchCursor (makeStre
 
 PlaylistGrid::~PlaylistGrid()
 {
+    // o último ajuste ainda esperava o mouse parar; quem escuta a grade pode já ter saído
+    onStatus = nullptr;
+    onBrushChanged = onGridChanged = onViewChanged = onFollowChanged = onToolChanged = nullptr;
+    settleDrag();
     endEdit();
     hScroll.removeListener (this);
     vScroll.removeListener (this);
@@ -396,6 +401,9 @@ void PlaylistGrid::refresh (const Project& p)
 
     layoutRows();
 
+    if (dragCommand)
+        showDragCommand();   // outra mudança no meio do gesto: o que está na mão continua na tela
+
     if (! slides.empty() || ! dragShown.empty())
     {
         for (auto& b : blocks)
@@ -405,9 +413,7 @@ void PlaylistGrid::refresh (const Project& p)
 
             if (const auto it = dragShown.find (b.item.id); it != dragShown.end())
             {
-                b.item.start = it->second.start;
-                b.item.length = it->second.length;
-                b.trackIndex = it->second.track;
+                showOn (b, it->second);
             }
         }
     }
@@ -763,14 +769,19 @@ bool PlaylistGrid::gainCurveAt (const Block& b, juce::Point<float> p, int& index
     return true;
 }
 
-void PlaylistGrid::setGainCurve (const juce::String& item, const std::vector<CurvePoint>& pts)
+static juce::var gainCurveArgs (const juce::String& item, const std::vector<CurvePoint>& pts)
 {
     juce::Array<juce::var> list;
 
     for (auto& pt : pts)
         list.add (args ({ { "ms", pt.t }, { "db", pt.v } }));
 
-    if (const auto result = app.run ("audio.setGainCurve", args ({ { "item", item }, { "points", list } })); ! result.ok && onStatus)
+    return args ({ { "item", item }, { "points", list } });
+}
+
+void PlaylistGrid::setGainCurve (const juce::String& item, const std::vector<CurvePoint>& pts)
+{
+    if (const auto result = app.run ("audio.setGainCurve", gainCurveArgs (item, pts)); ! result.ok && onStatus)
         onStatus (result.error, true);
 }
 
@@ -940,7 +951,7 @@ void PlaylistGrid::animate (double dt)
         dragRest = 0.0;
         applyDrag (*dragEvent);
     }
-    else if (! dragShown.empty() && (dragRest += dt) > 0.12)
+    else if ((! dragShown.empty() || dragCommand) && (dragRest += dt) > 0.12)
     {
         commitDrag();   // parou de mexer sem soltar: o som acompanha
     }
@@ -1006,8 +1017,35 @@ bool PlaylistGrid::showDragged (const PlaylistItem& item, int start, int track, 
         return false;
     }
 
-    dragShown[item.id] = { start, track, length };
+    auto shown = item;
+    shown.start = start;
+    shown.length = length;
+    fitToLength (shown);
+    dragShown[item.id] = { std::move (shown), track };
     return true;
+}
+
+void PlaylistGrid::fitToLength (PlaylistItem& i) const
+{
+    if (i.kind != "audio")
+        return;
+
+    // as contas do normalise (WnlFormat.cpp): os fades e a curva de ganho cabem no bloco, no arredondamento de lá
+    const double seconds = automation::itemSeconds (app.getModel().get(), i);
+    i.offsetSeconds = roundToMicroseconds (i.offsetSeconds);
+    i.fadeIn = roundToMicroseconds (juce::jlimit (0.0, seconds, i.fadeIn));
+    i.fadeOut = roundToMicroseconds (juce::jlimit (0.0, juce::jmax (0.0, seconds - i.fadeIn), i.fadeOut));
+    i.gainCurve = tidyGainCurve (i.gainCurve, juce::roundToInt (seconds * 1000.0));
+}
+
+void PlaylistGrid::showOn (Block& b, const Shown& shown)
+{
+    b.item.start = shown.item.start;
+    b.item.length = shown.item.length;
+    b.item.fadeIn = shown.item.fadeIn;
+    b.item.fadeOut = shown.item.fadeOut;
+    b.item.gainCurve = shown.item.gainCurve;
+    b.trackIndex = shown.track;
 }
 
 void PlaylistGrid::slideDragged()
@@ -1020,9 +1058,7 @@ void PlaylistGrid::slideDragged()
             continue;
 
         const auto before = blockBounds (b);
-        b.item.start = it->second.start;
-        b.item.length = it->second.length;
-        b.trackIndex = it->second.track;
+        showOn (b, it->second);
         b.slideX = b.slideY = b.slideW = 0.0f;
         const auto after = blockBounds (b);
         b.slideX = before.getX() - after.getX();
@@ -1033,11 +1069,116 @@ void PlaylistGrid::slideDragged()
     }
 }
 
+void PlaylistGrid::runOnRest (DragCommand c)
+{
+    dragCommand.reset();
+
+    // takes andam em grupo e o travado não muda: quem sabe a regra é o comando
+    if (! animated() || c.item.takeGroup.isNotEmpty() || c.item.locked)
+    {
+        app.run (c.id, c.params);
+        return;
+    }
+
+    fitToLength (c.item);
+    dragCommand = std::move (c);
+    showDragCommand();
+}
+
+void PlaylistGrid::showDragCommand()
+{
+    const auto& c = *dragCommand;
+
+    if (c.marker.isNotEmpty())
+    {
+        const auto m = std::find_if (markers.begin(), markers.end(), [&c] (const Marker& k) { return k.id == c.marker; });
+
+        if (m == markers.end())
+            return;
+
+        repaintSpan (m->t, m->t);
+        repaintSpan (c.at, c.at);
+        repaint (rulerArea());   // os números dos compassos desviam da bandeirinha
+        m->t = c.at;
+        std::stable_sort (markers.begin(), markers.end(), [] (const Marker& a, const Marker& b) { return a.t < b.t; });
+        return;
+    }
+
+    for (auto& b : blocks)
+    {
+        if (b.item.id != c.item.id)
+            continue;
+
+        const auto before = blockBounds (b);
+        b.item = c.item;
+        repaint (before.getUnion (blockBounds (b)).getSmallestIntegerContainer().expanded (2));
+    }
+}
+
+std::vector<PlaylistItem> PlaylistGrid::itemsInHand() const
+{
+    if (drag == Drag::none || drag == Drag::marker)
+        return {};
+
+    std::set<juce::String> ids;
+
+    if (drag == Drag::moveMany)
+        for (auto& o : originals)
+            ids.insert (o.id);
+    else
+        ids.insert (original.id);
+
+    std::vector<PlaylistItem> found;
+
+    for (auto& i : app.getModel().get().playlistItems)
+        if (ids.count (i.id) != 0)
+            found.push_back (i);
+
+    return found;
+}
+
+bool PlaylistGrid::projectSwapped() const
+{
+    return editing && ! app.getCommands().isInGesture();
+}
+
+bool PlaylistGrid::lostGrip()
+{
+    // reabrir o mesmo arquivo traz os mesmos blocos e marcadores: comparar não bastaria
+    if (! projectSwapped() && itemsInHand() == heldItems)
+        return false;
+
+    drag = Drag::none;
+    dragWaiting = false;
+    dragShown.clear();
+    dragCommand.reset();
+    heldItems.clear();
+    return true;
+}
+
 void PlaylistGrid::commitDrag()
 {
     dragShown.clear();
-    const juce::ScopedValueSetter<bool> guard (committing, true);
-    applyDrag (*dragEvent);
+
+    if (lostGrip())
+    {
+        refresh (app.getModel().get());
+        return;
+    }
+
+    if (const auto c = std::exchange (dragCommand, std::nullopt))
+    {
+        if (const auto result = app.run (c->id, c->params); ! result.ok && onStatus)
+            onStatus (result.error, true);
+
+        heldItems = itemsInHand();
+    }
+    else
+    {
+        const juce::ScopedValueSetter<bool> guard (committing, true);
+        applyDrag (*dragEvent);
+    }
+
     refresh (app.getModel().get());   // se o comando recusou, o bloco volta para onde o modelo diz
 }
 
@@ -1046,7 +1187,7 @@ void PlaylistGrid::settleDrag()
     if (std::exchange (dragWaiting, false))
         applyDrag (*dragEvent);
 
-    if (! dragShown.empty())
+    if (! dragShown.empty() || dragCommand)
         commitDrag();
 }
 
@@ -2623,7 +2764,18 @@ void PlaylistGrid::beginEdit (const juce::String& name)
     if (! editing)
     {
         editing = true;
-        app.getCommands().beginGesture (name);
+        auto& registry = app.getCommands();
+        registry.beginGesture (name);
+
+        // Tocar, salvar, cortar pela tecla, pelo controlador ou pela IA: o que está na mão entra no projeto antes
+        beforeAnythingElse = registry.beforeAnything;
+        registry.beforeAnything = [this]
+        {
+            settleDrag();
+
+            if (beforeAnythingElse)
+                beforeAnythingElse();
+        };
     }
 }
 
@@ -2632,6 +2784,7 @@ void PlaylistGrid::endEdit()
     if (editing)
     {
         editing = false;
+        app.getCommands().beforeAnything = std::exchange (beforeAnythingElse, nullptr);
         app.getCommands().endGesture();
     }
 }
@@ -2643,6 +2796,7 @@ void PlaylistGrid::startDrag (const PlaylistItem& item, Drag part)
     lastStart = item.start;
     lastTrack = trackIndexOf (item.track);
     lastLength = item.length;
+    heldItems = itemsInHand();   // já no clique: o bloco pode mudar por fora antes do primeiro movimento
 }
 
 bool PlaylistGrid::placeBrush (juce::Point<float> pos)
@@ -3360,6 +3514,8 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
 
     dragWaiting = false;
     dragShown.clear();
+    dragCommand.reset();
+    heldItems.clear();
 
     // régua: botão direito abre o punch; com o punch ligado, as pontas da faixa arrastam
     if (rulerArea().toFloat().contains (pos))
@@ -3384,6 +3540,7 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
             anchorMarker = m->id;
             dragMarker = m->id;
             drag = Drag::marker;
+            beginEdit ("Mover marcador"_t);   // já no clique: o projeto pode trocar antes do primeiro movimento
             setTimeSelection ({});
             app.run ("transport.setPosition", args ({ { "at", m->t } }));
 
@@ -3528,6 +3685,7 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
 
             curvePoint = index;
             drag = Drag::curvePoint;
+            heldItems = itemsInHand();
             repaint();
             return;
         }
@@ -3703,6 +3861,7 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
 
             original = hit.item;
             drag = Drag::moveMany;
+            heldItems = itemsInHand();
             lastStart = 0;
             lastTrack = 0;
             repaint();
@@ -3771,7 +3930,8 @@ void PlaylistGrid::mouseDrag (const juce::MouseEvent& e)
     // eles valem em cada ponto por onde o mouse passou.
     const bool follows = drag == Drag::move || drag == Drag::moveMany || drag == Drag::resize || drag == Drag::trimStart
                       || drag == Drag::stretchStart || drag == Drag::stretchEnd || drag == Drag::fadeIn || drag == Drag::fadeOut
-                      || drag == Drag::gain || drag == Drag::curvePoint || drag == Drag::slip;
+                      || drag == Drag::gain || drag == Drag::curvePoint || drag == Drag::slip || drag == Drag::marker;
+
     dragEvent.emplace (e);
     dragWaiting = follows && animated();
 
@@ -3797,6 +3957,14 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
         return;
     }
 
+    const bool holding = ! heldItems.empty();   // os gestos que levam blocos (mouseDown)
+
+    if ((holding || projectSwapped()) && lostGrip())
+    {
+        refresh (app.getModel().get());
+        return;
+    }
+
     const double raw = xToTick (pos.x) - xToTick (dragStart.x);
     auto snapped = [&] (double tick) { return e.mods.isAltDown() ? juce::jmax (0, juce::roundToInt (tick)) : snapNearest (tick); };
 
@@ -3815,11 +3983,12 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
             if (pos.getDistanceFrom (dragStart) < 4.0f)
                 break;
 
-            beginEdit ("Mover marcador"_t);
             const int at = juce::jmax (0, snapped (xToTick (pos.x)));
 
-            if (auto* m = app.getModel().get().findMarker (dragMarker); m != nullptr && m->t != at)
-                app.run ("playlist.updateMarker", args ({ { "marker", dragMarker }, { "at", at } }));
+            const auto m = std::find_if (markers.begin(), markers.end(), [this] (const Marker& k) { return k.id == dragMarker; });
+
+            if (m != markers.end() && m->t != at)
+                runOnRest ({ "playlist.updateMarker", args ({ { "marker", dragMarker }, { "at", at } }), {}, dragMarker, at });
 
             break;
         }
@@ -3868,12 +4037,18 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
 
             lastStart = original.start + moved;
 
+            auto shown = original;
+
             if (original.kind == "audio")   // esticado, o arquivo anda 1 / stretch do que o mouse andou
-                app.run ("playlist.updateItem", args ({ { "item", original.id },
-                                                        { "offsetSeconds", juce::jmax (0.0, original.offsetSeconds - original.fileSeconds (ticksToSeconds (moved))) } }));
+            {
+                shown.offsetSeconds = juce::jmax (0.0, original.offsetSeconds - original.fileSeconds (ticksToSeconds (moved)));
+                runOnRest ({ "playlist.updateItem", args ({ { "item", original.id }, { "offsetSeconds", shown.offsetSeconds } }), shown });
+            }
             else
-                app.run ("playlist.updateItem", args ({ { "item", original.id },
-                                                        { "patternOffset", juce::jmax (0, original.patternOffset - moved) } }));
+            {
+                shown.patternOffset = juce::jmax (0, original.patternOffset - moved);
+                runOnRest ({ "playlist.updateItem", args ({ { "item", original.id }, { "patternOffset", shown.patternOffset } }), shown });
+            }
             break;
         }
 
@@ -3965,8 +4140,14 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
             const float dy = pos.y - dragStart.y;
             const int curve = dy < -16.0f ? (int) fadeCurveConvex : dy > 16.0f ? (int) fadeCurveConcave : before;
             const bool in = drag == Drag::fadeIn;
-            app.run ("audio.setFades", args ({ { "item", original.id }, { in ? "in" : "out", juce::jmax (0.0, ticksToSeconds (ticks)) },
-                                               { in ? "inCurve" : "outCurve", juce::String (fadeCurveName (curve)) } }));
+            // os dois fades cabem no bloco: o mesmo limite do comando
+            const double played = automation::itemSeconds (app.getModel().get(), original);
+            const double seconds = juce::jlimit (0.0, juce::jmax (0.0, played - (in ? 0.0 : original.fadeIn)), ticksToSeconds (ticks));
+            auto shown = original;
+            (in ? shown.fadeIn : shown.fadeOut) = seconds;
+            (in ? shown.fadeInCurve : shown.fadeOutCurve) = curve;
+            runOnRest ({ "audio.setFades", args ({ { "item", original.id }, { in ? "in" : "out", seconds },
+                                                   { in ? "inCurve" : "outCurve", juce::String (fadeCurveName (curve)) } }), shown });
             break;
         }
 
@@ -3992,7 +4173,9 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
             pts[i].t = juce::jlimit (lo, hi, juce::roundToInt ((pos.x - body.getX()) / msToPx));
             pts[i].v = juce::jlimit (minGainCurveDb, maxGainCurveDb,
                                      minGainCurveDb + (body.getBottom() - pos.y) / body.getHeight() * (maxGainCurveDb - minGainCurveDb));
-            setGainCurve (original.id, pts);
+            auto shown = original;
+            shown.gainCurve = tidyGainCurve (pts, blockMs);   // arredondada como o comando faz
+            runOnRest ({ "audio.setGainCurve", gainCurveArgs (original.id, pts), shown });
             break;
         }
 
@@ -4000,7 +4183,9 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
         {
             // para cima sobe: 0,2 dB por pixel; com Shift, 0,05 (o ajuste fino)
             const float perPixel = e.mods.isShiftDown() ? 0.05f : 0.2f;
-            app.run ("audio.setGain", args ({ { "item", original.id }, { "db", clampClipGain (original.gainDb + (dragStart.y - pos.y) * perPixel) } }));
+            auto shown = original;
+            shown.gainDb = clampClipGain (original.gainDb + (dragStart.y - pos.y) * perPixel);
+            runOnRest ({ "audio.setGain", args ({ { "item", original.id }, { "db", shown.gainDb } }), shown });
             break;
         }
 
@@ -4040,9 +4225,12 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
             // o corte anda em segundos do arquivo: o que o bloco andou na grade, no BPM de agora
             lastStart = start;
             const double cut = juce::jmax (0.0, original.offsetSeconds + original.fileSeconds (ticksToSeconds (start - original.start)));
-            app.run ("playlist.updateItem", args ({ { "item", original.id }, { "start", start },
-                                                    { "length", original.end() - start },
-                                                    { "offsetSeconds", cut } }));
+            auto shown = original;
+            shown.start = start;
+            shown.length = original.end() - start;
+            shown.offsetSeconds = cut;
+            runOnRest ({ "playlist.updateItem", args ({ { "item", original.id }, { "start", start },
+                                                        { "length", shown.length }, { "offsetSeconds", cut } }), shown });
             break;
         }
 
@@ -4066,9 +4254,12 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
 
             lastLength = length;
             const double stretch = clampStretch (original.stretch * length / (double) original.length);
-            app.run ("playlist.updateItem", args ({ { "item", original.id },
-                                                    { "start", fromEnd ? original.start : juce::jmax (0, original.end() - length) },
-                                                    { "length", length }, { "stretch", stretch } }));
+            auto shown = original;
+            shown.start = fromEnd ? original.start : juce::jmax (0, original.end() - length);
+            shown.length = length;
+            shown.stretch = stretch;
+            runOnRest ({ "playlist.updateItem", args ({ { "item", original.id }, { "start", shown.start },
+                                                        { "length", length }, { "stretch", stretch } }), shown });
 
             if (onStatus)
                 onStatus ("Esticar no tempo: "_t + stretchLabel (stretch) + (original.tape ? " (fita: o tom vai junto)" : " (o tom fica)"), false);
@@ -4078,6 +4269,9 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
         case Drag::none:
             break;
     }
+
+    if (holding)
+        heldItems = itemsInHand();
 }
 
 void PlaylistGrid::moveRubberBand (juce::Point<float> pos)
@@ -4667,6 +4861,10 @@ void PlaylistGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseW
 
 bool PlaylistGrid::keyPressed (const juce::KeyPress& key)
 {
+    // a tecla vale para o que está na tela, também a que segue para a janela (Ctrl+S). O A segurado repete, e não conta
+    if (! (stretchKey && key == juce::KeyPress ('a')))
+        settleDrag();
+
     // As ferramentas e a edição: a tecla de cada ação está no KeyMap (contexto da playlist), com as de sempre nos
     // dois presets, e o usuário troca no editor de atalhos. Ação que não se aplica agora (Delete sem seleção)
     // deixa a tecla seguir para a janela.

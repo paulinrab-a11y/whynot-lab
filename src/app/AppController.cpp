@@ -1609,6 +1609,9 @@ void AppController::openProjectInBackground (const juce::File& file, std::functi
                         // com o projeto B na tela, e o Ctrl+S seguinte gravaria B por cima de A.
                         if (request == openRequest)
                         {
+                            if (registry.beforeAnything)
+                                registry.beforeAnything();   // o arraste ainda na mão também conta como edição
+
                             skipRestlessPlugins = true;   // knob girado na janela durante a leitura conta como edição
                             capturePluginStates();
                             skipRestlessPlugins = false;
@@ -1647,6 +1650,15 @@ void AppController::cancelOpening (const juce::String& reason)
     ++openRequest;
 }
 
+bool AppController::hasUnsavedWork()
+{
+    if (registry.beforeAnything)
+        registry.beforeAnything();
+
+    capturePluginStates();
+    return model.dirty;
+}
+
 juce::Result AppController::applyOpenedProject (const juce::File& file, OpenedFile& opened)
 {
     stopAudition();
@@ -1657,6 +1669,9 @@ juce::Result AppController::applyOpenedProject (const juce::File& file, OpenedFi
 
     auto& loaded = opened.loaded;
     const auto& report = opened.report;
+
+    if (registry.beforeAnything)
+        registry.beforeAnything();   // um arraste ainda na mão termina no projeto de antes, não no que abriu
 
     cancelBackgroundWork();   // (23/12) a análise ou o consolidar do projeto anterior não entram no que abriu
     needleTicks = 0;
@@ -4076,6 +4091,9 @@ juce::Result AppController::recoverProject (const Session::Recovery& r)
 
     if (result.failed())
         return result;
+
+    if (registry.beforeAnything)
+        registry.beforeAnything();   // como no applyOpenedProject
 
     stop();
     projectNotices.clear();    // (avisos-tela) eram do projeto de antes; o autosave é sempre desta versão

@@ -380,6 +380,8 @@ public:
         último salvar, ou parâmetro mudado por comando): alguns plugins devolvem bytes diferentes
         para o mesmo som, e comparar o estado sozinho acusaria alteração à toa. */
     bool capturePluginStates()   { return capturePluginStates (false); }
+    /** Há o que salvar? Antes de responder, o que ainda está na mão (arraste, knob do controlador, plugin aberto) entra no projeto. */
+    bool hasUnsavedWork();
     /** (24/12) A janela de um plugin fechou: pode ter havido ajuste nela depois do último salvar (que zera o
         pluginsTouched). Lê os plugins e marca o asterisco se o estado mudou. */
     void pluginWindowClosed();

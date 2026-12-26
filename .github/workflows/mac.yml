@@ -261,9 +261,30 @@ jobs:
           echo "## Autoteste do Mac ($(uname -m)): $n falha(s)" >> "$GITHUB_STEP_SUMMARY"
           exit 0
 
-      # o zip sai daqui: a release e a beta só o recebem se o ctest em arm64 passou e o run ficou verde
+      # o zip sai daqui: a release e a beta só o recebem se o ctest em arm64 passou e o run ficou verde.
+      # (26/12) Ao lado do .app, a licença e os avisos de terceiros, como no pacote do Windows (o Tracktion modificado
+      # obriga a avisar). Saem do git (LF), os mesmos bytes que o publicar-beta.sh confere; o .app é copiado pelo ditto, sem mexer na assinatura.
       - name: Empacotar (zip)
-        run: ditto -c -k --keepParent "$(find build -name 'WHYNOT LAB.app' -maxdepth 4 | head -1)" WHYNOT-LAB-mac.zip
+        run: |
+          rm -rf pacote && mkdir pacote
+          ditto "$(find build -name 'WHYNOT LAB.app' -maxdepth 4 | head -1)" "pacote/WHYNOT LAB.app"
+          git show HEAD:LICENSE > pacote/LICENCA.txt
+          git show HEAD:tools/portatil/AVISOS-DE-TERCEIROS.txt > pacote/AVISOS-DE-TERCEIROS.txt
+          ditto -c -k pacote WHYNOT-LAB-mac.zip
+
+      # reprova o zip sem a licença, sem os avisos ou com o app de assinatura quebrada
+      - name: Conferir o zip
+        run: |
+          lista=$(unzip -Z1 WHYNOT-LAB-mac.zip)
+          for f in "WHYNOT LAB.app/Contents/MacOS/WHYNOT LAB" LICENCA.txt AVISOS-DE-TERCEIROS.txt; do
+            grep -qxF "$f" <<< "$lista" || { echo "::error title=Zip do Mac incompleto::falta $f no WHYNOT-LAB-mac.zip"; exit 1; }
+          done
+          for f in LICENCA.txt AVISOS-DE-TERCEIROS.txt; do
+            [ -n "$(unzip -p WHYNOT-LAB-mac.zip "$f" | head -c 1)" ] || { echo "::error title=Zip do Mac incompleto::$f vazio"; exit 1; }
+          done
+          rm -rf "$RUNNER_TEMP/conferir" && ditto -x -k WHYNOT-LAB-mac.zip "$RUNNER_TEMP/conferir"
+          codesign --verify --deep --strict "$RUNNER_TEMP/conferir/WHYNOT LAB.app"
+          echo "zip do Mac: o app (assinatura ok), LICENCA.txt e AVISOS-DE-TERCEIROS.txt"
 
       - uses: actions/upload-artifact@v4
         with:

@@ -116,7 +116,14 @@ test('queda com a janela do plugin aberta: ao reabrir, oferece bloquear o plugin
   const added = await app.run('channel.addPlugin', { plugin: 'WHYNOT Teste Synth' });
   const channel = added?.value?.channel ?? added?.channel;
   assert.ok(channel, `channel.addPlugin não devolveu o canal: ${JSON.stringify(added)}`);
-  await app.run('plugin.openEditor', { channel });
+  // o plugin abre no sync seguinte (o timer da tela), não dentro do channel.addPlugin
+  for (let tries = 0; ; ++tries) {
+    try { await app.run('plugin.openEditor', { channel }); break; } catch (e) {
+      if (tries >= 30)
+        throw new Error(`${e} (plugins: ${JSON.stringify(await app.run('plugins.list', { search: 'WHYNOT' }))})`);
+      await sleep(500);
+    }
+  }
   await sleep(2000);
 
   const suspects = join(data, 'sessoes', `suspeitos-${app.proc.pid}.txt`);

@@ -292,7 +292,8 @@ private:
     void settleDrag();     // antes de a vista mudar (a posição do mouse só vale na vista em que ele estava), de uma tecla e de comando de fora
     std::vector<PlaylistItem> heldItems;   // os blocos na mão, como o modelo os tinha depois do último passo do gesto
     std::vector<PlaylistItem> itemsInHand() const;
-    bool lostGrip();       // outro comando mudou ou apagou um bloco na mão: larga, em vez de pôr por cima a posição de antes
+    bool lostGrip();       // outro comando mudou ou apagou um bloco na mão, ou o projeto trocou: larga, em vez de pôr por cima a posição de antes
+    bool projectSwapped() const;   // o projeto foi trocado com o gesto aberto (abrir fecha o gesto no histórico)
 
     // o mesmo para os gestos de um bloco só (aparar, deslizar o conteúdo, esticar, fades, ganho, pontos) e o marcador
     struct DragCommand

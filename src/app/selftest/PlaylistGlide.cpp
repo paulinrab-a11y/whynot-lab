@@ -1442,6 +1442,33 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
             rep.check (cutRight && cutUndone, "aparar e, sem soltar, cortar na agulha (pela tecla e por comando de fora): corta o bloco já aparado, e o resto do arrasto não junta os pedaços ("_t
                                                   + cuts.joinIntoString (" | ") + ")" + (cutUndone ? juce::String() : " (NÃO desfez)"_t));
 
+            // o mesmo corte com o botão apertado e o mouse ainda parado: o bloco que o gesto pegou já não existe assim
+            juce::StringArray early;
+
+            for (const bool stretching : { false, true })
+                for (const auto& at : { trimAt, endAt })
+                {
+                    frames (1);
+
+                    if (stretching)
+                        grid.keyPressed (juce::KeyPress ('a'));
+
+                    grid.mouseDown (mouseAt (grid, at, at, left));
+                    app.run ("playlist.cutAt", args ({ { "at", needle }, { "items", juce::Array<juce::var> { voice } } }));
+                    dragTo (at, at == trimAt ? 0.25f : -0.5f);
+                    frames (12);
+                    grid.mouseUp (mouseAt (grid, at, at, left));
+                    grid.keyStateChanged (false);
+                    early.add (spans());
+
+                    if (! undoneAll())
+                        early.add ("NÃO desfez"_t);
+                }
+
+            rep.check (early.joinIntoString ("|") == "28.00-31.00 31.00-32.00|28.00-31.00 31.00-32.00|28.00-31.00 31.00-32.00|28.00-31.00 31.00-32.00",
+                       "apertar a borda, cortar na agulha e só então arrastar (aparar e esticar, pelas duas pontas): os pedaços ficam como o corte deixou ("_t
+                           + early.joinIntoString (" | ") + ")");
+
             juce::StringArray seen;
 
             for (const bool byKey : { true, false })
@@ -1636,6 +1663,98 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
                 }
                 const auto kept = spans();
                 rep.check (kept == "30.00-32.00" && undoneAll(), "fechar a playlist no meio do gesto guarda o último ajuste ("_t + kept + "), e o Ctrl+Z desfaz"_t);
+            }
+
+            // o projeto troca com um bloco ou o marcador na mão (reabrir o mesmo arquivo: os ids são os mesmos)
+            {
+                const auto saved = folder.getChildFile ("Troca.wnl");
+                app.run ("project.save", args ({ { "path", saved.getFullPathName() } }));
+                bool ready = app.openProject (saved).wasOk();
+                const auto clean = model.get();
+                const juce::Point<float> flag { x (2 * ticksPerBar4) + 6.0f, 8.0f };
+                enum class Swap { open, recover, background };
+                juce::StringArray leaked;
+
+                for (const auto swap : { Swap::open, Swap::recover, Swap::background })
+                    for (const auto& at : { trimAt, flag })
+                        for (const int moved : { 0, 1, 2 })   // só apertado, esperando o quadro, já na tela
+                        {
+                            const auto name = juce::String (swap == Swap::open ? "abrir" : swap == Swap::recover ? "recuperar" : "abrir de fundo")
+                                            + (at == flag ? ", marcador " : ", bloco ") + juce::String (moved);
+                            frames (1);
+                            grid.mouseDown (mouseAt (grid, at, at, left));
+
+                            if (moved > 0)
+                                dragTo (at, 0.5f);
+
+                            if (moved > 1)
+                                frames (1);
+
+                            auto result = juce::Result::fail ("nada");
+
+                            if (swap == Swap::open)
+                                result = app.openProject (saved);
+                            else if (swap == Swap::recover)
+                            {
+                                Session::Recovery recovery;
+                                recovery.autosave = recovery.original = saved;
+                                result = app.recoverProject (recovery);
+                            }
+                            else
+                            {
+                                app.openProjectInBackground (saved, [&] (const juce::Result& r) { result = r; });
+                                app.waitForSaves();
+                            }
+
+                            const bool swapped = result.wasOk();
+                            const auto after = model.get();
+                            dragTo (at, 0.25f);   // a mão ainda não soltou
+                            frames (12);
+                            grid.mouseUp (mouseAt (grid, at, at, left));
+
+                            if (! swapped)
+                                leaked.add (name + ": "_t + result.getErrorMessage());
+                            else if (after != clean || model.get() != clean || app.getCommands().canUndo() || app.getCommands().isInGesture())
+                                leaked.add (name);
+
+                            ready = app.openProject (saved).wasOk() && model.get() == clean && ready;
+                        }
+
+                rep.check (ready && leaked.isEmpty(), "trocar o projeto com um bloco ou o marcador na mão: o que abriu fica intacto, sem passo de desfazer (18 casos; errados: "_t
+                                                          + (leaked.isEmpty() ? "nenhum"_t : leaked.joinIntoString (", ")) + ")");
+
+                // a leitura já corria, e o arraste começou depois: é edição, como mexer num passo durante o abrir
+                juce::StringArray lost;
+
+                for (const auto& at : { trimAt, flag })
+                {
+                    auto result = juce::Result::ok();
+                    frames (1);
+                    app.openProjectInBackground (saved, [&] (const juce::Result& r) { result = r; });
+                    grid.mouseDown (mouseAt (grid, at, at, left));
+                    dragTo (at, 0.5f);
+                    app.waitForSaves();
+                    const auto kept = model.get();
+                    grid.mouseUp (mouseAt (grid, at, at, left));
+
+                    if (result.wasOk() || ! result.getErrorMessage().contains ("mexeu"_t) || kept == clean || ! model.dirty)
+                        lost.add (at == flag ? "marcador" : "bloco");
+
+                    ready = app.openProject (saved).wasOk() && ready;
+                }
+
+                rep.check (ready && lost.isEmpty(), "arrastar enquanto outro projeto abre conta como edição: não troca, e o ajuste fica (perdidos: "_t
+                                                        + (lost.isEmpty() ? "nenhum"_t : lost.joinIntoString (", ")) + ")");
+
+                // Alt+F4 com o botão apertado: a janela pergunta por aqui se há o que salvar
+                const bool before = app.hasUnsavedWork();
+                frames (1);
+                grid.mouseDown (mouseAt (grid, trimAt, trimAt, left));
+                dragTo (trimAt, 0.5f);
+                const bool asks = app.hasUnsavedWork();
+                const auto shown = spans();
+                grid.mouseUp (mouseAt (grid, trimAt.translated (bar * 0.5f, 0.0f), trimAt, left));
+                rep.check (! before && asks && shown == "30.00-32.00", "fechar a janela com o ajuste ainda na mão: conta como alteração não salva ("_t + shown + ")");
             }
         }
 

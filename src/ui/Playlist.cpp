@@ -1137,9 +1137,15 @@ std::vector<PlaylistItem> PlaylistGrid::itemsInHand() const
     return found;
 }
 
+bool PlaylistGrid::projectSwapped() const
+{
+    return editing && ! app.getCommands().isInGesture();
+}
+
 bool PlaylistGrid::lostGrip()
 {
-    if (itemsInHand() == heldItems)
+    // reabrir o mesmo arquivo traz os mesmos blocos e marcadores: comparar não bastaria
+    if (! projectSwapped() && itemsInHand() == heldItems)
         return false;
 
     drag = Drag::none;
@@ -2790,6 +2796,7 @@ void PlaylistGrid::startDrag (const PlaylistItem& item, Drag part)
     lastStart = item.start;
     lastTrack = trackIndexOf (item.track);
     lastLength = item.length;
+    heldItems = itemsInHand();   // já no clique: o bloco pode mudar por fora antes do primeiro movimento
 }
 
 bool PlaylistGrid::placeBrush (juce::Point<float> pos)
@@ -3533,6 +3540,7 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
             anchorMarker = m->id;
             dragMarker = m->id;
             drag = Drag::marker;
+            beginEdit ("Mover marcador"_t);   // já no clique: o projeto pode trocar antes do primeiro movimento
             setTimeSelection ({});
             app.run ("transport.setPosition", args ({ { "at", m->t } }));
 
@@ -3677,6 +3685,7 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
 
             curvePoint = index;
             drag = Drag::curvePoint;
+            heldItems = itemsInHand();
             repaint();
             return;
         }
@@ -3852,6 +3861,7 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
 
             original = hit.item;
             drag = Drag::moveMany;
+            heldItems = itemsInHand();
             lastStart = 0;
             lastTrack = 0;
             repaint();
@@ -3921,8 +3931,6 @@ void PlaylistGrid::mouseDrag (const juce::MouseEvent& e)
     const bool follows = drag == Drag::move || drag == Drag::moveMany || drag == Drag::resize || drag == Drag::trimStart
                       || drag == Drag::stretchStart || drag == Drag::stretchEnd || drag == Drag::fadeIn || drag == Drag::fadeOut
                       || drag == Drag::gain || drag == Drag::curvePoint || drag == Drag::slip || drag == Drag::marker;
-    if (follows && heldItems.empty())
-        heldItems = itemsInHand();
 
     dragEvent.emplace (e);
     dragWaiting = follows && animated();
@@ -3949,9 +3957,9 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
         return;
     }
 
-    const bool holding = ! heldItems.empty();   // os gestos que levam blocos (mouseDrag)
+    const bool holding = ! heldItems.empty();   // os gestos que levam blocos (mouseDown)
 
-    if (holding && lostGrip())
+    if ((holding || projectSwapped()) && lostGrip())
     {
         refresh (app.getModel().get());
         return;
@@ -3975,7 +3983,6 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
             if (pos.getDistanceFrom (dragStart) < 4.0f)
                 break;
 
-            beginEdit ("Mover marcador"_t);
             const int at = juce::jmax (0, snapped (xToTick (pos.x)));
 
             const auto m = std::find_if (markers.begin(), markers.end(), [this] (const Marker& k) { return k.id == dragMarker; });

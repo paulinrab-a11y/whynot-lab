@@ -140,6 +140,7 @@ private:
     void updateSplit();
     void updateTitle();
     void showStatus (const juce::String&, bool isError);
+    void showPluginOpening (const juce::String& text);   // (26/12) "Abrindo Nome (2 de 5)"; vazio = esconde
     void runCommand (const juce::String& id, const juce::var& params = {});
     void stepPattern (int delta);   // + e - do teclado numérico, como no FL
     void addMarkerAtNeedle();       // Alt+T: marcador na régua da playlist (bloco 1, 22/10)
@@ -244,6 +245,7 @@ private:
     int typingOctave = 0;                                     // -3 a +3 oitavas sobre o mapa (Z = C3, Q = C4)
     int typingVelocity = 100;                                 // força das notas do teclado-piano
     std::unique_ptr<juce::FileChooser> chooser;
+    std::unique_ptr<juce::Component> openingNote;   // (26/12) a janelinha do "Abrindo Nome", com peer próprio
     std::unique_ptr<juce::AlertWindow> templateDialog;   // "Salvar como template", aberto até fechar
     std::unique_ptr<juce::PropertiesFile> settings;
     std::unique_ptr<update::Checker> updater;   // (atualização) conferir e baixar em segundo plano

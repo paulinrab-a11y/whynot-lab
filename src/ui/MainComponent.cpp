@@ -134,6 +134,7 @@ MainComponent::MainComponent (AppController& a)
 
     // MIDI learn (bloco 4d): "mexa um knob...", "CC 21 ligado a...", no pé
     app.onNotice = [this] (const juce::String& text, bool isError) { showStatus (text, isError); };
+    app.onPluginOpening = [this] (const juce::String& text) { showPluginOpening (text); };
     app.onPluginFailure = [this] (const juce::String& text, std::function<void()> reload) { statusBar.showError (text, "Recarregar", std::move (reload)); };
 
     // separação de stems (06/12): o aviso no fim (os stems já entraram na playlist)
@@ -399,7 +400,12 @@ MainComponent::MainComponent (AppController& a)
 
         // (app-autosave) queda com janela de plugin aberta: oferece bloquear o suspeito, por cima da recuperação
         // (responder antes de reabrir o autosave, que traria o plugin de volta)
-        if (const auto crash = safe->app.takeCrashNotice(); crash.file.isNotEmpty() && crash.offerIsolate)
+        const auto crash = safe->app.takeCrashNotice();
+
+        if (crash.file.isNotEmpty())
+            whynot::log ("Ao abrir, ofereci bloquear: "_t + crash.name);   // a prova de queda (queda-janela) lê o que a pessoa viu
+
+        if (crash.file.isNotEmpty() && crash.offerIsolate)
             juce::AlertWindow::showYesNoCancelBox (juce::MessageBoxIconType::NoIcon, "Plugin suspeito", crash.question,
                                                    "Rodar isolado", "Bloquear", "Agora não"_t, safe.getComponent(),
                                                    juce::ModalCallbackFunction::create ([safe, crash] (int choice)
@@ -433,6 +439,7 @@ MainComponent::~MainComponent()
     app.onShortcutsChanged = nullptr;
     app.onBeatKey = nullptr;
     app.onNotice = nullptr;
+    app.onPluginOpening = nullptr;
     app.onPluginFailure = nullptr;
     app.onStems = nullptr;
     app.onPluginsChanged = nullptr;
@@ -1141,6 +1148,100 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
             break;
         }
     }
+}
+
+/** (26/12) O "Abrindo Nome (2 de 5)" enquanto um VST3 abre na thread da tela. Janela própria, sem foco nem clique. */
+class PluginOpeningNote : public juce::Component
+{
+public:
+    PluginOpeningNote()
+    {
+        setOpaque (true);   // sem janela em camadas: o peer pinta direto no WM_PAINT dele
+        setWantsKeyboardFocus (false);
+        setInterceptsMouseClicks (false, false);
+    }
+
+    juce::String text;
+    int paints = 0;   // para o autoteste
+    double shownAt = 0.0;   // quando apareceu (o log diz quanto ficou na tela)
+
+    void paint (juce::Graphics& g) override
+    {
+        ++paints;
+        g.fillAll (theme::colour::floating);
+        g.setColour (theme::colour::floatingEdge);
+        g.drawRect (getLocalBounds());
+        g.setColour (theme::colour::text);
+        g.setFont (theme::font (theme::type::body, theme::Weight::medium));
+        g.drawText (text, getLocalBounds().reduced (16, 0), juce::Justification::centred, true);
+    }
+};
+
+void MainComponent::showPluginOpening (const juce::String& text)
+{
+    // O sync está no meio: o modelo é o novo e o motor ainda é o velho, e os medidores do mixer e da barra apontam para
+    // trilhas do Projector que podem estar saindo. Pintar a janela principal agora (performAnyPendingRepaintsNow dela)
+    // pintaria tudo que estivesse sujo nela. Por isso o aviso é uma janela à parte: o peer dela pinta só ela, e nada
+    // da fila de mensagens roda (nenhum clique entra com o projeto pela metade, nenhum sync recomeça).
+    if (text.isEmpty())
+    {
+        if (openingNote != nullptr && openingNote->isVisible())
+        {
+            openingNote->setVisible (false);
+            const auto ms = juce::Time::getMillisecondCounterHiRes() - static_cast<PluginOpeningNote&> (*openingNote).shownAt;
+            whynot::log ("Aviso de abrir escondido, ficou "_t + juce::String (juce::roundToInt (ms)) + " ms na tela");
+        }
+
+        return;
+    }
+
+    if (! isShowing())
+        return;
+
+    // com outro programa na frente, o aviso não aparece por cima dele
+    if (! juce::Process::isForegroundProcess())
+    {
+        whynot::log (text + " (aviso não mostrado: o app não está na frente)"_t);
+        return;
+    }
+
+    if (openingNote == nullptr)
+        openingNote = std::make_unique<PluginOpeningNote>();
+
+    auto& note = static_cast<PluginOpeningNote&> (*openingNote);
+    note.text = text;
+    const auto font = theme::font (theme::type::body, theme::Weight::medium);
+    const int width = juce::jlimit (240, juce::jmax (240, getWidth() - 80), juce::GlyphArrangement::getStringWidthInt (font, text) + 48);
+    // junto da barra de baixo, fora do centro: a caixa de licença que o plugin abrir costuma vir no meio
+    const auto bar = statusBar.getScreenBounds();
+    note.setBounds (juce::Rectangle<int> (width, 44).withPosition (bar.getX() + 12, bar.getY() - 44 - 8));
+
+    if (! note.isOnDesktop())
+    {
+        note.addToDesktop (juce::ComponentPeer::windowIsTemporary | juce::ComponentPeer::windowIgnoresMouseClicks
+                           | juce::ComponentPeer::windowIgnoresKeyPresses);
+        // a janela principal é a dona: o aviso fica acima dela, some com ela minimizada e não fica acima de outro programa
+        if (auto* top = getTopLevelComponent(); top != nullptr && top->getPeer() != nullptr)
+            setNativeWindowOwner (note.getWindowHandle(), top->getWindowHandle());
+
+        // no Windows, o Direct2D só pinta no vblank (o performAnyPendingRepaintsNow dele não faz nada: a prova mostrou
+        // "NÃO pintou" em todos); o GDI pinta no WM_PAINT desta janela, na hora. Só esta janelinha, a principal segue no D2D
+        if (auto* peer = note.getPeer(); peer != nullptr && peer->getAvailableRenderingEngines().size() > 1)
+            peer->setCurrentRenderingEngine (0);
+    }
+
+    if (! note.isVisible())
+        note.shownAt = juce::Time::getMillisecondCounterHiRes();
+
+    note.setVisible (true);   // no Windows, SW_SHOWNA: não tira o foco da janela principal
+    note.repaint();
+    const int before = note.paints;
+
+    if (auto* peer = note.getPeer())
+        peer->performAnyPendingRepaintsNow();
+
+    // a prova (mcp/test/abrindo-plugin.test.ts) lê se pintou antes de o plugin abrir; no Mac pode ficar para depois
+    whynot::log (text + (note.paints > before ? " (aviso pintado na hora)"_t : " (aviso NÃO pintou na hora)"_t));
 }
 
 void MainComponent::showStatus (const juce::String& text, bool isError)

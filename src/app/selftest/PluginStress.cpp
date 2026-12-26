@@ -10,6 +10,7 @@
 #include "../../plugins/PluginCatalog.h"
 #include "../../app/CrashReport.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <optional>
 #include <thread>
@@ -1151,6 +1152,163 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
                                                   + (blockedNow ? "bloqueou" : "não bloqueou") + ", " + (isolatedNow ? "isolou" : "não isolou") + ")");
     }
    #endif
+
+    // 22. (26/12) O aviso "Abrindo Nome (2 de 5)": antes de cada VST3 abrir na thread da tela, no sync, sai o texto;
+    //     no fim do sync, o vazio (esconder), também quando um plugin falha ao abrir. A janelinha que pinta o texto é do
+    //     MainComponent (a prova com janela é o mcp/test/abrindo-plugin.test.ts); aqui, o que o app manda e quando.
+    {
+        struct Seen { juce::String text; double at; };
+        std::vector<Seen> seen;
+        app.onPluginOpening = [&seen] (const juce::String& text) { seen.push_back ({ text, juce::Time::getMillisecondCounterHiRes() }); };
+        auto texts = [&seen]
+        {
+            juce::StringArray all;
+            for (auto& e : seen)
+                all.add (e.text.isEmpty() ? "(fim)" : e.text);
+            return all.joinIntoString (" | ");
+        };
+
+        // um plugin lento: aviso sem contagem, antes dos 400 ms dele, e o fim depois
+        app.run ("project.new");
+        const auto track = app.run ("channel.addSynth").value["mixerTrack"].toString();
+        setTestEnv ("WNL_TESTE_ABRIR_MS", "400");
+        seen.clear();
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
+        app.flushDeferredSyncForTest();   // se o sync ficou para depois (na tela, o timer)
+        const double t1 = juce::Time::getMillisecondCounterHiRes();
+        setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);
+        const bool one = seen.size() == 2 && seen[0].text == "Abrindo WHYNOT Teste Ganho" && seen[1].text.isEmpty()
+                         && t1 - seen[0].at >= 380.0 && seen[0].at - t0 < t1 - t0 - 380.0;
+        rep.check (one, "um plugin lento: \"Abrindo Nome\", sem contagem, antes de ele abrir, e o fim depois ("_t + texts() + ")");
+
+        // seis plugins, e os dois últimos falham ao abrir (o binário sumiu do pacote): avisos k de 6 em ordem, os outros abrem e o
+        // aviso some uma vez no fim. O projeto é feito com o Ganho de sempre; depois o catálogo passa a ter só
+        // cópias, que este processo nunca carregou (a varredura roda noutro processo), e a do Ganho perde o binário.
+        const auto folder = ctx.work.getChildFile ("abrindo_aviso");
+        folder.deleteRecursively();
+        const auto copyFolder = folder.getChildFile ("copia");
+        copyFolder.createDirectory();
+        const juce::File gainFile (gain->fileOrIdentifier);
+        const auto gainCopy = copyFolder.getChildFile (gainFile.getFileName());
+        const auto synthFile = gainFile.getSiblingFile ("WHYNOT Teste Synth.vst3");
+        const bool copied = gainFile.copyDirectoryTo (gainCopy) && synthFile.copyDirectoryTo (copyFolder.getChildFile (synthFile.getFileName()));
+        const auto foldersBefore = app.getPluginCatalog().getFolders();
+
+        app.run ("project.new");
+        juce::StringArray synths;
+
+        for (int i = 0; i < 4; ++i)
+            synths.add (app.run ("channel.addPlugin", args ({ { "plugin", "WHYNOT Teste Synth" } })).value["channel"].toString());
+
+        const auto five = app.run ("channel.addSynth").value["mixerTrack"].toString();
+        app.run ("mixer.addPluginInsert", args ({ { "track", five }, { "plugin", gainId } }));
+        app.run ("mixer.addPluginInsert", args ({ { "track", five }, { "plugin", gainId } }));
+        const auto project = folder.getChildFile ("cinco.wnl");
+        app.run ("project.save", args ({ { "path", project.getFullPathName() } }));
+        app.run ("project.new");
+
+        // o catálogo passa a ter só as cópias: o caminho salvo (o Ganho de sempre) não está nele, e o Tracktion, que então
+        // acha o plugin pelo nome, só tem a cópia sem binário
+        app.run ("plugins.setFolders", args ({ { "folders", juce::Array<juce::var> { copyFolder.getFullPathName() } } }));
+        app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
+
+        // o binário de dentro do pacote some: o LoadLibrary falha na hora. Um binário estragado não serve: o Windows abre a
+        // caixa de "imagem inválida" e o autoteste fica parado nela (travou assim no CI)
+        bool spoiled = false;
+
+        for (auto& f : gainCopy.findChildFiles (juce::File::findFiles, true, "*.vst3"))
+            spoiled = f.deleteFile() || spoiled;
+
+        seen.clear();
+        app.run ("project.open", args ({ { "path", project.getFullPathName() } }));
+        app.flushDeferredSyncForTest();
+
+        int live = 0;
+
+        for (auto& id : synths)
+            live += plugin_host::isOpen (app.getProjector().instrumentFor (id)) ? 1 : 0;
+
+        int insertsLive = 0;
+        juce::String openedFile;
+
+        for (auto& m : model.get().mixer)
+            if (m.id == five)
+                for (auto& ins : m.inserts)
+                    if (auto* p = app.getProjector().insertPlugin (m.id, ins.id); plugin_host::isOpen (p))   // o te::Plugin fica, sem instância
+                    {
+                        ++insertsLive;
+                        openedFile = plugin_host::instanceOf (p)->getPluginDescription().fileOrIdentifier;
+                    }
+
+        bool ordered = ! seen.empty() && seen.back().text.isEmpty();
+        int shown = 0;
+
+        for (auto& e : seen)
+            if (e.text.isNotEmpty())
+                ordered = ordered && e.text.startsWith ("Abrindo WHYNOT Teste ") && e.text.endsWith (" (" + juce::String (++shown) + " de 6)");
+
+        rep.check (copied && spoiled && live == 4 && insertsLive == 0 && ordered && shown == 6
+                       && std::count_if (seen.begin(), seen.end(), [] (const Seen& e) { return e.text.isEmpty(); }) == 1,
+                   "seis plugins, os dois últimos falham ao abrir: \"Abrindo Nome (k de 6)\" em ordem, os outros 4 abrem e o aviso some uma vez no fim ("_t
+                       + juce::String (live) + " abertos, os que falham " + (insertsLive == 0 ? juce::String ("não abriram") : "abriu: " + openedFile) + "; " + texts() + ")");
+
+        // a exportação monta o próprio motor: não avisa (a tela de exportar mostra o progresso dela)
+        seen.clear();
+        app.run ("project.exportWav", args ({ { "path", folder.getChildFile ("cinco.wav").getFullPathName() } }));
+        rep.check (seen.empty(), "exportar não mostra o aviso de abrir plugin ("_t + texts() + ")");
+
+        // o binário volta e a varredura abre os dois que falharam: eles contam (te::Plugin sem instância não é aberto)
+        gainCopy.deleteRecursively();
+        const bool restored = gainFile.copyDirectoryTo (gainCopy);
+        seen.clear();
+        app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
+        app.flushDeferredSyncForTest();
+        int reopened = 0;
+
+        for (auto& m : model.get().mixer)
+            if (m.id == five)
+                for (auto& ins : m.inserts)
+                    reopened += plugin_host::isOpen (app.getProjector().insertPlugin (m.id, ins.id)) ? 1 : 0;
+
+        rep.check (restored && reopened == 2 && texts() == "Abrindo WHYNOT Teste Ganho (1 de 2) | Abrindo WHYNOT Teste Ganho (2 de 2) | (fim)",
+                   "depois da varredura, os dois que falharam abrem com a contagem \"(k de 2)\" ("_t + juce::String (reopened) + " abertos; " + texts() + ")");
+
+        // trilha congelada: o aviso some antes do congelamento renderizar (um "Abrindo X" parado nele culparia o plugin)
+        app.run ("project.new");
+        const auto frozenTrack = app.run ("channel.addSynth").value["mixerTrack"].toString();
+        app.run ("mixer.addPluginInsert", args ({ { "track", frozenTrack }, { "plugin", gainId } }));
+        app.run ("mixer.setFrozen", args ({ { "track", frozenTrack }, { "on", true } }));
+        const auto frozenProject = folder.getChildFile ("congelada.wnl");
+        app.run ("project.save", args ({ { "path", frozenProject.getFullPathName() } }));
+        app.run ("project.new");
+        int hides = 0;
+        bool frozenAtHide = true;
+        app.onPluginOpening = [&] (const juce::String& text)
+        {
+            seen.push_back ({ text, juce::Time::getMillisecondCounterHiRes() });
+
+            if (text.isEmpty() && hides++ == 0)
+                frozenAtHide = app.getProjector().isFrozen (frozenTrack);
+        };
+        seen.clear();
+        app.run ("project.open", args ({ { "path", frozenProject.getFullPathName() } }));
+        app.flushDeferredSyncForTest();
+        const bool frozenAfter = app.getProjector().isFrozen (frozenTrack);
+        rep.check (texts() == "Abrindo WHYNOT Teste Ganho | (fim)" && ! frozenAtHide && frozenAfter,
+                   "trilha congelada: o aviso some antes de o congelamento renderizar ("_t + (frozenAtHide ? "sumiu depois" : "sumiu antes")
+                       + ", " + (frozenAfter ? "congelou" : "não congelou") + "; " + texts() + ")");
+
+        app.onPluginOpening = nullptr;
+        juce::Array<juce::var> back;
+
+        for (auto& f : foldersBefore)
+            back.add (f);
+
+        app.run ("project.new");
+        app.run ("plugins.setFolders", args ({ { "folders", back } }));
+        app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
+    }
 
     app.run ("project.new");
     rep.check (true, "a seção levou "_t + juce::String ((juce::Time::getMillisecondCounterHiRes() - sectionStart) / 1000.0, 1) + " s");

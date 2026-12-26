@@ -154,6 +154,7 @@ public:
     int pendingSampleLoads() const;                               // canais esperando sample
     bool isSampleLoading (const juce::String& channelId) const;
     void flushPendingLoads();                                     // espera e publica tudo agora (antes de renderizar o Edit ao vivo)
+    std::function<void()> onBeforeFreeze;                         // (26/12) os plugins já abriram; o congelamento vai renderizar
     std::function<void()> onSampleLoadsChanged;                   // um canal recebeu o sample (ou o erro): a tela se atualiza
 
     /** Congelar (3.5): a trilha do mixer está congelada agora (o motor renderizou o som dela)? */

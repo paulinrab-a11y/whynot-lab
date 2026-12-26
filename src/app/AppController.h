@@ -296,6 +296,14 @@ public:
     std::function<void (const juce::String& text, bool isError)> onNotice;
     void notice (const juce::String& text, bool isError = false) override   { if (onNotice) onNotice (text, isError); }
 
+    /** (26/12) Um VST3 vai abrir na thread da tela, dentro do sync do projeto, e a tela fica parada até ele abrir: quem
+        tem janela mostra o texto antes (pluginOpeningText). Texto vazio = acabaram as aberturas deste sync (esconder).
+        Só no sync do app com janela: o render, a exportação e o plugin isolado não passam por aqui. */
+    std::function<void (const juce::String& text)> onPluginOpening;
+
+    /** "Abrindo Nome (2 de 5)"; sem total (0) ou com a contagem passando dele, só "Abrindo Nome". */
+    static juce::String pluginOpeningText (const juce::String& name, int index, int total);
+
     /** Quem quer saber do fim de um trabalho de fundo (a playlist seleciona o bloco consolidado, o rack o canal
         fatiado). Thread da tela. Quem se inscreve leva um SafePointer: a inscrição fica, o componente morto é pulado. */
     using BackgroundListener = std::function<void (const juce::String& command, const juce::var& value)>;
@@ -508,6 +516,13 @@ private:
     // abrir fora da tela (N5): o que a leitura deixa pronto para a troca na tela, e o número do pedido mais novo
     juce::String openCancelReason;   // o motivo do cancelOpening, para a volta do abrir mostrar
     bool throwInNextRead = false;     // autoteste: a próxima leitura lança
+    // (26/12) o aviso "Abrindo Nome (2 de 5)": a profundidade dos syncs com aviso, a contagem e se algo apareceu
+    struct OpeningScope;
+    int openingDepth = 0, openingIndex = 0, openingTotal = 0;
+    bool openingShown = false, openingDone = false;
+    int pluginsToOpen() const;
+    void endPluginOpening();
+
     int readsOutstanding = 0;         // leituras de abrir na fila, ainda sem volta (o autosave de rotina espera)
     std::set<std::string> restlessPlugins;   // plugins cujo estado muda sozinho (LFO, hora): a volta do abrir não conta
     bool skipRestlessPlugins = false;

@@ -2275,18 +2275,32 @@ void AppController::noteInsertedPlugins()
         writeCrashSuspects();
 }
 
-juce::String AppController::crashModuleFromReport() const
+AppController::CrashModule AppController::crashModuleFromReport() const
 {
-    // PONTO DE ENTRADA DA FRENTE crash-log: quando o src/app/CrashReport existir, o módulo (DLL ou .vst3) que o
-    // minidump da última queda culpa entra aqui, por exemplo:
-    //     return CrashReport::lastCrash().module;   // só o nome do arquivo, ou o caminho inteiro
-    // O autosave::describeCrash compara com o arquivo de cada suspeito (sem diferenciar maiúsculas): se bater, esse
-    // suspeito passa na frente da janela aberta e o aviso diz que o relatório aponta para ele. Vazio = sem relatório.
-    if (session == nullptr)
+    // O binário (DLL ou .vst3) que o registro da última queda culpa, com a letra do disco; vazio = ninguém. O
+    // autosave::describeCrash e a queda sem suspeito comparam o caminho inteiro com o arquivo de cada plugin.
+    // (25/12) o registro lido direto da pasta: o Session nasce depois do collectCrashSuspects (e só com janela), e isto
+    // voltava sempre vazio. Sem marcar como visto: a recuperação do Session ainda conta a queda.
+    const auto crash = CrashReport::lastCrash (std::filesystem::path (dataFolder.getChildFile ("quedas").getFullPathName().toWideCharPointer()), false);
+
+    if (! crash.found)
         return {};
 
-    const auto& crash = session->lastCrash();
-    return juce::String::fromUTF8 ((crash.suspect.empty() ? crash.moduleName() : crash.suspect).c_str());
+    auto local = [] (const std::string& reportPath)
+    {
+        const auto path = CrashReport::localPath (reportPath);
+        return path.has_root_name() ? juce::File (juce::String (path.wstring().c_str())) : juce::File();
+    };
+
+    // (25/12) caiu no exe ou numa DLL da pasta do app: a falha é nossa, mesmo com o plugin na pilha (um retorno nosso
+    // que ele chamou). Não acusa ninguém.
+    const auto appFolder = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
+
+    if (const auto fault = local (crash.modulePath); fault != juce::File() && fault.getParentDirectory() == appFolder)
+        return {};
+
+    const auto& blamed = crash.suspect.empty() ? crash.modulePath : crash.suspectPath;
+    return { local (blamed), juce::String::fromUTF8 ((crash.suspect.empty() ? crash.moduleName() : crash.suspect).c_str()) };
 }
 
 void AppController::collectCrashSuspects()
@@ -2307,17 +2321,102 @@ void AppController::collectCrashSuspects()
     }
 
     // Se o carregando-plugin.txt já achou (e bloqueou) quem derrubou o app, o culpado é aquele: não há suspeitos.
-    if (fallen.isEmpty() || startupWarning.isNotEmpty())
+    if (startupWarning.isNotEmpty())
         return;
 
-    const auto message = autosave::describeCrash (fallen, crashModuleFromReport().toStdString());
+    // (25/12) Windows: além de bloquear, a pergunta oferece rodar o suspeito isolado (num processo próprio, IsolatedPlugin);
+    // no Mac não há isolamento e fica só o bloquear
+    auto offerIsolate = [this] (const juce::String& file)
+    {
+       #if JUCE_WINDOWS
+        return ! catalog->isIsolated (file);
+       #else
+        juce::ignoreUnused (file);
+        return false;
+       #endif
+    };
+    auto isolateText = [] (const juce::String& name)
+    {
+        return "\n\nRodar isolado: o "_t + name + " abre num processo só dele e, se cair de novo, a WHYNOT LAB continua aberta."_t;
+    };
+
+    const auto module = crashModuleFromReport();
+
+    if (fallen.isEmpty())
+    {
+        if (module.name.isEmpty())
+            return;
+
+        // (25/12) queda sem suspeito anotado (nenhuma janela de plugin aberta, nada adicionado há pouco: no meio do som,
+        // por exemplo): o registro da queda aponta o módulo. Só acusa um plugin do catálogo; um módulo qualquer, ninguém.
+        // (25/12) o caminho inteiro: duas cópias com o mesmo nome em pastas diferentes não se confundem. O binário pode
+        // estar dentro da pasta .vst3 (Contents\x86_64-win\...). Pasta em junção, link simbólico ou rede (\Device\Mup):
+        // nenhum caminho casa, e o nome vale se um só plugin do catálogo o tem.
+        const auto types = catalog->getTypes();
+        const juce::PluginDescription* found = nullptr;
+        const juce::PluginDescription* named = nullptr;
+        int sameName = 0;
+
+        for (auto& d : types)
+        {
+            const juce::File file (d.fileOrIdentifier);
+
+            if (module.file != juce::File() && (module.file == file || module.file.isAChildOf (file)))
+            {
+                found = &d;
+                break;
+            }
+
+            if (file.getFileName().equalsIgnoreCase (module.name))
+            {
+                named = &d;
+                ++sameName;
+            }
+        }
+
+        if (found == nullptr && sameName == 1)
+            found = named;
+
+        if (found != nullptr && ! catalog->isBlocked (found->fileOrIdentifier))
+        {
+            const auto& d = *found;
+            const auto said = "A WHYNOT LAB fechou sem aviso na última vez, e o relatório da queda aponta o plugin "_t + d.name + ".";
+            startupWarning = said + " Nada foi bloqueado."_t;
+            const bool isolate = offerIsolate (d.fileOrIdentifier);
+            crashNotice = { said + "\n\nIsso não prova que a culpa é dele, por isso nada foi mudado."_t + (isolate ? isolateText (d.name) : juce::String())
+                                + "\n\nBloquear: ele deixa de abrir, também dentro dos projetos, até você desbloquear em Plugins (F8), Bloqueados."_t,
+                            d.fileOrIdentifier, d.name, isolate };
+        }
+
+        return;
+    }
+
+    const auto message = autosave::describeCrash (fallen, module.file.getFullPathName().toStdString());
     auto text = [] (const std::string& s) { return juce::String::fromUTF8 (s.c_str(), (int) s.size()); };
 
     startupWarning = text (message.status);
 
-    // Janela aberta não prova culpa (diferente do carregamento): só oferece o bloqueio, e a tela pergunta.
-    if (const auto file = text (message.suspect.file); ! catalog->isBlocked (file))
-        crashNotice = { text (message.question), file, text (message.suspect.name) };
+    // Janela aberta não prova culpa (diferente do carregamento): só oferece o bloqueio (e, no Windows, rodar isolado), e a
+    // tela pergunta.
+    // (25/12) o "adicionado há pouco" vem do PluginRef do projeto, com "/"; o catálogo e a abertura comparam o texto
+    // exato, com "\": sem isto o Bloquear e o Rodar isolado confirmavam e o plugin abria como antes
+    const auto noted = text (message.suspect.file);
+
+    if (const auto file = juce::File::isAbsolutePath (noted) ? juce::File (noted).getFullPathName() : noted; ! catalog->isBlocked (file))
+    {
+        const auto name = text (message.suspect.name);
+        const bool isolate = offerIsolate (file);
+        crashNotice = { text (message.question) + (isolate ? isolateText (name) : juce::String()), file, name, isolate };
+    }
+}
+
+juce::String AppController::isolateSuspect (const CrashNotice& suspect)
+{
+    if (suspect.file.isEmpty())
+        return {};
+
+    setPluginIsolated (suspect.file, true);
+    return suspect.name + " vai rodar isolado. Para voltar: Plugins (F8)."_t;
 }
 
 juce::String AppController::blockSuspect (const CrashNotice& suspect)

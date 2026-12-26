@@ -8,6 +8,7 @@
 // ao abrir: só com o plugin isolado, que é o processo filho que fecha. Também só isolado: WNL_TESTE_CAIR_BLOCOS=N fecha o
 // processo no bloco N (um plugin que cai no meio do export); WNL_TESTE_ESTADO_MS faz o setState demorar isso.
 // WNL_TESTE_CAIR_ESTADO=1 (25/12) derruba o processo no setState (o estado salvo do projeto).
+// WNL_TESTE_CAIR_AUDIO=1 (25/12) derruba o processo no processBlock, com acesso inválido dentro deste .vst3.
 
 #include <JuceHeader.h>
 
@@ -44,6 +45,7 @@ public:
             std::this_thread::sleep_for (std::chrono::milliseconds (juce::jmin (ms, 30000)));
 
         nanOut = juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_NAN", {}) == "1";
+        crashOnAudio = juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_CAIR_AUDIO", {}) == "1";
 
         if (juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_FALHAR_ABRIR", {}) == "1")
             std::_Exit (7);
@@ -73,6 +75,13 @@ public:
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
     {
         juce::ScopedNoDenormals noDenormals;
+
+        if (crashOnAudio)
+        {
+            volatile int* nowhere = nullptr;
+            *nowhere = 42;   // (25/12) cai no meio do som, sem janela aberta: o registro da queda aponta este .vst3
+        }
+
         smoothed.setTargetValue (juce::Decibels::decibelsToGain (gainDb->load()));
 
         const int numChannels = buffer.getNumChannels();
@@ -142,6 +151,7 @@ private:
     bool crashOnState = false;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> smoothed;
     bool nanOut = false;
+    bool crashOnAudio = false;
     int blocksUntilCrash = -1, stateDelayMs = 0;
     static constexpr float bad[3] = { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
                                       -std::numeric_limits<float>::infinity() };

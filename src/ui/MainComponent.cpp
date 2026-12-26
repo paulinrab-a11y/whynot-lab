@@ -399,7 +399,18 @@ MainComponent::MainComponent (AppController& a)
 
         // (app-autosave) queda com janela de plugin aberta: oferece bloquear o suspeito, por cima da recuperação
         // (responder antes de reabrir o autosave, que traria o plugin de volta)
-        if (const auto crash = safe->app.takeCrashNotice(); crash.file.isNotEmpty())
+        if (const auto crash = safe->app.takeCrashNotice(); crash.file.isNotEmpty() && crash.offerIsolate)
+            juce::AlertWindow::showYesNoCancelBox (juce::MessageBoxIconType::NoIcon, "Plugin suspeito", crash.question,
+                                                   "Rodar isolado", "Bloquear", "Agora não"_t, safe.getComponent(),
+                                                   juce::ModalCallbackFunction::create ([safe, crash] (int choice)
+                                                   {
+                                                       // (25/12) 1 = Rodar isolado, 2 = Bloquear, 0 = Agora não: nada muda sem o clique
+                                                       if (safe != nullptr && choice == 1)
+                                                           safe->showStatus (safe->app.isolateSuspect (crash), false);
+                                                       else if (safe != nullptr && choice == 2)
+                                                           safe->showStatus (safe->app.blockSuspect (crash), false);
+                                                   }));
+        else if (crash.file.isNotEmpty())
             juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Plugin suspeito", crash.question,
                                                 "Bloquear", "Agora não"_t, safe.getComponent(),
                                                 juce::ModalCallbackFunction::create ([safe, crash] (int choice)

@@ -61,7 +61,8 @@ if ($PSCmdlet.ParameterSetName -eq 'Exportar') {
     $arquivo = [IO.Path]::GetFullPath($Exportar)
     if (Test-Path -LiteralPath $arquivo) { Parar "$arquivo já existe. Apague ou escolha outro nome: não sobrescrevo." }
 
-    $sujos = @(Git-Exigir @('status', '--porcelain', '--untracked-files=no') 'não deu para ler o estado do repositório' | Where-Object { $_ })
+    # --ignore-submodules=dirty: as correções do cmake/TracktionPatches.cmake deixam o submódulo modificado de propósito
+    $sujos = @(Git-Exigir @('status', '--porcelain', '--untracked-files=no', '--ignore-submodules=dirty') 'não deu para ler o estado do repositório' | Where-Object { $_ })
     if ($sujos.Count -gt 0) {
         Write-Host "Atenção: $($sujos.Count) arquivo(s) com mudança sem commit. Eles NÃO vão no bundle:" -ForegroundColor Yellow
         $sujos | Select-Object -First 10 | ForEach-Object { Write-Host "  $_" }
@@ -91,7 +92,7 @@ $atual = Git-Talvez @('symbolic-ref', '--quiet', '--short', 'HEAD')
 # branches abertos em algum worktree não podem ser movidos com "git branch -f"
 $abertos = @(Git-Exigir @('worktree', 'list', '--porcelain') 'não deu para listar os worktrees' |
              Where-Object { $_ -like 'branch refs/heads/*' } | ForEach-Object { $_.Substring('branch refs/heads/'.Length) })
-$limpo = @(Git-Exigir @('status', '--porcelain', '--untracked-files=no') 'não deu para ler o estado do repositório' | Where-Object { $_ }).Count -eq 0
+$limpo = @(Git-Exigir @('status', '--porcelain', '--untracked-files=no', '--ignore-submodules=dirty') 'não deu para ler o estado do repositório' | Where-Object { $_ }).Count -eq 0
 
 $vindos = @(Git-Exigir @('for-each-ref', '--format=%(refname:short)', 'refs/remotes/pendrive') 'não deu para listar o que veio' |
             Where-Object { $_ -and $_ -ne 'pendrive/HEAD' })

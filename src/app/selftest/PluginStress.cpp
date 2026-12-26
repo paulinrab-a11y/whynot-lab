@@ -1182,18 +1182,25 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
                          && t1 - seen[0].at >= 380.0 && seen[0].at - t0 < t1 - t0 - 380.0;
         rep.check (one, "um plugin lento: \"Abrindo Nome\", sem contagem, antes de ele abrir, e o fim depois ("_t + texts() + ")");
 
-        // cinco plugins, e o quinto falha ao abrir (o binário dele virou lixo): avisos k de 5 em ordem, os outros abrem e o
-        // aviso some uma vez no fim. O projeto é feito com os plugins de sempre; depois o catálogo passa a ter só cópias
-        // deles (o scan roda noutro processo), e a cópia do Ganho, nunca carregada neste processo, vira lixo.
+        // cinco plugins, e o quinto falha ao abrir (o binário dele sumiu do pacote): avisos k de 5 em ordem, os outros abrem e o
+        // aviso some uma vez no fim. O plugin abre pelo caminho salvo no projeto: o projeto é feito com o Ganho de sempre e
+        // depois aponta para uma cópia dele que este processo nunca carregou (a varredura roda noutro processo), sem o binário.
         const auto folder = ctx.work.getChildFile ("abrindo_aviso");
         folder.deleteRecursively();
-        const auto copyFolder = folder.getChildFile ("copias");
+        const auto copyFolder = folder.getChildFile ("copia");
         copyFolder.createDirectory();
         const juce::File gainFile (gain->fileOrIdentifier);
-        const auto synthFile = gainFile.getSiblingFile ("WHYNOT Teste Synth.vst3");
         const auto gainCopy = copyFolder.getChildFile (gainFile.getFileName());
-        const bool copied = gainFile.copyDirectoryTo (gainCopy) && synthFile.copyDirectoryTo (copyFolder.getChildFile (synthFile.getFileName()));
+        const bool copied = gainFile.copyDirectoryTo (gainCopy);
         const auto foldersBefore = app.getPluginCatalog().getFolders();
+        juce::Array<juce::var> withCopy;
+
+        for (auto& f : foldersBefore)
+            withCopy.add (f);
+
+        withCopy.add (copyFolder.getFullPathName());
+        app.run ("plugins.setFolders", args ({ { "folders", withCopy } }));
+        app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
 
         app.run ("project.new");
         juce::StringArray synths;
@@ -1207,17 +1214,17 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         app.run ("project.save", args ({ { "path", project.getFullPathName() } }));
         app.run ("project.new");
 
-        app.run ("plugins.setFolders", args ({ { "folders", juce::Array<juce::var> { copyFolder.getFullPathName() } } }));
-        app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
-        bool copyKnown = false;
+        auto saved = project.loadFileAsString();
+        const auto from = gainFile.getFullPathName(), to = gainCopy.getFullPathName();
+        const auto rewired = saved.replace (from, to).replace (from.replace ("\\", "\\\\"), to.replace ("\\", "\\\\"));
+        const bool pointed = rewired != saved && project.replaceWithText (rewired);
 
-        for (auto& d : app.getPluginCatalog().getTypes())
-            copyKnown = copyKnown || (d.name == "WHYNOT Teste Ganho" && juce::File (d.fileOrIdentifier).isAChildOf (copyFolder));
-
-        bool spoiled = false;   // o .vst3 de dentro do pacote vira texto: o Windows não carrega
+        // o binário de dentro do pacote some: o LoadLibrary falha na hora. Um binário estragado não serve: o Windows abre a
+        // caixa de "imagem inválida" e o autoteste fica parado nela (travou assim no CI)
+        bool spoiled = false;
 
         for (auto& f : gainCopy.findChildFiles (juce::File::findFiles, true, "*.vst3"))
-            spoiled = f.replaceWithText ("não é um plugin") || spoiled;
+            spoiled = f.deleteFile() || spoiled;
 
         seen.clear();
         app.run ("project.open", args ({ { "path", project.getFullPathName() } }));
@@ -1242,7 +1249,7 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
             if (e.text.isNotEmpty())
                 ordered = ordered && e.text.startsWith ("Abrindo WHYNOT Teste ") && e.text.endsWith (" (" + juce::String (++shown) + " de 5)");
 
-        rep.check (copied && spoiled && copyKnown && live == 4 && insertsLive == 0 && ordered && shown == 5
+        rep.check (copied && pointed && spoiled && live == 4 && insertsLive == 0 && ordered && shown == 5
                        && std::count_if (seen.begin(), seen.end(), [] (const Seen& e) { return e.text.isEmpty(); }) == 1,
                    "cinco plugins, o quinto falha ao abrir: \"Abrindo Nome (k de 5)\" em ordem, os outros 4 abrem e o aviso some uma vez no fim ("_t
                        + juce::String (live) + " abertos, o que falha " + (insertsLive == 0 ? "não abriu" : "abriu") + "; " + texts() + ")");

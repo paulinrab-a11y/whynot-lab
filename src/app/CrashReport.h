@@ -104,6 +104,7 @@ struct CrashReport
         std::string module;        // "Plugin.vst3+0x1234", ou vazio se o endereço não é de módulo nenhum
         std::string modulePath;
         std::string suspect;       // "Plugin.vst3": primeiro módulo da pilha que não é o app nem o Windows
+        std::string suspectPath;   // (25/12) o caminho inteiro dele, como o modulePath ("\Device\HarddiskVolume3\...")
         std::string dump;          // nome do .dmp ao lado
         std::filesystem::path textFile;
         std::filesystem::path dumpFile;   // vazio se o dump não existe
@@ -119,6 +120,10 @@ struct CrashReport
     /** A queda mais nova da pasta que ainda não foi vista (found == false: nenhuma).
         Com markSeen, anota em `visto.txt` que esta já foi contada: a próxima chamada não a devolve. */
     static LastCrash lastCrash (const std::filesystem::path& folder, bool markSeen = true);
+
+    /** (25/12) O caminho de módulo do relatório (UTF-8, "\Device\HarddiskVolume3\..." como o Windows dá na queda) com a
+        letra do disco ("C:\..."). Fora do Windows, ou sem disco que bata, volta como está. */
+    static std::filesystem::path localPath (const std::string& reportPath);
 };
 
 //==============================================================================

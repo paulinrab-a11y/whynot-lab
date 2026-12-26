@@ -451,7 +451,7 @@ private:
     void installPluginLoader();
     void recoverFromPluginCrash();
     void collectCrashSuspects();
-    juce::String crashModuleFromReport() const;
+    juce::File crashModuleFromReport() const;
     void writeCrashSuspects();
     void notePluginWindowOpening (te::Plugin&);
     void noteInsertedPlugins();

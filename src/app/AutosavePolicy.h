@@ -294,6 +294,15 @@ namespace detail
         return s;
     }
 
+    inline std::string backslashes (std::string s)
+    {
+        for (auto& c : s)
+            if (c == '/')
+                c = '\\';
+
+        return s;
+    }
+
     inline std::string joinNames (const std::vector<std::string>& names)
     {
         std::string text;
@@ -327,8 +336,15 @@ inline CrashMessage describeCrash (const SuspectLog& log, const std::string& cra
 
     if (! crashModule.empty())
     {
-        const auto module = detail::lower (crashModule);
-        auto matches = [&] (const Suspect& s) { return detail::lower (s.file).find (module) != std::string::npos; };
+        // (25/12) o caminho inteiro do binário: o arquivo do plugin, ou ele dentro da pasta .vst3. Pedaço do nome não
+        // basta ("gain.vst3" casava com "othergain.vst3").
+        const auto module = detail::backslashes (detail::lower (crashModule));
+        auto matches = [&] (const Suspect& s)
+        {
+            const auto file = detail::backslashes (detail::lower (s.file));
+            return ! file.empty() && (module == file || (module.size() > file.size() && module.compare (0, file.size(), file) == 0
+                                                         && module[file.size()] == '\\'));
+        };
 
         for (auto& w : log.windows)
             if (matches (w))

@@ -2274,13 +2274,10 @@ void AppController::noteInsertedPlugins()
         writeCrashSuspects();
 }
 
-juce::String AppController::crashModuleFromReport() const
+juce::File AppController::crashModuleFromReport() const
 {
-    // PONTO DE ENTRADA DA FRENTE crash-log: quando o src/app/CrashReport existir, o módulo (DLL ou .vst3) que o
-    // minidump da última queda culpa entra aqui, por exemplo:
-    //     return CrashReport::lastCrash().module;   // só o nome do arquivo, ou o caminho inteiro
-    // O autosave::describeCrash compara com o arquivo de cada suspeito (sem diferenciar maiúsculas): se bater, esse
-    // suspeito passa na frente da janela aberta e o aviso diz que o relatório aponta para ele. Vazio = sem relatório.
+    // O binário (DLL ou .vst3) que o registro da última queda culpa, com a letra do disco; vazio = ninguém. O
+    // autosave::describeCrash e a queda sem suspeito comparam o caminho inteiro com o arquivo de cada plugin.
     // (25/12) o registro lido direto da pasta: o Session nasce depois do collectCrashSuspects (e só com janela), e isto
     // voltava sempre vazio. Sem marcar como visto: a recuperação do Session ainda conta a queda.
     const auto crash = CrashReport::lastCrash (std::filesystem::path (dataFolder.getChildFile ("quedas").getFullPathName().toWideCharPointer()), false);
@@ -2288,7 +2285,20 @@ juce::String AppController::crashModuleFromReport() const
     if (! crash.found)
         return {};
 
-    return juce::String::fromUTF8 ((crash.suspect.empty() ? crash.moduleName() : crash.suspect).c_str());
+    auto local = [] (const std::string& reportPath)
+    {
+        const auto path = CrashReport::localPath (reportPath);
+        return path.has_root_name() ? juce::File (juce::String (path.wstring().c_str())) : juce::File();
+    };
+
+    // (25/12) caiu no exe ou numa DLL da pasta do app: a falha é nossa, mesmo com o plugin na pilha (um retorno nosso
+    // que ele chamou). Não acusa ninguém.
+    const auto appFolder = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
+
+    if (const auto fault = local (crash.modulePath); fault != juce::File() && fault.getParentDirectory() == appFolder)
+        return {};
+
+    return local (crash.suspect.empty() ? crash.modulePath : crash.suspectPath);
 }
 
 void AppController::collectCrashSuspects()
@@ -2332,14 +2342,18 @@ void AppController::collectCrashSuspects()
 
     if (fallen.isEmpty())
     {
-        // (25/12) queda sem suspeito anotado (nenhuma janela de plugin aberta, nada adicionado há pouco: no meio do som,
-        // por exemplo): o registro da queda aponta o módulo. Só acusa um plugin do catálogo; um módulo qualquer, ninguém.
-        if (module.isEmpty())
+        if (module == juce::File())
             return;
 
+        // (25/12) queda sem suspeito anotado (nenhuma janela de plugin aberta, nada adicionado há pouco: no meio do som,
+        // por exemplo): o registro da queda aponta o módulo. Só acusa um plugin do catálogo; um módulo qualquer, ninguém.
         for (auto& d : catalog->getTypes())
         {
-            if (! juce::File (d.fileOrIdentifier).getFileName().equalsIgnoreCase (module) || catalog->isBlocked (d.fileOrIdentifier))
+            // (25/12) o caminho inteiro: duas cópias com o mesmo nome em pastas diferentes não se confundem. O binário
+            // pode estar dentro da pasta .vst3 (Contents\x86_64-win\...).
+            const juce::File file (d.fileOrIdentifier);
+
+            if (! (module == file || module.isAChildOf (file)) || catalog->isBlocked (d.fileOrIdentifier))
                 continue;
 
             const auto said = "A WHYNOT LAB fechou sem aviso na última vez, e o relatório da queda aponta o plugin "_t + d.name + ".";
@@ -2354,7 +2368,7 @@ void AppController::collectCrashSuspects()
         return;
     }
 
-    const auto message = autosave::describeCrash (fallen, module.toStdString());
+    const auto message = autosave::describeCrash (fallen, module.getFullPathName().toStdString());
     auto text = [] (const std::string& s) { return juce::String::fromUTF8 (s.c_str(), (int) s.size()); };
 
     startupWarning = text (message.status);

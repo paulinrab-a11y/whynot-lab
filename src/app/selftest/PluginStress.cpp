@@ -1027,6 +1027,71 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         }
         rep.check (none.file.isEmpty(), "queda cujo registro não aponta plugin do catálogo: ninguém é acusado"_t
                                            + (none.name.isEmpty() ? juce::String() : " (acusou " + none.name + ")"));
+
+        // 19b. (25/12, revisão da #311) O registro aponta o caminho inteiro (\Device\HarddiskVolumeN\...), não só o nome:
+        //      - duas cópias do plugin com o mesmo nome, em pastas diferentes (uma com acento): acusa a certa;
+        //      - a queda no nosso exe, com o plugin na pilha (um retorno nosso que ele chamou): não acusa ninguém.
+        //      Os registros são escritos aqui, com o volume que a queda de verdade acima gravou.
+        const auto real = CrashReport::lastCrash (std::filesystem::path (data.getChildFile ("quedas").getFullPathName().toWideCharPointer()), false);
+        const auto realDevice = juce::String::fromUTF8 (real.suspectPath.c_str());
+        const juce::File realBinary (juce::String (CrashReport::localPath (real.suspectPath).wstring().c_str()));
+        const auto volume = realDevice.dropLastCharacters (juce::jmax (0, realBinary.getFullPathName().length() - 2));
+        auto device = [&] (const juce::File& f) { return volume + f.getFullPathName().substring (2); };
+
+        const juce::File gainFile (gain->fileOrIdentifier);
+        const auto twoCopies = folder.getChildFile ("dados-duas-copias");
+        const auto copy = folder.getChildFile ("cópia ação"_t).getChildFile (gainFile.getFileName());
+        const auto copyBinary = realBinary.isAChildOf (gainFile) ? copy.getChildFile (realBinary.getRelativePathFrom (gainFile)) : copy;
+        twoCopies.createDirectory();
+        copy.getParentDirectory().createDirectory();
+        const bool copied = gainFile.isDirectory() ? gainFile.copyDirectoryTo (copy) : gainFile.copyFileTo (copy);
+
+        // o catálogo com as duas: a cópia é outro FILE com o mesmo plugin
+        if (auto xml = juce::parseXML (ctx.data.getChildFile ("plugins.xml")))
+        {
+            juce::XmlElement* original = nullptr;
+
+            for (auto* e : xml->getChildWithTagNameIterator ("FILE"))
+                if (juce::File (e->getStringAttribute ("path")) == gainFile)
+                    original = e;
+
+            if (original != nullptr)
+            {
+                auto* clone = new juce::XmlElement (*original);
+                clone->setAttribute ("path", copy.getFullPathName());
+
+                for (auto* d : clone->getChildWithTagNameIterator ("PLUGIN"))
+                    d->setAttribute ("file", copy.getFullPathName());
+
+                xml->addChildElement (clone);
+            }
+
+            xml->writeTo (twoCopies.getChildFile ("plugins.xml"));
+        }
+
+        int fakes = 0;
+        auto accused = [&] (const juce::File& fault, const juce::File& suspect)
+        {
+            const auto quedas = twoCopies.getChildFile ("quedas");
+            quedas.createDirectory();
+            quedas.getChildFile ("20991231-2359" + juce::String (++fakes).paddedLeft ('0', 2) + "-4242.txt")
+                .replaceWithText ("versao: teste\ncodigo: 0xC0000005\ndescricao: acesso inválido à memória\nmodulo: "_t + fault.getFileName()
+                                  + "+0x10\ncaminho: " + device (fault) + "\nsuspeito: " + suspect.getFileName() + "\ncaminho_suspeito: "
+                                  + device (suspect) + "\ndump: nenhum.dmp\npilha:\n");
+            AppController after (true, twoCopies);
+            return after.takeCrashNotice().file;
+        };
+
+        const bool ready = real.found && volume.startsWith ("\\Device\\") && copied;
+        const auto onCopy = ready ? accused (copyBinary, copyBinary) : juce::String();
+        const auto onOriginal = ready ? accused (realBinary, realBinary) : juce::String();
+        const auto onUs = ready ? accused (exe, realBinary) : juce::String ("?");
+
+        rep.check (ready && juce::File (onCopy) == copy && juce::File (onOriginal) == gainFile,
+                   "duas cópias do plugin com o mesmo nome: a queda acusa a da pasta certa, com acento no caminho (volume "_t + volume
+                       + ", na cópia: " + onCopy + ", no original: " + onOriginal + ")");
+        rep.check (ready && onUs.isEmpty(), "queda no nosso exe com o plugin na pilha: ninguém é acusado"_t
+                                               + (onUs.isEmpty() ? juce::String() : " (acusou " + onUs + ")"));
     }
    #endif
 

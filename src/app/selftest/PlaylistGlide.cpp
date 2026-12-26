@@ -1677,17 +1677,17 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
 
                 for (const auto swap : { Swap::open, Swap::recover, Swap::background })
                     for (const auto& at : { trimAt, flag })
-                        for (const int moved : { 0, 1, 2 })   // só apertado, esperando o quadro, já na tela
+                        for (const int steps : { 0, 1, 2 })   // só apertado, esperando o quadro, já na tela
                         {
                             const auto name = juce::String (swap == Swap::open ? "abrir" : swap == Swap::recover ? "recuperar" : "abrir de fundo")
-                                            + (at == flag ? ", marcador " : ", bloco ") + juce::String (moved);
+                                            + (at == flag ? ", marcador " : ", bloco ") + juce::String (steps);
                             frames (1);
                             grid.mouseDown (mouseAt (grid, at, at, left));
 
-                            if (moved > 0)
+                            if (steps > 0)
                                 dragTo (at, 0.5f);
 
-                            if (moved > 1)
+                            if (steps > 1)
                                 frames (1);
 
                             auto result = juce::Result::fail ("nada");
@@ -1747,14 +1747,14 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
                                                         + (lost.isEmpty() ? "nenhum"_t : lost.joinIntoString (", ")) + ")");
 
                 // Alt+F4 com o botão apertado: a janela pergunta por aqui se há o que salvar
-                const bool before = app.hasUnsavedWork();
+                const bool askedBefore = app.hasUnsavedWork();
                 frames (1);
                 grid.mouseDown (mouseAt (grid, trimAt, trimAt, left));
                 dragTo (trimAt, 0.5f);
                 const bool asks = app.hasUnsavedWork();
                 const auto shown = spans();
                 grid.mouseUp (mouseAt (grid, trimAt.translated (bar * 0.5f, 0.0f), trimAt, left));
-                rep.check (! before && asks && shown == "30.00-32.00", "fechar a janela com o ajuste ainda na mão: conta como alteração não salva ("_t + shown + ")");
+                rep.check (! askedBefore && asks && shown == "30.00-32.00", "fechar a janela com o ajuste ainda na mão: conta como alteração não salva ("_t + shown + ")");
             }
         }
 

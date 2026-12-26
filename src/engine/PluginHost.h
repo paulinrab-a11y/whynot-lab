@@ -23,6 +23,12 @@ namespace plugin_host
     /** ExternalPlugin do Tracktion com o estado salvo já restaurado. Não insere em nenhuma trilha. */
     te::Plugin::Ptr create (te::Edit&, const PluginRef&);
 
+    /** (25/12) O marcador "abrindo plugin" (carregando-plugin.txt) cobre também o estado salvo, que o Tracktion aplica
+        depois que a instância abre. Quem abre a instância anota o marcador aqui, na mesma thread; create() o apaga assim
+        que o plugin montou com o estado. finishOpening() apaga o desta thread (a abertura fora do create(), ao fechar). */
+    void noteOpeningMarker (const juce::File&);
+    void finishOpening();
+
     /** A instância carregada, ou nullptr (plugin ausente, bloqueado ou com erro). */
     juce::AudioPluginInstance* instanceOf (te::Plugin*);
 

@@ -960,6 +960,84 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
                        + (killedBlocked ? ", o plugin foi bloqueado" : "") + ")");
     }
 
+    // 20. (26/12) Medida, sem meta: quanto o autosave para a tela e o som lendo o estado de um plugin (não isolado) lento
+    //     ou grande. O Tracktion lê na thread da tela (flushPluginStateToValueTree), com suspendProcessing em volta; o
+    //     som só espera se o próprio plugin segura o lock do som enquanto dá o estado. O "som" aqui é uma thread que
+    //     chama o processBlock a cada 5 ms, como a placa faria (o autoteste roda sem placa).
+    {
+        const auto folder = ctx.work.getChildFile ("estado_lento");
+        folder.createDirectory();
+
+        auto measure = [&] (const juce::String& label, const char* readMs, const char* kb, bool lockAudio)
+        {
+            setTestEnv ("WNL_TESTE_LER_ESTADO_MS", readMs);
+            setTestEnv ("WNL_TESTE_ESTADO_KB", kb);
+            setTestEnv ("WNL_TESTE_LER_ESTADO_TRAVA", lockAudio ? "1" : nullptr);
+            app.run ("project.new");
+            const auto track = app.run ("channel.addSynth").value["mixerTrack"].toString();
+            const auto insert = app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } })).value["insert"].toString();
+            setTestEnv ("WNL_TESTE_LER_ESTADO_MS", nullptr);
+            setTestEnv ("WNL_TESTE_ESTADO_KB", nullptr);
+            setTestEnv ("WNL_TESTE_LER_ESTADO_TRAVA", nullptr);
+            app.run ("project.save", args ({ { "path", folder.getChildFile (label + ".wnl").getFullPathName() } }));
+
+            auto* plugin = app.getProjector().insertPlugin (track, insert);
+            auto* instance = plugin_host::instanceOf (plugin);
+
+            if (plugin == nullptr || instance == nullptr)
+                return juce::String ("o plugin não abriu");
+
+            instance->prepareToPlay (48000.0, 512);
+            std::atomic<bool> stop { false };
+            std::atomic<double> worstBlock { 0.0 };
+            std::thread audio ([&]
+            {
+                juce::AudioBuffer<float> b (2, 512);
+                juce::MidiBuffer midi;
+
+                while (! stop)
+                {
+                    b.clear();
+                    const double blockStart = juce::Time::getMillisecondCounterHiRes();
+                    instance->processBlock (b, midi);
+                    worstBlock = juce::jmax (worstBlock.load(), juce::Time::getMillisecondCounterHiRes() - blockStart);
+                    std::this_thread::sleep_for (std::chrono::milliseconds (5));
+                }
+            });
+
+            juce::Thread::sleep (50);
+            worstBlock = 0.0;
+            double readWorst = 0.0, sizeKb = 0.0;
+
+            for (int i = 0; i < 3; ++i)   // a leitura que o autosave faz em cada plugin sujo
+            {
+                const double readStart = juce::Time::getMillisecondCounterHiRes();
+                sizeKb = plugin_host::readState (*plugin).length() / 1024.0;
+                readWorst = juce::jmax (readWorst, juce::Time::getMillisecondCounterHiRes() - readStart);
+            }
+
+            const double saveStart = juce::Time::getMillisecondCounterHiRes();
+            app.autosaveNow();   // lê todos e grava: o que a tela espera no autosave de um plugin sujo
+            const double autosaveMs = juce::Time::getMillisecondCounterHiRes() - saveStart;
+
+            stop = true;
+            audio.join();
+            instance->releaseResources();
+
+            return label + ": tela " + juce::String (readWorst, 1) + " ms por leitura, autosave " + juce::String (autosaveMs, 1)
+                   + " ms, pior bloco de som " + juce::String (worstBlock.load(), 1) + " ms (de 10,7), estado "
+                   + juce::String (sizeKb, 0) + " KB em base64";
+        };
+
+        const juce::StringArray lines { measure ("comum", nullptr, nullptr, false),
+                                        measure ("estado de 4 MB", nullptr, "4096", false),
+                                        measure ("leitura de 500 ms", "500", nullptr, false),
+                                        measure ("leitura de 500 ms segurando o som", "500", nullptr, true) };
+
+        for (auto& line : lines)
+            rep.check (! line.contains ("não abriu"), "medida do autosave com estado de plugin (item 5), "_t + line);
+    }
+
     app.run ("project.new");
     rep.check (true, "a seção levou "_t + juce::String ((juce::Time::getMillisecondCounterHiRes() - sectionStart) / 1000.0, 1) + " s");
 }

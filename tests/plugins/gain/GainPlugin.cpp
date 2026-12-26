@@ -8,12 +8,15 @@
 // ao abrir: só com o plugin isolado, que é o processo filho que fecha. Também só isolado: WNL_TESTE_CAIR_BLOCOS=N fecha o
 // processo no bloco N (um plugin que cai no meio do export); WNL_TESTE_ESTADO_MS faz o setState demorar isso.
 // WNL_TESTE_CAIR_ESTADO=1 (25/12) derruba o processo no setState (o estado salvo do projeto).
+// (26/12) O getState, para medir o autosave: WNL_TESTE_LER_ESTADO_MS faz ele demorar isso; WNL_TESTE_ESTADO_KB põe esse
+// tanto de dados no estado; WNL_TESTE_LER_ESTADO_TRAVA=1 segura o som enquanto lê (como muitos plugins de verdade fazem).
 
 #include <JuceHeader.h>
 
 #include <chrono>
 #include <cstdlib>
 #include <limits>
+#include <mutex>
 #include <thread>
 
 namespace
@@ -51,6 +54,21 @@ public:
         blocksUntilCrash = juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_CAIR_BLOCOS", "-1").getIntValue();
         stateDelayMs = juce::jlimit (0, 30000, juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_ESTADO_MS", "0").getIntValue());
         crashOnState = juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_CAIR_ESTADO", {}) == "1";
+        readDelayMs = juce::jlimit (0, 30000, juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_LER_ESTADO_MS", "0").getIntValue());
+        lockOnRead = juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_LER_ESTADO_TRAVA", {}) == "1";
+
+        // dados que não se comprimem (hexadecimal de números aleatórios): o estado sai desse tamanho de verdade
+        if (const int kb = juce::jlimit (0, 65536, juce::SystemStats::getEnvironmentVariable ("WNL_TESTE_ESTADO_KB", "0").getIntValue()); kb > 0)
+        {
+            juce::Random random (42);
+            juce::String ballast;
+            ballast.preallocateBytes ((size_t) kb * 1024 + 16);
+
+            while (ballast.length() < kb * 1024)
+                ballast << juce::String::toHexString (random.nextInt64());
+
+            state.state.setProperty ("lastro", ballast, nullptr);
+        }
     }
 
     const juce::String getName() const override   { return "WHYNOT Teste Ganho"; }
@@ -73,6 +91,10 @@ public:
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
     {
         juce::ScopedNoDenormals noDenormals;
+        std::unique_lock<std::mutex> reading (readLock, std::defer_lock);
+
+        if (lockOnRead)
+            reading.lock();   // espera o getState acabar, como um plugin que protege o estado com o mesmo lock do som
         smoothed.setTargetValue (juce::Decibels::decibelsToGain (gainDb->load()));
 
         const int numChannels = buffer.getNumChannels();
@@ -117,6 +139,14 @@ public:
 
     void getStateInformation (juce::MemoryBlock& dest) override
     {
+        std::unique_lock<std::mutex> reading (readLock, std::defer_lock);
+
+        if (lockOnRead)
+            reading.lock();
+
+        if (readDelayMs > 0)
+            std::this_thread::sleep_for (std::chrono::milliseconds (readDelayMs));   // um plugin que demora para dar o estado
+
         if (auto xml = state.copyState().createXml())
             copyXmlToBinary (*xml, dest);
     }
@@ -142,7 +172,9 @@ private:
     bool crashOnState = false;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> smoothed;
     bool nanOut = false;
-    int blocksUntilCrash = -1, stateDelayMs = 0;
+    int blocksUntilCrash = -1, stateDelayMs = 0, readDelayMs = 0;
+    bool lockOnRead = false;
+    std::mutex readLock;
     static constexpr float bad[3] = { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
                                       -std::numeric_limits<float>::infinity() };
 

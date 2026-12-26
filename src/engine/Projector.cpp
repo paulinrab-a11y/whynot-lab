@@ -562,6 +562,9 @@ void Projector::sync (const Project& p, const juce::File& projectFolder, change:
     syncAudition();                     timed ("mudo e solo");
     syncAutomation (p);   // depois dos inserts: as curvas moram nos plugins
     timed ("automação");
+    if (onBeforeFreeze)
+        onBeforeFreeze();
+
     syncFreeze (p);       // por último: renderiza o que já está montado
     timed ("congelar");
 

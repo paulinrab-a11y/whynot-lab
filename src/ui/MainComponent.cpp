@@ -1163,6 +1163,7 @@ public:
 
     juce::String text;
     int paints = 0;   // para o autoteste
+    double shownAt = 0.0;   // quando apareceu (o log diz quanto ficou na tela)
 
     void paint (juce::Graphics& g) override
     {
@@ -1184,14 +1185,25 @@ void MainComponent::showPluginOpening (const juce::String& text)
     // da fila de mensagens roda (nenhum clique entra com o projeto pela metade, nenhum sync recomeça).
     if (text.isEmpty())
     {
-        if (openingNote != nullptr)
+        if (openingNote != nullptr && openingNote->isVisible())
+        {
             openingNote->setVisible (false);
+            const auto ms = juce::Time::getMillisecondCounterHiRes() - static_cast<PluginOpeningNote&> (*openingNote).shownAt;
+            whynot::log ("Aviso de abrir escondido, ficou "_t + juce::String (juce::roundToInt (ms)) + " ms na tela");
+        }
 
         return;
     }
 
     if (! isShowing())
         return;
+
+    // com outro programa na frente, o aviso não aparece por cima dele
+    if (! juce::Process::isForegroundProcess())
+    {
+        whynot::log (text + " (aviso não mostrado: o app não está na frente)"_t);
+        return;
+    }
 
     if (openingNote == nullptr)
         openingNote = std::make_unique<PluginOpeningNote>();
@@ -1200,19 +1212,26 @@ void MainComponent::showPluginOpening (const juce::String& text)
     note.text = text;
     const auto font = theme::font (theme::type::body, theme::Weight::medium);
     const int width = juce::jlimit (240, juce::jmax (240, getWidth() - 80), juce::GlyphArrangement::getStringWidthInt (font, text) + 48);
-    note.setBounds (juce::Rectangle<int> (width, 44).withCentre (getScreenBounds().getCentre()));
+    // junto da barra de baixo, fora do centro: a caixa de licença que o plugin abrir costuma vir no meio
+    const auto bar = statusBar.getScreenBounds();
+    note.setBounds (juce::Rectangle<int> (width, 44).withPosition (bar.getX() + 12, bar.getY() - 44 - 8));
 
     if (! note.isOnDesktop())
     {
         note.addToDesktop (juce::ComponentPeer::windowIsTemporary | juce::ComponentPeer::windowIgnoresMouseClicks
                            | juce::ComponentPeer::windowIgnoresKeyPresses);
-        note.setAlwaysOnTop (true);
+        // a janela principal é a dona: o aviso fica acima dela, some com ela minimizada e não fica acima de outro programa
+        if (auto* top = getTopLevelComponent(); top != nullptr && top->getPeer() != nullptr)
+            setNativeWindowOwner (note.getWindowHandle(), top->getWindowHandle());
 
         // no Windows, o Direct2D só pinta no vblank (o performAnyPendingRepaintsNow dele não faz nada: a prova mostrou
         // "NÃO pintou" em todos); o GDI pinta no WM_PAINT desta janela, na hora. Só esta janelinha, a principal segue no D2D
         if (auto* peer = note.getPeer(); peer != nullptr && peer->getAvailableRenderingEngines().size() > 1)
             peer->setCurrentRenderingEngine (0);
     }
+
+    if (! note.isVisible())
+        note.shownAt = juce::Time::getMillisecondCounterHiRes();
 
     note.setVisible (true);   // no Windows, SW_SHOWNA: não tira o foco da janela principal
     note.repaint();

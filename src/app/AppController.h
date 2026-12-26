@@ -519,8 +519,9 @@ private:
     // (26/12) o aviso "Abrindo Nome (2 de 5)": a profundidade dos syncs com aviso, a contagem e se algo apareceu
     struct OpeningScope;
     int openingDepth = 0, openingIndex = 0, openingTotal = 0;
-    bool openingShown = false;
+    bool openingShown = false, openingDone = false;
     int pluginsToOpen() const;
+    void endPluginOpening();
 
     int readsOutstanding = 0;         // leituras de abrir na fila, ainda sem volta (o autosave de rotina espera)
     std::set<std::string> restlessPlugins;   // plugins cujo estado muda sozinho (LFO, hora): a volta do abrir não conta

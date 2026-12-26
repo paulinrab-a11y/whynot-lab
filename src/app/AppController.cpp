@@ -534,6 +534,7 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
 
     edit = te::Edit::createSingleTrackEdit (engine);
     projector = std::make_unique<Projector> (*edit, cache, Projector::Mode::followProject, 1, catalog.get());
+    projector->onBeforeFreeze = [this] { if (openingDepth > 0) endPluginOpening(); };
     projector->setTransportLoopManaged (true);
     masterLogger.start();   // os últimos 60 s do master, sempre (23/12)
     projector->setMasterSink (&masterLogger);   // o loop do transporte é o applyTransportLoop (seleção de tempo e contagem)
@@ -837,14 +838,15 @@ struct AppController::OpeningScope
         if (app.openingDepth++ == 0)
         {
             app.openingIndex = 0;
+            app.openingDone = false;
             app.openingTotal = app.onPluginOpening ? app.pluginsToOpen() : 0;
         }
     }
 
     ~OpeningScope()
     {
-        if (--app.openingDepth == 0 && std::exchange (app.openingShown, false) && app.onPluginOpening)
-            app.onPluginOpening ({});
+        if (--app.openingDepth == 0)
+            app.endPluginOpening();
     }
 
     AppController& app;
@@ -855,9 +857,18 @@ juce::String AppController::pluginOpeningText (const juce::String& name, int ind
     return "Abrindo "_t + name + (total > 1 && index >= 1 && index <= total ? " (" + juce::String (index) + " de " + juce::String (total) + ")" : juce::String());
 }
 
+void AppController::endPluginOpening()
+{
+    // a última abertura terminou: o aviso some já, antes do congelamento (um "5 de 5" parado nele culparia o plugin)
+    openingDone = true;
+
+    if (std::exchange (openingShown, false) && onPluginOpening)
+        onPluginOpening ({});
+}
+
 int AppController::pluginsToOpen() const
 {
-    // os VST3 do projeto que ainda não estão vivos e que abrem aqui (bloqueado não abre; isolado abre em segundo plano).
+    // os VST3 do projeto que ainda não estão vivos (o que falhou antes e abre depois da varredura também conta) e que abrem aqui (bloqueado não abre; isolado abre em segundo plano).
     // Plugin que falta no disco também conta: a contagem pode não chegar ao total, nunca passar dele.
     auto opensHere = [this] (const PluginRef& ref)
     {
@@ -872,12 +883,12 @@ int AppController::pluginsToOpen() const
     int n = 0;
 
     for (auto& c : model.get().channels)
-        if (c.isPlugin() && projector->instrumentFor (c.id) == nullptr && opensHere (c.plugin))
+        if (c.isPlugin() && ! plugin_host::isOpen (projector->instrumentFor (c.id)) && opensHere (c.plugin))
             ++n;
 
     for (auto& m : model.get().mixer)
         for (auto& ins : m.inserts)
-            if (ins.kind == "vst3" && projector->insertPlugin (m.id, ins.id) == nullptr && opensHere (ins.plugin))
+            if (ins.kind == "vst3" && ! plugin_host::isOpen (projector->insertPlugin (m.id, ins.id)) && opensHere (ins.plugin))
                 ++n;
 
     return n;
@@ -2020,7 +2031,7 @@ void AppController::installPluginLoader()
        #endif
 
         // (26/12) a tela vai parar até este plugin abrir: o aviso antes, só no sync do app e na thread da tela
-        if (openingDepth > 0 && onPluginOpening && juce::MessageManager::existsAndIsCurrentThread())
+        if (openingDepth > 0 && ! openingDone && onPluginOpening && juce::MessageManager::existsAndIsCurrentThread())
         {
             ++openingIndex;
             openingShown = true;

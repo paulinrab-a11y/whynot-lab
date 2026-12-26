@@ -1309,6 +1309,260 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
                            + (restored && state() == original ? juce::String() : " (NÃO desfez)"_t));
         }
 
+        // ---- outra coisa acontece com o bloco na mão: o projeto já tem o que está na tela, e o que mudou por fora fica
+        {
+            using Items = std::vector<PlaylistItem>;
+            auto items = [&] { return model.get().playlistItems; };
+            const Items untouched = items();
+            const juce::Point<float> trimAt { start + 3.0f, 128.0f }, endAt { end - 3.0f, 128.0f };
+            auto dragTo = [&] (juce::Point<float> at, float bars) { grid.mouseDrag (mouseAt (grid, at.translated (bar * bars, 0.0f), at, left)); };
+            auto frames = [&] (int count) { for (int i = 0; i < count; ++i) grid.animate (frame60); };
+            auto undoneAll = [&] { app.run ("edit.undo"); const bool same = items() == untouched; model.data().playlistItems = untouched; model.changed (change::all); return same; };
+            auto spans = [&]   // o áudio da raia 2: começo e fim de cada pedaço, em quartos de compasso
+            {
+                juce::StringArray out;
+
+                for (auto& i : items())
+                    if (i.kind == "audio" && i.track == "pl_liso1")
+                        out.add (juce::String (i.start * 4.0 / ticksPerBar4, 2) + "-" + juce::String (i.end() * 4.0 / ticksPerBar4, 2));
+
+                out.sort (false);
+                return out.joinIntoString (" ");
+            };
+
+            const int needle = 7 * ticksPerBar4 + ticksPerBar4 * 3 / 4;
+            app.run ("transport.setPosition", args ({ { "at", needle } }));
+            juce::StringArray cuts;
+            bool cutUndone = true;
+
+            for (const bool byKey : { true, false })
+                for (const bool shown : { false, true })   // o último movimento ainda esperando o quadro, ou já na tela
+                {
+                    frames (1);
+                    grid.mouseDown (mouseAt (grid, trimAt, trimAt, left));
+                    dragTo (trimAt, 0.5f);
+
+                    if (shown)
+                        frames (1);
+
+                    if (byKey)
+                        grid.keyPressed (juce::KeyPress ('e', ctrl, 0));
+                    else
+                        app.run ("playlist.cutAt", args ({ { "at", needle }, { "items", juce::Array<juce::var> { voice } } }));   // como a IA
+
+                    cuts.add (spans());
+                    dragTo (trimAt, 0.2f);   // a mão ainda não soltou
+                    frames (12);
+                    grid.mouseUp (mouseAt (grid, trimAt, trimAt, left));
+                    cuts.add (spans());
+                    cutUndone = undoneAll() && cutUndone;
+                }
+
+            bool cutRight = app.playStart() == needle;
+
+            for (auto& c : cuts)
+                cutRight = cutRight && c == "30.00-31.00 31.00-32.00";
+
+            rep.check (cutRight && cutUndone, "aparar e, sem soltar, cortar na agulha (pela tecla e por comando de fora): corta o bloco já aparado, e o resto do arrasto não junta os pedaços ("_t
+                                                  + cuts.joinIntoString (" | ") + ")" + (cutUndone ? juce::String() : " (NÃO desfez)"_t));
+
+            juce::StringArray seen;
+
+            for (const bool byKey : { true, false })
+            {
+                frames (1);
+                grid.mouseDown (mouseAt (grid, trimAt, trimAt, left));
+                dragTo (trimAt, 0.5f);
+                frames (1);
+
+                if (byKey)
+                    grid.keyPressed (juce::KeyPress ('s', ctrl, 0));   // a janela salva direto, sem comando
+                else
+                    app.run ("transport.setPosition", args ({ { "at", 0 } }));   // o tocar e os outros que não mudam o projeto
+
+                seen.add (spans());
+                dragTo (trimAt, 0.25f);   // e o gesto continua
+                grid.mouseUp (mouseAt (grid, trimAt, trimAt, left));
+                seen.add (spans());
+                undoneAll();
+            }
+
+            rep.check (seen.joinIntoString ("|") == "30.00-32.00|29.00-32.00|30.00-32.00|29.00-32.00",
+                       "salvar ou tocar no meio do gesto pega o bloco como está na tela, e o gesto segue ("_t + seen.joinIntoString (" | ") + ")");
+
+            // o bloco na mão muda ou some por fora
+            juce::StringArray wrong;
+
+            for (const bool removed : { true, false })
+                for (const bool byEnd : { true, false })
+                {
+                    const auto at = byEnd ? endAt : trimAt;
+                    const float way = byEnd ? -1.0f : 1.0f;
+                    frames (1);
+                    grid.mouseDown (mouseAt (grid, at, at, left));
+                    dragTo (at, 0.25f * way);
+                    frames (1);
+                    app.run (removed ? "playlist.removeItem" : "playlist.updateItem",
+                             removed ? args ({ { "item", voice } }) : args ({ { "item", voice }, { "start", 7 * ticksPerBar4 }, { "length", ticksPerBar4 / 8 } }));
+                    const auto outside = items();
+                    dragTo (at, 0.5f * way);
+                    frames (12);
+                    grid.mouseUp (mouseAt (grid, at, at, left));
+                    const auto* left7 = model.get().findItem (voice);
+
+                    if (items() != outside || (removed ? left7 != nullptr : left7 == nullptr || left7->length != ticksPerBar4 / 8))
+                        wrong.add ((removed ? "apagado"_t : "mudado"_t) + (byEnd ? " pelo fim"_t : " pelo começo"_t));
+
+                    if (! undoneAll())
+                        wrong.add ("desfazer"_t);
+                }
+
+            // dois blocos na mão, e um some
+            {
+                const juce::Point<float> one { x (3.5 * ticksPerBar4), 110.0f }, two { x (4.5 * ticksPerBar4), 110.0f };
+                const juce::ModifierKeys leftCtrl (juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::commandModifier);
+                frames (1);
+                grid.mouseDown (mouseAt (grid, one, one, left));
+                grid.mouseUp (mouseAt (grid, one, one, left));
+                grid.mouseDown (mouseAt (grid, two, two, leftCtrl));
+                grid.mouseUp (mouseAt (grid, two, two, leftCtrl));
+                grid.mouseDown (mouseAt (grid, one, one, left));
+                dragTo (one, 1.0f);
+                frames (1);
+                app.run ("playlist.removeItem", args ({ { "item", "it_liso104" } }));
+                dragTo (one, 2.0f);
+                frames (12);
+                grid.mouseUp (mouseAt (grid, one, one, left));
+                const auto* stays = model.get().findItem (notes);
+
+                if (stays == nullptr || stays->start != 4 * ticksPerBar4 || model.get().findItem ("it_liso104") != nullptr)
+                    wrong.add ("dois blocos: tick "_t + juce::String (stays != nullptr ? stays->start : -1));
+
+                if (! undoneAll())
+                    wrong.add ("desfazer dois"_t);
+            }
+
+            rep.check (wrong.isEmpty(), "bloco apagado ou mudado por fora no meio do gesto fica como o outro comando deixou (5 casos; errados: "_t
+                                            + (wrong.isEmpty() ? "nenhum"_t : wrong.joinIntoString (", ")) + ")");
+
+            // travado e takes: quem sabe a regra é o comando
+            {
+                const juce::Point<float> body { start + bar * 0.5f, 120.0f };
+                app.run ("audio.setProperties", args ({ { "item", voice }, { "locked", true } }));
+                const auto locked = items();
+                frames (1);
+                grid.mouseDown (mouseAt (grid, trimAt, trimAt, left));
+                dragTo (trimAt, 0.5f);
+                frames (12);
+                grid.mouseUp (mouseAt (grid, trimAt, trimAt, left));
+                const bool unmoved = locked != untouched && items() == locked;
+                undoneAll();
+
+                auto& data = model.data().playlistItems;
+                auto second = *model.get().findItem (voice);
+                second.id = "it_lisotake";
+                second.takeGroup = "tg_liso";
+                second.take = 2;
+                second.muted = true;
+                std::find_if (data.begin(), data.end(), [&] (auto& i) { return i.id == voice; })->takeGroup = "tg_liso";
+                std::find_if (data.begin(), data.end(), [&] (auto& i) { return i.id == voice; })->take = 1;
+                data.push_back (second);
+                model.changed (change::all);
+                const auto withTakes = items();
+                frames (1);
+                grid.mouseDown (mouseAt (grid, body, body, left));
+                dragTo (body, -0.5f);
+                frames (1);
+                dragTo (body, -1.0f);
+                frames (1);
+                grid.mouseUp (mouseAt (grid, body, body, left));
+                const auto *first = model.get().findItem (voice), *other = model.get().findItem ("it_lisotake");
+                const bool together = first != nullptr && other != nullptr && first->start == 6 * ticksPerBar4 && other->start == first->start;
+                const int landedBar = first != nullptr ? first->start / ticksPerBar4 + 1 : 0;
+                app.run ("edit.undo");
+                rep.check (unmoved && together && items() == withTakes, "o bloco travado não sai do lugar, e os takes andam juntos (compasso "_t
+                                                                          + juce::String (landedBar) + ")");
+
+                // o mouse por cima dos takes abertos: repintar só o que a grade pediu dá a tela inteira certa
+                grid.setGroupOpen ("tg_liso", true);
+                juce::RectangleList<int> asked;
+                auto hover = [&] (float y) { const juce::Point<float> p { start + bar * 0.5f, y }; grid.mouseMove (mouseAt (grid, p, p, none)); };
+                hover (5.0f);
+
+                for (int i = 0; i < 60; ++i)
+                {
+                    grid.animate (frame60);
+                    paint (all);
+                }
+
+                const auto dark = screen.createCopy();
+                int lit = 0, stale = 0;
+                grid.setCachedComponentImage (new DirtyRegion (asked, all));
+
+                for (float y = 84.0f; y < 300.0f; y += 8.0f)
+                {
+                    asked.clear();
+                    hover (y);
+
+                    for (const auto& area : asked)
+                        paint (area);
+
+                    const auto patched = screen.createCopy();
+                    paint (all);
+                    stale += unlike (patched, screen);
+                    lit += unlike (dark, screen) > 0 ? 1 : 0;
+                }
+
+                grid.setCachedComponentImage (nullptr);
+                rep.check (lit > 0 && stale == 0, "o mouse por cima dos takes acende o pedaço ("_t + juce::String (lit) + " alturas de 27) e não deixa rastro ("_t
+                                                      + juce::String (stale) + " pixels velhos)");
+                grid.setGroupOpen ("tg_liso", false);
+                model.data().playlistItems = untouched;
+                model.changed (change::all);
+            }
+
+            // o fade com o andamento automatizado: o teto é o do comando, pelo tempo que o bloco toca
+            {
+                const double seconds = ticksToSeconds (ticksPerBar4, model.get().bpm);   // pela metade do andamento, toca o dobro
+                const auto lane = app.run ("automation.addLane", args ({ { "target", args ({ { "kind", "tempo" }, { "param", "bpm" } }) } })).value["lane"].toString();
+                app.run ("automation.setPoints", args ({ { "lane", lane }, { "points", juce::Array<juce::var> { args ({ { "t", 0 }, { "value", model.get().bpm * 0.5 } }) } } }));
+                app.run ("audio.setFades", args ({ { "item", voice }, { "in", seconds * 0.75 } }));
+                const auto preFade = items();
+                const juce::Point<float> corner { end - 4.0f, 90.0f };
+                frames (1);
+                grid.mouseDown (mouseAt (grid, corner, corner, left));
+                dragTo (corner, -0.6f);
+                frames (12);
+                grid.mouseUp (mouseAt (grid, corner, corner, left));
+                const auto* faded = model.get().findItem (voice);
+                const double out = faded != nullptr ? faded->fadeOut : 0.0;
+                rep.check (faded != nullptr && std::abs (out / seconds - 0.6) < 0.1 && std::abs (faded->fadeIn / seconds - 0.75) < 0.01,
+                           "com o andamento pela metade, o fade de saída segue o mouse: "_t + juce::String (out, 2) + " s (certo: perto de "_t + juce::String (seconds * 0.6, 2) + ")");
+                app.run ("edit.undo");
+                const bool fadeUndone = items() == preFade;
+
+                for (int i = 0; i < 3; ++i)
+                    app.run ("edit.undo");
+
+                rep.check (fadeUndone && items() == untouched && model.get().automation.empty(), "e o Ctrl+Z desfaz o fade e o andamento"_t);
+            }
+
+            // a grade fecha com o bloco na mão
+            {
+                {
+                    PlaylistGrid closing (app);
+                    closing.setBounds (all);
+                    closing.refresh (model.get());
+                    closing.zoomToRange (0, 8 * ticksPerBar4);
+                    closing.animate (frame60);
+                    closing.mouseDown (mouseAt (closing, trimAt, trimAt, left));
+                    closing.mouseDrag (mouseAt (closing, trimAt.translated (bar * 0.5f, 0.0f), trimAt, left));
+                }
+                const auto kept = spans();
+                rep.check (kept == "30.00-32.00" && undoneAll(), "fechar a playlist no meio do gesto guarda o último ajuste ("_t + kept + "), e o Ctrl+Z desfaz"_t);
+            }
+        }
+
         model.removeListener (&directChanges);
     }
 

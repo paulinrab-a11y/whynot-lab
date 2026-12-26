@@ -137,6 +137,10 @@ PlaylistGrid::PlaylistGrid (AppController& a) : app (a), stretchCursor (makeStre
 
 PlaylistGrid::~PlaylistGrid()
 {
+    // o último ajuste ainda esperava o mouse parar; quem escuta a grade pode já ter saído
+    onStatus = nullptr;
+    onBrushChanged = onGridChanged = onViewChanged = onFollowChanged = onToolChanged = nullptr;
+    settleDrag();
     endEdit();
     hScroll.removeListener (this);
     vScroll.removeListener (this);
@@ -1111,14 +1115,57 @@ void PlaylistGrid::showDragCommand()
     }
 }
 
+std::vector<PlaylistItem> PlaylistGrid::itemsInHand() const
+{
+    if (drag == Drag::none || drag == Drag::marker)
+        return {};
+
+    std::set<juce::String> ids;
+
+    if (drag == Drag::moveMany)
+        for (auto& o : originals)
+            ids.insert (o.id);
+    else
+        ids.insert (original.id);
+
+    std::vector<PlaylistItem> found;
+
+    for (auto& i : app.getModel().get().playlistItems)
+        if (ids.count (i.id) != 0)
+            found.push_back (i);
+
+    return found;
+}
+
+bool PlaylistGrid::lostGrip()
+{
+    if (itemsInHand() == heldItems)
+        return false;
+
+    drag = Drag::none;
+    dragWaiting = false;
+    dragShown.clear();
+    dragCommand.reset();
+    heldItems.clear();
+    return true;
+}
+
 void PlaylistGrid::commitDrag()
 {
     dragShown.clear();
+
+    if (lostGrip())
+    {
+        refresh (app.getModel().get());
+        return;
+    }
 
     if (const auto c = std::exchange (dragCommand, std::nullopt))
     {
         if (const auto result = app.run (c->id, c->params); ! result.ok && onStatus)
             onStatus (result.error, true);
+
+        heldItems = itemsInHand();
     }
     else
     {
@@ -2706,7 +2753,18 @@ void PlaylistGrid::beginEdit (const juce::String& name)
     if (! editing)
     {
         editing = true;
-        app.getCommands().beginGesture (name);
+        auto& registry = app.getCommands();
+        registry.beginGesture (name);
+
+        // Tocar, salvar, cortar pela tecla, pelo controlador ou pela IA: o que está na mão entra no projeto antes
+        beforeAnythingElse = registry.beforeAnything;
+        registry.beforeAnything = [this]
+        {
+            settleDrag();
+
+            if (beforeAnythingElse)
+                beforeAnythingElse();
+        };
     }
 }
 
@@ -2715,6 +2773,7 @@ void PlaylistGrid::endEdit()
     if (editing)
     {
         editing = false;
+        app.getCommands().beforeAnything = std::exchange (beforeAnythingElse, nullptr);
         app.getCommands().endGesture();
     }
 }
@@ -3444,6 +3503,7 @@ void PlaylistGrid::mouseDown (const juce::MouseEvent& e)
     dragWaiting = false;
     dragShown.clear();
     dragCommand.reset();
+    heldItems.clear();
 
     // régua: botão direito abre o punch; com o punch ligado, as pontas da faixa arrastam
     if (rulerArea().toFloat().contains (pos))
@@ -3856,6 +3916,9 @@ void PlaylistGrid::mouseDrag (const juce::MouseEvent& e)
     const bool follows = drag == Drag::move || drag == Drag::moveMany || drag == Drag::resize || drag == Drag::trimStart
                       || drag == Drag::stretchStart || drag == Drag::stretchEnd || drag == Drag::fadeIn || drag == Drag::fadeOut
                       || drag == Drag::gain || drag == Drag::curvePoint || drag == Drag::slip || drag == Drag::marker;
+    if (follows && heldItems.empty())
+        heldItems = itemsInHand();
+
     dragEvent.emplace (e);
     dragWaiting = follows && animated();
 
@@ -3878,6 +3941,14 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
             dragOut = juce::jmax (dragIn + ticksPerStep, tick);
 
         repaintRange (before, { dragIn, dragOut });
+        return;
+    }
+
+    const bool holding = ! heldItems.empty();   // os gestos que levam blocos (mouseDrag)
+
+    if (holding && lostGrip())
+    {
+        refresh (app.getModel().get());
         return;
     }
 
@@ -4058,7 +4129,8 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
             const int curve = dy < -16.0f ? (int) fadeCurveConvex : dy > 16.0f ? (int) fadeCurveConcave : before;
             const bool in = drag == Drag::fadeIn;
             // os dois fades cabem no bloco: o mesmo limite do comando
-            const double seconds = juce::jlimit (0.0, juce::jmax (0.0, ticksToSeconds (original.length) - (in ? 0.0 : original.fadeIn)), ticksToSeconds (ticks));
+            const double played = automation::itemSeconds (app.getModel().get(), original);
+            const double seconds = juce::jlimit (0.0, juce::jmax (0.0, played - (in ? 0.0 : original.fadeIn)), ticksToSeconds (ticks));
             auto shown = original;
             (in ? shown.fadeIn : shown.fadeOut) = seconds;
             (in ? shown.fadeInCurve : shown.fadeOutCurve) = curve;
@@ -4185,6 +4257,9 @@ void PlaylistGrid::applyDrag (const juce::MouseEvent& e)
         case Drag::none:
             break;
     }
+
+    if (holding)
+        heldItems = itemsInHand();
 }
 
 void PlaylistGrid::moveRubberBand (juce::Point<float> pos)
@@ -4774,6 +4849,10 @@ void PlaylistGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseW
 
 bool PlaylistGrid::keyPressed (const juce::KeyPress& key)
 {
+    // a tecla vale para o que está na tela, também a que segue para a janela (Ctrl+S). O A segurado repete, e não conta
+    if (! (stretchKey && key == juce::KeyPress ('a')))
+        settleDrag();
+
     // As ferramentas e a edição: a tecla de cada ação está no KeyMap (contexto da playlist), com as de sempre nos
     // dois presets, e o usuário troca no editor de atalhos. Ação que não se aplica agora (Delete sem seleção)
     // deixa a tecla seguir para a janela.

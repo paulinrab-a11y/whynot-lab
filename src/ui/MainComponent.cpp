@@ -1207,6 +1207,11 @@ void MainComponent::showPluginOpening (const juce::String& text)
         note.addToDesktop (juce::ComponentPeer::windowIsTemporary | juce::ComponentPeer::windowIgnoresMouseClicks
                            | juce::ComponentPeer::windowIgnoresKeyPresses);
         note.setAlwaysOnTop (true);
+
+        // no Windows, o Direct2D só pinta no vblank (o performAnyPendingRepaintsNow dele não faz nada: a prova mostrou
+        // "NÃO pintou" em todos); o GDI pinta no WM_PAINT desta janela, na hora. Só esta janelinha, a principal segue no D2D
+        if (auto* peer = note.getPeer(); peer != nullptr && peer->getAvailableRenderingEngines().size() > 1)
+            peer->setCurrentRenderingEngine (0);
     }
 
     note.setVisible (true);   // no Windows, SW_SHOWNA: não tira o foco da janela principal

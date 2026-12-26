@@ -139,11 +139,12 @@ test('queda com a janela do plugin aberta: ao reabrir, oferece bloquear o plugin
   const again = new App(data);
   await again.connect();
   await sleep(6000);   // as ofertas saem depois da primeira pintura
-  const blocked = await again.run('plugins.blocked');
   await again.kill();
   const log = list(logs).filter((f) => !seen.has(f)).map((f) => readFileSync(join(logs, f), 'utf8')).join('\n');
 
   assert.match(log, /Ao abrir, ofereci bloquear: WHYNOT Teste Synth/, `a abertura não ofereceu bloquear. Log:\n${log.slice(-3000)}`);
   assert.ok(!existsSync(suspects), 'a anotação da sessão morta continua lá: a próxima abertura ofereceria de novo');
-  assert.doesNotMatch(JSON.stringify(blocked), /WHYNOT Teste Synth/, `o plugin foi bloqueado sem ninguém clicar: ${JSON.stringify(blocked)}`);
+  // a caixa de bloquear fica aberta (ninguém clica), e a ponte recusa comandos com diálogo aberto: o catálogo é lido do disco
+  const catalog = readFileSync(join(data, 'plugins.xml'), 'utf8');
+  assert.doesNotMatch(catalog, /<BLOCKED[^>]*WHYNOT Teste Synth/, 'o plugin foi bloqueado sem ninguém clicar');
 });

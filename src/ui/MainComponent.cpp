@@ -400,6 +400,8 @@ MainComponent::MainComponent (AppController& a)
         // (app-autosave) queda com janela de plugin aberta: oferece bloquear o suspeito, por cima da recuperação
         // (responder antes de reabrir o autosave, que traria o plugin de volta)
         if (const auto crash = safe->app.takeCrashNotice(); crash.file.isNotEmpty())
+        {
+            whynot::log ("Ao abrir, ofereci bloquear: "_t + crash.name);   // a prova de queda (queda-janela) lê o que a pessoa viu
             juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::NoIcon, "Plugin suspeito", crash.question,
                                                 "Bloquear", "Agora não"_t, safe.getComponent(),
                                                 juce::ModalCallbackFunction::create ([safe, crash] (int choice)
@@ -407,6 +409,7 @@ MainComponent::MainComponent (AppController& a)
                                                     if (safe != nullptr && choice == 1)
                                                         safe->showStatus (safe->app.blockSuspect (crash), false);
                                                 }));
+        }
 
         safe->startupOffersDone = true;   // (avisos-tela) daqui em diante o timer oferece os takes recuperados
     });

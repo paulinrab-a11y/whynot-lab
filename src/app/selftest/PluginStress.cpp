@@ -1038,6 +1038,63 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
             rep.check (! line.contains ("não abriu"), "medida do autosave com estado de plugin (item 5), "_t + line);
     }
 
+    // 21. (26/12) Medida, sem meta: a tela parada ao abrir um projeto com N plugins lentos para abrir (item 3). Cada
+    //     plugin abre na thread da tela, um depois do outro (createPluginInstance no sync). Um temporário de 5 ms mede
+    //     a maior parada da fila de mensagens; o project.open roda por inteiro dentro dela.
+    {
+        struct Gaps : juce::Timer
+        {
+            double last = juce::Time::getMillisecondCounterHiRes(), worst = 0.0;
+            void timerCallback() override
+            {
+                const double now = juce::Time::getMillisecondCounterHiRes();
+                worst = juce::jmax (worst, now - last);
+                last = now;
+            }
+        };
+
+        const auto folder = ctx.work.getChildFile ("abrir_lento");
+        folder.createDirectory();
+
+        auto openWith = [&] (int plugins, const char* openMs)
+        {
+            app.run ("project.new");
+            const auto track = app.run ("channel.addSynth").value["mixerTrack"].toString();
+
+            for (int i = 0; i < plugins; ++i)
+                app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
+
+            const auto slowProject = folder.getChildFile (juce::String (plugins) + "-plugins.wnl");
+            app.run ("project.save", args ({ { "path", slowProject.getFullPathName() } }));
+            app.run ("project.new");
+            setTestEnv ("WNL_TESTE_ABRIR_MS", openMs);
+
+            Gaps gaps;
+            gaps.startTimer (5);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+            gaps.worst = 0.0;
+            gaps.last = juce::Time::getMillisecondCounterHiRes();
+            const double t0 = gaps.last;
+            const bool opened = app.run ("project.open", args ({ { "path", slowProject.getFullPathName() } })).ok;
+            const double openMsTotal = juce::Time::getMillisecondCounterHiRes() - t0;
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);   // o que sobrar para depois da volta
+            gaps.stopTimer();
+
+            // pôr mais um plugin lento com o projeto aberto
+            const double t1 = juce::Time::getMillisecondCounterHiRes();
+            app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
+            const double addMs = juce::Time::getMillisecondCounterHiRes() - t1;
+            setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);
+
+            return juce::String (plugins) + " plugins de " + juce::String (openMs) + " ms para abrir: project.open "
+                   + juce::String (openMsTotal, 0) + " ms, maior parada da tela " + juce::String (juce::jmax (gaps.worst, openMsTotal), 0)
+                   + " ms; pôr mais um: " + juce::String (addMs, 0) + " ms" + (opened ? "" : " (o projeto não abriu)");
+        };
+
+        for (const auto& line : { openWith (1, "300"), openWith (5, "300"), openWith (5, "1000") })
+            rep.check (! line.contains ("não abriu"), "medida da tela parada ao abrir plugins (item 3), "_t + line);
+    }
+
     app.run ("project.new");
     rep.check (true, "a seção levou "_t + juce::String ((juce::Time::getMillisecondCounterHiRes() - sectionStart) / 1000.0, 1) + " s");
 }

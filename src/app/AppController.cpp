@@ -2019,13 +2019,6 @@ void AppController::installPluginLoader()
         }
        #endif
 
-        // (26/12) a tela vai parar até este plugin abrir: o aviso antes, só no sync do app e na thread da tela
-        if (openingDepth > 0 && onPluginOpening && juce::MessageManager::existsAndIsCurrentThread())
-        {
-            ++openingIndex;
-            openingShown = true;
-            onPluginOpening (pluginOpeningText (d.name, openingIndex, openingTotal));
-        }
 
         const auto marker = loadingMarker();
         marker.getParentDirectory().createDirectory();

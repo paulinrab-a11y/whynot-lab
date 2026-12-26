@@ -4,7 +4,7 @@
 // com WHYNOT_TEST_HOOKS e dos plugins de teste (build/test_plugins); sem eles, o teste é pulado.
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
@@ -106,9 +106,11 @@ after(async () => { for (const app of [...opened]) await app.kill(); });
 
 test('queda com a janela do plugin aberta: ao reabrir, oferece bloquear o plugin', { skip, timeout: 10 * 60000 }, async () => {
   const data = mkdtempSync(join(tmpdir(), 'whynot-queda-janela-'));
+  // a pasta dos plugins de teste já no catálogo: pela ponte, mudar as pastas é só da pessoa (plugins.setFolders bloqueado)
+  const xmlPath = testPlugins.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  writeFileSync(join(data, 'plugins.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<WHYNOT_PLUGINS version="1"><FOLDERS><FOLDER path="${xmlPath}"/></FOLDERS></WHYNOT_PLUGINS>\n`);
   const app = new App(data);
   await app.connect();
-  await app.run('plugins.setFolders', { folders: [testPlugins] });
   await app.run('plugins.scan', { wait: true, timeoutSeconds: 20 }, 180000);
   await app.run('project.new');
   const added = await app.run('channel.addPlugin', { plugin: 'WHYNOT Teste Synth' });

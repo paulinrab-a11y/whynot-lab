@@ -829,9 +829,64 @@ void AppController::projectChanged (const ProjectModel&)
     syncProjector();
 }
 
+/** (26/12) Os VST3 que abrirem dentro deste escopo mostram o aviso; ao sair (por onde for, até exceção) o aviso some. */
+struct AppController::OpeningScope
+{
+    explicit OpeningScope (AppController& a) : app (a)
+    {
+        if (app.openingDepth++ == 0)
+        {
+            app.openingIndex = 0;
+            app.openingTotal = app.onPluginOpening ? app.pluginsToOpen() : 0;
+        }
+    }
+
+    ~OpeningScope()
+    {
+        if (--app.openingDepth == 0 && std::exchange (app.openingShown, false) && app.onPluginOpening)
+            app.onPluginOpening ({});
+    }
+
+    AppController& app;
+};
+
+juce::String AppController::pluginOpeningText (const juce::String& name, int index, int total)
+{
+    return "Abrindo "_t + name + (total > 1 && index >= 1 && index <= total ? " (" + juce::String (index) + " de " + juce::String (total) + ")" : juce::String());
+}
+
+int AppController::pluginsToOpen() const
+{
+    // os VST3 do projeto que ainda não estão vivos e que abrem aqui (bloqueado não abre; isolado abre em segundo plano).
+    // Plugin que falta no disco também conta: a contagem pode não chegar ao total, nunca passar dele.
+    auto opensHere = [this] (const PluginRef& ref)
+    {
+        const auto file = juce::File::isAbsolutePath (ref.file) ? juce::File (ref.file).getFullPathName() : ref.file;
+       #if JUCE_WINDOWS
+        if (catalog->isIsolated (file))
+            return false;
+       #endif
+        return ! catalog->isBlocked (file);
+    };
+
+    int n = 0;
+
+    for (auto& c : model.get().channels)
+        if (c.isPlugin() && projector->instrumentFor (c.id) == nullptr && opensHere (c.plugin))
+            ++n;
+
+    for (auto& m : model.get().mixer)
+        for (auto& ins : m.inserts)
+            if (ins.kind == "vst3" && projector->insertPlugin (m.id, ins.id) == nullptr && opensHere (ins.plugin))
+                ++n;
+
+    return n;
+}
+
 void AppController::syncProjector()
 {
     syncPending = false;
+    OpeningScope opening (*this);
     projector->sync (model.get(), model.projectFolder(), std::exchange (pendingSync, change::Mask (0)));
     plugin_host::finishOpening();   // (25/12) plugin que abriu fora do plugin_host::create (o create já apagou o dele)
     applyTransportLoop();
@@ -1964,6 +2019,14 @@ void AppController::installPluginLoader()
         }
        #endif
 
+        // (26/12) a tela vai parar até este plugin abrir: o aviso antes, só no sync do app e na thread da tela
+        if (openingDepth > 0 && onPluginOpening && juce::MessageManager::existsAndIsCurrentThread())
+        {
+            ++openingIndex;
+            openingShown = true;
+            onPluginOpening (pluginOpeningText (d.name, openingIndex, openingTotal));
+        }
+
         const auto marker = loadingMarker();
         marker.getParentDirectory().createDirectory();
         // (25/12) com o pid: outra janela da WHYNOT LAB que abre agora não acusa este plugin (recoverFromPluginCrash)
@@ -2519,7 +2582,11 @@ void AppController::finishScan (const PluginCatalog::ScanReport& report)
 
     catalog->save();
     catalog->fillKnownList (engine.getPluginManager().knownPluginList);
-    projector->sync (model.get(), model.projectFolder());   // plugins que faltavam podem abrir agora
+
+    {
+        OpeningScope opening (*this);
+        projector->sync (model.get(), model.projectFolder());   // plugins que faltavam podem abrir agora
+    }
 
     auto text = juce::String (report.found) + " plugins conhecidos";
 

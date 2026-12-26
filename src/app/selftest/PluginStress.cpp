@@ -10,6 +10,7 @@
 #include "../../plugins/PluginCatalog.h"
 #include "../../app/CrashReport.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <optional>
 #include <thread>
@@ -1151,6 +1152,108 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
                                                   + (blockedNow ? "bloqueou" : "não bloqueou") + ", " + (isolatedNow ? "isolou" : "não isolou") + ")");
     }
    #endif
+
+    // 22. (26/12) O aviso "Abrindo Nome (2 de 5)": antes de cada VST3 abrir na thread da tela, no sync, sai o texto;
+    //     no fim do sync, o vazio (esconder), também quando um plugin falha ao abrir. A janelinha que pinta o texto é do
+    //     MainComponent (a prova com janela é o mcp/test/abrindo-plugin.test.ts); aqui, o que o app manda e quando.
+    {
+        struct Seen { juce::String text; double at; };
+        std::vector<Seen> seen;
+        app.onPluginOpening = [&seen] (const juce::String& text) { seen.push_back ({ text, juce::Time::getMillisecondCounterHiRes() }); };
+        auto texts = [&seen]
+        {
+            juce::StringArray all;
+            for (auto& e : seen)
+                all.add (e.text.isEmpty() ? "(fim)" : e.text);
+            return all.joinIntoString (" | ");
+        };
+
+        // um plugin lento: aviso sem contagem, antes dos 400 ms dele, e o fim depois
+        app.run ("project.new");
+        const auto track = app.run ("channel.addSynth").value["mixerTrack"].toString();
+        setTestEnv ("WNL_TESTE_ABRIR_MS", "400");
+        seen.clear();
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
+        app.flushDeferredSyncForTest();   // se o sync ficou para depois (na tela, o timer)
+        const double t1 = juce::Time::getMillisecondCounterHiRes();
+        setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);
+        const bool one = seen.size() == 2 && seen[0].text == "Abrindo WHYNOT Teste Ganho" && seen[1].text.isEmpty()
+                         && t1 - seen[0].at >= 380.0 && seen[0].at - t0 < t1 - t0 - 380.0;
+        rep.check (one, "um plugin lento: \"Abrindo Nome\", sem contagem, antes de ele abrir, e o fim depois ("_t + texts() + ")");
+
+        // cinco plugins, um deles com o arquivo apagado (falha ao abrir no meio): avisos k de 5 em ordem, os outros abrem
+        const auto folder = ctx.work.getChildFile ("abrindo_aviso");
+        folder.deleteRecursively();
+        const auto copyFolder = folder.getChildFile ("copia");
+        copyFolder.createDirectory();
+        const juce::File gainFile (gain->fileOrIdentifier);
+        const auto copy = copyFolder.getChildFile (gainFile.getFileName());
+        const auto foldersBefore = app.getPluginCatalog().getFolders();
+        juce::Array<juce::var> withCopy;
+
+        for (auto& f : foldersBefore)
+            withCopy.add (f);
+
+        withCopy.add (copyFolder.getFullPathName());
+        const bool copied = gainFile.isDirectory() ? gainFile.copyDirectoryTo (copy) : gainFile.copyFileTo (copy);
+        app.run ("plugins.setFolders", args ({ { "folders", withCopy } }));
+        app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
+        juce::String copyId;
+
+        for (auto& d : app.getPluginCatalog().getTypes())
+            if (juce::File (d.fileOrIdentifier) == copy || juce::File (d.fileOrIdentifier).isAChildOf (copy))
+                copyId = d.createIdentifierString();
+
+        app.run ("project.new");
+        const auto five = app.run ("channel.addSynth").value["mixerTrack"].toString();
+
+        for (int i = 0; i < 5; ++i)
+            app.run ("mixer.addPluginInsert", args ({ { "track", five }, { "plugin", i == 2 && copyId.isNotEmpty() ? copyId : gainId } }));
+
+        const auto project = folder.getChildFile ("cinco.wnl");
+        app.run ("project.save", args ({ { "path", project.getFullPathName() } }));
+        app.run ("project.new");
+        copy.deleteRecursively();   // o terceiro plugin some do disco: abre com erro
+        seen.clear();
+        setTestEnv ("WNL_TESTE_ABRIR_MS", "100");
+        app.run ("project.open", args ({ { "path", project.getFullPathName() } }));
+        app.flushDeferredSyncForTest();
+        setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);
+
+        int live = 0;
+
+        for (auto& m : model.get().mixer)
+            if (m.id == five)
+                for (auto& ins : m.inserts)
+                    live += app.getProjector().insertPlugin (m.id, ins.id) != nullptr ? 1 : 0;
+
+        bool ordered = ! seen.empty() && seen.back().text.isEmpty();
+        int shown = 0;
+
+        for (auto& e : seen)
+            if (e.text.isNotEmpty())
+                ordered = ordered && e.text == "Abrindo WHYNOT Teste Ganho (" + juce::String (++shown) + " de 5)";
+
+        rep.check (copied && copyId.isNotEmpty() && live == 4 && ordered && shown >= 4 && shown <= 5
+                       && std::count_if (seen.begin(), seen.end(), [] (const Seen& e) { return e.text.isEmpty(); }) == 1,
+                   "cinco plugins, um faltando no disco: \"Abrindo Nome (k de 5)\" em ordem, os outros 4 abrem e o aviso some uma vez no fim ("_t
+                       + juce::String (live) + " abertos; " + texts() + ")");
+
+        // a exportação monta o próprio motor: não avisa (a tela de exportar mostra o progresso dela)
+        seen.clear();
+        app.run ("project.exportWav", args ({ { "path", folder.getChildFile ("cinco.wav").getFullPathName() } }));
+        rep.check (seen.empty(), "exportar não mostra o aviso de abrir plugin ("_t + texts() + ")");
+
+        app.onPluginOpening = nullptr;
+        juce::Array<juce::var> back;
+
+        for (auto& f : foldersBefore)
+            back.add (f);
+
+        app.run ("plugins.setFolders", args ({ { "folders", back } }));
+        app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
+    }
 
     app.run ("project.new");
     rep.check (true, "a seção levou "_t + juce::String ((juce::Time::getMillisecondCounterHiRes() - sectionStart) / 1000.0, 1) + " s");

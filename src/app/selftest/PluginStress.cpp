@@ -1092,6 +1092,63 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
                        + ", na cópia: " + onCopy + ", no original: " + onOriginal + ")");
         rep.check (ready && onUs.isEmpty(), "queda no nosso exe com o plugin na pilha: ninguém é acusado"_t
                                                + (onUs.isEmpty() ? juce::String() : " (acusou " + onUs + ")"));
+
+        // 19c. (25/12, segunda revisão da #311)
+        //      - maiúsculas diferentes no caminho do registro: ainda é a mesma cópia;
+        //      - pasta em junção, link ou rede (\Device\Mup): nenhum caminho casa, e o nome vale se um só plugin o tem;
+        //      - o suspeito "adicionado há pouco" (anotado com "/"): o clique em Bloquear e em Rodar isolado vale de fato.
+        const auto upper = juce::File (copyBinary.getFullPathName().toUpperCase());
+        const auto onUpper = ready ? accused (upper, upper) : juce::String();
+        rep.check (ready && juce::File (onUpper) == copy, "o caminho do registro com outras maiúsculas acusa a mesma cópia (acusou "_t + onUpper + ")");
+
+        auto noticeFor = [&] (const juce::File& dir, const juce::String& suspectDevice, const juce::String& suspectName)
+        {
+            const auto quedas = dir.getChildFile ("quedas");
+            quedas.createDirectory();
+            quedas.getChildFile ("20991231-2359" + juce::String (++fakes).paddedLeft ('0', 2) + "-4242.txt")
+                .replaceWithText ("versao: teste\ncodigo: 0xC0000005\ndescricao: acesso inválido à memória\nmodulo: "_t + suspectName
+                                  + "+0x10\ncaminho: " + suspectDevice + "\nsuspeito: " + suspectName + "\ncaminho_suspeito: " + suspectDevice
+                                  + "\ndump: nenhum.dmp\npilha:\n");
+            AppController after (true, dir);
+            return after.takeCrashNotice().file;
+        };
+
+        const auto byName = folder.getChildFile ("dados-so-o-nome");
+        byName.createDirectory();
+        ctx.data.getChildFile ("plugins.xml").copyFileTo (byName.getChildFile ("plugins.xml"));
+        const auto elsewhere = folder.getChildFile ("junção"_t).getChildFile (realBinary.getRelativePathFrom (gainFile.getParentDirectory()));
+        const auto onJunction = ready ? noticeFor (byName, device (elsewhere), realBinary.getFileName()) : juce::String();
+        const auto onNetwork = ready ? noticeFor (byName, "\\Device\\Mup\\servidor\\VST3\\" + realBinary.getFileName(), realBinary.getFileName())
+                                     : juce::String();
+        const auto onTwoNames = ready ? noticeFor (twoCopies, device (elsewhere), realBinary.getFileName()) : juce::String ("?");
+        rep.check (ready && onJunction == gain->fileOrIdentifier && onNetwork == gain->fileOrIdentifier && onTwoNames.isEmpty(),
+                   "caminho que não casa (junção, rede): o nome acusa o único plugin com ele, e com duas cópias ninguém (junção: "_t
+                       + onJunction + ", rede: " + onNetwork + ", duas cópias: " + onTwoNames + ")");
+
+        // a anotação da sessão que caiu, como o noteInsertedPlugins grava (o caminho do projeto, com "/"); pid 4 é o do
+        // sistema, nunca uma WHYNOT LAB
+        auto clickOnNoted = [&] (const juce::String& dirName, bool isolate)
+        {
+            const auto dir = folder.getChildFile (dirName);
+            dir.getChildFile ("sessoes").createDirectory();
+            ctx.data.getChildFile ("plugins.xml").copyFileTo (dir.getChildFile ("plugins.xml"));
+            dir.getChildFile ("sessoes").getChildFile ("suspeitos-4.txt")
+                .replaceWithText ("inserido\t10:00\t" + gain->fileOrIdentifier.replaceCharacter ('\\', '/') + "\t" + gain->name + "\n");
+            AppController after (true, dir);
+            const auto n = after.takeCrashNotice();
+
+            if (isolate)
+                after.isolateSuspect (n);
+            else
+                after.blockSuspect (n);
+
+            return isolate ? after.isPluginIsolated (gain->fileOrIdentifier) : after.getPluginCatalog().isBlocked (gain->fileOrIdentifier);
+        };
+
+        const bool blockedNow = clickOnNoted ("dados-anotado-bloquear", false);
+        const bool isolatedNow = clickOnNoted ("dados-anotado-isolar", true);
+        rep.check (blockedNow && isolatedNow, "o suspeito adicionado há pouco (anotado com \"/\"): Bloquear bloqueia e Rodar isolado isola de fato ("_t
+                                                  + (blockedNow ? "bloqueou" : "não bloqueou") + ", " + (isolatedNow ? "isolou" : "não isolou") + ")");
     }
    #endif
 

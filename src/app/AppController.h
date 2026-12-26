@@ -459,7 +459,12 @@ private:
     void installPluginLoader();
     void recoverFromPluginCrash();
     void collectCrashSuspects();
-    juce::File crashModuleFromReport() const;
+    struct CrashModule
+    {
+        juce::File file;      // o binário, com a letra do disco (vazio: o caminho não deu para ler, como \Device\Mup)
+        juce::String name;    // só o nome do arquivo ("Plugin.vst3"); vazio = ninguém
+    };
+    CrashModule crashModuleFromReport() const;
     void writeCrashSuspects();
     void notePluginWindowOpening (te::Plugin&);
     void noteInsertedPlugins();

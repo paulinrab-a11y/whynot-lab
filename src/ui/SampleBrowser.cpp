@@ -500,6 +500,8 @@ void SampleBrowser::rebuildRows()
                 refPrint = ref->print;
 
         const bool waitingForReference = similarTo != juce::File() && refPrint.empty();
+        // (25/12) os graus da escala do projeto uma vez por lista, não um vetor novo por som (50 mil por aviso da leitura)
+        const auto degrees = Project::scaleDegrees (app.getModel().get().scale);
 
         for (int i = 0; i < index.size() && cache != nullptr; ++i)
         {
@@ -532,7 +534,7 @@ void SampleBrowser::rebuildRows()
                 }
             }
 
-            if (! filterPasses (*info))
+            if (! filterPasses (*info, degrees))
                 continue;
 
             if (similarTo != juce::File())
@@ -1055,10 +1057,10 @@ void SampleBrowser::showSimilarTo (const juce::File& file)
     repaint();
 }
 
-bool SampleBrowser::filterPasses (const SoundInfo& info) const
+bool SampleBrowser::filterPasses (const SoundInfo& info, const std::vector<int>& degrees) const
 {
     const auto& p = app.getModel().get();
-    return soundinfo::keyFits (info, p.keyRoot, Project::scaleDegrees (p.scale), keyFilter) && soundinfo::bpmFits (info.bpm, p.bpm, bpmFilter)
+    return soundinfo::keyFits (info, p.keyRoot, degrees, keyFilter) && soundinfo::bpmFits (info.bpm, p.bpm, bpmFilter)
         && soundinfo::kindFits (info, kindFilter);   // com a escala do projeto (dórico, frígio...); na cromática, todo tom
 }
 

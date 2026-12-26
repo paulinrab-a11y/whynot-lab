@@ -1183,8 +1183,8 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         rep.check (one, "um plugin lento: \"Abrindo Nome\", sem contagem, antes de ele abrir, e o fim depois ("_t + texts() + ")");
 
         // cinco plugins, e o quinto falha ao abrir (o binário dele sumiu do pacote): avisos k de 5 em ordem, os outros abrem e o
-        // aviso some uma vez no fim. O plugin abre pelo caminho salvo no projeto: o projeto é feito com o Ganho de sempre e
-        // depois aponta para uma cópia dele que este processo nunca carregou (a varredura roda noutro processo), sem o binário.
+        // aviso some uma vez no fim. O projeto é feito com o Ganho de sempre; depois o catálogo passa a ter só
+        // cópias, que este processo nunca carregou (a varredura roda noutro processo), e a do Ganho perde o binário.
         const auto folder = ctx.work.getChildFile ("abrindo_aviso");
         folder.deleteRecursively();
         const auto copyFolder = folder.getChildFile ("copia");
@@ -1207,15 +1207,10 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         app.run ("project.save", args ({ { "path", project.getFullPathName() } }));
         app.run ("project.new");
 
-        // o catálogo passa a ter só as cópias: o Tracktion, que acha o plugin pelo nome quando o caminho não está no
-        // catálogo, não tem como cair no Ganho original
+        // o catálogo passa a ter só as cópias: o caminho salvo (o Ganho de sempre) não está nele, e o Tracktion, que então
+        // acha o plugin pelo nome, só tem a cópia sem binário
         app.run ("plugins.setFolders", args ({ { "folders", juce::Array<juce::var> { copyFolder.getFullPathName() } } }));
         app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
-
-        const auto savedText = project.loadFileAsString();
-        const auto from = gainFile.getFullPathName(), to = gainCopy.getFullPathName();
-        const auto rewired = savedText.replace (from, to).replace (from.replace ("\\", "\\\\"), to.replace ("\\", "\\\\"));
-        const bool pointed = rewired != savedText && project.replaceWithText (rewired);
 
         // o binário de dentro do pacote some: o LoadLibrary falha na hora. Um binário estragado não serve: o Windows abre a
         // caixa de "imagem inválida" e o autoteste fica parado nela (travou assim no CI)
@@ -1252,10 +1247,10 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
             if (e.text.isNotEmpty())
                 ordered = ordered && e.text.startsWith ("Abrindo WHYNOT Teste ") && e.text.endsWith (" (" + juce::String (++shown) + " de 5)");
 
-        rep.check (copied && pointed && spoiled && live == 4 && insertsLive == 0 && ordered && shown == 5
+        rep.check (copied && spoiled && live == 4 && insertsLive == 0 && ordered && shown == 5
                        && std::count_if (seen.begin(), seen.end(), [] (const Seen& e) { return e.text.isEmpty(); }) == 1,
                    "cinco plugins, o quinto falha ao abrir: \"Abrindo Nome (k de 5)\" em ordem, os outros 4 abrem e o aviso some uma vez no fim ("_t
-                       + juce::String (live) + " abertos, o que falha " + (insertsLive == 0 ? juce::String ("não abriu") : "abriu: " + openedFile) + (pointed ? "" : ", o projeto não foi apontado para a cópia") + "; " + texts() + ")");
+                       + juce::String (live) + " abertos, o que falha " + (insertsLive == 0 ? juce::String ("não abriu") : "abriu: " + openedFile) + "; " + texts() + ")");
 
         // a exportação monta o próprio motor: não avisa (a tela de exportar mostra o progresso dela)
         seen.clear();

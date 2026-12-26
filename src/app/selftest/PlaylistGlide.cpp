@@ -282,8 +282,9 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
 
     // ---- o custo de um quadro
     const auto busy0 = machineBusyMs(), wall0 = juce::Time::getMillisecondCounterHiRes();
-    const auto still = costOf (30, cyclesPerMs, [&] (int) { paint (all); });
-    const auto scroll = costOf (60, cyclesPerMs, [&] (int i) { if (i % 6 == 0) wheel (grid, i < 30 ? -1.0f : 1.0f, none); grid.animate (frame60); paint (all); });
+    auto stillCost = [&] { return costOf (30, cyclesPerMs, [&] (int) { paint (all); }); };
+    auto scrollCost = [&] { return costOf (60, cyclesPerMs, [&] (int i) { if (i % 6 == 0) wheel (grid, i < 30 ? -1.0f : 1.0f, none); grid.animate (frame60); paint (all); }); };
+    const auto still = stillCost(), scroll = scrollCost();
     const auto zoom = costOf (60, cyclesPerMs, [&] (int i) { if (i % 6 == 0) wheel (grid, i < 30 ? 1.0f : -1.0f, ctrl); grid.animate (frame60); paint (all); });
     const auto column = costOf (60, cyclesPerMs, [&] (int i) { paint ({ 600 + 7 * i, 0, 5, all.getHeight() }); });
     rep.check (true, "um quadro (o menor / a mediana, em ms de CPU): parada "_t + ms (still.best) + " / " + ms (still.median) + ", rolando "
@@ -340,8 +341,39 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
     const double load = 100.0 * (machineBusyMs() - busy0)
                         / juce::jmax (1.0, (juce::Time::getMillisecondCounterHiRes() - wall0) * juce::SystemStats::getNumCpus());
     const double worst = juce::jmax (still.best, scroll.best, zoom.best);
-    rep.check (worst < oneByOne.best, "rolar, dar zoom e pintar a tela inteira: "_t + ms (worst) + " por quadro (meta "_t + ms (frameBudgetMs)
-                                                + ", com a máquina a "_t + juce::String (juce::roundToInt (load)) + " %), contra "_t + ms (oneByOne.best) + " só das notas uma a uma"_t);
+    const auto report = "rolar, dar zoom e pintar a tela inteira: "_t + ms (worst) + " por quadro (meta "_t + ms (frameBudgetMs)
+                            + ", com a máquina a "_t + juce::String (juce::roundToInt (load)) + " %), contra "_t + ms (oneByOne.best) + " só das notas uma a uma"_t;
+   #if JUCE_MAC
+    constexpr bool onMac = true;
+   #else
+    constexpr bool onMac = false;
+   #endif
+
+    if constexpr (onMac)
+    {
+        // No Mac, 32 mil retângulos soltos custam 4 ms e a playlist sem nota nenhuma, 10: a régua do Windows não serve. Lá, a
+        // mesma playlist com as notas uma a uma, alternando as duas. O zoom é por contagem, mais embaixo: nele as duas são iguais.
+        double stillBest = still.best, scrollBest = scroll.best, stillDirect = 1.0e9, scrollDirect = 1.0e9;
+
+        for (int round = 0; round < 3; ++round)
+        {
+            {
+                const juce::ScopedValueSetter<int> noPictures (grid.widestPicture, 0);
+                stillDirect = juce::jmin (stillDirect, stillCost().best);
+                scrollDirect = juce::jmin (scrollDirect, scrollCost().best);
+            }
+            stillBest = juce::jmin (stillBest, stillCost().best);
+            scrollBest = juce::jmin (scrollBest, scrollCost().best);
+        }
+
+        rep.check (stillBest < stillDirect && scrollBest < scrollDirect,
+                   report + ". A régua do Mac, com imagem contra nota por nota: parada "_t + ms (stillBest) + " contra "_t + ms (stillDirect)
+                       + ", rolando "_t + ms (scrollBest) + " contra "_t + ms (scrollDirect));
+    }
+    else
+    {
+        rep.check (worst < oneByOne.best, report);
+    }
 
     // ---- a imagem dos blocos iguais: refaz com o tema e a escala do monitor, e não cresce sem fim
     {
@@ -584,6 +616,50 @@ void runPlaylistGlideSelfTest (SelfTestContext& ctx)
                    "rolar 12 raias com o teto justo refaz "_t + juce::String (remade) + " imagens (limite "_t + juce::String (perRow * 13 * 2) + ": 13 raias entraram, uma vez no caminho e outra ao parar), e "_t
                        + juce::String (wrong) + " pixels saem diferentes"_t);
         cut.setCachedComponentImage (nullptr);
+
+        // ---- onde esticar a imagem sai caro (o Mac), o zoom desenha as notas direto: nenhuma imagem refeita no gesto, e cada
+        // quadro, também depois de parar, igual às notas uma a uma. Esticando (o Windows), as mesmas contas não dão zero
+        cut.refresh (allDifferent);
+        const bool usual = std::exchange (cut.stretchPictures, true);
+        struct Gesture { int made = 0, off = 0, offAfter = 0, back = 0, last = 0; };
+        auto zoomGesture = [&]
+        {
+            Gesture r;
+
+            for (const float way : { 1.0f, -1.0f })
+            {
+                frames (120);
+                const int had = cut.getPicturesMade();
+
+                for (int i = 0; i < 12; ++i)   // a rodinha não para: passa do dobro da largura
+                {
+                    wheel (cut, way, ctrl);
+                    frames (1);
+                    r.off += blurred();
+                }
+
+                const int stopped = cut.getPicturesMade();
+                r.made += stopped - had;
+
+                for (int i = 0; i < 40; ++i)   // desliza até parar, e as imagens voltam aos poucos
+                {
+                    r.last = frames (3);
+                    r.offAfter += blurred();
+                }
+
+                r.back += cut.getPicturesMade() - stopped;
+            }
+
+            return r;
+        };
+        const auto stretched = zoomGesture();
+        cut.stretchPictures = false;
+        const auto plain = zoomGesture();
+        cut.stretchPictures = usual;
+        rep.check (plain.made == 0 && plain.off == 0 && plain.offAfter == 0 && plain.back > 0 && plain.last == 0 && stretched.off > 0,
+                   "zoom sem esticar imagem: "_t + juce::String (plain.made) + " refeitas no gesto e "_t + juce::String (plain.off) + " pixels diferentes das notas uma a uma, "_t
+                       + juce::String (plain.offAfter) + " até ficar parado; parado, "_t + juce::String (plain.back) + " imagens voltam (esticando: "_t + juce::String (stretched.made)
+                       + " refeitas, "_t + juce::String (stretched.off) + " e "_t + juce::String (stretched.offAfter) + " pixels)");
         cut.setLookAndFeel (nullptr);
         paint (all);
     }

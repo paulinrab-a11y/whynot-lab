@@ -217,12 +217,21 @@ static void testSuspects()
         CHECK (contains (m.status, "com as janelas dos plugins Alfa e Beta abertas"), "duas janelas: cita as duas");
         CHECK (m.suspect.name == "Beta", "suspeito: a janela aberta por ultimo");
 
-        const auto blamed = describeCrash (log, "p6.VST3");
+        const auto blamed = describeCrash (log, "c:\\vst3\\p6.VST3");
         CHECK (blamed.suspect.name == "P6" && contains (blamed.status, "O relatório da queda aponta o P6."),
                "modulo do relatorio da queda passa na frente da janela");
 
         const auto unknown = describeCrash (log, "ntdll.dll");
         CHECK (unknown.suspect.name == "Beta" && ! contains (unknown.status, "relatório"), "modulo que nao e de plugin anotado: ignora");
+
+        const auto inside = describeCrash (log, "C:/VST3/P6.vst3/Contents/x86_64-win/P6.vst3");
+        CHECK (inside.suspect.name == "P6", "o binario dentro da pasta .vst3 aponta o plugin");
+
+        const auto similar = describeCrash (log, "C:\\VST3\\XP6.vst3");
+        CHECK (similar.suspect.name == "Beta" && ! contains (similar.status, "relatório"), "nome parecido (XP6 e P6) nao acusa o P6");
+
+        const auto longer = describeCrash (log, "C:\\VST3\\P6.vst3x");
+        CHECK (longer.suspect.name == "Beta", "nem um nome que so comeca igual");
     }
 
     {

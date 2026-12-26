@@ -387,6 +387,7 @@ CrashReport::LastCrash parse (std::string_view text)
         else if (key == "modulo")       crash.module = ! value.empty() && value[0] == '(' ? std::string() : value;
         else if (key == "caminho")      crash.modulePath = value;
         else if (key == "suspeito")     crash.suspect = value;
+        else if (key == "caminho_suspeito") crash.suspectPath = value;
         else if (key == "dump")         crash.dump = value;
     }
 
@@ -397,6 +398,37 @@ CrashReport::LastCrash parse (std::string_view text)
 } // namespace crashtext
 
 //==============================================================================
+std::filesystem::path CrashReport::localPath (const std::string& reportPath)
+{
+   #if defined (_WIN32) && defined (_MSC_VER)
+    std::wstring wide (reportPath.size() + 1, L'\0');
+    const int length = MultiByteToWideChar (CP_UTF8, 0, reportPath.data(), (int) reportPath.size(), wide.data(), (int) wide.size());
+    wide.resize ((std::size_t) (length > 0 ? length : 0));
+
+    // GetMappedFileName dá o volume ("\Device\HarddiskVolume3"), não a letra: QueryDosDevice diz qual letra é qual
+    if (wide.rfind (L"\\Device\\", 0) == 0)
+    {
+        for (wchar_t letter = L'A'; letter <= L'Z'; ++letter)
+        {
+            const wchar_t drive[] = { letter, L':', 0 };
+            wchar_t target[MAX_PATH] {};
+
+            if (QueryDosDeviceW (drive, target, MAX_PATH) == 0)
+                continue;
+
+            const std::wstring volume (target);
+
+            if (wide.size() > volume.size() && wide.compare (0, volume.size(), volume) == 0 && wide[volume.size()] == L'\\')
+                return std::filesystem::path (std::wstring (drive) + wide.substr (volume.size()));
+        }
+    }
+
+    return std::filesystem::path (wide);
+   #else
+    return std::filesystem::path (reportPath);
+   #endif
+}
+
 std::string CrashReport::LastCrash::moduleName() const
 {
     // "Plugin.vst3+0x1234": o nome pode ter '+', o deslocamento é sempre o último

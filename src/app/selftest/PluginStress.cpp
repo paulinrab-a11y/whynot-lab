@@ -8,6 +8,7 @@
 #include "../../engine/PluginHost.h"
 #include "../../model/WnlFormat.h"
 #include "../../plugins/PluginCatalog.h"
+#include "../../app/CrashReport.h"
 
 #include <cstdlib>
 #include <optional>
@@ -959,6 +960,197 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
                    "app morto à força no meio do render: ninguém é bloqueado ("_t + (rendering ? "morto renderizando" : "o render não começou")
                        + (killedBlocked ? ", o plugin foi bloqueado" : "") + ")");
     }
+   #if JUCE_WINDOWS
+    // 19. (25/12) Plugin (não isolado) que cai no meio do som, sem janela aberta: não havia suspeito anotado e a abertura
+    //     seguinte não dizia nada. Agora o registro da queda aponta o .vst3 e, se ele é um plugin do catálogo, a caixa
+    //     oferece rodar isolado ou bloquear. Nada muda sem o clique. Um módulo que não é plugin não acusa ninguém.
+    {
+        const auto folder = ctx.work.getChildFile ("queda_sem_suspeito");
+        const auto data = folder.getChildFile ("dados");
+        const auto quiet = folder.getChildFile ("dados-sem-plugin");
+        data.createDirectory();
+        quiet.createDirectory();
+        app.getPluginCatalog().save();
+        ctx.data.getChildFile ("plugins.xml").copyFileTo (data.getChildFile ("plugins.xml"));
+        ctx.data.getChildFile ("plugins.xml").copyFileTo (quiet.getChildFile ("plugins.xml"));
+
+        // o projeto de demonstração, com o plugin no Bell, que toca: num canal sem notas o render não chegava ao processBlock
+        app.run ("project.open", args ({ { "path", ctx.demoProject.getFullPathName() } }));
+        juce::String track;
+
+        for (auto& m : model.get().mixer)
+            if (m.name == "Bell")
+                track = m.id;
+
+        app.run ("mixer.addPluginInsert", args ({ { "track", track }, { "plugin", gainId } }));
+        app.run ("transport.setSongMode", args ({ { "on", false } }));   // o --render toca o padrão, onde o Bell toca (teste 4)
+        const auto project = folder.getChildFile ("Cai no som.wnl");
+        app.run ("project.save", args ({ { "path", project.getFullPathName() } }));
+        app.run ("project.new");
+
+        // o app inteiro noutro processo (--render), com a pasta de dados da cópia: a queda e o registro são de verdade
+        const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+        juce::ChildProcess child;
+        setTestEnv ("WNL_TESTE_CAIR_AUDIO", "1");   // só o filho: ele copia o ambiente ao nascer
+        const bool started = child.start (juce::StringArray { exe.getFullPathName(), "--render", project.getFullPathName(),
+                                                              folder.getChildFile ("render.wav").getFullPathName(), "1", "--data", data.getFullPathName() }, 0);
+        setTestEnv ("WNL_TESTE_CAIR_AUDIO", nullptr);
+        const bool finished = started && child.waitForProcessToFinish (90000);
+
+        if (started && ! finished)
+            child.kill();
+
+        const auto code = finished ? child.getExitCode() : 0u;
+        AppController::CrashNotice notice;
+        bool changed = true;
+        {
+            AppController after (true, data);
+            notice = after.takeCrashNotice();
+            changed = after.getPluginCatalog().isBlocked (gain->fileOrIdentifier) || after.isPluginIsolated (gain->fileOrIdentifier);
+        }
+
+        rep.check (finished && code != 0 && notice.file == gain->fileOrIdentifier && notice.offerIsolate
+                       && notice.question.contains ("Rodar isolado") && notice.question.contains ("WHYNOT Teste Ganho") && ! changed,
+                   "plugin que cai no meio do som, sem janela aberta: a abertura seguinte oferece rodar isolado ou bloquear, sem mudar nada (saída "_t
+                       + juce::String::toHexString ((juce::int64) code) + ", acusado: " + (notice.name.isEmpty() ? "ninguém"_t : notice.name)
+                       + ", registros de queda " + juce::String (data.getChildFile ("quedas").getNumberOfChildFiles (juce::File::findFiles, "*.txt"))
+                       + (folder.getChildFile ("render.wav").existsAsFile() ? ", o WAV saiu" : ", sem WAV")
+                       + (folder.getChildFile ("render.erro.txt").existsAsFile() ? ", erro: " + folder.getChildFile ("render.erro.txt").loadFileAsString().trim() : juce::String())
+                       + ")");
+
+        // uma queda fora de plugin (o registro de teste aponta o próprio app): ninguém é acusado
+        CrashReport::writeTestReport (std::filesystem::path (quiet.getChildFile ("quedas").getFullPathName().toWideCharPointer()));
+        AppController::CrashNotice none;
+        {
+            AppController after (true, quiet);
+            none = after.takeCrashNotice();
+        }
+        rep.check (none.file.isEmpty(), "queda cujo registro não aponta plugin do catálogo: ninguém é acusado"_t
+                                           + (none.name.isEmpty() ? juce::String() : " (acusou " + none.name + ")"));
+
+        // 19b. (25/12, revisão da #311) O registro aponta o caminho inteiro (\Device\HarddiskVolumeN\...), não só o nome:
+        //      - duas cópias do plugin com o mesmo nome, em pastas diferentes (uma com acento): acusa a certa;
+        //      - a queda no nosso exe, com o plugin na pilha (um retorno nosso que ele chamou): não acusa ninguém.
+        //      Os registros são escritos aqui, com o volume que a queda de verdade acima gravou.
+        const auto real = CrashReport::lastCrash (std::filesystem::path (data.getChildFile ("quedas").getFullPathName().toWideCharPointer()), false);
+        const auto realDevice = juce::String::fromUTF8 (real.suspectPath.c_str());
+        const juce::File realBinary (juce::String (CrashReport::localPath (real.suspectPath).wstring().c_str()));
+        const auto volume = realDevice.dropLastCharacters (juce::jmax (0, realBinary.getFullPathName().length() - 2));
+        auto device = [&] (const juce::File& f) { return volume + f.getFullPathName().substring (2); };
+
+        const juce::File gainFile (gain->fileOrIdentifier);
+        const auto twoCopies = folder.getChildFile ("dados-duas-copias");
+        const auto copy = folder.getChildFile ("cópia ação"_t).getChildFile (gainFile.getFileName());
+        const auto copyBinary = realBinary.isAChildOf (gainFile) ? copy.getChildFile (realBinary.getRelativePathFrom (gainFile)) : copy;
+        twoCopies.createDirectory();
+        copy.getParentDirectory().createDirectory();
+        const bool copied = gainFile.isDirectory() ? gainFile.copyDirectoryTo (copy) : gainFile.copyFileTo (copy);
+
+        // o catálogo com as duas: a cópia é outro FILE com o mesmo plugin
+        if (auto xml = juce::parseXML (ctx.data.getChildFile ("plugins.xml")))
+        {
+            juce::XmlElement* original = nullptr;
+
+            for (auto* e : xml->getChildWithTagNameIterator ("FILE"))
+                if (juce::File (e->getStringAttribute ("path")) == gainFile)
+                    original = e;
+
+            if (original != nullptr)
+            {
+                auto* clone = new juce::XmlElement (*original);
+                clone->setAttribute ("path", copy.getFullPathName());
+
+                for (auto* d : clone->getChildWithTagNameIterator ("PLUGIN"))
+                    d->setAttribute ("file", copy.getFullPathName());
+
+                xml->addChildElement (clone);
+            }
+
+            xml->writeTo (twoCopies.getChildFile ("plugins.xml"));
+        }
+
+        int fakes = 0;
+        auto accused = [&] (const juce::File& fault, const juce::File& suspect)
+        {
+            const auto quedas = twoCopies.getChildFile ("quedas");
+            quedas.createDirectory();
+            quedas.getChildFile ("20991231-2359" + juce::String (++fakes).paddedLeft ('0', 2) + "-4242.txt")
+                .replaceWithText ("versao: teste\ncodigo: 0xC0000005\ndescricao: acesso inválido à memória\nmodulo: "_t + fault.getFileName()
+                                  + "+0x10\ncaminho: " + device (fault) + "\nsuspeito: " + suspect.getFileName() + "\ncaminho_suspeito: "
+                                  + device (suspect) + "\ndump: nenhum.dmp\npilha:\n");
+            AppController after (true, twoCopies);
+            return after.takeCrashNotice().file;
+        };
+
+        const bool ready = real.found && volume.startsWith ("\\Device\\") && copied;
+        const auto onCopy = ready ? accused (copyBinary, copyBinary) : juce::String();
+        const auto onOriginal = ready ? accused (realBinary, realBinary) : juce::String();
+        const auto onUs = ready ? accused (exe, realBinary) : juce::String ("?");
+
+        rep.check (ready && juce::File (onCopy) == copy && juce::File (onOriginal) == gainFile,
+                   "duas cópias do plugin com o mesmo nome: a queda acusa a da pasta certa, com acento no caminho (volume "_t + volume
+                       + ", na cópia: " + onCopy + ", no original: " + onOriginal + ")");
+        rep.check (ready && onUs.isEmpty(), "queda no nosso exe com o plugin na pilha: ninguém é acusado"_t
+                                               + (onUs.isEmpty() ? juce::String() : " (acusou " + onUs + ")"));
+
+        // 19c. (25/12, segunda revisão da #311)
+        //      - maiúsculas diferentes no caminho do registro: ainda é a mesma cópia;
+        //      - pasta em junção, link ou rede (\Device\Mup): nenhum caminho casa, e o nome vale se um só plugin o tem;
+        //      - o suspeito "adicionado há pouco" (anotado com "/"): o clique em Bloquear e em Rodar isolado vale de fato.
+        const auto upper = juce::File (copyBinary.getFullPathName().toUpperCase());
+        const auto onUpper = ready ? accused (upper, upper) : juce::String();
+        rep.check (ready && juce::File (onUpper) == copy, "o caminho do registro com outras maiúsculas acusa a mesma cópia (acusou "_t + onUpper + ")");
+
+        auto noticeFor = [&] (const juce::File& dir, const juce::String& suspectDevice, const juce::String& suspectName)
+        {
+            const auto quedas = dir.getChildFile ("quedas");
+            quedas.createDirectory();
+            quedas.getChildFile ("20991231-2359" + juce::String (++fakes).paddedLeft ('0', 2) + "-4242.txt")
+                .replaceWithText ("versao: teste\ncodigo: 0xC0000005\ndescricao: acesso inválido à memória\nmodulo: "_t + suspectName
+                                  + "+0x10\ncaminho: " + suspectDevice + "\nsuspeito: " + suspectName + "\ncaminho_suspeito: " + suspectDevice
+                                  + "\ndump: nenhum.dmp\npilha:\n");
+            AppController after (true, dir);
+            return after.takeCrashNotice().file;
+        };
+
+        const auto byName = folder.getChildFile ("dados-so-o-nome");
+        byName.createDirectory();
+        ctx.data.getChildFile ("plugins.xml").copyFileTo (byName.getChildFile ("plugins.xml"));
+        const auto elsewhere = folder.getChildFile ("junção"_t).getChildFile (realBinary.getRelativePathFrom (gainFile.getParentDirectory()));
+        const auto onJunction = ready ? noticeFor (byName, device (elsewhere), realBinary.getFileName()) : juce::String();
+        const auto onNetwork = ready ? noticeFor (byName, "\\Device\\Mup\\servidor\\VST3\\" + realBinary.getFileName(), realBinary.getFileName())
+                                     : juce::String();
+        const auto onTwoNames = ready ? noticeFor (twoCopies, device (elsewhere), realBinary.getFileName()) : juce::String ("?");
+        rep.check (ready && onJunction == gain->fileOrIdentifier && onNetwork == gain->fileOrIdentifier && onTwoNames.isEmpty(),
+                   "caminho que não casa (junção, rede): o nome acusa o único plugin com ele, e com duas cópias ninguém (junção: "_t
+                       + onJunction + ", rede: " + onNetwork + ", duas cópias: " + onTwoNames + ")");
+
+        // a anotação da sessão que caiu, como o noteInsertedPlugins grava (o caminho do projeto, com "/"); pid 4 é o do
+        // sistema, nunca uma WHYNOT LAB
+        auto clickOnNoted = [&] (const juce::String& dirName, bool isolate)
+        {
+            const auto dir = folder.getChildFile (dirName);
+            dir.getChildFile ("sessoes").createDirectory();
+            ctx.data.getChildFile ("plugins.xml").copyFileTo (dir.getChildFile ("plugins.xml"));
+            dir.getChildFile ("sessoes").getChildFile ("suspeitos-4.txt")
+                .replaceWithText ("inserido\t10:00\t" + gain->fileOrIdentifier.replaceCharacter ('\\', '/') + "\t" + gain->name + "\n");
+            AppController after (true, dir);
+            const auto n = after.takeCrashNotice();
+
+            if (isolate)
+                after.isolateSuspect (n);
+            else
+                after.blockSuspect (n);
+
+            return isolate ? after.isPluginIsolated (gain->fileOrIdentifier) : after.getPluginCatalog().isBlocked (gain->fileOrIdentifier);
+        };
+
+        const bool blockedNow = clickOnNoted ("dados-anotado-bloquear", false);
+        const bool isolatedNow = clickOnNoted ("dados-anotado-isolar", true);
+        rep.check (blockedNow && isolatedNow, "o suspeito adicionado há pouco (anotado com \"/\"): Bloquear bloqueia e Rodar isolado isola de fato ("_t
+                                                  + (blockedNow ? "bloqueou" : "não bloqueou") + ", " + (isolatedNow ? "isolou" : "não isolou") + ")");
+    }
+   #endif
 
     app.run ("project.new");
     rep.check (true, "a seção levou "_t + juce::String ((juce::Time::getMillisecondCounterHiRes() - sectionStart) / 1000.0, 1) + " s");

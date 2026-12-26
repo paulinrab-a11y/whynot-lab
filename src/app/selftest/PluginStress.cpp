@@ -1182,63 +1182,70 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
                          && t1 - seen[0].at >= 380.0 && seen[0].at - t0 < t1 - t0 - 380.0;
         rep.check (one, "um plugin lento: \"Abrindo Nome\", sem contagem, antes de ele abrir, e o fim depois ("_t + texts() + ")");
 
-        // cinco plugins, um deles com o arquivo apagado (falha ao abrir no meio): avisos k de 5 em ordem, os outros abrem
+        // cinco plugins, e o quinto falha ao abrir (o binário dele virou lixo): avisos k de 5 em ordem, os outros abrem e o
+        // aviso some uma vez no fim. Numa pasta só com cópias do Synth e do Ganho: com o original no catálogo, o Tracktion
+        // acharia o Ganho bom pelo mesmo id e abriria ele no lugar da cópia estragada.
         const auto folder = ctx.work.getChildFile ("abrindo_aviso");
         folder.deleteRecursively();
-        const auto copyFolder = folder.getChildFile ("copia");
+        const auto copyFolder = folder.getChildFile ("copias");
         copyFolder.createDirectory();
         const juce::File gainFile (gain->fileOrIdentifier);
-        const auto copy = copyFolder.getChildFile (gainFile.getFileName());
+        const auto synthFile = gainFile.getSiblingFile ("WHYNOT Teste Synth.vst3");
+        const auto gainCopy = copyFolder.getChildFile (gainFile.getFileName());
+        const bool copied = gainFile.copyDirectoryTo (gainCopy) && synthFile.copyDirectoryTo (copyFolder.getChildFile (synthFile.getFileName()));
         const auto foldersBefore = app.getPluginCatalog().getFolders();
-        juce::Array<juce::var> withCopy;
-
-        for (auto& f : foldersBefore)
-            withCopy.add (f);
-
-        withCopy.add (copyFolder.getFullPathName());
-        const bool copied = gainFile.isDirectory() ? gainFile.copyDirectoryTo (copy) : gainFile.copyFileTo (copy);
-        app.run ("plugins.setFolders", args ({ { "folders", withCopy } }));
+        app.run ("plugins.setFolders", args ({ { "folders", juce::Array<juce::var> { copyFolder.getFullPathName() } } }));
         app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
         juce::String copyId;
 
         for (auto& d : app.getPluginCatalog().getTypes())
-            if (juce::File (d.fileOrIdentifier) == copy || juce::File (d.fileOrIdentifier).isAChildOf (copy))
+            if (d.name == "WHYNOT Teste Ganho")
                 copyId = d.createIdentifierString();
 
         app.run ("project.new");
+        juce::StringArray synths;
+
+        for (int i = 0; i < 4; ++i)
+            synths.add (app.run ("channel.addPlugin", args ({ { "plugin", "WHYNOT Teste Synth" } })).value["channel"].toString());
+
         const auto five = app.run ("channel.addSynth").value["mixerTrack"].toString();
-
-        for (int i = 0; i < 5; ++i)
-            app.run ("mixer.addPluginInsert", args ({ { "track", five }, { "plugin", i == 2 && copyId.isNotEmpty() ? copyId : gainId } }));
-
+        app.run ("mixer.addPluginInsert", args ({ { "track", five }, { "plugin", copyId } }));
         const auto project = folder.getChildFile ("cinco.wnl");
         app.run ("project.save", args ({ { "path", project.getFullPathName() } }));
         app.run ("project.new");
-        copy.deleteRecursively();   // o terceiro plugin some do disco: abre com erro
+
+        bool spoiled = false;   // o .vst3 de dentro do pacote vira texto: o Windows não carrega
+
+        for (auto& f : gainCopy.findChildFiles (juce::File::findFiles, true, "*.vst3"))
+            spoiled = f.replaceWithText ("não é um plugin") || spoiled;
+
         seen.clear();
-        setTestEnv ("WNL_TESTE_ABRIR_MS", "100");
         app.run ("project.open", args ({ { "path", project.getFullPathName() } }));
         app.flushDeferredSyncForTest();
-        setTestEnv ("WNL_TESTE_ABRIR_MS", nullptr);
 
         int live = 0;
+
+        for (auto& id : synths)
+            live += app.getProjector().instrumentFor (id) != nullptr ? 1 : 0;
+
+        int insertsLive = 0;
 
         for (auto& m : model.get().mixer)
             if (m.id == five)
                 for (auto& ins : m.inserts)
-                    live += app.getProjector().insertPlugin (m.id, ins.id) != nullptr ? 1 : 0;
+                    insertsLive += app.getProjector().insertPlugin (m.id, ins.id) != nullptr ? 1 : 0;
 
         bool ordered = ! seen.empty() && seen.back().text.isEmpty();
         int shown = 0;
 
         for (auto& e : seen)
             if (e.text.isNotEmpty())
-                ordered = ordered && e.text == "Abrindo WHYNOT Teste Ganho (" + juce::String (++shown) + " de 5)";
+                ordered = ordered && e.text.startsWith ("Abrindo WHYNOT Teste ") && e.text.endsWith (" (" + juce::String (++shown) + " de 5)");
 
-        rep.check (copied && copyId.isNotEmpty() && live == 4 && ordered && shown >= 4 && shown <= 5
+        rep.check (copied && spoiled && copyId.isNotEmpty() && live == 4 && insertsLive == 0 && ordered && shown == 5
                        && std::count_if (seen.begin(), seen.end(), [] (const Seen& e) { return e.text.isEmpty(); }) == 1,
-                   "cinco plugins, um faltando no disco: \"Abrindo Nome (k de 5)\" em ordem, os outros 4 abrem e o aviso some uma vez no fim ("_t
-                       + juce::String (live) + " abertos; " + texts() + ")");
+                   "cinco plugins, o quinto falha ao abrir: \"Abrindo Nome (k de 5)\" em ordem, os outros 4 abrem e o aviso some uma vez no fim ("_t
+                       + juce::String (live) + " abertos, o que falha " + (insertsLive == 0 ? "não abriu" : "abriu") + "; " + texts() + ")");
 
         // a exportação monta o próprio motor: não avisa (a tela de exportar mostra o progresso dela)
         seen.clear();
@@ -1251,6 +1258,7 @@ void runPluginStressSelfTest (SelfTestContext& ctx)
         for (auto& f : foldersBefore)
             back.add (f);
 
+        app.run ("project.new");
         app.run ("plugins.setFolders", args ({ { "folders", back } }));
         app.run ("plugins.scan", args ({ { "wait", true }, { "timeoutSeconds", 6 } }));
     }

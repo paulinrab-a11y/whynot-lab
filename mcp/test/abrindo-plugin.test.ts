@@ -3,7 +3,7 @@
 // pintado o aviso de cada um antes de ele abrir; pôr mais um plugin avisa sem contagem. O app escreve no log o texto e
 // se a janelinha do aviso pintou na hora (MainComponent::showPluginOpening). Precisa do app e dos plugins de teste.
 
-import { mkdtempSync } from 'node:fs';
+import { copyFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -33,17 +33,24 @@ test('abrir um projeto com plugins lentos pinta "Abrindo Nome (k de 3)" antes de
   await maker.run('project.save', { path: project }, 120000);
   await maker.kill();
 
-  // o mesmo projeto num app em que cada plugin leva 800 ms para abrir
-  const seen = new Set(list(join(data, 'logs')));
-  const slow = new App(data, { WNL_TESTE_ABRIR_MS: '800' });
+  // o mesmo projeto num app em que cada plugin leva 800 ms para abrir, noutra pasta de dados: na do app morto acima, a
+  // abertura ofereceria recuperar (caixa aberta, e a ponte recusa comandos com diálogo aberto)
+  const slowData = mkdtempSync(join(tmpdir(), 'whynot-abrindo-lento-'));
+  seedPlugins(slowData);
+  const seen = new Set(list(join(slowData, 'logs')));
+  const slow = new App(slowData, { WNL_TESTE_ABRIR_MS: '800' });
   await slow.connect();
-  await sleep(3000);   // as ofertas e a primeira pintura
-  await slow.run('project.open', { path: project }, 120000);
+  await slow.run('plugins.scan', { wait: true, timeoutSeconds: 20 }, 180000);
+  const slowHello = await slow.call('hello', { client: 'abrindo', version: '1', protocol: 1 });
+  const slowProject = join(slowHello.scratch, 'abrindo.wnl');   // na pasta da IA deste app
+  copyFileSync(project, slowProject);
+  await sleep(3000);   // a primeira pintura
+  await slow.run('project.open', { path: slowProject }, 120000);
   await sleep(1500);
   await slow.run('mixer.addPluginInsert', { track, plugin: 'WHYNOT Teste Ganho' });
   await sleep(3000);   // o insert abre no sync seguinte
   await slow.kill();
-  const log = newLog(data, seen);
+  const log = newLog(slowData, seen);
   const lines = log.split('\n').filter((l) => /Abrindo WHYNOT Teste Ganho/.test(l));
 
   for (let k = 1; k <= 3; ++k)

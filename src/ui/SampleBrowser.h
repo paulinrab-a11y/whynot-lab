@@ -184,7 +184,7 @@ private:
     // o filtro por tom e BPM (bloco 4b)
     void showFilterMenu();
     void soundsAnalysed();
-    bool filterPasses (const SoundInfo&) const;
+    bool filterPasses (const SoundInfo&, const std::vector<int>& degrees) const;   // degrees: Project::scaleDegrees do projeto
     juce::String filterCaption() const;
     void updateFilterButton();
 

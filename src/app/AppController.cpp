@@ -534,7 +534,7 @@ AppController::AppController (bool isHeadless, const juce::File& requestedDataFo
 
     edit = te::Edit::createSingleTrackEdit (engine);
     projector = std::make_unique<Projector> (*edit, cache, Projector::Mode::followProject, 1, catalog.get());
-    projector->onBeforeFreeze = [this] { if (openingDepth > 0) endPluginOpening(); };
+    // PROVA: sem esconder antes do congelamento
     projector->setTransportLoopManaged (true);
     masterLogger.start();   // os últimos 60 s do master, sempre (23/12)
     projector->setMasterSink (&masterLogger);   // o loop do transporte é o applyTransportLoop (seleção de tempo e contagem)
@@ -883,12 +883,12 @@ int AppController::pluginsToOpen() const
     int n = 0;
 
     for (auto& c : model.get().channels)
-        if (c.isPlugin() && ! plugin_host::isOpen (projector->instrumentFor (c.id)) && opensHere (c.plugin))
+        if (c.isPlugin() && projector->instrumentFor (c.id) == nullptr && opensHere (c.plugin))
             ++n;
 
     for (auto& m : model.get().mixer)
         for (auto& ins : m.inserts)
-            if (ins.kind == "vst3" && ! plugin_host::isOpen (projector->insertPlugin (m.id, ins.id)) && opensHere (ins.plugin))
+            if (ins.kind == "vst3" && projector->insertPlugin (m.id, ins.id) == nullptr && opensHere (ins.plugin))
                 ++n;
 
     return n;

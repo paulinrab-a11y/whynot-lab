@@ -1187,7 +1187,7 @@ void MainComponent::showPluginOpening (const juce::String& text)
     {
         if (openingNote != nullptr && openingNote->isVisible())
         {
-            openingNote->setVisible (false);
+            // PROVA: não esconde
             const auto ms = juce::Time::getMillisecondCounterHiRes() - static_cast<PluginOpeningNote&> (*openingNote).shownAt;
             whynot::log ("Aviso de abrir escondido, ficou "_t + juce::String (juce::roundToInt (ms)) + " ms na tela");
         }

@@ -4,6 +4,7 @@
 #include "AutomationRecording.h"
 #include "../automation/Macros.h"
 #include "../common/FileWrite.h"
+#include "../common/ScreenWork.h"
 #include "../common/SettingsFolder.h"
 #include "../common/StartupTimes.h"
 #include "../common/Log.h"
@@ -3381,6 +3382,7 @@ void AppController::deliverBackground (int generation, std::function<void()> del
                                                         dropped();
                                                 });
 
+        const screenwork::Scope work;   // a régua da tela (autoteste): o que volta do fundo é trabalho nosso
         deliver();
     });
 }

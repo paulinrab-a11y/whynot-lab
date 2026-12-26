@@ -454,14 +454,21 @@ void runFinishingSelfTest (SelfTestContext& ctx)
         const auto cutTime = at (cut, now - 60000 + 1234);   // uma data que não é redonda em 2 s
         const auto landedTime = at (landed, now - 30000 + 777);
         at (fat, now - 20000);                                 // redonda em 2 s: pode ser FAT, na dúvida calado
-        const auto line = [] (const juce::File& f, juce::int64 before) { return "salvando\t" + f.getFullPathName() + "\t" + juce::String (before) + "\n"; };
+        const auto line = [] (const juce::String& path, juce::int64 before) { return "salvando\t" + path + "\t" + juce::String (before) + "\n"; };
+        // no Mac, "Q:\..." não é caminho absoluto (o JUCE o põe dentro da pasta atual, que existe): lá o pendrive ausente é
+        // um /Volumes que não está montado, e a rede, o "//servidor" (a rede montada também cai em /Volumes)
+       #if JUCE_WINDOWS
+        const juce::String absentDrive ("Q:\\nao-existe-whynot\\Beat.wnl"), network ("\\\\servidor-que-nao-existe\\musica\\Beat.wnl");
+       #else
+        const juce::String absentDrive ("/Volumes/nao-existe-whynot/Beat.wnl"), network ("//servidor-que-nao-existe/musica/Beat.wnl");
+       #endif
         marks.getChildFile ("sessao-999999.txt").replaceWithText (
-            "\n\n" + line (cut, cutTime)
+            "\n\n" + line (cut.getFullPathName(), cutTime)
             // depois, para que um engano passasse por cima do certo: o que chegou ao fim (o arquivo mudou), o FAT, o
             // pendrive que não está aqui e o caminho de rede
-            + line (landed, landedTime - 60000) + line (fat, now - 20000)
-            + line (juce::File ("Q:\\nao-existe-whynot\\Beat.wnl"), -1) + line (workFolder.getChildFile ("sumiu").getChildFile ("Beat.wnl"), -1)
-            + line (juce::File ("\\\\servidor-que-nao-existe\\musica\\Beat.wnl"), cutTime));
+            + line (landed.getFullPathName(), landedTime - 60000) + line (fat.getFullPathName(), now - 20000)
+            + line (absentDrive, -1) + line (workFolder.getChildFile ("sumiu").getChildFile ("Beat.wnl").getFullPathName(), -1)
+            + line (network, cutTime));
         {
             const auto started = juce::Time::getMillisecondCounterHiRes();
             Session session (sessionData);

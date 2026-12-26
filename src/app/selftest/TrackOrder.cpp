@@ -405,6 +405,73 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
         scenario ("e depois do Ctrl+Z e do Ctrl+Y"_t, true, 1, 1);
     }
 
+    // 6) bloco arrastado já no lugar (25/12, fluido-passo-lugar): arrastar um bloco do projeto com efeitos por cima dos
+    // vizinhos, num gesto, como antes e no lugar, e desfazer e refazer. Como no 5: um render do Edit vivo por cenário,
+    // contra o mesmo projeto montado do zero (a trilha e o WAV, amostra por amostra).
+    {
+        const auto base = folder.getChildFile ("pintar-base.wnl");
+        int n = 0;
+
+        auto scenario = [&] (const juce::String& what, bool place, int undos, int redos)
+        {
+            const auto tag = juce::String (++n);
+            bool ok = app.run ("project.open", args ({ { "path", base.getFullPathName() } })).ok;
+            pump (200);
+            const auto seconds = juce::jmax (1.0, app.getProjector().lengthSeconds()) + 4.0;
+            const auto& items = model.get().playlistItems;
+            const auto picked = std::find_if (items.begin(), items.end(), [] (const PlaylistItem& i) { return i.start == ticksPerBar4; });
+            ok = ok && picked != items.end();
+            const auto itemId = ok ? picked->id : juce::String();
+            Projector::placeMovedClips = place;
+
+            if (ok)
+            {
+                CommandRegistry::ScopedGesture gesture (app.getCommands(), "Arrastar bloco");
+
+                for (int k : { 1, 2, 3, 2 })
+                {
+                    ok = ok && app.run ("playlist.updateItem", args ({ { "item", itemId }, { "start", ticksPerBar4 + k * (ticksPerBar4 + ticksPerStep) } })).ok;
+                    app.flushDeferredSyncForTest();
+                    pump (40);
+                }
+            }
+
+            pump (300);
+
+            for (int k = 0; k < undos; ++k)
+                ok = ok && app.run ("edit.undo").ok;
+
+            for (int k = 0; k < redos; ++k)
+                ok = ok && app.run ("edit.redo").ok;
+
+            pump (300);
+            Projector::placeMovedClips = true;
+            const auto& after = model.get().playlistItems;
+            const auto moved = std::find_if (after.begin(), after.end(), [&] (const PlaylistItem& i) { return i.id == itemId; });
+            ok = ok && moved != after.end() && moved->start == (undos > redos ? ticksPerBar4 : ticksPerBar4 + 2 * (ticksPerBar4 + ticksPerStep));
+
+            const auto liveFile = folder.getChildFile ("arrastar-vivo-" + tag + ".wav");
+            renderEdit (app.getEdit(), seconds, liveFile);
+            const auto live = readWav (liveFile);
+            const auto liveSig = signature (app.getEdit());
+            ok = ok && live.valid && peakDb (live) > -30.0f;
+            auto fresh = buildFresh (app, model.get(), model.projectFolder());
+            const auto f = folder.getChildFile ("arrastar-zero-" + tag + ".wav");
+            renderEdit (*fresh.edit, seconds, f);
+            const auto zero = readWav (f);
+            const auto zeroSig = signature (*fresh.edit);
+            ok = ok && zero.valid && live.buffer.getNumSamples() == zero.buffer.getNumSamples() && maxDiff (live, zero) == 0.0f
+                 && sameTracks (liveSig, zeroSig);
+            rep.check (ok, what + " (diferença " + (zero.valid && live.valid ? juce::String (maxDiff (live, zero)) : juce::String ("sem WAV"))
+                               + firstDifference (liveSig, zeroSig) + ")");
+        };
+
+        scenario ("arrastar um bloco por cima dos vizinhos no projeto com efeitos, como antes: trilha e som do montado do zero"_t, false, 0, 0);
+        scenario ("e com o bloco arrastado já no lugar: os mesmos"_t, true, 0, 0);
+        scenario ("e depois do Ctrl+Z"_t, true, 1, 0);
+        scenario ("e depois do Ctrl+Z e do Ctrl+Y"_t, true, 1, 1);
+    }
+
     //--------------------------------------------------------------------------
     // 4) a curva: ligar o SONG e a primeira volta da fila com 200, 800 e 2000 blocos
     {
@@ -474,6 +541,7 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
             app.run ("playlist.addItem", args ({ { "kind", "pattern" }, { "track", 1 + k }, { "start", (bars + k) * ticksPerBar4 } }));
             pump (5);   // a ordem que o Tracktion deixa para a fila de mensagens entra na conta
             (keep ? now : before).push_back (nowMs() - t0);
+            pump (200);   // fora do relógio: a ordem que ficou na fila não cai na medida do próximo
             Projector::keepTrackOrder = true;
         }
 
@@ -512,6 +580,9 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
                                                                   { "start", (2 + k) * ticksPerBar4 + ticksPerBar4 / 2 } })).ok;
             pump (5);   // o sortClips que o Tracktion deixa para a fila de mensagens entra na conta
             const auto t = nowMs() - t0;
+            // fora do relógio, ainda contando: o sortClips que num runner lento não coube nos 5 ms é deste pintar, não do
+            // próximo (Mac arm64, 25/12: 11 como antes e 1 no lugar, a 12ª do Windows atrasada)
+            pump (200);
             root.removeListener (&count);
             Projector::placeNewClips = true;
             return std::tuple<bool, int, double> { ok, count.moves, t };
@@ -536,6 +607,76 @@ void runTrackOrderSelfTest (SelfTestContext& ctx)
                        + juce::String (oldMoves) + " em 1 como antes");
         rep.check (times[times.size() / 2] < 50.0,
                    "e o tempo de pintar: "_t + ms (times[times.size() / 2]) + " (mediana de 5; como antes " + ms (oldMs) + "; meta 50 ms)");
+    }
+
+    // arrastar um bloco no SONG com 800 blocos (25/12, fluido-passo-lugar): cada clipe que muda de começo mudava de lugar
+    // na trilha pelo sortClips do Tracktion, e cada mudança reordena a lista inteira de clipes (~40 ms com 800). A conta
+    // é pelas mudanças de lugar, não pelo tempo; o tempo vem ao lado, com a meta de 50 ms por passo.
+    {
+        struct OrderCount : juce::ValueTree::Listener
+        {
+            int moves = 0;
+            void valueTreeChildOrderChanged (juce::ValueTree& parent, int, int) override   { moves += parent.hasType (te::IDs::TRACK) ? 1 : 0; }
+        };
+
+        app.run ("project.new");
+        fillKit (app);
+        fillPlaylist (app, 40, 20);
+        app.run ("transport.setSongMode", args ({ { "on", true } }));
+        pump (50);
+        const auto& items = model.get().playlistItems;
+        const auto itemId = items[items.size() / 2].id;
+        const int itemStart = items[items.size() / 2].start;
+
+        auto drag = [&] (const juce::String& name)
+        {
+            std::vector<int> moves;
+            std::vector<double> times;
+            auto root = app.getEdit().state;
+            CommandRegistry::ScopedGesture gesture (app.getCommands(), name);
+
+            for (int i : { 1, 2, 3, 0 })
+            {
+                OrderCount count;
+                root.addListener (&count);
+                const auto t0 = nowMs();
+                app.run ("playlist.updateItem", args ({ { "item", itemId }, { "start", itemStart + i * (ticksPerBar4 + ticksPerStep) } }));
+                const bool synced = app.flushDeferredSyncForTest();   // no gesto, o motor remonta até 30 ms depois
+                pump (5);   // o sortClips que o Tracktion deixa para a fila de mensagens entra na conta
+                times.push_back (nowMs() - t0);
+                pump (200);   // fora do relógio, ainda contando (como no pintar)
+                root.removeListener (&count);
+                moves.push_back (synced ? count.moves : -1);
+            }
+
+            return std::pair { moves, times };
+        };
+
+        Projector::placeMovedClips = false;
+        const auto [oldMoves, oldTimes] = drag ("Arrastar bloco como antes");
+        Projector::placeMovedClips = true;
+        const auto [moves, times] = drag ("Arrastar bloco");
+        juce::String list, timeList;
+
+        for (size_t k = 0; k < moves.size(); ++k)
+        {
+            list << (k > 0 ? ", " : "") << moves[k];
+            timeList << (k > 0 ? ", " : "") << ms (times[k]);
+        }
+
+        juce::String oldList, oldTimeList;
+
+        for (size_t k = 0; k < oldMoves.size(); ++k)
+        {
+            oldList << (k > 0 ? ", " : "") << oldMoves[k];
+            oldTimeList << (k > 0 ? ", " : "") << ms (oldTimes[k]);
+        }
+
+        rep.check (std::all_of (moves.begin(), moves.end(), [] (int m) { return m == 0; }) && oldMoves.front() > 0,
+                   "arrastar um bloco no SONG com 800 blocos, 4 passos de 1 compasso e 1 passo (passa os vizinhos): mudanças de lugar nas trilhas por passo "_t
+                       + list + " com o bloco no lugar; " + oldList + " como antes");
+        rep.check (*std::max_element (times.begin(), times.end()) < 50.0,
+                   "e o tempo de cada passo: "_t + timeList + " (como antes " + oldTimeList + "; meta 50 ms)");
     }
 
     // pintar com o transporte tocando: no fim, o som é o de um projeto montado do zero

@@ -74,6 +74,10 @@ public:
     NoteTuneSlider& centerSlider() noexcept                     { return center; }
     void setFormantFollows (bool);
     juce::String statusText() const                             { return status; }
+    /** Autoteste da fluidez: a união das partes marcadas para repintar desde clearDirtyArea (vazia = o editor inteiro). */
+    juce::Rectangle<int> lastDirtyArea() const noexcept         { return dirtyArea; }
+    void clearDirtyArea() noexcept                              { dirtyArea = {}; dirtyParts.clear(); }
+    const juce::RectangleList<int>& lastDirtyParts() const noexcept   { return dirtyParts; }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -139,6 +143,9 @@ private:
     juce::Point<float> dragFrom;
     bool dragChanged = false;
     float lastDragDelta = 0.0f;              // o passo do arrasto já aplicado (mouseDrag sai cedo se não mudou)
+    juce::Rectangle<int> dirtyArea;          // o que foi marcado para repintar (autoteste da fluidez)
+    juce::RectangleList<int> dirtyParts;     // as mesmas partes, separadas, como a janela repinta (autoteste da fluidez)
+    void repaintPart (juce::Rectangle<int> r)   { dirtyArea = dirtyArea.isEmpty() ? r : dirtyArea.getUnion (r); dirtyParts.add (r); repaint (r); }
     int hoverNote = -1;
     double playheadSeconds = -1.0;
     juce::String status;

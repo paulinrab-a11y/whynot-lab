@@ -62,6 +62,13 @@ public:
     size_t pictureLimit = 64 * 1024 * 1024;   // na placa, e o JUCE guarda outro tanto na memória; passou disto, saem as dos blocos fora da vista, e o que ainda não couber sai nota por nota
     int getPicturesMade() const noexcept      { return picturesMade; }
     int widestPicture = 4096;   // px da tela: mais largo que isto desenha nota por nota (0 = sempre, para o autoteste comparar)
+    // No zoom, a imagem de antes esticada até parar. No Mac em Retina, esticar custava 48 ms por quadro contra 32 ms das notas
+    // direto (25/12); no Windows é o contrário, 9 contra 13 ms.
+   #if JUCE_MAC
+    bool stretchPictures = false;
+   #else
+    bool stretchPictures = true;
+   #endif
 
     /** Seguir a reprodução: tocando, quando a agulha sai da vista a tela pula uma página (TimelineFollow.h).
         Rolar ou dar zoom desliga sozinho até tocar de novo ou ligar aqui; a escolha do usuário fica gravada. */

@@ -2285,7 +2285,10 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                 // numa tela por software (uma foto da janela), cada imagem voltaria da placa: o zoom saía pior que nota por nota
                 const bool software = dynamic_cast<juce::LowLevelGraphicsSoftwareRenderer*> (&g.getInternalContext()) != nullptr;
 
-                if (software || w > widestPicture)   // shortcut: bloco mais largo que duas telas desenha nota por nota; dividir em pedaços se pesar
+                // onde esticar sai caro, o bloco que muda de largura sai nota por nota, sem imagem nova até parar
+                const bool direct = ! stretchPictures && (b.slideW != 0.0f || (gliding && ! juce::exactlyEqual (pxPerTick, goal.px)));
+
+                if (software || direct || w > widestPicture)   // shortcut: bloco mais largo que duas telas desenha nota por nota; dividir em pedaços se pesar
                 {
                     drawNotes (g, g.getClipBounds().toFloat());
                 }
@@ -2304,7 +2307,9 @@ void PlaylistGrid::paintBlock (juce::Graphics& g, const Block& b, juce::Rectangl
                     const bool sharp = own != phases.end() && fits (own->second) && juce::exactlyEqual (own->second.size.x, size.x);
                     const Picture* pic = own != phases.end() ? &own->second : phases.empty() ? nullptr : &phases.begin()->second;
                     const float stretch = pic != nullptr ? size.x / pic->size.x : 0.0f;
-                    bool usable = sharp || (pic != nullptr && fits (*pic) && stretch > 0.5f && stretch < 2.0f);
+                    // sem esticar, a de outra fase só serve rolando: parado, o bloco que espera a vez sai nota por nota, igual à imagem que vem
+                    const bool close = stretchPictures ? stretch > 0.5f && stretch < 2.0f : moving && juce::exactlyEqual (stretch, 1.0f);
+                    bool usable = sharp || (pic != nullptr && close && fits (*pic));
 
                     if (! sharp && ! (moving && usable))
                     {

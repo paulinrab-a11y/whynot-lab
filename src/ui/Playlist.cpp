@@ -155,7 +155,7 @@ void PlaylistGrid::refresh (const Project& p)
     // não muda nada disso. Na dúvida repinta: um arraste em curso, ou qualquer outra diferença
     bool sameDrawing = false;
 
-    if (drawnFrom.has_value() && drag == Drag::none && ! sliding && dragShown.empty())
+    if (drawnFrom.has_value() && drag == Drag::none)
     {
         const auto keep = drawnFrom->currentPattern;
         drawnFrom->currentPattern = p.currentPattern;
@@ -547,16 +547,22 @@ void PlaylistGrid::setPlayhead (double ticks)
 void PlaylistGrid::followPlayhead (bool started)
 {
     takeScrollBars();
+    const bool pressed = pressedForTest || isMouseButtonDown (true);
 
     if (gliding && followGlide)
     {
-        gliding = ! isMouseButtonDown (true);   // a página está deslizando; um gesto de edição para a tela onde ela está
+        if (pressed)   // a página está deslizando; um gesto de edição para a tela onde ela está
+        {
+            gliding = false;
+            repaint();   // as notas e os nomes esticados do caminho ficam nítidos
+        }
+
         return;
     }
 
     // roda a cada quadro (animateFrame): só contas, nada de alocação. O mouse apertado na grade é um gesto de edição;
     // apertado numa barra de rolagem (true: conta os filhos), a tela também não foge da mão.
-    const auto r = follower.step (playhead, started, isMouseButtonDown (true), scrollTicks, (double) pxPerTick,
+    const auto r = follower.step (playhead, started, pressed, scrollTicks, (double) pxPerTick,
                                   gridArea().getWidth() / (double) pxPerTick);
 
     if (r.stateChanged && onFollowChanged)
